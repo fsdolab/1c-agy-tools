@@ -1,0 +1,87 @@
+# Исходный код TypeScript (компилируется в out/)
+src/**
+**/*.ts
+**/*.tsx
+
+# Конфигурация разработки
+.vscode/**
+.vscode-test/**
+.gitignore
+.yarnrc
+.spellignore
+vsc-extension-quickstart.md
+**/tsconfig.json
+**/eslint.config.mjs
+**/.vscode-test.*
+**/.secretlintrc.json
+**/.cursorignore
+**/.cursor
+
+# Тесты
+**/*.test.js
+**/*.test.js.map
+**/test/**
+**/fixtures/**
+
+# Source maps
+**/*.map
+
+# Сборка и зависимости
+**/node_modules/**
+**/esbuild.config.mjs
+build/**
+**/build/**
+scripts/**
+
+# onec-debug-adapter (DAP) качается в рантайме с GitHub Releases, в VSIX не бандлится
+_onec-debug-adapter/**
+bin/onec-debug-adapter/**
+
+# Временные файлы
+*.log
+*.tmp
+*.cache
+.DS_Store
+Thumbs.db
+
+# CI/CD и локальное окружение разработчика: в пакете не нужны, а
+# .claude/settings.local.json ещё и содержит пути с рабочей машины
+.github/**
+.claude/**
+*.code-workspace
+
+# Документация: ссылки README при упаковке переписываются vsce на GitHub-URL,
+# поэтому docs в VSIX не нужен (walkthrough при этом остаётся в пакете)
+docs/**
+CONTRIBUTING.md
+cliff.toml
+
+# Package manager
+package-lock.json.bak
+yarn.lock
+pnpm-lock.yaml
+
+# Встроенные ресурсы 1c-agy-plugin и 1С:Элемент Скрипт
+!resources/agy-plugin/**
+!resources/agy-plugin/scripts/**
+!resources/agy-plugin/env-agy/.env.example
+!resources/sbsl/**
+!resources/webview/**
+# Закрытые/Pro и внутренние ресурсы не включаются в VSIX (всегда в конце файла!)
+resources/agy-bot-service/**
+resources/agy-bot-service/.env.example
+AGY_COMMANDS_REFERENCE.md
+.github-exclude.json
+.gemini/**
+.agents/**
+**/.env
+**/.env.*
+!resources/agy-plugin/env-agy/.env.example
+**/*.db
+**/*.sqlite*
+**/*.pem
+**/*.key
+**/__pycache__/**
+resources/agy-plugin/**/__pycache__/**
+**/*.pyc
+resources/agy-plugin/**/*.pyc

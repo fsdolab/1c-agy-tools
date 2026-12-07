@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: 💬 Обсуждения (GitHub Discussions)
+    url: https://github.com/fsdolab/1c-agy-tools/discussions
+    about: Задайте вопрос, оставьте отзыв или поделитесь идеей
+  - name: 📚 Документация 1C-AGY Tools
+    url: https://github.com/fsdolab/1c-agy-tools/blob/main/docs/README.md
+    about: Руководства по установке, настройке модулей и возможностям расширения
+  - name: ✨ Pro-модули и поддержка проекта
+    url: https://github.com/fsdolab/1c-agy-tools/blob/main/docs/pro-modules.md
+    about: Расширенные корпоративные модули экосистемы 1C-AGY (FSDO LAB)

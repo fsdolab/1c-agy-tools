@@ -1,0 +1,19 @@
+// Конфигурации отладки расширения 1C-AGY Tools
+// https://go.microsoft.com/fwlink/?linkid=830387
+{
+	"version": "0.2.0",
+	"configurations": [
+		{
+			"name": "Run Extension (1C-AGY Tools)",
+			"type": "extensionHost",
+			"request": "launch",
+			"args": [
+				"--extensionDevelopmentPath=${workspaceFolder}"
+			],
+			"outFiles": [
+				"${workspaceFolder}/out/**/*.js"
+			],
+			"preLaunchTask": "Скомпилировать TypeScript"
+		}
+	]
+}

@@ -1,0 +1,25 @@
+{
+  "mcpServers": {
+    "rag_1c": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp_pgvector_server.py"
+      ],
+      "env": {}
+    },
+    "data_1c": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp_1c_data_server.py"
+      ],
+      "env": {}
+    },
+    "techlog_ch": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp_techlog_ch_server.py"
+      ],
+      "env": {}
+    }
+  }
+}

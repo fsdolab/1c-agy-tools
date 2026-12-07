@@ -1,0 +1,618 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Форма</title>
+	<link rel="stylesheet" href="{{CSS_URI}}">
+</head>
+<body>
+	<div class="form-page">
+		<header class="form-header">
+			<h1 class="form-title">{{FORM_TITLE}}</h1>
+			<div class="form-header-actions">
+				<div id="readonlyNotice" class="form-readonly-notice hidden"></div>
+				<button type="button" class="pv-theme-btn is-active" id="togglePropsBtn" title="Показать/скрыть встроенную панель свойств">Свойства</button>
+			</div>
+		</header>
+
+		<div class="form-layout" id="layout">
+			<div class="pane-split pane-split-v" id="splitV" role="separator" aria-orientation="vertical"
+				title="Потяните, чтобы изменить ширину"></div>
+			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
+				title="Потяните, чтобы изменить высоту"></div>
+			<section class="pane pane-tree">
+				<div class="data-toolbar hidden" id="elementsToolbar">
+					<button type="button" class="data-tool-btn" id="addFormItemBtn" title="Добавить элемент формы">+ Добавить</button>
+					<button type="button" class="data-tool-btn" id="moveItemUpBtn" title="Переместить выше" disabled>↑</button>
+					<button type="button" class="data-tool-btn" id="moveItemDownBtn" title="Переместить ниже" disabled>↓</button>
+					<button type="button" class="data-tool-btn" id="delFormItemBtn" title="Удалить выбранный элемент формы" disabled>Удалить</button>
+				</div>
+				<div class="pane-body" id="elementsTree"></div>
+				<div class="pane-tabs pane-tabs-bottom">
+					<button class="pane-tab is-active" type="button">Элементы</button>
+				</div>
+			</section>
+
+			<section class="pane pane-preview">
+				<div class="pane-title pane-title-row">
+					<span>Форма</span>
+					<div class="pv-theme-switch" role="group" aria-label="Схема превью">
+						<button type="button" class="pv-theme-btn" id="themeTaxi">Светлая</button>
+						<button type="button" class="pv-theme-btn" id="themeVscode">Тёмная</button>
+					</div>
+				</div>
+				<div class="pane-body" id="preview"></div>
+			</section>
+
+			<section class="pane pane-data">
+				<div class="data-toolbar hidden" id="dataToolbar">
+					<button type="button" class="data-tool-btn" id="addAttrBtn" title="Добавить реквизит формы">+ Реквизит</button>
+					<button type="button" class="data-tool-btn" id="addAttrColBtn" title="Добавить колонку (для ТаблицаЗначений / ДеревоЗначений)" disabled>+ Колонка</button>
+					<button type="button" class="data-tool-btn" id="delAttrBtn" title="Удалить выбранный реквизит формы" disabled>Удалить</button>
+					<button type="button" class="data-tool-btn hidden" id="addCmdBtn" title="Добавить команду формы">+ Команда</button>
+					<button type="button" class="data-tool-btn hidden" id="delCmdBtn" title="Удалить выбранную команду формы" disabled>Удалить</button>
+					<button type="button" class="data-tool-btn hidden" id="addParamBtn" title="Добавить параметр формы">+ Параметр</button>
+					<button type="button" class="data-tool-btn hidden" id="delParamBtn" title="Удалить выбранный параметр формы" disabled>Удалить</button>
+					<div class="data-search-wrap" id="dataSearchWrap">
+						<input type="text" id="dataSearch" class="data-search-input" placeholder="Поиск..." />
+						<button type="button" id="dataSearchClear" class="data-search-clear" title="Очистить поиск">×</button>
+					</div>
+				</div>
+				<div class="pane-body" id="dataBody"></div>
+				<div class="pane-tabs pane-tabs-sub hidden" id="commandSubtabs">
+					<button class="pane-subtab is-active" type="button" data-subtab="form">Команды формы</button>
+					<button class="pane-subtab" type="button" data-subtab="standard">Стандартные команды</button>
+					<button class="pane-subtab" type="button" data-subtab="global">Глобальные команды</button>
+				</div>
+				<div class="pane-tabs pane-tabs-bottom" id="dataTabs">
+					<button class="pane-tab is-active" type="button" data-tab="attributes">Реквизиты</button>
+					<button class="pane-tab" type="button" data-tab="commands">Команды</button>
+					<button class="pane-tab" type="button" data-tab="parameters">Параметры</button>
+					<button class="pane-tab" type="button" data-tab="events">События</button>
+				</div>
+			</section>
+
+			<div class="pane-split pane-split-props" id="splitProps" role="separator" aria-orientation="vertical"
+				title="Потяните, чтобы изменить ширину панели свойств"></div>
+
+			<aside class="pane pane-props" id="propsPane">
+				<div class="pane-title pane-title-row">
+					<span>Свойства</span>
+				</div>
+				<div class="pp-toolbar">
+					<input id="propsSearch" type="text" placeholder="Поиск свойства" />
+					<button id="propsSortToggle" type="button" title="По алфавиту">А-Я</button>
+				</div>
+				<div id="propsHeader" class="pp-header"></div>
+				<div id="propsList" class="pp-list"><div class="empty-note">Выберите элемент формы</div></div>
+				<div id="propsHint" class="pp-hint"></div>
+				<div id="propsSaveBar" class="pp-save-bar">
+					<span id="propsSaveStatus" class="pp-save-status"></span>
+					<button id="propsSaveBtn" type="button" disabled>Записать</button>
+				</div>
+			</aside>
+
+		</div>
+
+		<footer class="form-tabs">
+			<button class="form-tab is-active" type="button" id="tabForm">Форма</button>
+			<button class="form-tab" type="button" id="tabModule">Модуль</button>
+		</footer>
+	</div>
+
+	<div id="contextMenu" class="ctx-menu hidden" role="menu"></div>
+
+	<div id="typeEditorModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="teModalTitle">
+		<div class="te-dialog">
+			<div class="te-header">
+				<span id="teModalTitle" class="te-title">Редактирование типа данных</span>
+				<button type="button" id="teCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<label class="te-check-label">
+					<input type="checkbox" id="teComposite" />
+					<span>Составной тип данных</span>
+				</label>
+				<div class="te-search-box">
+					<input type="text" id="teSearch" placeholder="Поиск..." />
+					<button type="button" id="teSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="teTree" class="te-tree"></div>
+			<div id="teQualifiers" class="te-qualifiers">
+				<div id="teStrBox" class="te-q-row hidden">
+					<label>Длина <input type="number" id="teStrLen" min="0" value="0" /></label>
+					<label>Допустимая длина
+						<select id="teStrFixed">
+							<option value="false">Переменная</option>
+							<option value="true">Фиксированная</option>
+						</select>
+					</label>
+					<label class="te-check-label"><input type="checkbox" id="teStrUnlimited" checked /> Неограниченная</label>
+				</div>
+				<div id="teNumBox" class="te-q-row hidden">
+					<label>Длина <input type="number" id="teNumPrec" min="1" max="38" value="10" /></label>
+					<label>Точность <input type="number" id="teNumScale" min="0" max="10" value="0" /></label>
+					<label class="te-check-label"><input type="checkbox" id="teNumNonNeg" /> Неотрицательное</label>
+				</div>
+				<div id="teDateBox" class="te-q-row hidden">
+					<label>Состав даты
+						<select id="teDateFractions">
+							<option value="Date">Дата</option>
+							<option value="Time">Время</option>
+							<option value="DateTime">Дата и время</option>
+						</select>
+					</label>
+				</div>
+			</div>
+			<div class="te-footer">
+				<button type="button" id="teOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="teCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="dataPathModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dpModalTitle">
+		<div class="te-dialog">
+			<div class="te-header">
+				<span id="dpModalTitle" class="te-title">Выбор пути к данным</span>
+				<button type="button" id="dpCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<div class="te-search-box">
+					<input type="text" id="dpSearch" placeholder="Поиск реквизита или поля..." />
+					<button type="button" id="dpSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="dpTree" class="te-tree"></div>
+			<div class="te-footer">
+				<button type="button" id="dpClearBtn" class="te-btn">Очистить</button>
+				<button type="button" id="dpOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="dpCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="mainTableModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="mtModalTitle">
+		<div class="te-dialog te-dialog-wide">
+			<div class="te-header">
+				<span id="mtModalTitle" class="te-title">Выбор основной таблицы</span>
+				<button type="button" id="mtCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<div class="te-search-box">
+					<input type="text" id="mtSearch" placeholder="Поиск объекта или табличной части..." />
+					<button type="button" id="mtSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="mtTree" class="te-tree"></div>
+			<div class="te-footer">
+				<button type="button" id="mtClearBtn" class="te-btn">Очистить</button>
+				<button type="button" id="mtOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="mtCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="dynamicListModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="dlModalTitle">
+		<div class="te-dialog te-dialog-xl">
+			<div class="te-header">
+				<span id="dlModalTitle" class="te-title">Динамический список</span>
+				<button type="button" id="dlModalCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="dl-tabs" id="dlModalTabs">
+				<button type="button" class="dl-tab is-active" data-dl-tab="query">Запрос</button>
+				<button type="button" class="dl-tab" data-dl-tab="calcFields">Вычисляемые поля</button>
+				<button type="button" class="dl-tab" data-dl-tab="params">Параметры</button>
+				<button type="button" class="dl-tab" data-dl-tab="settings">Настройки</button>
+			</div>
+			<div class="te-modal-body dl-modal-body">
+				<div id="dlModalError" class="dl-modal-error hidden"></div>
+				<div id="dlTabQuery" class="dl-tab-panel">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Поля:</span>
+						<div class="dl-mini-actions">
+							<button type="button" id="dlFieldAddBtn" class="data-tool-btn" title="Добавить настройку поля">+</button>
+							<button type="button" id="dlFieldRefreshBtn" class="data-tool-btn" title="Обновить список полей из текста запроса">↻ Из запроса</button>
+							<button type="button" id="dlFieldDelBtn" class="data-tool-btn" title="Удалить выбранную строку">×</button>
+						</div>
+					</div>
+					<div class="dl-table-wrap dl-fields-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Поле</th>
+									<th>Путь</th>
+									<th>Заголовок</th>
+									<th title="Ограничение использования как поле">Поле</th>
+									<th title="Ограничение использования в условии">Усл.</th>
+									<th title="Ограничение использования в группировке">Груп.</th>
+									<th title="Ограничение использования в упорядочивании">Упор.</th>
+								</tr>
+							</thead>
+							<tbody id="dlFieldsBody"></tbody>
+						</table>
+					</div>
+					<div class="dl-query-head">
+						<span>Запрос:</span>
+						<div class="dl-mini-actions">
+							<button type="button" id="dlModalGenerateQueryBtn" class="te-btn" title="Сформировать запрос по основной таблице">По основной таблице</button>
+							<button type="button" id="dlOpenQueryBuilderBtn" class="te-btn">Конструктор запроса...</button>
+						</div>
+					</div>
+					<textarea id="dlModalQueryText" class="dl-query-textarea" spellcheck="false" placeholder="ВЫБРАТЬ ... ИЗ ..."></textarea>
+					<div class="dl-bottom-grid">
+						<div class="dl-bottom-left">
+							<div class="dl-bottom-row">
+								<span class="dl-field-label">Основная таблица:</span>
+								<div class="pp-event-editor">
+									<select id="dlModalMainTableSelect" class="dl-main-select" title="Таблицы из запроса или вручную выбранная основная таблица"></select>
+									<button type="button" id="dlModalMainTableBtn" class="pp-event-btn" title="Выбрать из метаданных">...</button>
+									<button type="button" id="dlModalMainTableClearBtn" class="pp-event-btn" title="Очистить основную таблицу">×</button>
+								</div>
+							</div>
+							<div class="dl-bottom-row">
+								<span class="dl-field-label">Вид ключа:</span>
+								<select id="dlModalKeyType">
+									<option value="Auto">Авто</option>
+									<option value="FieldValue">Значение поля</option>
+									<option value="RowKey">Ключ строки</option>
+									<option value="RowNumber">Номер строки</option>
+								</select>
+							</div>
+							<div class="dl-bottom-row" id="dlModalKeyFieldWrap">
+								<span class="dl-field-label">Поля ключа:</span>
+								<div class="pp-event-editor">
+									<input type="text" id="dlModalKeyField" placeholder="Например: Ссылка" />
+									<button type="button" id="dlModalKeyFieldsBtn" class="pp-event-btn" title="Выбрать поля ключа">...</button>
+									<button type="button" id="dlModalKeyFieldsClearBtn" class="pp-event-btn" title="Очистить поля ключа">×</button>
+								</div>
+							</div>
+						</div>
+						<div class="dl-bottom-right">
+							<label class="te-check-label"><input type="checkbox" id="dlModalDynamicDataRead" checked /> Динамическое считывание данных</label>
+							<label class="te-check-label"><input type="checkbox" id="dlModalAutoFill" checked /> Автозаполнение доступных полей</label>
+						</div>
+					</div>
+				</div>
+
+				<div id="dlTabCalcFields" class="dl-tab-panel hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Вычисляемые поля:</span>
+						<div class="dl-mini-actions">
+							<button type="button" id="dlCalcAddBtn" class="data-tool-btn">+ Добавить</button>
+							<button type="button" id="dlCalcDelBtn" class="data-tool-btn">Удалить</button>
+						</div>
+					</div>
+					<div class="dl-table-wrap dl-tall-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Путь к данным</th>
+									<th>Выражение</th>
+									<th>Заголовок</th>
+								</tr>
+							</thead>
+							<tbody id="dlCalcFieldsBody"></tbody>
+						</table>
+					</div>
+				</div>
+
+				<div id="dlTabParams" class="dl-tab-panel hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Параметры запроса и компоновки:</span>
+						<div class="dl-mini-actions">
+							<button type="button" id="dlParamAddBtn" class="data-tool-btn">+ Добавить</button>
+							<button type="button" id="dlParamExtractBtn" class="data-tool-btn" title="Найти &Параметр в тексте запроса">Из текста запроса</button>
+							<button type="button" id="dlParamDelBtn" class="data-tool-btn">Удалить</button>
+						</div>
+					</div>
+					<div class="dl-table-wrap dl-tall-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Имя</th>
+									<th>Заголовок</th>
+									<th>Выражение / Значение</th>
+									<th>Ограничение использования</th>
+								</tr>
+							</thead>
+							<tbody id="dlParamsBody"></tbody>
+						</table>
+					</div>
+				</div>
+
+				<div id="dlTabSettings" class="dl-tab-panel hidden">
+					<div class="dl-settings-box">
+						<label class="te-check-label"><input type="checkbox" id="dlModalCustomQuery" /> Произвольный запрос</label>
+						<label class="te-check-label"><input type="checkbox" id="dlModalGetInvisible" checked /> Получение представлений для невидимых полей</label>
+						<label class="te-check-label"><input type="checkbox" id="dlModalAutoSave" checked /> Автоматическое сохранение пользовательских настроек</label>
+						<div id="dlSettingsSummary" class="dl-settings-summary"></div>
+					</div>
+				</div>
+			</div>
+			<div class="te-footer">
+				<button type="button" id="dlModalOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="dlModalCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="queryBuilderModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qbTitle">
+		<div class="te-dialog te-dialog-xxl">
+			<div class="te-header">
+				<span id="qbTitle" class="te-title">Конструктор запроса</span>
+				<button type="button" id="qbCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="dl-tabs" id="qbTabs">
+				<button type="button" class="dl-tab is-active" data-qb-tab="tables">Таблицы и поля</button>
+				<button type="button" class="dl-tab" data-qb-tab="links">Связи</button>
+				<button type="button" class="dl-tab" data-qb-tab="group">Группировка</button>
+				<button type="button" class="dl-tab" data-qb-tab="conditions">Условия</button>
+				<button type="button" class="dl-tab" data-qb-tab="extra">Дополнительно</button>
+				<button type="button" class="dl-tab" data-qb-tab="order">Порядок</button>
+			</div>
+			<div class="te-modal-body qb-body">
+				<div id="qbTabTables" class="qb-tab-panel">
+					<div class="qb-3pane">
+						<div class="qb-pane">
+							<div class="qb-pane-head">
+								<span>База данных</span>
+								<input type="text" id="qbDbSearch" class="qb-search-input" placeholder="Поиск..." />
+							</div>
+							<div id="qbDbTree" class="qb-tree-list"></div>
+						</div>
+						<div class="qb-arrows-col">
+							<button type="button" id="qbAddTableBtn" class="qb-arrow-btn" title="Добавить таблицу">&gt;</button>
+							<button type="button" id="qbRemoveTableBtn" class="qb-arrow-btn" title="Убрать таблицу">&lt;</button>
+							<button type="button" id="qbClearTablesBtn" class="qb-arrow-btn" title="Очистить таблицы">&lt;&lt;</button>
+						</div>
+						<div class="qb-pane">
+							<div class="qb-pane-head">
+								<span>Таблицы</span>
+								<div class="dl-mini-actions">
+									<button type="button" id="qbEditAliasBtn" class="data-tool-btn" title="Псевдоним таблицы">Псевдоним</button>
+									<button type="button" id="qbTableParamsBtn" class="data-tool-btn hidden" title="Параметры виртуальной таблицы">Параметры...</button>
+								</div>
+							</div>
+							<div id="qbSelectedTables" class="qb-tree-list"></div>
+						</div>
+						<div class="qb-arrows-col">
+							<button type="button" id="qbAddFieldBtn" class="qb-arrow-btn" title="Добавить выбранное поле">&gt;</button>
+							<button type="button" id="qbAddAllFieldsBtn" class="qb-arrow-btn" title="Добавить все поля таблицы">&gt;&gt;</button>
+							<button type="button" id="qbRemoveFieldBtn" class="qb-arrow-btn" title="Удалить поле">&lt;</button>
+							<button type="button" id="qbClearFieldsBtn" class="qb-arrow-btn" title="Удалить все поля">&lt;&lt;</button>
+						</div>
+						<div class="qb-pane">
+							<div class="qb-pane-head">
+								<span>Поля</span>
+								<div class="dl-mini-actions">
+									<button type="button" id="qbAddCustomFieldBtn" class="data-tool-btn" title="Произвольное выражение">+</button>
+									<button type="button" id="qbEditFieldBtn" class="data-tool-btn" title="Псевдоним/выражение">✎</button>
+									<button type="button" id="qbFieldUpBtn" class="data-tool-btn" title="Вверх">↑</button>
+									<button type="button" id="qbFieldDownBtn" class="data-tool-btn" title="Вниз">↓</button>
+									<button type="button" id="qbDelFieldBtn" class="data-tool-btn" title="Удалить">×</button>
+								</div>
+							</div>
+							<div id="qbSelectedFields" class="qb-tree-list"></div>
+						</div>
+					</div>
+					<div id="qbVirtualParamsBox" class="qb-vparams hidden"></div>
+				</div>
+
+				<div id="qbTabLinks" class="qb-tab-panel hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Связи таблиц (JOIN):</span>
+						<button type="button" id="qbLinkAddBtn" class="data-tool-btn">+ Добавить связь</button>
+					</div>
+					<div class="dl-table-wrap dl-tall-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Левая таблица</th>
+									<th>Тип соединения</th>
+									<th>Правая таблица</th>
+									<th>Условие связи (ПО ...)</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody id="qbLinksBody"></tbody>
+						</table>
+					</div>
+				</div>
+
+				<div id="qbTabGroup" class="qb-tab-panel hidden">
+					<div class="qb-split-2">
+						<div class="qb-pane">
+							<div class="qb-pane-head"><span>Поля группировки (СГРУППИРОВАТЬ ПО)</span></div>
+							<div id="qbGroupFieldsList" class="qb-tree-list"></div>
+						</div>
+						<div class="qb-pane">
+							<div class="qb-pane-head">
+								<span>Агрегатные функции (СУММА / КОЛИЧЕСТВО / МАКСИМУМ / МИНИМУМ)</span>
+							</div>
+							<div id="qbAggFieldsList" class="qb-tree-list"></div>
+						</div>
+					</div>
+				</div>
+
+				<div id="qbTabConditions" class="qb-tab-panel hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Условия отбора (ГДЕ):</span>
+						<button type="button" id="qbCondAddBtn" class="data-tool-btn">+ Добавить условие</button>
+					</div>
+					<div class="dl-table-wrap dl-tall-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Выражение / Поле и условие</th>
+									<th>Произвольное</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody id="qbCondBody"></tbody>
+						</table>
+					</div>
+				</div>
+
+				<div id="qbTabExtra" class="qb-tab-panel hidden">
+					<div class="dl-settings-box">
+						<label class="te-check-label"><input type="checkbox" id="qbExtraDistinct" /> РАЗЛИЧНЫЕ (уникальные записи)</label>
+						<label class="te-check-label"><input type="checkbox" id="qbExtraAllowed" /> РАЗРЕШЕННЫЕ (учитывать права RLS)</label>
+						<div class="dl-bottom-row">
+							<label class="te-check-label"><input type="checkbox" id="qbExtraTopEnabled" /> ПЕРВЫЕ N записей:</label>
+							<input type="number" id="qbExtraTopN" min="1" step="1" placeholder="100" class="qb-top-input" disabled />
+						</div>
+					</div>
+				</div>
+
+				<div id="qbTabOrder" class="qb-tab-panel hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Упорядочивание (УПОРЯДОЧИТЬ ПО):</span>
+						<button type="button" id="qbOrderAddBtn" class="data-tool-btn">+ Добавить поле сортировки</button>
+					</div>
+					<div class="dl-table-wrap dl-tall-wrap">
+						<table class="dl-table">
+							<thead>
+								<tr>
+									<th>Поле / Выражение</th>
+									<th>Направление</th>
+									<th></th>
+								</tr>
+							</thead>
+							<tbody id="qbOrderBody"></tbody>
+						</table>
+					</div>
+				</div>
+
+				<div id="qbPreviewWrap" class="qb-preview-wrap hidden">
+					<div class="dl-section-bar">
+						<span class="dl-section-title">Текст запроса (можно редактировать):</span>
+						<button type="button" id="qbSyncFromTextBtn" class="data-tool-btn" title="Разобрать текст запроса обратно в дерево конструктора">Применить в конструктор</button>
+					</div>
+					<textarea id="qbPreviewText" class="dl-query-textarea qb-preview-text" spellcheck="false"></textarea>
+				</div>
+			</div>
+			<div class="te-footer qb-footer">
+				<button type="button" id="qbPreviewToggleBtn" class="te-btn">Запрос</button>
+				<div class="qb-footer-right">
+					<button type="button" id="qbOkBtn" class="te-btn te-btn-primary">ОК</button>
+					<button type="button" id="qbCancelBtn" class="te-btn">Отмена</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
+	<div id="keyFieldsModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="kfTitle">
+		<div class="te-dialog">
+			<div class="te-header">
+				<span id="kfTitle" class="te-title">Поля ключа</span>
+				<button type="button" id="kfCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<div class="te-search-box">
+					<input type="text" id="kfSearch" placeholder="Поиск поля..." />
+					<button type="button" id="kfSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="kfList" class="te-tree"></div>
+			<div class="te-footer">
+				<button type="button" id="kfOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="kfCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="addItemTypeModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="aitTitle">
+		<div class="te-dialog ait-dialog">
+			<div class="te-header">
+				<span id="aitTitle" class="te-title">Тип элемента</span>
+				<button type="button" id="aitCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-modal-body ait-body">
+				<div class="ait-subtitle">Выберите тип добавляемого элемента</div>
+				<div class="te-search-box">
+					<input type="text" id="aitSearch" placeholder="Фильтр по названию..." />
+					<button type="button" id="aitSearchClear" title="Очистить">×</button>
+				</div>
+				<div id="aitList" class="ait-list" role="listbox" tabindex="0"></div>
+				<div id="aitParentHint" class="ait-parent-hint"></div>
+			</div>
+			<div class="te-footer">
+				<button type="button" id="aitOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="aitCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="addTableColumnsModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="atcTitle">
+		<div class="te-dialog atc-dialog">
+			<div class="te-header">
+				<span id="atcTitle" class="te-title">Добавление колонок</span>
+				<button type="button" id="atcCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-modal-body atc-body">
+				<div id="atcMessage" class="atc-message"></div>
+				<div id="atcHint" class="atc-hint"></div>
+			</div>
+			<div class="te-footer">
+				<button type="button" id="atcYesBtn" class="te-btn te-btn-primary">Да</button>
+				<button type="button" id="atcNoBtn" class="te-btn">Нет</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="rolesAccessModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="raModalTitle">
+		<div class="te-dialog">
+			<div class="te-header">
+				<span id="raModalTitle" class="te-title">Настройка доступа по ролям</span>
+				<button type="button" id="raCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<div class="ra-top-controls">
+					<label class="te-check-label"><input type="checkbox" id="raCommonCheck" checked /> Общее</label>
+					<button type="button" id="raResetBtn" class="te-btn">Сбросить роли</button>
+				</div>
+				<div class="te-search-box">
+					<input type="text" id="raSearch" placeholder="Поиск роли..." />
+					<button type="button" id="raSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="raList" class="te-tree"></div>
+			<div class="te-footer">
+				<button type="button" id="raOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="raCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="functionalOptionsModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="foModalTitle">
+		<div class="te-dialog">
+			<div class="te-header">
+				<span id="foModalTitle" class="te-title">Функциональные опции</span>
+				<button type="button" id="foCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-top-bar">
+				<div class="te-search-box">
+					<input type="text" id="foSearch" placeholder="Поиск функциональной опции..." />
+					<button type="button" id="foSearchClear" title="Очистить">×</button>
+				</div>
+			</div>
+			<div id="foList" class="te-tree"></div>
+			<div class="te-footer">
+				<button type="button" id="foClearBtn" class="te-btn">Очистить</button>
+				<button type="button" id="foOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="foCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		window.__FORM_DATA__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{QB_JS_URI}}"></script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

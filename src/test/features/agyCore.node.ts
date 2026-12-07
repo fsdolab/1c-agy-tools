@@ -1,0 +1,106 @@
+import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { test } from 'node:test';
+import {
+	generateIgnoreFileContent,
+	getVenvPythonPath,
+	installBundledAgyPlugin,
+	parseAndMergeDotEnv,
+	resolveAntigravityPluginDir,
+} from '../../features/agy/agyCore';
+
+test('parseAndMergeDotEnv: сохраняет комментарии, обновляет ключи с цифрой в начале и экранирует пробелы', () => {
+	const existing = [
+		'# Комментарий',
+		'PROJECT_PREFIX=старый',
+		'1C_KB_ROOT=./old_kb',
+		'CUSTOM_KEEP=1',
+		'',
+	].join('\n');
+
+	const merged = parseAndMergeDotEnv(existing, {
+		PROJECT_PREFIX: 'app_',
+		'1C_KB_ROOT': './Knowledge Base',
+		PGPASSWORD: 'secret#pass',
+	});
+
+	assert.ok(merged.includes('# Комментарий'));
+	assert.ok(merged.includes('PROJECT_PREFIX=app_'));
+	assert.ok(merged.includes('1C_KB_ROOT="./Knowledge Base"'));
+	assert.ok(merged.includes('CUSTOM_KEEP=1'));
+	assert.ok(merged.includes('PGPASSWORD="secret#pass"'));
+});
+
+test('generateIgnoreFileContent, getVenvPythonPath и resolveAntigravityPluginDir кроссплатформенны', () => {
+	const ignore = generateIgnoreFileContent('app_', './MyCfg/src', './MyCfg/docs/metadata');
+	assert.ok(ignore.includes('MyCfg/src/Catalogs/**'));
+	assert.ok(ignore.includes('!MyCfg/src/**/*app_*'));
+	assert.ok(ignore.includes('!MyCfg/docs/metadata/**'));
+
+	assert.strictEqual(getVenvPythonPath('C:\\venv', 'win32'), path.win32.join('C:\\venv', 'Scripts', 'python.exe'));
+	assert.strictEqual(getVenvPythonPath('/opt/venv', 'linux'), path.posix.join('/opt/venv', 'bin', 'python'));
+	assert.strictEqual(
+		resolveAntigravityPluginDir('/home/user'),
+		path.join('/home/user', '.gemini', 'config', 'plugins', '1c-agy-plugin')
+	);
+});
+
+test('installBundledAgyPlugin: копирует файлы плагина и обновляет mcp_config.json', async () => {
+	const tmp = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-install-'));
+	try {
+		const bundled = path.join(tmp, 'src-plugin');
+		const target = path.join(tmp, 'target-plugin');
+		await fs.mkdir(path.join(bundled, 'scripts'), { recursive: true });
+		await fs.writeFile(path.join(bundled, 'plugin.json'), '{"name":"1c-agy-plugin"}', 'utf8');
+		await fs.writeFile(path.join(bundled, 'scripts', 'mcp_pgvector_server.py'), '# mcp', 'utf8');
+		await fs.writeFile(
+			path.join(bundled, 'mcp_config.json'),
+			JSON.stringify({ mcpServers: { rag_1c: { command: 'python', args: [] } } }),
+			'utf8'
+		);
+
+		const venvPy = '/custom/.venv/bin/python';
+		const envFile = path.join(tmp, '.env');
+		const res = await installBundledAgyPlugin(bundled, target, {
+			venvPythonPath: venvPy,
+			projectEnvFile: envFile,
+		});
+
+		assert.strictEqual(res.installedFiles, 3);
+		const cfg = JSON.parse(await fs.readFile(res.mcpConfigPath, 'utf8')) as {
+			mcpServers: {
+				rag_1c: { command: string; args: string[]; env: Record<string, string> };
+				data_1c: { command: string; args: string[]; env: Record<string, string> };
+				techlog_ch: { command: string; args: string[]; env: Record<string, string> };
+			};
+		};
+		assert.strictEqual(cfg.mcpServers.rag_1c.command, venvPy);
+		assert.strictEqual(cfg.mcpServers.rag_1c.args[0], path.join(target, 'scripts', 'mcp_pgvector_server.py'));
+		assert.strictEqual(cfg.mcpServers.rag_1c.env.AGY_PROJECT_ENV, envFile);
+		assert.strictEqual(cfg.mcpServers.data_1c.args[0], path.join(target, 'scripts', 'mcp_1c_data_server.py'));
+		assert.strictEqual(cfg.mcpServers.techlog_ch.command, venvPy);
+		assert.strictEqual(cfg.mcpServers.techlog_ch.args[0], path.join(target, 'scripts', 'mcp_techlog_ch_server.py'));
+		assert.strictEqual(cfg.mcpServers.techlog_ch.env.AGY_PROJECT_ENV, envFile);
+		assert.deepStrictEqual(res.registeredMcpServers, ['rag_1c', 'data_1c', 'techlog_ch']);
+		assert.deepStrictEqual(res.skippedMcpServers, []);
+
+		// Повторная установка с отключёнными опциональными MCP удаляет их из mcp_config.json
+		const resFiltered = await installBundledAgyPlugin(bundled, target, {
+			venvPythonPath: venvPy,
+			projectEnvFile: envFile,
+			enabledMcpServers: { rag_1c: true, data_1c: false, techlog_ch: false },
+		});
+		const cfgFiltered = JSON.parse(await fs.readFile(resFiltered.mcpConfigPath, 'utf8')) as {
+			mcpServers: Record<string, unknown>;
+		};
+		assert.ok('rag_1c' in cfgFiltered.mcpServers);
+		assert.ok(!('data_1c' in cfgFiltered.mcpServers));
+		assert.ok(!('techlog_ch' in cfgFiltered.mcpServers));
+		assert.deepStrictEqual(resFiltered.registeredMcpServers, ['rag_1c']);
+		assert.deepStrictEqual(resFiltered.skippedMcpServers, ['data_1c', 'techlog_ch']);
+	} finally {
+		await fs.rm(tmp, { recursive: true, force: true });
+	}
+});
