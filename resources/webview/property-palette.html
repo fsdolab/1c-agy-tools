@@ -1,0 +1,679 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8" />
+<style>
+	body {
+		margin: 0;
+		padding: 0;
+		font-family: var(--vscode-font-family);
+		font-size: var(--vscode-font-size);
+		color: var(--vscode-foreground);
+		display: flex;
+		flex-direction: column;
+		height: 100vh;
+		box-sizing: border-box;
+	}
+	.toolbar {
+		display: flex;
+		gap: 4px;
+		align-items: center;
+		padding: 6px 8px;
+	}
+	.toolbar input {
+		flex: 1;
+		min-width: 0;
+		padding: 3px 6px;
+		border-radius: 2px;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+		background: var(--vscode-input-background);
+		color: var(--vscode-input-foreground);
+		font-family: inherit;
+		font-size: inherit;
+	}
+	.toolbar input:focus {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
+	.toolbar button {
+		flex: none;
+		background: transparent;
+		border: 1px solid transparent;
+		border-radius: 3px;
+		color: var(--vscode-foreground);
+		font-family: inherit;
+		font-size: 11px;
+		padding: 3px 6px;
+		cursor: pointer;
+		opacity: 0.7;
+	}
+	.toolbar button.is-active {
+		opacity: 1;
+		border-color: var(--vscode-focusBorder);
+	}
+	.header {
+		padding: 0 10px 6px 10px;
+	}
+	.title {
+		font-weight: 600;
+		word-break: break-word;
+	}
+	.subtitle {
+		font-size: 11px;
+		opacity: 0.7;
+	}
+	.list {
+		flex: 1;
+		min-height: 0;
+		overflow: auto;
+		border-top: 1px solid var(--vscode-panel-border);
+		padding-bottom: 4px;
+	}
+	.group-title {
+		display: flex;
+		align-items: center;
+		gap: 5px;
+		padding: 4px 10px;
+		margin-top: 2px;
+		font-size: 11px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.03em;
+		opacity: 0.85;
+		background: var(--vscode-sideBarSectionHeader-background, rgba(128, 128, 128, 0.08));
+		cursor: pointer;
+		user-select: none;
+	}
+	.group-title:hover {
+		background: var(--vscode-list-hoverBackground);
+		opacity: 1;
+	}
+	.group-toggle {
+		width: 10px;
+		font-size: 10px;
+		text-align: center;
+	}
+	.row {
+		display: flex;
+		gap: 8px;
+		padding: 2px 10px;
+		align-items: baseline;
+		cursor: default;
+	}
+	.row:hover {
+		background: var(--vscode-list-hoverBackground);
+	}
+	.row.is-selected {
+		background: var(--vscode-list-activeSelectionBackground);
+		color: var(--vscode-list-activeSelectionForeground);
+		outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
+		outline-offset: -1px;
+	}
+	.row-label {
+		flex: 0 0 45%;
+		opacity: 0.8;
+		word-break: break-word;
+	}
+	.row-value {
+		flex: 1;
+		min-width: 0;
+		word-break: break-word;
+	}
+	.row.is-changed .row-label {
+		opacity: 1;
+		font-weight: 600;
+	}
+	.row-state {
+		display: block;
+		font-size: 11px;
+		opacity: 0.75;
+	}
+	.row-state.is-extended {
+		color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-charts-blue));
+		opacity: 1;
+	}
+	.row.is-selected .row-state.is-extended {
+		color: inherit;
+		opacity: 0.8;
+	}
+	.row-value input[type="text"],
+	.row-value select {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 1px 3px;
+		border: 1px solid transparent;
+		border-radius: 2px;
+		background: transparent;
+		color: inherit;
+		font-family: inherit;
+		font-size: inherit;
+	}
+	.row-value input[type="text"]:hover,
+	.row-value select:hover {
+		border-color: var(--vscode-input-border, var(--vscode-panel-border));
+	}
+	.row-value input[type="text"]:focus,
+	.row-value select:focus {
+		background: var(--vscode-input-background);
+		color: var(--vscode-input-foreground);
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
+	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
+	.row-value select:focus,
+	.row-value select option {
+		background: var(--vscode-dropdown-background);
+		color: var(--vscode-dropdown-foreground);
+	}
+	body.vscode-dark,
+	body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+		color-scheme: dark;
+	}
+	.row-value input[type="checkbox"] {
+		margin: 0;
+		vertical-align: middle;
+	}
+	.event-editor {
+		display: flex;
+		align-items: center;
+		gap: 3px;
+		width: 100%;
+	}
+	.event-editor input[type="text"] {
+		flex: 1;
+		min-width: 0;
+	}
+	.event-btn {
+		flex: none;
+		padding: 1px 5px;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+		border-radius: 2px;
+		background: transparent;
+		color: inherit;
+		font-size: 11px;
+		line-height: 1.3;
+		cursor: pointer;
+		opacity: 0.85;
+	}
+	.event-btn:hover {
+		opacity: 1;
+		background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.15));
+	}
+	.save-bar {
+		display: none;
+		gap: 8px;
+		align-items: center;
+		padding: 6px 10px;
+		border-top: 1px solid var(--vscode-panel-border);
+	}
+	.save-bar.is-shown {
+		display: flex;
+	}
+	.save-status {
+		flex: 1;
+		min-width: 0;
+		font-size: 11px;
+		opacity: 0.8;
+		word-break: break-word;
+	}
+	.save-status.is-error {
+		opacity: 1;
+		color: var(--vscode-errorForeground);
+	}
+	.save-bar button {
+		flex: none;
+		padding: 3px 10px;
+		border: none;
+		border-radius: 2px;
+		background: var(--vscode-button-background);
+		color: var(--vscode-button-foreground);
+		font-family: inherit;
+		font-size: inherit;
+		cursor: pointer;
+	}
+	.save-bar button:disabled {
+		opacity: 0.5;
+		cursor: default;
+	}
+	.hint {
+		border-top: 1px solid var(--vscode-panel-border);
+		padding: 6px 10px;
+		min-height: 32px;
+		font-size: 11px;
+		opacity: 0.8;
+	}
+	.hint-name {
+		font-weight: 600;
+	}
+	.empty {
+		padding: 8px 10px;
+		opacity: 0.6;
+	}
+	.banner {
+		margin: 6px 10px 2px 10px;
+		padding: 6px 8px;
+		border-radius: 3px;
+		font-size: 11px;
+		line-height: 1.35;
+		border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-panel-border));
+		background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.14));
+	}
+	.banner.is-error {
+		border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+		background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.14));
+	}
+	.banner-btn {
+		margin-top: 5px;
+		padding: 2px 8px;
+		border: none;
+		border-radius: 2px;
+		background: var(--vscode-button-background);
+		color: var(--vscode-button-foreground);
+		font-family: inherit;
+		font-size: 11px;
+		cursor: pointer;
+	}
+</style>
+</head>
+<body>
+	<div class="toolbar">
+		<input id="search" type="text" placeholder="Поиск свойства" />
+		<button id="sortToggle" type="button" title="По алфавиту">А-Я</button>
+	</div>
+	<div id="header" class="header"></div>
+	<div id="list" class="list"><div class="empty">Ничего не выделено</div></div>
+	<div id="hint" class="hint"></div>
+	<div id="saveBar" class="save-bar">
+		<span id="saveStatus" class="save-status"></span>
+		<button id="saveBtn" type="button" disabled>Записать</button>
+	</div>
+	<script>
+		const vscode = acquireVsCodeApi();
+		const header = document.getElementById('header');
+		const list = document.getElementById('list');
+		const hint = document.getElementById('hint');
+		const search = document.getElementById('search');
+		const sortToggle = document.getElementById('sortToggle');
+		const saveBar = document.getElementById('saveBar');
+		const saveStatus = document.getElementById('saveStatus');
+		const saveBtn = document.getElementById('saveBtn');
+		let current;
+		let editable = false;
+		let selectedKey;
+		let alphabetical = false;
+		// Правки копятся до кнопки: в конфигураторе свойство тоже применяется не по каждому нажатию.
+		const draft = new Map();
+		const collapsedGroups = new Set();
+
+		function element(tag, className, text) {
+			const el = document.createElement(tag);
+			if (className) { el.className = className; }
+			if (text) { el.textContent = text; }
+			return el;
+		}
+
+		/** Значение как его читают: булево словом, константа перечисления - подписью. */
+		function displayText(row) {
+			const value = row.value || '';
+			if (row.kind === 'boolean') {
+				return value === 'true' ? 'Да' : value === 'false' ? 'Нет' : value;
+			}
+			if (row.options) {
+				const known = row.options.find((option) => option.value === value);
+				return known ? known.label : value;
+			}
+			return value;
+		}
+
+		function matches(row, query) {
+			if (!query) { return true; }
+			return (row.label + ' ' + displayText(row)).toLowerCase().includes(query);
+		}
+
+		function showHint(row) {
+			hint.textContent = '';
+			if (!row) { return; }
+			hint.append(element('div', 'hint-name', row.label));
+			hint.append(element('div', null, row.hint || row.key));
+		}
+
+		function draftValue(row) {
+			return draft.has(row.key) ? draft.get(row.key) : (row.value || '');
+		}
+
+		/**
+		 * Правка держится, только пока отличается от того, что показано: иначе строка снова обычная.
+		 * Перерисовки нет намеренно - иначе редактор терял бы фокус на каждом изменении.
+		 */
+		function edit(row, line, value) {
+			if (value === (row.value || '')) {
+				draft.delete(row.key);
+			} else {
+				draft.set(row.key, value);
+			}
+			line.classList.toggle('is-changed', draft.has(row.key));
+			syncSaveBar();
+			if (row.rebuilds) {
+				// Состав строк зависит от значения: просим пересобрать показ, файл не трогаем
+				vscode.postMessage({ type: 'preview', edits: Object.fromEntries(draft) });
+			}
+		}
+
+		function editor(row, line) {
+			if (row.kind === 'boolean') {
+				const box = element('input');
+				box.type = 'checkbox';
+				box.checked = draftValue(row) === 'true';
+				box.addEventListener('change', () => edit(row, line, box.checked ? 'true' : 'false'));
+				return box;
+			}
+			if (row.kind === 'select' && row.options && row.options.length > 0) {
+				const box = element('select');
+				const value = draftValue(row);
+				let known = false;
+				for (const option of row.options) {
+					const node = element('option', null, option.label);
+					node.value = option.value;
+					if (option.value === value) { node.selected = true; known = true; }
+					box.append(node);
+				}
+				// Значение из файла может быть не из словаря: показываем как есть, а не подменяем первым.
+				if (!known) {
+					const node = element('option', null, value || ' ');
+					node.value = value;
+					node.selected = true;
+					box.prepend(node);
+				}
+				box.addEventListener('change', () => edit(row, line, box.value));
+				return box;
+			}
+			if (row.kind === 'event') {
+				const wrap = element('div', 'event-editor');
+				const listId = 'dl-' + row.key.replace(/[^A-Za-z0-9_-]/g, '_');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Выбрать или ввести...';
+				field.setAttribute('list', listId);
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				if (row.options && row.options.length > 0) {
+					const dl = element('datalist');
+					dl.id = listId;
+					for (const option of row.options) {
+						const opt = element('option');
+						opt.value = option.value;
+						dl.append(opt);
+					}
+					wrap.append(dl);
+				}
+				const btn = element('button', 'event-btn', '🔍');
+				btn.type = 'button';
+				btn.title = field.value ? 'Открыть обработчик в модуле' : 'Создать обработчик и открыть модуль';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'eventAction', key: row.key, handler: draftValue(row) });
+				});
+				wrap.append(btn);
+				return wrap;
+			}
+			if (row.kind === 'dataPath') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Выбрать или ввести путь...';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				const btn = element('button', 'event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Выбрать путь к данным из реквизитов формы';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'pickDataPath', key: row.key, currentValue: draftValue(row) });
+				});
+				wrap.append(btn);
+				return wrap;
+			}
+			if (row.kind === 'type') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.readOnly = true;
+				field.value = row.value || 'Произвольный';
+				wrap.append(field);
+				const btn = element('button', 'event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Редактировать тип данных';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'typePickerAction', key: row.key });
+				});
+				wrap.append(btn);
+				return wrap;
+			}
+			if (row.kind === 'picker') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.readOnly = true;
+				field.value = row.value || '';
+				wrap.append(field);
+				const btn = element('button', 'event-btn', row.buttonLabel || '...');
+				btn.type = 'button';
+				btn.title = row.hint || row.label;
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'typePickerAction', key: row.key });
+				});
+				wrap.append(btn);
+				if (row.clearable) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						vscode.postMessage({ type: 'typePickerAction', key: row.key + ':clear' });
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			const field = element('input');
+			field.type = 'text';
+			field.value = draftValue(row);
+			field.addEventListener('input', () => edit(row, line, field.value));
+			field.addEventListener('change', () => edit(row, line, field.value));
+			return field;
+		}
+
+		function renderRow(row) {
+			const line = element('div', 'row'
+				+ (selectedKey === row.key ? ' is-selected' : '')
+				+ (draft.has(row.key) ? ' is-changed' : ''));
+			const label = element('div', 'row-label', row.label);
+			if (row.state) {
+				const state = element('span', 'row-state' + (row.state.changed ? ' is-extended' : ''), row.state.label);
+				state.title = row.state.hint;
+				label.append(state);
+			}
+			line.append(label);
+			const value = element('div', 'row-value');
+			if (editable && !row.readonly) {
+				value.append(editor(row, line));
+			} else if (row.kind === 'event' && row.value) {
+				const wrap = element('div', 'event-editor');
+				wrap.append(element('span', null, row.value));
+				const btn = element('button', 'event-btn', '🔍');
+				btn.type = 'button';
+				btn.title = 'Открыть обработчик в модуле';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'eventAction', key: row.key, handler: row.value || '' });
+				});
+				wrap.append(btn);
+				value.append(wrap);
+			} else {
+				value.textContent = displayText(row);
+			}
+			line.append(value);
+			// Выделение переставляем классом: перерисовка вырвала бы фокус из редактора под курсором.
+			line.addEventListener('click', () => {
+				selectedKey = row.key;
+				for (const other of list.querySelectorAll('.row.is-selected')) {
+					other.classList.remove('is-selected');
+				}
+				line.classList.add('is-selected');
+				showHint(row);
+			});
+			return line;
+		}
+
+		function syncSaveBar() {
+			saveBar.classList.toggle('is-shown', editable);
+			saveBtn.disabled = draft.size === 0;
+			if (draft.size > 0) {
+				saveStatus.classList.remove('is-error');
+				saveStatus.textContent = 'Изменено свойств: ' + draft.size;
+			}
+		}
+
+		function render() {
+			list.textContent = '';
+			header.textContent = '';
+			if (!current) {
+				list.append(element('div', 'empty', 'Ничего не выделено'));
+				return;
+			}
+			header.append(element('div', 'title', current.title));
+			if (current.subtitle) { header.append(element('div', 'subtitle', current.subtitle)); }
+			if (current.banner && current.banner.text) {
+				const banner = element('div', 'banner' + (current.banner.severity === 'error' ? ' is-error' : ''));
+				banner.append(element('div', null, current.banner.text));
+				if (current.banner.actionLabel && current.banner.actionKey) {
+					const btn = element('button', 'banner-btn', current.banner.actionLabel);
+					btn.type = 'button';
+					btn.addEventListener('click', () => {
+						vscode.postMessage({ type: 'typePickerAction', key: current.banner.actionKey });
+					});
+					banner.append(btn);
+				}
+				list.append(banner);
+			}
+			if (!current.groups || current.groups.length === 0) {
+				list.append(element('div', 'empty', current.emptyText || 'Свойств нет'));
+				return;
+			}
+
+			const query = search.value.trim().toLowerCase();
+			if (alphabetical) {
+				const rows = current.groups
+					.flatMap((group) => group.rows)
+					.filter((row) => matches(row, query))
+					.sort((a, b) => a.label.localeCompare(b.label, 'ru'));
+				if (rows.length === 0) { list.append(element('div', 'empty', 'Ничего не найдено')); return; }
+				rows.forEach((row) => list.append(renderRow(row)));
+				return;
+			}
+			let shown = 0;
+			for (const group of current.groups) {
+				const rows = group.rows.filter((row) => matches(row, query));
+				if (rows.length === 0) { continue; }
+				shown += rows.length;
+				const isCollapsed = !query && collapsedGroups.has(group.title);
+				const titleEl = element('div', 'group-title');
+				titleEl.append(element('span', 'group-toggle', isCollapsed ? '▸' : '▾'));
+				titleEl.append(element('span', null, group.title));
+				titleEl.addEventListener('click', () => {
+					if (collapsedGroups.has(group.title)) {
+						collapsedGroups.delete(group.title);
+					} else {
+						collapsedGroups.add(group.title);
+					}
+					render();
+				});
+				list.append(titleEl);
+				if (!isCollapsed) {
+					rows.forEach((row) => list.append(renderRow(row)));
+				}
+			}
+			if (shown === 0) { list.append(element('div', 'empty', 'Ничего не найдено')); }
+		}
+
+		search.addEventListener('input', render);
+		sortToggle.addEventListener('click', () => {
+			alphabetical = !alphabetical;
+			sortToggle.classList.toggle('is-active', alphabetical);
+			render();
+		});
+
+		saveBtn.addEventListener('click', () => {
+			if (draft.size === 0) { return; }
+			saveBtn.disabled = true;
+			saveStatus.classList.remove('is-error');
+			saveStatus.textContent = 'Записываем...';
+			vscode.postMessage({ type: 'apply', edits: Object.fromEntries(draft) });
+		});
+
+		function reset(state, canEdit) {
+			current = state;
+			editable = canEdit;
+			draft.clear();
+			selectedKey = undefined;
+			showHint(undefined);
+			syncSaveBar();
+			render();
+		}
+
+		window.addEventListener('message', (event) => {
+			const message = event.data;
+			if (!message) { return; }
+			if (message.type === 'state') {
+				reset(message.state, message.editable === true);
+				saveStatus.textContent = '';
+			} else if (message.type === 'rebuilt') {
+				// Черновик держим: пересобрался только состав строк
+				current = message.state;
+				render();
+				syncSaveBar();
+			} else if (message.type === 'saveRequested') {
+				const active = document.activeElement;
+				if (active && active !== saveBtn && typeof active.blur === 'function') {
+					active.blur();
+				}
+				if (!saveBtn.disabled) {
+					saveBtn.click();
+				}
+			} else if (message.type === 'setDraftValue' && message.key && current) {
+				for (const g of current.groups || []) {
+					const found = (g.rows || []).find((r) => r.key === message.key);
+					if (found) {
+						if ((message.value || '') === (found.value || '')) {
+							draft.delete(found.key);
+						} else {
+							draft.set(found.key, message.value || '');
+						}
+						render();
+						syncSaveBar();
+						break;
+					}
+				}
+			} else if (message.type === 'applied') {
+				if (message.ok) {
+					reset(message.state || current, editable);
+					saveStatus.textContent = 'Записано';
+				} else {
+					saveBtn.disabled = draft.size === 0;
+					saveStatus.classList.add('is-error');
+					saveStatus.textContent = message.error || 'Не удалось записать';
+				}
+			}
+		});
+		window.addEventListener('focus', () => vscode.postMessage({ type: 'focus' }));
+		window.addEventListener('blur', () => vscode.postMessage({ type: 'blur' }));
+		vscode.postMessage({ type: 'ready' });
+	</script>
+</body>
+</html>

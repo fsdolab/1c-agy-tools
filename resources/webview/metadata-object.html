@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta
+		http-equiv="Content-Security-Policy"
+		content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src {{CSP_SOURCE}};"
+	/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Свойства объекта</title>
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body>
+	<div class="page">
+		<header class="page-header">
+			<div class="header-main">
+				<div class="badges">
+					<span class="kind-badge">{{KIND_LABEL}}</span>
+					<span id="originBadges" class="origin-badges"></span>
+				</div>
+				<h1 class="title">{{OBJECT_NAME}}</h1>
+			</div>
+		</header>
+
+		<section id="externalChange" class="external-change hidden" role="alert">
+			<span id="externalChangeText" class="external-change-text"></span>
+			<button id="externalReloadBtn" class="primary-btn" type="button">Перечитать</button>
+			<button id="externalKeepBtn" class="ghost-btn" type="button">Оставить правки</button>
+		</section>
+
+		<section id="warnings" class="warnings hidden"></section>
+
+		<nav id="tabs" class="tabs"></nav>
+		<section id="content" class="content"></section>
+	</div>
+
+	<footer id="saveBar" class="save-bar hidden">
+		<span id="saveStatus" class="save-status"></span>
+		<button id="resetBtn" class="ghost-btn" type="button">Отменить</button>
+		<button id="saveBtn" class="primary-btn" type="button">Сохранить</button>
+	</footer>
+
+	<script type="application/json" id="metadata-object-initial">{{INITIAL_JSON}}</script>
+	<script src="{{JS_URI}}"></script>
+</body>
+</html>

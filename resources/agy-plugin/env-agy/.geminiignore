@@ -1,0 +1,145 @@
+# ==============================================================================
+# Шаблон правил исключений контекста для Google Antigravity / Gemini (1C:EDT Workspace)
+# При использовании панели «1C: AGY Фабрика & Настройка» этот файл генерируется
+# автоматически под ваши EDT_PROJECT_SRC и PROJECT_PREFIX из .env.
+# ==============================================================================
+
+# 1. Служебные файлы окружения, IDE, кэши сборки и VCS
+.env
+env
+.env.*
+.metadata/
+.settings/
+.project
+DT-INF/
+bin/
+build/
+*.log
+.git/
+.idea/
+.vscode/
+__pycache__/
+*.pyc
+
+# 2. Исключаем тяжелые каталоги исходников книг документации
+# (поиск по ним выполняется через опциональный MCP-сервер rag_1c)
+knowledge_base/
+
+# 3. Блокируем сканирование типовых объектов конфигурации вендора в основном проекте
+# Замените `cfg/src` и префикс `преф` на значения вашего проекта (или перегенерируйте из панели AGY)
+cfg/src/*
+
+# 4. Белый список (Whitelist) для собственных объектов проекта с префиксом
+# --- Общие модули ---
+!cfg/src/CommonModules/
+cfg/src/CommonModules/*
+!cfg/src/CommonModules/преф*/
+
+# --- Справочники ---
+!cfg/src/Catalogs/
+cfg/src/Catalogs/*
+!cfg/src/Catalogs/преф*/
+
+# --- Документы ---
+!cfg/src/Documents/
+cfg/src/Documents/*
+!cfg/src/Documents/преф*/
+
+# --- Регистры сведений ---
+!cfg/src/InformationRegisters/
+cfg/src/InformationRegisters/*
+!cfg/src/InformationRegisters/преф*/
+
+# --- Регистры накопления ---
+!cfg/src/AccumulationRegisters/
+cfg/src/AccumulationRegisters/*
+!cfg/src/AccumulationRegisters/преф*/
+
+# --- Регистры бухгалтерии ---
+!cfg/src/AccountingRegisters/
+cfg/src/AccountingRegisters/*
+!cfg/src/AccountingRegisters/преф*/
+
+# --- Регистры расчета ---
+!cfg/src/CalculationRegisters/
+cfg/src/CalculationRegisters/*
+!cfg/src/CalculationRegisters/преф*/
+
+# --- Обработки ---
+!cfg/src/DataProcessors/
+cfg/src/DataProcessors/*
+!cfg/src/DataProcessors/преф*/
+
+# --- Отчеты ---
+!cfg/src/Reports/
+cfg/src/Reports/*
+!cfg/src/Reports/преф*/
+
+# --- Планы видов характеристик ---
+!cfg/src/ChartsOfCharacteristicTypes/
+cfg/src/ChartsOfCharacteristicTypes/*
+!cfg/src/ChartsOfCharacteristicTypes/преф*/
+
+# --- Планы счетов ---
+!cfg/src/ChartsOfAccounts/
+cfg/src/ChartsOfAccounts/*
+!cfg/src/ChartsOfAccounts/преф*/
+
+# --- Перечисления ---
+!cfg/src/Enums/
+cfg/src/Enums/*
+!cfg/src/Enums/преф*/
+
+# --- Определяемые типы ---
+!cfg/src/DefinedTypes/
+cfg/src/DefinedTypes/*
+!cfg/src/DefinedTypes/преф*/
+
+# --- Подписки на события ---
+!cfg/src/EventSubscriptions/
+cfg/src/EventSubscriptions/*
+!cfg/src/EventSubscriptions/преф*/
+
+# --- Регламентные задания ---
+!cfg/src/ScheduledJobs/
+cfg/src/ScheduledJobs/*
+!cfg/src/ScheduledJobs/преф*/
+
+# --- Функциональные опции ---
+!cfg/src/FunctionalOptions/
+cfg/src/FunctionalOptions/*
+!cfg/src/FunctionalOptions/преф*/
+
+# --- Подсистемы ---
+!cfg/src/Subsystems/
+cfg/src/Subsystems/*
+!cfg/src/Subsystems/преф*/
+
+# --- HTTP и Web-сервисы ---
+!cfg/src/HTTPServices/
+cfg/src/HTTPServices/*
+!cfg/src/HTTPServices/преф*/
+
+!cfg/src/WebServices/
+cfg/src/WebServices/*
+!cfg/src/WebServices/преф*/
+
+# --- Планы обмена ---
+!cfg/src/ExchangePlans/
+cfg/src/ExchangePlans/*
+!cfg/src/ExchangePlans/преф*/
+
+# --- Общие команды и формы ---
+!cfg/src/CommonCommands/
+cfg/src/CommonCommands/*
+!cfg/src/CommonCommands/преф*/
+
+!cfg/src/CommonForms/
+cfg/src/CommonForms/*
+!cfg/src/CommonForms/преф*/
+
+# 5. Исключение тяжелых визуальных XML и форм из всех проектов (оставляем только чистый BSL)
+**/Forms/
+**/*.form
+**/*.mdo
+**/*.xml

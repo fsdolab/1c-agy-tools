@@ -1,0 +1,11 @@
+{
+  "description": "Файлы и каталоги, которые могут храниться во внутреннем локальном GitLab, но строго исключаются при публикации в публичный репозиторий GitHub (https://github.com/fsdolab/1c-agy-tools).",
+  "excludePaths": [
+    "AGY_COMMANDS_REFERENCE.md",
+    "resources/agy-bot-service",
+    ".gemini",
+    ".agents",
+    ".secretlintrc.json",
+    ".hygiene-local.json"
+  ]
+}

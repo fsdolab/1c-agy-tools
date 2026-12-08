@@ -1,0 +1,421 @@
+/**
+ * Описания команд для агента.
+ *
+ * Заголовки команд рассчитаны на палитру и меню, где строка должна быть
+ * короткой, а объект действия понятен из категории и места вызова. Агент
+ * видит команду вне этого контекста: «Конфигурацию» или «Удалить кэш» ему
+ * ничего не говорят. Здесь для таких команд лежит развёрнутое описание,
+ * которое подставляется вместо заголовка при выдаче списка инструментов MCP.
+ *
+ * Команды, у которых заголовок и так самодостаточен, в таблице не нужны.
+ */
+
+/** Описание команды для списка инструментов MCP. */
+export interface AgentCommandDescription {
+	/** Что делает команда: одна фраза, понятная без интерфейса. */
+	title: string;
+	/** Раздел, к которому команда относится. */
+	category: string;
+}
+
+const TESTING = '1С: Тестирование';
+const INFOBASE = '1С: Информационная база';
+const CONFIGURATION = '1С: Конфигурация';
+const EXTENSIONS = '1С: Расширения';
+const EXTERNAL = '1С: Внешние файлы';
+const DEPENDENCIES = '1С: Зависимости';
+const LAUNCH = '1С: Запуск';
+const ENVIRONMENT = '1С: Окружение';
+const SESSIONS = '1С: Сеансы';
+const PIPELINES = '1С: Пайплайны';
+const SERVER = '1С: Автономный сервер';
+const PROJECT = '1С: Проект';
+const ODATA = '1С: OData';
+const EDT = '1С: EDT';
+const ONESCRIPT = '1С: OneScript';
+
+/** Описания команд, чей заголовок вне интерфейса непонятен. */
+export const AGENT_COMMAND_DESCRIPTIONS: Record<string, AgentCommandDescription> = {
+	// Команды, которых нет в палитре: заголовка у них нет вовсе
+	'1c-agy-tools.env.status': {
+		title: 'Показать состояние запуска: версия vanessa-runner, активный профиль, файл настроек, строка подключения к ИБ, вид проекта projectKind (designer, edt, onec, onescript), выбранное окружение (.env-файлы и имена переменных без значений), цепочки pipelines (id, name, description)',
+		category: ENVIRONMENT,
+	},
+	'1c-agy-tools.epf.run': {
+		title: 'Запустить внешнюю обработку или отчёт в Предприятии: путь в параметре execute, строка запуска в параметре command',
+		category: LAUNCH,
+	},
+	'1c-agy-tools.env.refreshVersion': {
+		title: 'Определить версию vanessa-runner заново',
+		category: ENVIRONMENT,
+	},
+
+	// Тестирование: в палитре хватает названия фреймворка, агенту нужно действие
+	'1c-agy-tools.test.xunit': {
+		title: 'Запустить тесты xUnit; результат берётся из jUnit-отчёта прогона',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.vanessa': {
+		title: 'Запустить сценарии Vanessa Automation; результат берётся из отчёта прогона',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.yaxunit': {
+		title: 'Запустить тесты YAxUnit; результат берётся из jUnit-отчёта прогона',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.mutatos': {
+		title: 'Запустить мутационное тестирование OneScript: mutatos из зависимостей проекта правит исходники проекта по одной мутации и гоняет тесты OneUnit; в ответе индекс мутаций, число мутантов по исходам и выжившие мутанты с позициями, отчёты JSON, HTML и XML ложатся в каталог результатов сборки',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.onescript': {
+		title: 'Запустить тесты OneScript',
+		category: TESTING,
+	},
+	'1c-agy-tools.syntaxCheck.run': {
+		title: 'Запустить синтаксический контроль конфигурации; ошибки возвращаются списком с путями к модулям',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.allure': {
+		title: 'Построить отчёт Allure по результатам прогона',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.loadExtensions': {
+		title: 'Загрузить тестовые расширения в ИБ из исходного кода: YAxUnit и расширение с тестами; параметр extensions отбирает нужные',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.compileExtensions': {
+		title: 'Собрать тестовые расширения из исходного кода в *.cfe в каталоге результатов сборки; параметр extensions отбирает нужные',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.dumpExtensions': {
+		title: 'Выгрузить установленные тестовые расширения из ИБ в исходный код: перенос существующего расширения с тестами под контроль версий',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.decompileExtensions': {
+		title: 'Разобрать собранные тестовые *.cfe в исходный код тестовых расширений: так раскладывают полученный со стороны YAxUnit.cfe; параметр extensions отбирает нужные',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.addYaxunit': {
+		title: 'Добавить YAxUnit в тестовые расширения: скачать последний стабильный релиз YAxUnit.cfe с GitHub и разобрать его в исходный код',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.compileEpf': {
+		title: 'Собрать обработки с тестами из исходного кода',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.decompileEpf': {
+		title: 'Разобрать обработки с тестами в исходный код',
+		category: TESTING,
+	},
+	'1c-agy-tools.test.validateEdt': {
+		title: 'Проверить проект EDT и вернуть результат; на выгрузке конфигуратора и на vanessa-runner 2 команда отказывает',
+		category: TESTING,
+	},
+	'1c-agy-tools.edt.validate': {
+		title: 'Проверить проект EDT и показать замечания в Problems; таблица в ответ не входит',
+		category: EDT,
+	},
+	'1c-agy-tools.test.configure': {
+		title: 'Включить или выключить тестовые фреймворки в панели тестирования (параметр frameworks)',
+		category: TESTING,
+	},
+
+	// Информационная база
+	'1c-agy-tools.infobase.updateDb': {
+		title: 'Обновить конфигурацию базы данных из конфигурации ИБ',
+		category: INFOBASE,
+	},
+	'1c-agy-tools.infobase.runUpdateHandlers': {
+		title: 'Выполнить обработчики обновления в Предприятии после смены конфигурации',
+		category: INFOBASE,
+	},
+	'1c-agy-tools.infobase.initialize': {
+		title: 'Инициализировать данные в информационной базе',
+		category: INFOBASE,
+	},
+	'1c-agy-tools.infobase.dumpDt': {
+		title: 'Выгрузить информационную базу в файл .dt',
+		category: INFOBASE,
+	},
+	'1c-agy-tools.infobase.restoreDt': {
+		title: 'Загрузить информационную базу из файла .dt',
+		category: INFOBASE,
+	},
+	'1c-agy-tools.infobase.blockExternalResources': {
+		title: 'Запретить информационной базе работу с внешними ресурсами',
+		category: INFOBASE,
+	},
+
+	// Сеансы: подключение к кластеру берётся из профиля запуска, поэтому в
+	// описании только параметры разового вызова
+	'1c-agy-tools.session.lock': {
+		title: 'Запретить начало сеансов серверной информационной базы; подключение к кластеру берётся из профиля запуска, в вызове можно задать lockMessage (сообщение пользователю), accessCode (код допуска), lockStart и lockEnd (время блокировки, только vanessa-runner 2.x)',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.unlock': {
+		title: 'Разрешить начало сеансов серверной информационной базы; параметр accessCode - код допуска',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.kill': {
+		title: 'Завершить сеансы серверной информационной базы; параметры sessionFilter (например appid=Designer|name=Администратор), sessionFilterMode (ONLY, OFF, EXCEPT), keepSessionsUnlocked (не запрещать начало новых сеансов), а также sessionRetry и sessionTimeout - число попыток и ожидание, пока зависшие сеансы завершатся (только 3.x)',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.lockJobs': {
+		title: 'Запретить выполнение регламентных заданий в серверной информационной базе: запрет входа сам по себе задания не останавливает',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.unlockJobs': {
+		title: 'Разрешить выполнение регламентных заданий в серверной информационной базе',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.checkClosed': {
+		title: 'Проверить, что сеансов нет: при найденных сеансах команда завершается ошибкой; параметры sessionFilter, sessionFilterMode и sessionTimeout - ожидание, пока сеансы закончатся (только 3.x)',
+		category: SESSIONS,
+	},
+	'1c-agy-tools.session.list': {
+		title: 'Показать сеансы информационной базы с детализацией; параметры sessionFilter, sessionFilterMode и sessionConnections (дополнительно показать соединения ИБ). Доступно только в vanessa-runner 3.x',
+		category: SESSIONS,
+	},
+
+	// Конфигурация и расширения: каталоги настраиваются, поэтому в описании
+	// говорится о смысле, а не о конкретном пути
+	'1c-agy-tools.cf.load': {
+		title: 'Загрузить конфигурацию в ИБ из исходного кода проекта',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.infobase.initFromSrc': {
+		title: 'Загрузить конфигурацию в пустую ИБ из исходного кода проекта',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.loadIncrement': {
+		title: 'Загрузить в ИБ только изменённые объекты конфигурации. Для выгрузки конфигуратора параметр sha задаёт коммит сравнения. Для проекта EDT нужен vanessa-runner 3, sha не используется',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.loadByList': {
+		title: 'Загрузить в ИБ объекты конфигурации по списку из objlist.txt',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.loadFile': {
+		title: 'Загрузить конфигурацию в ИБ из файла .cf',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.dump': {
+		title: 'Выгрузить конфигурацию ИБ в исходный код проекта',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.dumpIncrement': {
+		title: 'Выгрузить в исходный код только изменённые объекты конфигурации',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.unload': {
+		title: 'Выгрузить конфигурацию ИБ в файл .cf',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.makeDist': {
+		title: 'Выгрузить конфигурацию поставки в файл .cf',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.compile': {
+		title: 'Собрать файл .cf из исходного кода конфигурации, без загрузки в ИБ',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cf.decompile': {
+		title: 'Разобрать файл .cf в исходный код конфигурации, без обращения к ИБ',
+		category: CONFIGURATION,
+	},
+	'1c-agy-tools.cfe.initializeFromIb': {
+		title: 'Создать в src/cfe каталоги расширений ИБ, которых ещё нет в проекте',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.load': {
+		title: 'Загрузить расширения в ИБ из исходного кода проекта',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.loadByList': {
+		title: 'Загрузить в ИБ объекты расширений по списку из objlist.txt',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.loadFile': {
+		title: 'Загрузить расширения в ИБ из файлов .cfe',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.dump': {
+		title: 'Выгрузить расширения ИБ в исходный код проекта; пустой каталог расширений заполняется по списку из базы',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.unload': {
+		title: 'Выгрузить расширения ИБ в файлы .cfe; при пустом src/cfe имена берутся из базы',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.compile': {
+		title: 'Собрать файлы .cfe из исходного кода расширений, без загрузки в ИБ',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.decompile': {
+		title: 'Разобрать файлы .cfe в исходный код расширений, без обращения к ИБ',
+		category: EXTENSIONS,
+	},
+	'1c-agy-tools.cfe.updateDb': {
+		title: 'Обновить расширения, уже установленные в информационной базе',
+		category: EXTENSIONS,
+	},
+
+	// Внешние файлы
+	'1c-agy-tools.epf.compileProcessor': {
+		title: 'Собрать внешние обработки из исходного кода',
+		category: EXTERNAL,
+	},
+	'1c-agy-tools.epf.decompileProcessor': {
+		title: 'Разобрать внешние обработки в исходный код',
+		category: EXTERNAL,
+	},
+	'1c-agy-tools.epf.compileReport': {
+		title: 'Собрать внешние отчёты из исходного кода',
+		category: EXTERNAL,
+	},
+	'1c-agy-tools.epf.decompileReport': {
+		title: 'Разобрать внешние отчёты в исходный код',
+		category: EXTERNAL,
+	},
+	'1c-agy-tools.epf.clearCache': {
+		title: 'Удалить кэш разбора внешних обработок и отчётов',
+		category: EXTERNAL,
+	},
+
+
+	// Зависимости и задачи
+	'1c-agy-tools.dependencies.initializePackagedef': {
+		title: 'Создать описание пакета packagedef в каталоге projectPath и сделать проект текущим. projectPath обязателен: папка рабочей области или каталог из candidates списка проектов, в том числе внутри проекта; существующий packagedef не перезаписывается',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.initializeProjectStructure': {
+		title: 'Создать каталоги проекта',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.install': {
+		title: 'Установить зависимости проекта по packagedef',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.remove': {
+		title: 'Удалить установленные зависимости проекта',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.check': {
+		title: 'Показать версии зависимостей из packagedef: что установлено и какая версия доступна',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.doctor': {
+		title: 'Найти проблемы зависимостей: пакет не установлен, версия не совпадает, конфликт',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.upgrade': {
+		title: 'Записать в packagedef более новые версии зависимостей. dependencyTarget обязателен: latest, minor или patch. packageName ограничивает один пакет. Пакеты не ставит',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.updateOpm': {
+		title: 'Обновить пакетный менеджер',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.dependencies.installOscript': {
+		title: 'Установить OneScript',
+		category: DEPENDENCIES,
+	},
+	'1c-agy-tools.package.build': {
+		title: 'Собрать пакет OneScript',
+		category: ONESCRIPT,
+	},
+	'1c-agy-tools.package.install': {
+		title: 'Установить собранный пакет OneScript',
+		category: ONESCRIPT,
+	},
+	'1c-agy-tools.package.push': {
+		title: 'Опубликовать пакет OneScript',
+		category: ONESCRIPT,
+	},
+
+	// Запуск платформы: vrunner отдаёт управление сразу после старта
+	'1c-agy-tools.run.enterprise': {
+		title: 'Запустить 1С:Предприятие на активном профиле; результат - удалось ли стартовать, окно платформы остаётся у пользователя',
+		category: LAUNCH,
+	},
+	'1c-agy-tools.run.designer': {
+		title: 'Запустить Конфигуратор на активном профиле; результат - удалось ли стартовать, окно платформы остаётся у пользователя',
+		category: LAUNCH,
+	},
+
+	// Пайплайны: цепочки команд из .1cpt/pipelines.json
+	'1c-agy-tools.pipelines.run': {
+		title: 'Запустить пайплайн - граф шагов из .1cpt/pipelines.json; параметр pipeline - идентификатор или название цепочки, без него команда не выполняется; profile и environment - профиль и окружение на этот прогон вместо выбранных в редакторе, заданные в самом пайплайне сильнее; шаги идут по связям, упавший шаг без ветки error останавливает свою ветку, шаг с подтверждением в неинтерактивном запуске завершается ошибкой; возвращается пошаговый отчёт',
+		category: PIPELINES,
+	},
+
+	// Автономный сервер: заголовки короткие, объект действия виден из категории
+	'1c-agy-tools.server.start': {
+		title: 'Запустить автономный сервер ibsrv на текущей информационной базе',
+		category: SERVER,
+	},
+	'1c-agy-tools.server.stop': {
+		title: 'Остановить автономный сервер ibsrv',
+		category: SERVER,
+	},
+	'1c-agy-tools.server.restart': {
+		title: 'Перезапустить автономный сервер ibsrv',
+		category: SERVER,
+	},
+	'1c-agy-tools.server.showLogs': {
+		title: 'Показать журнал автономного сервера ibsrv',
+		category: SERVER,
+	},
+	'1c-agy-tools.server.debug': {
+		title: 'Запустить отладку через автономный сервер ibsrv',
+		category: SERVER,
+	},
+
+	// Стандартный интерфейс OData: данные базы и состав интерфейса
+	'1c-agy-tools.odata.query': {
+		title: 'Запрос к данным информационной базы через стандартный интерфейс OData: resource - набор (Catalog_Номенклатура), элемент (Catalog_Номенклатура(guid\'…\')) или $metadata; method GET (по умолчанию), POST - создание, PATCH - изменение переданных полей, PUT - замена элемента целиком (поля не из body сбрасываются), DELETE; выборка параметрами filter, select, expand, orderby, top, skip; тело записи в body. Адрес - автономный сервер проекта или своя публикация из параметра url, учётная запись - из профиля запуска. POST, PUT, PATCH и DELETE меняют данные: вызывайте их только по явной просьбе пользователя. Возвращается код HTTP, тело ответа и понятная ошибка',
+		category: ODATA,
+	},
+	'1c-agy-tools.odata.setup': {
+		title: 'Показать или изменить состав стандартного интерфейса OData в информационной базе профиля: без include и exclude возвращает текущий состав, include и exclude точечно включают и исключают объекты (Справочник.Номенклатура или Catalog_Номенклатура), остальной состав не меняется; available: true добавляет список всех объектов, которые можно включить. Выполняется служебной обработкой в Предприятии, пользователю нужны административные права',
+		category: ODATA,
+	},
+
+	// Окружение
+	'1c-agy-tools.env.selectProfile': {
+		title: 'Переключить активный профиль запуска (параметр profile)',
+		category: ENVIRONMENT,
+	},
+	'1c-agy-tools.env.selectEnvironment': {
+		title: 'Выбрать окружение запуска — переменные среды из .env.<имя> для всех запусков проекта (параметр environment; пустая строка — по умолчанию, только общие .env и .env.local)',
+		category: ENVIRONMENT,
+	},
+	'1c-agy-tools.env.clearOverrides': {
+		title: 'Сбросить временные параметры запуска активного профиля',
+		category: ENVIRONMENT,
+	},
+
+	// Проекты окна: команды без projectPath выполняются в текущем проекте
+	'1c-agy-tools.project.list': {
+		title: 'Показать проекты 1С в окне VS Code (каталоги с packagedef и подпроекты): корень, имя, вид проекта (kind: designer или edt по формату исходного кода 1С, onec без исходного кода, onescript), формат и имя конфигурации, именованный профиль и окружение, какой проект текущий; отдельно папки и конфигурации без packagedef. Команды без projectPath выполняются в текущем проекте',
+		category: PROJECT,
+	},
+	'1c-agy-tools.project.select': {
+		title: 'Сделать проект текущим: параметр root - корень проекта из списка проектов, неизвестный корень даёт ошибку со списком. Выбор меняется и у пользователя, следующие команды без projectPath выполняются в этом проекте; projectPath у других команд текущий проект не меняет',
+		category: PROJECT,
+	},
+	'1c-agy-tools.project.initialize': {
+		title: 'Создать packagedef в каталоге projectPath и сделать проект текущим. Пустой каталог получает описание проекта 1С, каталог с файлами .os или каталогами классов и модулей — описание пакета OneScript. Существующий packagedef не перезаписывается. projectPath обязателен: папка рабочей области или каталог из candidates списка проектов, в том числе внутри проекта',
+		category: PROJECT,
+	},
+};
+
+/**
+ * Возвращает описание команды для агента.
+ *
+ * @param commandId - Идентификатор команды расширения
+ * @returns Описание или undefined, если хватает заголовка из package.json
+ */
+export function agentCommandDescription(commandId: string): AgentCommandDescription | undefined {
+	return AGENT_COMMAND_DESCRIPTIONS[commandId];
+}

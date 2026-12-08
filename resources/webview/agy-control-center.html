@@ -1,0 +1,907 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';" />
+	<title>1C: AGY Фабрика &amp; Настройка</title>
+	<style>
+		:root {
+			color-scheme: light dark;
+		}
+		* {
+			box-sizing: border-box;
+		}
+		body {
+			margin: 0;
+			padding: 16px 20px;
+			font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
+			font-size: var(--vscode-font-size, 13px);
+			color: var(--vscode-foreground);
+			background: var(--vscode-editor-background);
+		}
+		h1 {
+			margin: 0 0 6px 0;
+			font-size: 18px;
+			font-weight: 600;
+		}
+		.subtitle {
+			margin: 0 0 14px 0;
+			color: var(--vscode-descriptionForeground);
+		}
+		.status-grid {
+			display: grid;
+			grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+			gap: 8px;
+			margin-bottom: 16px;
+		}
+		.status-card {
+			padding: 8px 10px;
+			border-radius: 6px;
+			border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+			background: var(--vscode-sideBar-background, rgba(128,128,128,0.08));
+		}
+		.status-card .label {
+			font-size: 11px;
+			color: var(--vscode-descriptionForeground);
+			margin-bottom: 3px;
+		}
+		.status-card .value {
+			font-weight: 600;
+			word-break: break-word;
+		}
+		.ok { color: var(--vscode-testing-iconPassed, #3fb950); }
+		.warn { color: var(--vscode-editorWarning-foreground, #d29922); }
+		.tabs {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 4px;
+			border-bottom: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+			margin-bottom: 14px;
+		}
+		.tab-btn {
+			border: none;
+			background: transparent;
+			color: var(--vscode-descriptionForeground);
+			padding: 8px 12px;
+			cursor: pointer;
+			border-bottom: 2px solid transparent;
+			font-family: inherit;
+			font-size: inherit;
+		}
+		.tab-btn.active {
+			color: var(--vscode-foreground);
+			font-weight: 600;
+			border-bottom-color: var(--vscode-focusBorder, #007acc);
+		}
+		.tab-panel {
+			display: none;
+		}
+		.tab-panel.active {
+			display: block;
+		}
+		.card {
+			padding: 14px;
+			border-radius: 6px;
+			border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+			background: var(--vscode-editorWidget-background, rgba(128,128,128,0.05));
+			margin-bottom: 12px;
+		}
+		.card h2 {
+			margin: 0 0 10px 0;
+			font-size: 14px;
+		}
+		.form-grid {
+			display: grid;
+			grid-template-columns: 220px 1fr auto;
+			gap: 8px 10px;
+			align-items: center;
+		}
+		.form-grid label {
+			color: var(--vscode-foreground);
+			font-weight: 500;
+		}
+		input[type="text"],
+		input[type="password"],
+		select {
+			width: 100%;
+			padding: 5px 8px;
+			border-radius: 4px;
+			border: 1px solid var(--vscode-input-border, rgba(128,128,128,0.4));
+			background: var(--vscode-input-background);
+			color: var(--vscode-input-foreground);
+			font-family: inherit;
+			font-size: inherit;
+		}
+		.checkbox-row {
+			display: flex;
+			align-items: center;
+			gap: 8px;
+			margin: 6px 0;
+		}
+		.btn-row {
+			display: flex;
+			flex-wrap: wrap;
+			gap: 8px;
+			margin-top: 12px;
+		}
+		button.primary,
+		button.secondary {
+			padding: 6px 12px;
+			border-radius: 4px;
+			border: none;
+			cursor: pointer;
+			font-family: inherit;
+			font-size: inherit;
+		}
+		button.primary {
+			background: var(--vscode-button-background);
+			color: var(--vscode-button-foreground);
+		}
+		button.primary:hover {
+			background: var(--vscode-button-hoverBackground);
+		}
+		button.secondary {
+			background: var(--vscode-button-secondaryBackground);
+			color: var(--vscode-button-secondaryForeground);
+		}
+		button.secondary:hover {
+			background: var(--vscode-button-secondaryHoverBackground);
+		}
+		.hint {
+			font-size: 12px;
+			color: var(--vscode-descriptionForeground);
+			margin-top: 6px;
+		}
+		.log-box {
+			margin-top: 14px;
+		}
+		.log-box pre {
+			margin: 6px 0 0 0;
+			padding: 10px;
+			height: 180px;
+			overflow-y: auto;
+			border-radius: 4px;
+			border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
+			background: var(--vscode-terminal-background, #111);
+			color: var(--vscode-terminal-foreground, #ddd);
+			font-family: var(--vscode-editor-font-family, monospace);
+			font-size: 12px;
+			white-space: pre-wrap;
+		}
+		@media (max-width: 720px) {
+			.form-grid {
+				grid-template-columns: 1fr;
+			}
+		}
+	</style>
+</head>
+<body>
+	<h1>1C: AGY Фабрика &amp; Настройка</h1>
+	<p class="subtitle">Единый центр настройки 1C:EDT, базы знаний RAG pgvector, тестирования Vanessa Automation {{PINNED_VANESSA_TAG}} + VanessaExt, Языка 1С:Элемент Скрипт и 1С:СППР (Windows 11 / Ubuntu 24.04+)</p>
+
+	<div class="status-grid">
+		<div class="status-card">
+			<div class="label">Корень проекта / .env</div>
+			<div class="value" id="st-env">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Python .venv (PEP 668 safe)</div>
+			<div class="value" id="st-venv">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Docker pg-rag-18 (pgvector)</div>
+			<div class="value" id="st-docker">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Vanessa {{PINNED_VANESSA_TAG}} / VanessaExt</div>
+			<div class="value" id="st-va">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">1С:Элемент (executor)</div>
+			<div class="value" id="st-element">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Плагин 1c-agy-plugin (Antigravity)</div>
+			<div class="value" id="st-plugin">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Модуль RAG (rag_1c)</div>
+			<div class="value" id="st-mod-rag">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Модуль 1С:Данные (data_1c)</div>
+			<div class="value" id="st-mod-data">—</div>
+		</div>
+		<div class="status-card">
+			<div class="label">Модуль ТЖ ClickHouse (techlog_ch)</div>
+			<div class="value" id="st-mod-techlog">—</div>
+		</div>
+	</div>
+
+	<div class="tabs">
+		<button class="tab-btn active" data-tab="edt">1. EDT и .env</button>
+		<button class="tab-btn" data-tab="parser">2. Парсер EDT</button>
+		<button class="tab-btn" data-tab="rag">3. RAG pgvector</button>
+		<button class="tab-btn" data-tab="testing">4. Vanessa, Элемент и СППР</button>
+		<button class="tab-btn" data-tab="plugin">5. Плагин и Данные 1С</button>
+		<button class="tab-btn" data-tab="reposync">6. Хранилище и 1C-REP</button>
+	</div>
+
+	<div class="tab-panel active" id="tab-edt">
+		<div class="card">
+			<h2>Конфигурация 1C:EDT и переменные .env</h2>
+			<div class="form-grid">
+				<label for="f-PROJECT_PREFIX">Префикс проекта (PROJECT_PREFIX)</label>
+				<input type="text" id="f-PROJECT_PREFIX" placeholder="app_" />
+				<span></span>
+
+				<label for="f-EDT_PROJECT_SRC">Исходники EDT (EDT_PROJECT_SRC)</label>
+				<input type="text" id="f-EDT_PROJECT_SRC" placeholder="./src" />
+				<button class="secondary pick-folder" data-target="EDT_PROJECT_SRC">Обзор…</button>
+
+				<label for="f-EDT_OUTPUT_DIR">Markdown метаданные (EDT_OUTPUT_DIR)</label>
+				<input type="text" id="f-EDT_OUTPUT_DIR" placeholder="./docs/metadata" />
+				<button class="secondary pick-folder" data-target="EDT_OUTPUT_DIR">Обзор…</button>
+
+				<label for="f-EDT_EXT_SRC">Расширение CFE (EDT_EXT_SRC)</label>
+				<input type="text" id="f-EDT_EXT_SRC" placeholder="./ext/src" />
+				<button class="secondary pick-folder" data-target="EDT_EXT_SRC">Обзор…</button>
+
+				<label for="f-EDT_EXT_OUTPUT_DIR">Markdown расширения (EDT_EXT_OUTPUT_DIR)</label>
+				<input type="text" id="f-EDT_EXT_OUTPUT_DIR" placeholder="./docs/metadata_ext" />
+				<button class="secondary pick-folder" data-target="EDT_EXT_OUTPUT_DIR">Обзор…</button>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-env">Сохранить .env и настройки</button>
+				<button class="secondary" id="btn-gen-ignores">Сгенерировать .antigravityignore и .geminiignore</button>
+			</div>
+			<p class="hint">Все настройки хранятся локально в корневом <code>.env</code>, без жёстко заданных путей для Windows/Linux.</p>
+		</div>
+	</div>
+
+	<div class="tab-panel" id="tab-parser">
+		<div class="card">
+			<h2>Генератор базы знаний метаданных EDT в Markdown</h2>
+			<p class="hint">Запускает <code>full_edt_project_parser.py</code>: индексирует <code>EDT_PROJECT_SRC</code>, расширение <code>EDT_EXT_SRC</code> и формирует <code>SPPR_Requirements.md</code> из <code>SPPR_EXCHANGE_DIR</code>.</p>
+			<div class="btn-row">
+				<button class="primary" id="btn-sync-edt">Запустить парсер EDT → Markdown</button>
+				<button class="secondary" id="btn-element-validate">Проверить проект EDT (edt_automation.sbsl)</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="tab-panel" id="tab-rag">
+		<div class="card">
+			<h2>PostgreSQL pgvector + Python .venv (опциональный модуль)</h2>
+			<p class="hint">Если база знаний pgvector не используется, оставьте режим <code>auto</code> (без пароля модуль не подключается и агенты работают без ошибок) или выберите <code>disabled</code>.</p>
+			<div class="form-grid">
+				<label for="s-moduleRag">Режим модуля RAG (rag_1c)</label>
+				<select id="s-moduleRag">
+					<option value="auto">auto (подключать, только если задан PGPASSWORD)</option>
+					<option value="enabled">enabled (всегда регистрировать MCP)</option>
+					<option value="disabled">disabled (отключить модуль)</option>
+				</select>
+				<span></span>
+
+				<label for="f-KB_1C_ROOT">База знаний 1С (KB_1C_ROOT)</label>
+				<input type="text" id="f-KB_1C_ROOT" placeholder="./knowledge_base" />
+				<button class="secondary pick-folder" data-target="KB_1C_ROOT">Обзор…</button>
+
+				<label for="f-PGHOST">Хост PostgreSQL (PGHOST)</label>
+				<input type="text" id="f-PGHOST" placeholder="localhost" />
+				<span></span>
+
+				<label for="f-PGPORT">Порт PostgreSQL (PGPORT)</label>
+				<input type="text" id="f-PGPORT" placeholder="5433" />
+				<span></span>
+
+				<label for="f-PGDATABASE">База данных (PGDATABASE)</label>
+				<input type="text" id="f-PGDATABASE" placeholder="rag_1c_db" />
+				<span></span>
+
+				<label for="f-PGUSER">Пользователь (PGUSER)</label>
+				<input type="text" id="f-PGUSER" placeholder="postgres" />
+				<span></span>
+
+				<label for="f-PGPASSWORD">Пароль (PGPASSWORD)</label>
+				<input type="password" id="f-PGPASSWORD" placeholder="Пароль для pg-rag-18" />
+				<span></span>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-rag-env">Сохранить параметры БД</button>
+				<button class="secondary" id="btn-setup-venv">1. Настроить Python .venv</button>
+				<button class="secondary" id="btn-start-docker">2. Запустить Docker pg-rag-18</button>
+				<button class="secondary" id="btn-init-db">3. Инициализировать схему SQL</button>
+				<button class="secondary" id="btn-load-kb">4. Загрузить KB в pgvector</button>
+			</div>
+			<div class="form-grid" style="margin-top: 12px;">
+				<label for="f-rag-query">Тестовый поиск RAG</label>
+				<input type="text" id="f-rag-query" placeholder="Например: v8std:455 запросы в цикле или БлокировкаДанных" />
+				<button class="primary" id="btn-query-rag">Искать</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="tab-panel" id="tab-testing">
+		<div class="card">
+			<h2>Тестирование: Vanessa Automation {{PINNED_VANESSA_TAG}} + VanessaExt, 1С:Элемент и 1С:СППР</h2>
+			<div class="form-grid">
+				<label for="s-vanessaRunner">Режим запуска Vanessa</label>
+				<select id="s-vanessaRunner">
+					<option value="vrunner">vrunner (vanessa-runner)</option>
+					<option value="direct">direct (прямой запуск 1cv8c + VA {{PINNED_VANESSA_TAG}})</option>
+					<option value="element">element (через 1С:Элемент Скрипт + автооткат)</option>
+				</select>
+				<span></span>
+
+				<label for="f-VANESSA_AUTOMATION_EPF">Vanessa EPF (опционально)</label>
+				<input type="text" id="f-VANESSA_AUTOMATION_EPF" placeholder="Автозагрузка {{PINNED_VANESSA_TAG}} из GitHub" />
+				<button class="secondary pick-file" data-target="VANESSA_AUTOMATION_EPF">Обзор…</button>
+
+				<label for="f-VANESSA_EXT_PATH">Компонента VanessaExt</label>
+				<input type="text" id="f-VANESSA_EXT_PATH" placeholder="Автозагрузка lintest/VanessaExt" />
+				<button class="secondary pick-file" data-target="VANESSA_EXT_PATH">Обзор…</button>
+
+				<label for="s-elementPath">Путь к executor (1С:Элемент Скрипт)</label>
+				<input type="text" id="s-elementPath" placeholder="Автопоиск в PATH или стандартных путях" />
+				<button class="secondary pick-file" data-target="ELEMENT_EXECUTOR_PATH">Обзор…</button>
+
+				<label for="f-SPPR_EXCHANGE_DIR">Каталог обмена 1С:СППР</label>
+				<input type="text" id="f-SPPR_EXCHANGE_DIR" placeholder="./sppr" />
+				<button class="secondary pick-folder" data-target="SPPR_EXCHANGE_DIR">Обзор…</button>
+			</div>
+			<div class="checkbox-row">
+				<input type="checkbox" id="s-useVanessaExt" checked />
+				<label for="s-useVanessaExt">Подключать нативную внешнюю компоненту VanessaExt (скриншоты, быстрый парсер Gherkin)</label>
+			</div>
+			<div class="checkbox-row">
+				<input type="checkbox" id="s-spprEnabled" checked />
+				<label for="s-spprEnabled">Включить интеграцию с 1С:СППР (выгрузка статуса прогона spprreport + обмен .feature/шагами)</label>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-testing">Сохранить настройки тестирования</button>
+				<button class="secondary" id="btn-download-va">Скачать Vanessa {{PINNED_VANESSA_TAG}} + VanessaExt</button>
+				<button class="secondary" id="btn-sppr-import">СППР: Импорт сценариев</button>
+				<button class="secondary" id="btn-sppr-export">СППР: Выгрузить шаги VA</button>
+				<button class="secondary" id="btn-sppr-sync">СППР: Полная синхронизация</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="tab-panel" id="tab-plugin">
+		<div class="card">
+			<h2>Установка плагина 1c-agy-plugin в Google Antigravity IDE</h2>
+			<p class="hint">Копирует агентов фабрики (<code>1c-functional-architect</code>, <code>1c-technical-architect</code>, <code>1c-senior-developer-*</code>, <code>1c-expert-tech</code>, <code>1c-qa-automation</code>), скиллы и правила v8std в <code>~/.gemini/config/plugins/1c-agy-plugin</code> и настраивает <code>mcp_config.json</code> только для активных модулей.</p>
+			<div class="form-grid" style="margin-bottom: 10px;">
+				<label for="s-agyPluginPath">Внешний/Pro каталог плагина (опционально)</label>
+				<input id="s-agyPluginPath" type="text" placeholder="Пусто — использовать встроенный resources/agy-plugin">
+				<button class="secondary pick-folder" data-target="AGY_PLUGIN_PATH">Обзор…</button>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-install-plugin">Установить / обновить 1c-agy-plugin в 1 клик</button>
+			</div>
+		</div>
+		<div class="card">
+			<h2>Подключение к данным 1С по HTTP (MCP <code>data_1c</code> / <code>AGY_КоннекторДанных</code>)</h2>
+			<p class="hint">Опциональное Read-Only подключение к опубликованной базе 1С (Apache / IIS / ibsrv) для агента <code>1c-functional-architect</code>. При незаданном <code>DATA_IB_URL</code> в режиме <code>auto</code> модуль пропускается без ошибок.</p>
+			<div class="form-grid">
+				<label for="s-moduleDataConnector">Режим модуля 1С:Данные (data_1c)</label>
+				<select id="s-moduleDataConnector">
+					<option value="auto">auto (подключать при заданном DATA_IB_URL)</option>
+					<option value="enabled">enabled (всегда регистрировать MCP)</option>
+					<option value="disabled">disabled (отключить модуль)</option>
+				</select>
+				<span></span>
+
+				<label for="f-DATA_IB_URL">URL HTTP-сервиса (DATA_IB_URL)</label>
+				<input id="f-DATA_IB_URL" type="text" placeholder="http://127.0.0.1:8080/MyBase/hs/agydata">
+				<span></span>
+
+				<label for="f-DATA_IB_USER">Пользователь 1С (DATA_IB_USER)</label>
+				<input id="f-DATA_IB_USER" type="text" placeholder="admin">
+				<span></span>
+
+				<label for="f-DATA_IB_PASSWORD">Пароль 1С (DATA_IB_PASSWORD)</label>
+				<input id="f-DATA_IB_PASSWORD" type="password" placeholder="Пароль пользователя 1С">
+				<span></span>
+
+				<label for="f-DATA_IB_TIMEOUT">Таймаут HTTP, сек (DATA_IB_TIMEOUT)</label>
+				<input id="f-DATA_IB_TIMEOUT" type="text" placeholder="30">
+				<span></span>
+			</div>
+			<div class="checkbox-row" style="margin-top: 10px;">
+				<input id="f-DATA_IB_ANONYMIZE_chk" type="checkbox">
+				<label for="f-DATA_IB_ANONYMIZE_chk">Включить анонимизацию ПДн (<code>&lt;ORG_N&gt;</code>, <code>&lt;PERSON_N&gt;</code>, ИНН, телефоны) с поддержкой <code>reveal</code></label>
+			</div>
+			<div class="checkbox-row">
+				<input id="f-DATA_IB_ANONYMIZE_NER_chk" type="checkbox">
+				<label for="f-DATA_IB_ANONYMIZE_NER_chk">Дополнительный NER-поиск ПДн в свободных текстах (требуется пакет <code>natasha</code>)</label>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-data-env">Сохранить настройки data_1c</button>
+				<button class="secondary" id="btn-test-data-ib">Проверить связь (ping)</button>
+				<button class="secondary" id="btn-build-data-cfe">Собрать AGY_DataConnector.cfe</button>
+			</div>
+		</div>
+		<div class="card">
+			<h2>Мониторинг ТЖ 1С в ClickHouse (MCP <code>techlog_ch</code>)</h2>
+			<p class="hint">Опциональное Read-Only подключение к централизованному ТЖ 1С в ClickHouse (<code>techlog.events</code>, <code>techlog.hourly_stats</code>) для агента <code>1c-expert-tech</code>. Если ClickHouse не настроен, агент работает в оффлайн-режиме без ошибок.</p>
+			<div class="form-grid">
+				<label for="s-moduleTechlogCh">Режим модуля ТЖ ClickHouse (techlog_ch)</label>
+				<select id="s-moduleTechlogCh">
+					<option value="auto">auto (подключать при заданном TECHLOG_CH_URL)</option>
+					<option value="enabled">enabled (всегда регистрировать MCP)</option>
+					<option value="disabled">disabled (отключить модуль)</option>
+				</select>
+				<span></span>
+
+				<label for="f-TECHLOG_CH_URL">URL ClickHouse HTTP (TECHLOG_CH_URL)</label>
+				<input id="f-TECHLOG_CH_URL" type="text" placeholder="http://127.0.0.1:8123">
+				<span></span>
+
+				<label for="f-TECHLOG_CH_USER">Пользователь (TECHLOG_CH_USER)</label>
+				<input id="f-TECHLOG_CH_USER" type="text" placeholder="default">
+				<span></span>
+
+				<label for="f-TECHLOG_CH_PASSWORD">Пароль (TECHLOG_CH_PASSWORD)</label>
+				<input id="f-TECHLOG_CH_PASSWORD" type="password" placeholder="Пароль ClickHouse">
+				<span></span>
+
+				<label for="f-TECHLOG_CH_DATABASE">База данных (TECHLOG_CH_DATABASE)</label>
+				<input id="f-TECHLOG_CH_DATABASE" type="text" placeholder="techlog">
+				<span></span>
+
+				<label for="f-TECHLOG_CH_TIMEOUT">Таймаут HTTP, сек (TECHLOG_CH_TIMEOUT)</label>
+				<input id="f-TECHLOG_CH_TIMEOUT" type="text" placeholder="15">
+				<span></span>
+
+				<label for="f-TECHLOG_CH_PROCESS_NAME">База 1С в ClickHouse (TECHLOG_CH_PROCESS_NAME)</label>
+				<input id="f-TECHLOG_CH_PROCESS_NAME" type="text" placeholder="my_infobase">
+				<span></span>
+
+				<label for="f-TECHLOG_REPORTS_DIR">Папка полных отчётов проекта (TECHLOG_REPORTS_DIR)</label>
+				<input id="f-TECHLOG_REPORTS_DIR" type="text" placeholder="./reports/techlog">
+				<button class="secondary pick-folder" data-target="TECHLOG_REPORTS_DIR">Обзор…</button>
+
+				<label for="f-TECHLOG_ALL_REPORTS_DIR">Папка полных отчётов (все базы, TECHLOG_ALL_REPORTS_DIR)</label>
+				<input id="f-TECHLOG_ALL_REPORTS_DIR" type="text" placeholder="./reports/techlog-all">
+				<button class="secondary pick-folder" data-target="TECHLOG_ALL_REPORTS_DIR">Обзор…</button>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-techlog-env">Сохранить настройки techlog_ch</button>
+				<button class="secondary" id="btn-test-techlog-ch">Проверить связь (ClickHouse)</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="tab-panel" id="tab-reposync">
+		<div class="card">
+			<h2>Контур: Хранилище Конфигурации 1С → ИБ → XML → 1C:EDT → ветка Git (1C-REP)</h2>
+			<p class="hint">Все поля ниже сохраняются в <code>.env</code> проекта (кроме паролей — они шифруются в VS Code <code>SecretStorage</code> и не попадают в Git). Поддерживается многорепозиторная структура (отдельно <code>cfg</code> и <code>cfe/*</code>) и инкрементальная выгрузка <code>-update</code>.</p>
+			<div class="form-grid">
+				<label for="s-moduleRepoSync">Режим модуля Хранилище / 1C-REP</label>
+				<select id="s-moduleRepoSync">
+					<option value="auto">auto (активен при заполнении параметров)</option>
+					<option value="enabled">enabled (включён)</option>
+					<option value="disabled">disabled (отключён)</option>
+				</select>
+				<span></span>
+
+				<label for="rs-scope">Область синхронизации (SYNC_SCOPE)</label>
+				<select id="rs-scope">
+					<option value="ext">Только расширение (быстро, без повторного импорта основной)</option>
+					<option value="cfg">Только основная конфигурация</option>
+					<option value="both">Обе (основная + расширение)</option>
+				</select>
+				<span></span>
+
+				<label for="rs-onecBinPath">Каталог bin 1С / 1cv8</label>
+				<input type="text" id="rs-onecBinPath" placeholder="C:\Program Files\1cv8\8.3.27\bin\" />
+				<button class="secondary pick-folder" data-target="RS_ONEC_BIN">Обзор…</button>
+
+				<label for="rs-edtCliPath">Путь к 1cedtcli</label>
+				<input type="text" id="rs-edtCliPath" placeholder="1cedtcli" />
+				<button class="secondary pick-file" data-target="RS_EDT_CLI">Обзор…</button>
+
+				<label for="rs-ibConnection">Строка подключения ИБ (SYNC_IB_CONNECTION)</label>
+				<input type="text" id="rs-ibConnection" placeholder='Srvr="127.0.0.1";Ref="MyBase-STR";' />
+				<span></span>
+
+				<label for="rs-ibUser">Логин ИБ (SYNC_IB_USER)</label>
+				<input type="text" id="rs-ibUser" placeholder="Администратор ИБ" />
+				<span></span>
+
+				<label for="rs-ibPassword">Пароль ИБ (в SecretStorage)</label>
+				<input type="password" id="rs-ibPassword" placeholder="Оставьте пустым, чтобы не менять сохранённый" />
+				<span id="rs-ibPassBadge" class="hint">—</span>
+
+				<label for="rs-repoCfgUrl">Хранилище основной (SYNC_REPO_CFG_URL)</label>
+				<input type="text" id="rs-repoCfgUrl" placeholder="tcp://1c-repo.example.local:2042/myproject/config" />
+				<span></span>
+
+				<label for="rs-repoExtUrl">Хранилище расширения (SYNC_REPO_EXT_URL)</label>
+				<input type="text" id="rs-repoExtUrl" placeholder="tcp://1c-repo.example.local:2042/myproject/ext" />
+				<span></span>
+
+				<label for="rs-repoExtName">Имя расширения в ИБ (SYNC_REPO_EXT_NAME)</label>
+				<input type="text" id="rs-repoExtName" placeholder="ОсновноеРасширение" />
+				<span></span>
+
+				<label for="rs-repoUser">Логин Хранилища (SYNC_REPO_USER)</label>
+				<input type="text" id="rs-repoUser" placeholder="dev_user" />
+				<span></span>
+
+				<label for="rs-repoPassword">Пароль Хранилища (в SecretStorage)</label>
+				<input type="password" id="rs-repoPassword" placeholder="Оставьте пустым, чтобы не менять сохранённый" />
+				<span id="rs-repoPassBadge" class="hint">—</span>
+
+				<label for="rs-cfgGitDir">Git-репозиторий основной (SYNC_CFG_GIT_DIR)</label>
+				<input type="text" id="rs-cfgGitDir" placeholder="./cfg" />
+				<button class="secondary pick-folder" data-target="RS_CFG_GIT">Обзор…</button>
+
+				<label for="rs-cfgEdtDir">Проект EDT основной (SYNC_CFG_EDT_DIR)</label>
+				<input type="text" id="rs-cfgEdtDir" placeholder="./cfg/MyConfig" />
+				<button class="secondary pick-folder" data-target="RS_CFG_EDT">Обзор…</button>
+
+				<label for="rs-extGitDir">Git-репозиторий расширения (SYNC_EXT_GIT_DIR)</label>
+				<input type="text" id="rs-extGitDir" placeholder="./cfe/ext" />
+				<button class="secondary pick-folder" data-target="RS_EXT_GIT">Обзор…</button>
+
+				<label for="rs-extEdtDir">Проект EDT расширения (SYNC_EXT_EDT_DIR)</label>
+				<input type="text" id="rs-extEdtDir" placeholder="./cfe/ext/MyConfig.Extension" />
+				<button class="secondary pick-folder" data-target="RS_EXT_EDT">Обзор…</button>
+
+				<label for="rs-targetBranch">Целевая ветка Git (SYNC_TARGET_BRANCH)</label>
+				<input type="text" id="rs-targetBranch" placeholder="1C-REP" />
+				<span></span>
+			</div>
+			<div class="checkbox-row">
+				<input type="checkbox" id="rs-incremental" checked />
+				<label for="rs-incremental">Инкрементальная выгрузка XML (-update -force) и пропуск импорта EDT без изменений</label>
+			</div>
+			<div class="checkbox-row">
+				<input type="checkbox" id="rs-autoPush" />
+				<label for="rs-autoPush">Автоматически выполнять git push в origin после коммита в целевую ветку</label>
+			</div>
+			<div class="checkbox-row">
+				<input type="checkbox" id="rs-updateAgyDocs" checked />
+				<label for="rs-updateAgyDocs">Обновлять Markdown-базу EDT (для ИИ-агентов) после синхронизации</label>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-rs-save">Сохранить настройки в .env и SecretStorage</button>
+				<button class="secondary" id="btn-rs-update-ib">1. Обновить ИБ из Хранилища</button>
+				<button class="secondary" id="btn-rs-dump-edt">2. XML + Импорт в EDT</button>
+				<button class="primary" id="btn-rs-full">3. Полный цикл → Ветка 1C-REP</button>
+				<button class="secondary" id="btn-rs-gen-ci">Создать .gitlab-ci.yml (Runner)</button>
+			</div>
+		</div>
+	</div>
+
+	<div class="log-box">
+		<div style="display:flex; justify-content:space-between; align-items:center;">
+			<strong>Журнал операций</strong>
+			<button class="secondary" id="btn-clear-log">Очистить</button>
+		</div>
+		<pre id="log-output">Инициализация панели…</pre>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		(function () {
+			const vscode = acquireVsCodeApi();
+			const envKeys = [
+				'PROJECT_PREFIX',
+				'EDT_PROJECT_SRC',
+				'EDT_OUTPUT_DIR',
+				'EDT_EXT_SRC',
+				'EDT_EXT_OUTPUT_DIR',
+				'KB_1C_ROOT',
+				'SPPR_EXCHANGE_DIR',
+				'ELEMENT_EXECUTOR_PATH',
+				'VANESSA_AUTOMATION_EPF',
+				'VANESSA_EXT_PATH',
+				'PGHOST',
+				'PGPORT',
+				'PGDATABASE',
+				'PGUSER',
+				'PGPASSWORD',
+				'DATA_IB_URL',
+				'DATA_IB_USER',
+				'DATA_IB_PASSWORD',
+				'DATA_IB_TIMEOUT',
+				'TECHLOG_CH_URL',
+				'TECHLOG_CH_USER',
+				'TECHLOG_CH_PASSWORD',
+				'TECHLOG_CH_DATABASE',
+				'TECHLOG_CH_TIMEOUT',
+				'TECHLOG_CH_PROCESS_NAME',
+				'TECHLOG_REPORTS_DIR',
+				'TECHLOG_ALL_REPORTS_DIR',
+			];
+
+			function collectEnv() {
+				const out = {};
+				for (const key of envKeys) {
+					const el = document.getElementById('f-' + key);
+					if (el) {
+						out[key] = el.value;
+					}
+				}
+				const anonEl = document.getElementById('f-DATA_IB_ANONYMIZE_chk');
+				if (anonEl) {
+					out.DATA_IB_ANONYMIZE = anonEl.checked ? 'true' : 'false';
+				}
+				const anonNerEl = document.getElementById('f-DATA_IB_ANONYMIZE_NER_chk');
+				if (anonNerEl) {
+					out.DATA_IB_ANONYMIZE_NER = anonNerEl.checked ? 'true' : 'false';
+				}
+				const spprDir = document.getElementById('f-SPPR_EXCHANGE_DIR')?.value;
+				const elPath = document.getElementById('s-elementPath')?.value;
+				if (elPath !== undefined && !out.ELEMENT_EXECUTOR_PATH) {
+					out.ELEMENT_EXECUTOR_PATH = elPath;
+				}
+				if (spprDir !== undefined) {
+					out.SPPR_EXCHANGE_DIR = spprDir;
+				}
+				return out;
+			}
+
+			function collectSettings() {
+				return {
+					vanessaRunner: document.getElementById('s-vanessaRunner').value,
+					useVanessaExt: document.getElementById('s-useVanessaExt').checked,
+					elementPath: document.getElementById('s-elementPath').value,
+					spprEnabled: document.getElementById('s-spprEnabled').checked,
+					spprExchangePath: document.getElementById('f-SPPR_EXCHANGE_DIR').value,
+					moduleRag: document.getElementById('s-moduleRag').value,
+					moduleTechlogCh: document.getElementById('s-moduleTechlogCh').value,
+					moduleDataConnector: document.getElementById('s-moduleDataConnector').value,
+					moduleRepoSync: document.getElementById('s-moduleRepoSync').value,
+					agyPluginPath: document.getElementById('s-agyPluginPath').value,
+				};
+			}
+
+			function appendLog(text) {
+				const pre = document.getElementById('log-output');
+				pre.textContent += (pre.textContent ? '\n' : '') + text.trimEnd();
+				pre.scrollTop = pre.scrollHeight;
+			}
+
+			function setBadge(id, text, ok) {
+				const el = document.getElementById(id);
+				if (!el) return;
+				el.textContent = text;
+				el.className = 'value ' + (ok ? 'ok' : 'warn');
+			}
+
+			document.querySelectorAll('.tab-btn').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					document.querySelectorAll('.tab-btn').forEach((b) => b.classList.remove('active'));
+					document.querySelectorAll('.tab-panel').forEach((p) => p.classList.remove('active'));
+					btn.classList.add('active');
+					const panel = document.getElementById('tab-' + btn.dataset.tab);
+					if (panel) panel.classList.add('active');
+				});
+			});
+
+			document.querySelectorAll('.pick-folder').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					vscode.postMessage({ type: 'pickFolder', targetField: btn.dataset.target });
+				});
+			});
+			document.querySelectorAll('.pick-file').forEach((btn) => {
+				btn.addEventListener('click', () => {
+					vscode.postMessage({ type: 'pickFile', targetField: btn.dataset.target });
+				});
+			});
+
+			document.getElementById('btn-save-env').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-save-rag-env').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-save-testing').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-gen-ignores').addEventListener('click', () => {
+				vscode.postMessage({ type: 'generateIgnores', env: collectEnv() });
+			});
+			document.getElementById('btn-sync-edt').addEventListener('click', () => {
+				vscode.postMessage({ type: 'syncEdtDocs', env: collectEnv() });
+			});
+			document.getElementById('btn-element-validate').addEventListener('click', () => {
+				vscode.postMessage({ type: 'runElementScript', scriptName: 'edt_automation.sbsl' });
+			});
+			document.getElementById('btn-setup-venv').addEventListener('click', () => {
+				vscode.postMessage({ type: 'setupPythonEnv' });
+			});
+			document.getElementById('btn-start-docker').addEventListener('click', () => {
+				vscode.postMessage({ type: 'startRagDocker', env: collectEnv() });
+			});
+			document.getElementById('btn-init-db').addEventListener('click', () => {
+				vscode.postMessage({ type: 'initRagDb', env: collectEnv() });
+			});
+			document.getElementById('btn-load-kb').addEventListener('click', () => {
+				vscode.postMessage({ type: 'loadRagKb', env: collectEnv() });
+			});
+			document.getElementById('btn-query-rag').addEventListener('click', () => {
+				const q = document.getElementById('f-rag-query').value;
+				vscode.postMessage({ type: 'queryRag', query: q });
+			});
+			document.getElementById('btn-download-va').addEventListener('click', () => {
+				vscode.postMessage({ type: 'downloadVanessa' });
+			});
+			document.getElementById('btn-sppr-import').addEventListener('click', () => {
+				vscode.postMessage({ type: 'spprImport' });
+			});
+			document.getElementById('btn-sppr-export').addEventListener('click', () => {
+				vscode.postMessage({ type: 'spprExport' });
+			});
+			document.getElementById('btn-sppr-sync').addEventListener('click', () => {
+				vscode.postMessage({ type: 'spprSyncAll' });
+			});
+			document.getElementById('btn-install-plugin').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+				vscode.postMessage({ type: 'installPlugin', env: collectEnv() });
+			});
+			document.getElementById('btn-save-data-env').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-test-data-ib').addEventListener('click', () => {
+				vscode.postMessage({ type: 'testDataIb', env: collectEnv() });
+			});
+			document.getElementById('btn-build-data-cfe').addEventListener('click', () => {
+				vscode.postMessage({ type: 'buildDataConnectorCfe' });
+			});
+			document.getElementById('btn-save-techlog-env').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-test-techlog-ch').addEventListener('click', () => {
+				vscode.postMessage({ type: 'testTechlogCh', env: collectEnv() });
+			});
+			function collectRepoSyncPayload() {
+				return {
+					repoSync: {
+						scope: document.getElementById('rs-scope').value,
+						onecBinPath: document.getElementById('rs-onecBinPath').value,
+						edtCliPath: document.getElementById('rs-edtCliPath').value,
+						ibConnection: document.getElementById('rs-ibConnection').value,
+						ibUser: document.getElementById('rs-ibUser').value,
+						repoCfgUrl: document.getElementById('rs-repoCfgUrl').value,
+						repoExtUrl: document.getElementById('rs-repoExtUrl').value,
+						repoExtName: document.getElementById('rs-repoExtName').value,
+						repoUser: document.getElementById('rs-repoUser').value,
+						cfgGitDir: document.getElementById('rs-cfgGitDir').value,
+						cfgEdtDir: document.getElementById('rs-cfgEdtDir').value,
+						extGitDir: document.getElementById('rs-extGitDir').value,
+						extEdtDir: document.getElementById('rs-extEdtDir').value,
+						targetBranch: document.getElementById('rs-targetBranch').value,
+						incremental: document.getElementById('rs-incremental').checked,
+						autoPush: document.getElementById('rs-autoPush').checked,
+						updateAgyDocs: document.getElementById('rs-updateAgyDocs').checked,
+					},
+					ibPassword: document.getElementById('rs-ibPassword').value,
+					repoPassword: document.getElementById('rs-repoPassword').value,
+				};
+			}
+
+			document.getElementById('btn-rs-save').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveRepoSync', ...collectRepoSyncPayload() });
+			});
+			document.getElementById('btn-rs-update-ib').addEventListener('click', () => {
+				vscode.postMessage({ type: 'repoSyncUpdateIb', ...collectRepoSyncPayload() });
+			});
+			document.getElementById('btn-rs-dump-edt').addEventListener('click', () => {
+				vscode.postMessage({ type: 'repoSyncDumpEdt', ...collectRepoSyncPayload() });
+			});
+			document.getElementById('btn-rs-full').addEventListener('click', () => {
+				vscode.postMessage({ type: 'repoSyncFull', ...collectRepoSyncPayload() });
+			});
+			document.getElementById('btn-rs-gen-ci').addEventListener('click', () => {
+				vscode.postMessage({ type: 'repoSyncGenCi', ...collectRepoSyncPayload() });
+			});
+			document.getElementById('btn-clear-log').addEventListener('click', () => {
+				document.getElementById('log-output').textContent = '';
+			});
+
+			window.addEventListener('message', (event) => {
+				const msg = event.data;
+				if (!msg) return;
+				if (msg.type === 'state') {
+					const st = msg.state;
+					for (const key of envKeys) {
+						const el = document.getElementById('f-' + key);
+						if (el && st.env[key] !== undefined) {
+							el.value = st.env[key];
+						}
+					}
+					const anonChk = document.getElementById('f-DATA_IB_ANONYMIZE_chk');
+					if (anonChk) {
+						anonChk.checked = /^(1|true|yes|on)$/i.test(String(st.env.DATA_IB_ANONYMIZE || ''));
+					}
+					const anonNerChk = document.getElementById('f-DATA_IB_ANONYMIZE_NER_chk');
+					if (anonNerChk) {
+						anonNerChk.checked = /^(1|true|yes|on)$/i.test(String(st.env.DATA_IB_ANONYMIZE_NER || ''));
+					}
+					document.getElementById('s-vanessaRunner').value = st.settings.vanessaRunner || 'direct';
+					document.getElementById('s-useVanessaExt').checked = Boolean(st.settings.useVanessaExt);
+					document.getElementById('s-elementPath').value = st.settings.elementPath || st.env.ELEMENT_EXECUTOR_PATH || '';
+					document.getElementById('s-spprEnabled').checked = Boolean(st.settings.spprEnabled);
+					if (st.settings.spprExchangePath) {
+						document.getElementById('f-SPPR_EXCHANGE_DIR').value = st.settings.spprExchangePath;
+					}
+					document.getElementById('s-moduleRag').value = st.settings.moduleRag || 'auto';
+					document.getElementById('s-moduleTechlogCh').value = st.settings.moduleTechlogCh || 'auto';
+					document.getElementById('s-moduleDataConnector').value = st.settings.moduleDataConnector || 'auto';
+					document.getElementById('s-moduleRepoSync').value = st.settings.moduleRepoSync || 'auto';
+					document.getElementById('s-agyPluginPath').value = st.settings.agyPluginPath || '';
+
+					setBadge('st-env', (st.envExists ? 'Найден: ' : 'Новый: ') + st.projectRoot, st.envExists);
+					setBadge('st-venv', st.status.venvReady ? 'Готово (' + st.status.venvPythonPath + ')' : 'Не создано (опционально)', st.status.venvReady);
+					setBadge('st-docker', st.status.dockerStatus, /up/i.test(st.status.dockerStatus));
+					setBadge(
+						'st-va',
+						(st.status.vanessaCached ? 'VA ' + st.status.vanessaTag : 'VA не скачана') + ' / ' + (st.status.vanessaExtCached ? 'Ext ОК' : 'Ext не скачан'),
+						st.status.vanessaCached && st.status.vanessaExtCached
+					);
+					setBadge('st-element', st.status.executorPath || 'Не найден (автооткат активен)', Boolean(st.status.executorPath));
+					setBadge('st-plugin', st.status.pluginInstalled ? 'Установлен: ' + st.status.pluginTargetDir : 'Не установлен', st.status.pluginInstalled);
+					if (st.modules) {
+						const fmtMod = (m) => m.status === 'active' ? 'Активен (' + m.mode + ')' : (m.status === 'disabled' ? 'Отключён' : 'Не настроен (опционально)');
+						setBadge('st-mod-rag', fmtMod(st.modules.rag), st.modules.rag.status === 'active');
+						setBadge('st-mod-data', fmtMod(st.modules.dataConnector), st.modules.dataConnector.status === 'active');
+						setBadge('st-mod-techlog', fmtMod(st.modules.techlogCh), st.modules.techlogCh.status === 'active');
+					}
+					if (st.repoSync) {
+						const rs = st.repoSync;
+						document.getElementById('rs-scope').value = rs.scope || 'ext';
+						document.getElementById('rs-onecBinPath').value = rs.onecBinPath || '';
+						document.getElementById('rs-edtCliPath').value = rs.edtCliPath || '';
+						document.getElementById('rs-ibConnection').value = rs.ibConnection || '';
+						document.getElementById('rs-ibUser').value = rs.ibUser || '';
+						document.getElementById('rs-repoCfgUrl').value = rs.repoCfgUrl || '';
+						document.getElementById('rs-repoExtUrl').value = rs.repoExtUrl || '';
+						document.getElementById('rs-repoExtName').value = rs.repoExtName || '';
+						document.getElementById('rs-repoUser').value = rs.repoUser || '';
+						document.getElementById('rs-cfgGitDir').value = rs.cfgGitDir || '';
+						document.getElementById('rs-cfgEdtDir').value = rs.cfgEdtDir || '';
+						document.getElementById('rs-extGitDir').value = rs.extGitDir || '';
+						document.getElementById('rs-extEdtDir').value = rs.extEdtDir || '';
+						document.getElementById('rs-targetBranch').value = rs.targetBranch || '1C-REP';
+						document.getElementById('rs-incremental').checked = Boolean(rs.incremental);
+						document.getElementById('rs-autoPush').checked = Boolean(rs.autoPush);
+						document.getElementById('rs-updateAgyDocs').checked = Boolean(rs.updateAgyDocs);
+						document.getElementById('rs-ibPassBadge').textContent = rs.hasIbPassword ? 'Сохранён' : 'Не задан';
+						document.getElementById('rs-repoPassBadge').textContent = rs.hasRepoPassword ? 'Сохранён' : 'Не задан';
+					}
+				} else if (msg.type === 'pickedPath') {
+					const map = {
+						RS_ONEC_BIN: 'rs-onecBinPath',
+						RS_EDT_CLI: 'rs-edtCliPath',
+						RS_CFG_GIT: 'rs-cfgGitDir',
+						RS_CFG_EDT: 'rs-cfgEdtDir',
+						RS_EXT_GIT: 'rs-extGitDir',
+						RS_EXT_EDT: 'rs-extEdtDir',
+						AGY_PLUGIN_PATH: 's-agyPluginPath',
+					};
+					if (map[msg.targetField]) {
+						document.getElementById(map[msg.targetField]).value = msg.value;
+					}
+					if (msg.targetField === 'ELEMENT_EXECUTOR_PATH') {
+						document.getElementById('s-elementPath').value = msg.value;
+					}
+					const el = document.getElementById('f-' + msg.targetField);
+					if (el) el.value = msg.value;
+				} else if (msg.type === 'log') {
+					appendLog(msg.text);
+				} else if (msg.type === 'ragQueryResult') {
+					appendLog('--- Результат RAG "' + msg.query + '" ---\n' + msg.output);
+				}
+			});
+
+			vscode.postMessage({ type: 'ready' });
+		})();
+	</script>
+</body>
+</html>

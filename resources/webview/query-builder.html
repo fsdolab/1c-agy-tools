@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Конструктор запроса</title>
+	<link rel="stylesheet" href="{{QB_CSS_URI}}">
+</head>
+<body>
+	<div class="qb-standalone-page" id="queryBuilderModal">
+		<div class="qb-standalone-header">
+			<div>
+				<div class="qb-standalone-title" id="qbTitle">{{QB_TITLE}}</div>
+				<div class="qb-standalone-subtitle" id="qbSubtitle">{{QB_SUBTITLE}}</div>
+			</div>
+		</div>
+
+		<div class="dl-tabs" id="qbTabs">
+			<button type="button" class="dl-tab is-active" data-qb-tab="tables">Таблицы и поля</button>
+			<button type="button" class="dl-tab" data-qb-tab="links">Связи</button>
+			<button type="button" class="dl-tab" data-qb-tab="group">Группировка</button>
+			<button type="button" class="dl-tab" data-qb-tab="conditions">Условия</button>
+			<button type="button" class="dl-tab" data-qb-tab="extra">Дополнительно</button>
+			<button type="button" class="dl-tab" data-qb-tab="order">Порядок</button>
+		</div>
+
+		<div class="qb-body">
+			<div id="qbTabTables" class="qb-tab-panel">
+				<div class="qb-3pane">
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>База данных</span>
+							<input type="text" id="qbDbSearch" class="qb-search-input" placeholder="Поиск..." />
+						</div>
+						<div id="qbDbTree" class="qb-tree-list"></div>
+					</div>
+					<div class="qb-arrows-col">
+						<button type="button" id="qbAddTableBtn" class="qb-arrow-btn" title="Добавить таблицу">&gt;</button>
+						<button type="button" id="qbRemoveTableBtn" class="qb-arrow-btn" title="Убрать таблицу">&lt;</button>
+						<button type="button" id="qbClearTablesBtn" class="qb-arrow-btn" title="Очистить таблицы">&lt;&lt;</button>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>Таблицы</span>
+							<div class="dl-mini-actions">
+								<button type="button" id="qbEditAliasBtn" class="data-tool-btn" title="Псевдоним таблицы">Псевдоним</button>
+								<button type="button" id="qbTableParamsBtn" class="data-tool-btn hidden" title="Параметры виртуальной таблицы">Параметры...</button>
+							</div>
+						</div>
+						<div id="qbSelectedTables" class="qb-tree-list"></div>
+					</div>
+					<div class="qb-arrows-col">
+						<button type="button" id="qbAddFieldBtn" class="qb-arrow-btn" title="Добавить выбранное поле">&gt;</button>
+						<button type="button" id="qbAddAllFieldsBtn" class="qb-arrow-btn" title="Добавить все поля таблицы">&gt;&gt;</button>
+						<button type="button" id="qbRemoveFieldBtn" class="qb-arrow-btn" title="Удалить поле">&lt;</button>
+						<button type="button" id="qbClearFieldsBtn" class="qb-arrow-btn" title="Удалить все поля">&lt;&lt;</button>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>Поля</span>
+							<div class="dl-mini-actions">
+								<button type="button" id="qbAddCustomFieldBtn" class="data-tool-btn" title="Произвольное выражение">+</button>
+								<button type="button" id="qbEditFieldBtn" class="data-tool-btn" title="Псевдоним/выражение">✎</button>
+								<button type="button" id="qbFieldUpBtn" class="data-tool-btn" title="Вверх">↑</button>
+								<button type="button" id="qbFieldDownBtn" class="data-tool-btn" title="Вниз">↓</button>
+								<button type="button" id="qbDelFieldBtn" class="data-tool-btn" title="Удалить">×</button>
+							</div>
+						</div>
+						<div id="qbSelectedFields" class="qb-tree-list"></div>
+					</div>
+				</div>
+				<div id="qbVirtualParamsBox" class="qb-vparams hidden"></div>
+			</div>
+
+			<div id="qbTabLinks" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Связи таблиц (JOIN):</span>
+					<button type="button" id="qbLinkAddBtn" class="data-tool-btn">+ Добавить связь</button>
+				</div>
+				<div class="dl-table-wrap dl-tall-wrap">
+					<table class="dl-table">
+						<thead>
+							<tr>
+								<th>Левая таблица</th>
+								<th>Тип соединения</th>
+								<th>Правая таблица</th>
+								<th>Условие связи (ПО ...)</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody id="qbLinksBody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div id="qbTabGroup" class="qb-tab-panel hidden">
+				<div class="qb-split-2">
+					<div class="qb-pane">
+						<div class="qb-pane-head"><span>Поля группировки (СГРУППИРОВАТЬ ПО)</span></div>
+						<div id="qbGroupFieldsList" class="qb-tree-list"></div>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>Агрегатные функции (СУММА / КОЛИЧЕСТВО / МАКСИМУМ / МИНИМУМ)</span>
+						</div>
+						<div id="qbAggFieldsList" class="qb-tree-list"></div>
+					</div>
+				</div>
+			</div>
+
+			<div id="qbTabConditions" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Условия отбора (ГДЕ):</span>
+					<button type="button" id="qbCondAddBtn" class="data-tool-btn">+ Добавить условие</button>
+				</div>
+				<div class="dl-table-wrap dl-tall-wrap">
+					<table class="dl-table">
+						<thead>
+							<tr>
+								<th>Выражение / Поле и условие</th>
+								<th>Произвольное</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody id="qbCondBody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div id="qbTabExtra" class="qb-tab-panel hidden">
+				<div class="dl-settings-box">
+					<label class="te-check-label"><input type="checkbox" id="qbExtraDistinct" /> РАЗЛИЧНЫЕ (уникальные записи)</label>
+					<label class="te-check-label"><input type="checkbox" id="qbExtraAllowed" /> РАЗРЕШЕННЫЕ (учитывать права RLS)</label>
+					<div class="dl-bottom-row">
+						<label class="te-check-label"><input type="checkbox" id="qbExtraTopEnabled" /> ПЕРВЫЕ N записей:</label>
+						<input type="number" id="qbExtraTopN" min="1" step="1" placeholder="100" class="qb-top-input" disabled />
+					</div>
+				</div>
+			</div>
+
+			<div id="qbTabOrder" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Упорядочивание (УПОРЯДОЧИТЬ ПО):</span>
+					<button type="button" id="qbOrderAddBtn" class="data-tool-btn">+ Добавить поле сортировки</button>
+				</div>
+				<div class="dl-table-wrap dl-tall-wrap">
+					<table class="dl-table">
+						<thead>
+							<tr>
+								<th>Поле / Выражение</th>
+								<th>Направление</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody id="qbOrderBody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div id="qbResultOptionsBox" class="qb-result-box hidden">
+				<label>
+					<span>Обработка результата:</span>
+					<select id="qbResultKind">
+						<option value="iteration">Обход результата (Выборка)</option>
+						<option value="unloadToTable">Выгрузка в ТаблицуЗначений</option>
+					</select>
+				</label>
+				<label>
+					<span>Переменная запроса:</span>
+					<input type="text" id="qbQueryVarName" value="Запрос" />
+				</label>
+			</div>
+
+			<div id="qbPreviewWrap" class="qb-preview-wrap hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Текст запроса (можно редактировать):</span>
+					<button type="button" id="qbSyncFromTextBtn" class="data-tool-btn" title="Разобрать текст запроса обратно в дерево конструктора">Применить в конструктор</button>
+				</div>
+				<textarea id="qbPreviewText" class="dl-query-textarea qb-preview-text" spellcheck="false"></textarea>
+			</div>
+		</div>
+
+		<div class="qb-footer">
+			<button type="button" id="qbPreviewToggleBtn" class="te-btn">Запрос</button>
+			<div class="qb-footer-right">
+				<button type="button" id="qbOkBtn" class="te-btn te-btn-primary">ОК</button>
+				<button type="button" id="qbCancelBtn" class="te-btn">Отмена</button>
+			</div>
+		</div>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		window.__QB_INIT__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{QB_JS_URI}}"></script>
+	<script nonce="{{NONCE}}">
+		(function () {
+			const vscode = acquireVsCodeApi();
+			const init = window.__QB_INIT__ || {};
+			function element(tag, cls, text) {
+				const el = document.createElement(tag);
+				if (cls) { el.className = cls; }
+				if (text !== undefined && text !== null) { el.textContent = String(text); }
+				return el;
+			}
+			const controller = window.createQueryBuilderController({
+				vscode: vscode,
+				element: element,
+				isStandalone: true,
+			});
+			window.addEventListener('message', (event) => {
+				const msg = event.data;
+				if (!msg) { return; }
+				if (msg.type === 'queryDbCatalogLoaded') {
+					controller.setDbCatalog(msg.catalog || []);
+				} else if (msg.type === 'queryDbTableFieldsLoaded') {
+					controller.setTableFields(msg.queryTable, msg.fields || []);
+				} else if (msg.type === 'queryAstParsed' && msg.queryModel) {
+					controller.applyParsedModel(msg.queryModel);
+				} else if (msg.type === 'queryTextBuiltFromAst') {
+					controller.handleBuiltQuery(msg);
+				}
+			});
+			controller.open({
+				queryText: init.queryText || '',
+				mode: init.mode || 'literal',
+				resultKind: init.resultKind || 'iteration',
+				queryVarName: init.queryVarName || 'Запрос',
+				showPreview: false,
+				onApply: (data) => {
+					vscode.postMessage({
+						type: 'applyQueryBuilderResult',
+						queryText: data.queryText || '',
+						resultKind: data.resultKind || 'iteration',
+						queryVarName: data.queryVarName || 'Запрос',
+					});
+				},
+			});
+		})();
+	</script>
+</body>
+</html>

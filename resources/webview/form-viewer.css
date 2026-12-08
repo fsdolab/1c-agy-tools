@@ -1,0 +1,2555 @@
+body {
+	margin: 0;
+	padding: 0;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size);
+	color: var(--vscode-foreground);
+	background: var(--vscode-editor-background);
+	/* Цвет выбора: основная кнопка непрозрачна во всех темах; в контрастной тёмной она чёрная,
+	   там рамка активного элемента */
+	--pick: var(--vscode-button-background);
+}
+
+body.vscode-high-contrast {
+	--pick: var(--vscode-contrastActiveBorder);
+}
+
+.form-page {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	box-sizing: border-box;
+	padding: 10px 12px 12px 12px;
+}
+
+.form-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 8px;
+}
+
+.form-header-actions {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.form-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.form-layout {
+	flex: 1;
+	min-height: 0;
+	display: grid;
+	/* Раскладка EDT: слева/сверху элементы и данные формы, снизу форма, справа свойства. */
+	grid-template-columns: minmax(180px, var(--split-x, 1fr)) 8px minmax(180px, 1fr) 8px minmax(230px, var(--split-props, 290px));
+	grid-template-rows: minmax(80px, var(--split-y, 0.6667fr)) 8px minmax(120px, 1fr);
+	grid-template-areas:
+		"tree vsplit data propssplit props"
+		"hsplit hsplit hsplit propssplit props"
+		"preview preview preview propssplit props";
+	gap: 0;
+}
+
+.form-layout.is-props-collapsed {
+	grid-template-columns: minmax(180px, var(--split-x, 1fr)) 8px minmax(180px, 1fr);
+	grid-template-areas:
+		"tree vsplit data"
+		"hsplit hsplit hsplit"
+		"preview preview preview";
+}
+
+.form-layout.is-props-collapsed .pane-split-props,
+.form-layout.is-props-collapsed .pane-props {
+	display: none;
+}
+
+/* Границы панелей тянутся мышью: на длинной форме без этого не поработать. */
+.pane-split {
+	background: transparent;
+	position: relative;
+}
+
+.pane-split::after {
+	content: '';
+	position: absolute;
+	inset: 0;
+	margin: auto;
+	background: var(--vscode-panel-border);
+}
+
+.pane-split-v {
+	grid-area: vsplit;
+	cursor: col-resize;
+}
+
+.pane-split-props {
+	grid-area: propssplit;
+	cursor: col-resize;
+}
+
+.pane-split-props::after {
+	width: 1px;
+}
+
+.pane-split-props:hover::after,
+.pane-split-props.is-dragging::after {
+	width: 2px;
+}
+
+.pane-split-v::after {
+	width: 1px;
+}
+
+.pane-split-h {
+	grid-area: hsplit;
+	cursor: row-resize;
+}
+
+.pane-split-h::after {
+	height: 1px;
+}
+
+.pane-split:hover::after,
+.pane-split.is-dragging::after {
+	background: var(--vscode-focusBorder);
+}
+
+.pane-split-v:hover::after,
+.pane-split-v.is-dragging::after {
+	width: 2px;
+}
+
+.pane-split-h:hover::after,
+.pane-split-h.is-dragging::after {
+	height: 2px;
+}
+
+.pane-tree {
+	grid-area: tree;
+}
+
+.pane-preview {
+	grid-area: preview;
+}
+
+.pane-preview .pane-body {
+	background: var(--vscode-editor-background);
+	padding: 10px 12px;
+}
+
+.pane-data {
+	grid-area: data;
+}
+
+.pane-props {
+	grid-area: props;
+}
+
+.pane {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 6px;
+	background: var(--vscode-editorWidget-background);
+}
+
+.pane-title {
+	padding: 6px 10px;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	opacity: 0.75;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.pane-title-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 10px;
+	opacity: 1;
+}
+
+.pane-title-row > span {
+	opacity: 0.75;
+}
+
+.pv-theme-switch {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	overflow: hidden;
+	text-transform: none;
+	letter-spacing: 0;
+}
+
+.pv-theme-btn {
+	background: transparent;
+	border: none;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 11px;
+	line-height: 1.2;
+	padding: 2px 8px;
+	cursor: pointer;
+	opacity: 0.72;
+}
+
+.pv-theme-btn + .pv-theme-btn {
+	border-left: 1px solid var(--vscode-panel-border);
+}
+
+.pv-theme-btn:hover {
+	opacity: 1;
+	background: var(--vscode-list-hoverBackground);
+}
+
+.pv-theme-btn.is-active {
+	opacity: 1;
+	background: var(--vscode-button-secondaryBackground, var(--vscode-badge-background));
+	color: var(--vscode-button-secondaryForeground, var(--vscode-badge-foreground));
+	font-weight: 600;
+}
+
+.pane-tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 2px;
+	padding: 4px 6px 0 6px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+/* Закладки конфигуратора живут под списком, а не над ним. */
+.pane-tabs-bottom {
+	border-bottom: none;
+	border-top: 1px solid var(--vscode-panel-border);
+	padding: 3px 6px;
+}
+
+.pane-tab {
+	background: transparent;
+	border: none;
+	border-bottom: 2px solid transparent;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	padding: 4px 8px;
+	cursor: pointer;
+	opacity: 0.7;
+}
+
+.pane-tab.is-active {
+	opacity: 1;
+	border-bottom-color: var(--pick);
+}
+
+.pane-body {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	padding: 6px 8px;
+}
+
+/* Дерево элементов и списки данных */
+
+.item-icon {
+	flex: none;
+	width: 14px;
+	height: 14px;
+	opacity: 0.85;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.item-icon svg {
+	width: 13px;
+	height: 13px;
+	fill: currentColor;
+}
+
+/* Дерево элементов */
+
+.tree-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 4px;
+	border-radius: 4px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.tree-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.tree-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+	outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
+	outline-offset: -1px;
+}
+
+.tree-row.is-dragging {
+	opacity: 0.45;
+}
+
+.tree-row.is-drop-before {
+	box-shadow: inset 0 2px 0 var(--vscode-focusBorder);
+}
+
+.tree-row.is-drop-after {
+	box-shadow: inset 0 -2px 0 var(--vscode-focusBorder);
+}
+
+.tree-row.is-drop-into {
+	background: var(--vscode-list-dropBackground, rgba(56, 139, 253, 0.2));
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.tree-twisty {
+	width: 12px;
+	text-align: center;
+	opacity: 0.7;
+	flex: none;
+}
+
+.tree-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.tree-type {
+	font-size: 11px;
+	opacity: 0.6;
+}
+
+.tree-children.is-collapsed {
+	display: none;
+}
+
+/* Превью */
+
+/* Сама форма: командная панель стоит над содержимым или под ним, содержимое лежит между ними. */
+/* Форма занимает просмотр целиком: иначе растянутой таблице нечего было бы занимать по высоте. */
+.pv-form {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+	min-height: 100%;
+	box-sizing: border-box;
+}
+
+/* Группа без выделения не даёт ни рамки, ни отступа: иначе вложенные группы уводят элементы вправо. */
+.pv-group {
+	border: none;
+	border-radius: 4px;
+	padding: 0;
+	display: flex;
+	gap: 6px 12px;
+	min-width: 0;
+}
+
+/* Заголовок платформа рисует только у группы с рамкой; самой рамки у неё нет. */
+.pv-groupbox {
+	display: flex;
+	min-width: 0;
+}
+
+/* Заголовок сверху: слева от содержимого платформа ведёт вертикальную линию. */
+.pv-groupbox.is-title-top {
+	flex-direction: column;
+	gap: 2px;
+}
+
+.pv-groupbox.is-title-top > .pv-group.is-framed {
+	border-left: 2px solid var(--vscode-panel-border);
+	padding-left: 8px;
+}
+
+/* Заголовок слева: содержимое идёт в ту же строку, линии перед ним нет. */
+.pv-groupbox.is-title-left {
+	flex-direction: row;
+	align-items: baseline;
+	gap: 12px;
+}
+
+/* Выделение группы фоном, а не отступом: отступ у вложенных групп уводил бы элементы вправо. */
+.pv-group.is-separated {
+	background: var(--vscode-editorWidget-background);
+	border-radius: 3px;
+}
+
+.pv-group-separated {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.pv-group.is-lined {
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.pv-group.is-margined {
+	margin-left: 12px;
+}
+
+.pv-group.is-vertical {
+	flex-direction: column;
+}
+
+.pv-group.is-horizontal {
+	flex-direction: row;
+	flex-wrap: wrap;
+	align-items: flex-start;
+}
+
+/* «Всегда горизонтальная» строку не рвёт: платформа раздвигает форму, а не переносит элементы. */
+.pv-group.is-horizontal.is-nowrap {
+	flex-wrap: nowrap;
+}
+
+/* Выравнивание «поля справа»: подписи остаются слева, поля прижаты к правому краю группы. */
+.pv-group.is-items-right > .pv-field > .pv-control {
+	margin-left: auto;
+	flex: none;
+}
+
+.pv-group-title {
+	font-size: 11px;
+	opacity: 0.7;
+	align-self: flex-start;
+	white-space: nowrap;
+}
+
+/* Страницы: закладки и содержимое открытой. Сторону задаёт отображение закладок группы. */
+.pv-pages {
+	display: flex;
+	min-width: 0;
+}
+
+.pv-pages.is-top {
+	flex-direction: column;
+}
+
+.pv-pages.is-bottom {
+	flex-direction: column-reverse;
+}
+
+.pv-pages.is-left {
+	flex-direction: row;
+}
+
+.pv-pages.is-right {
+	flex-direction: row-reverse;
+}
+
+.pv-tabs {
+	display: flex;
+	gap: 2px;
+	flex: none;
+}
+
+.pv-pages.is-top > .pv-tabs,
+.pv-pages.is-bottom > .pv-tabs {
+	flex-wrap: wrap;
+}
+
+.pv-pages.is-left > .pv-tabs,
+.pv-pages.is-right > .pv-tabs {
+	flex-direction: column;
+	align-items: stretch;
+}
+
+.pv-pages.is-top > .pv-tabs {
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.pv-pages.is-bottom > .pv-tabs {
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.pv-pages.is-left > .pv-tabs {
+	border-right: 1px solid var(--vscode-panel-border);
+}
+
+.pv-pages.is-right > .pv-tabs {
+	border-left: 1px solid var(--vscode-panel-border);
+}
+
+.pv-tab {
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px 4px 0 0;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	padding: 3px 10px;
+	cursor: pointer;
+	opacity: 0.75;
+	white-space: nowrap;
+	text-align: left;
+}
+
+.pv-pages.is-bottom > .pv-tabs > .pv-tab {
+	border-radius: 0 0 4px 4px;
+}
+
+.pv-pages.is-left > .pv-tabs > .pv-tab {
+	border-radius: 4px 0 0 4px;
+}
+
+.pv-pages.is-right > .pv-tabs > .pv-tab {
+	border-radius: 0 4px 4px 0;
+}
+
+.pv-tab:hover {
+	opacity: 1;
+}
+
+.pv-tab.is-active {
+	opacity: 1;
+	background: var(--vscode-editorWidget-background);
+	border-color: var(--vscode-panel-border);
+}
+
+/* Содержимое открытой закладки: столбиком, чтобы растянутый элемент забрал высоту страницы. */
+.pv-pages-body {
+	flex: 1;
+	min-width: 0;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.pv-pages.is-top > .pv-pages-body {
+	padding-top: 8px;
+}
+
+.pv-pages.is-bottom > .pv-pages-body {
+	padding-bottom: 8px;
+}
+
+.pv-pages.is-left > .pv-pages-body {
+	padding-left: 8px;
+}
+
+.pv-pages.is-right > .pv-pages-body {
+	padding-right: 8px;
+}
+
+.pv-field {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+/* Заголовок сверху и снизу платформа кладёт отдельной строкой, поле занимает свою. */
+.pv-field.is-title-top,
+.pv-field.is-title-bottom {
+	flex-direction: column;
+	align-items: flex-start;
+	gap: 2px;
+}
+
+/* Растянутое поле занимает доставшуюся долю строки целиком, а не по содержимому. */
+.pv-field.is-stretched > .pv-control {
+	align-self: stretch;
+}
+
+/* Доставшуюся высоту поле занимает так же целиком: поле табличного документа встаёт во всю форму. */
+.pv-field.is-stretched-down > .pv-control {
+	align-self: stretch;
+}
+
+/* Надпись без заголовка на форме не видна: значение подставляется при работе. */
+.pv-labelfield.is-empty {
+	display: none;
+}
+
+/* Выделенную в дереве надпись показываем, иначе непонятно, где она стоит. */
+.pv-labelfield.is-empty.pv-selected {
+	display: inline-block;
+	min-width: 16px;
+	min-height: 14px;
+}
+
+.pv-label {
+	flex: none;
+	font-size: 12px;
+	opacity: 0.9;
+	white-space: nowrap;
+}
+
+.pv-label::after {
+	content: ':';
+}
+
+/* Заголовок после поля платформа пишет без двоеточия. */
+.pv-label.is-bare::after {
+	content: '';
+}
+
+/* Подписи соседей стоят в общей колонке: её ширину отмеряет скрипт по самой длинной подписи. */
+.pv-label.is-aligned {
+	text-align: left;
+}
+
+/* К правому краю колонки подпись прижимают только значения с «заголовки справа». */
+.pv-label.is-aligned.is-titles-right {
+	text-align: right;
+}
+
+.pv-addition {
+	display: inline-flex;
+	align-items: center;
+	padding: 2px 8px;
+	min-width: 140px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 3px;
+	background: var(--vscode-input-background);
+}
+
+.pv-addition-text {
+	font-size: 12px;
+	opacity: 0.5;
+}
+
+.pv-hidden {
+	opacity: 0.45;
+}
+
+/* Поле с кнопками: кнопки платформа рисует вплотную к правому краю поля ввода. */
+.pv-control {
+	display: flex;
+	flex: 1;
+	min-width: 60px;
+	align-items: stretch;
+}
+
+.pv-input {
+	flex: 1;
+	min-width: 40px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border-radius: 3px;
+	padding: 2px 6px;
+	font-size: 12px;
+	min-height: 18px;
+}
+
+.pv-control > .pv-input:not(:last-child) {
+	border-radius: 3px 0 0 3px;
+}
+
+.pv-field-button {
+	flex: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 16px;
+	padding: 0 3px;
+	font-size: 11px;
+	line-height: 1;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-left: none;
+	border-radius: 0;
+	background: var(--vscode-button-secondaryBackground, var(--vscode-badge-background));
+	color: var(--vscode-button-secondaryForeground, var(--vscode-badge-foreground));
+}
+
+.pv-field-button:last-child {
+	border-radius: 0 3px 3px 0;
+}
+
+.pv-field-button .item-icon {
+	width: 11px;
+	height: 11px;
+}
+
+.pv-field-button .item-icon svg {
+	width: 11px;
+	height: 11px;
+}
+
+.pv-decoration {
+	font-size: 12px;
+}
+
+.pv-commandbar {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	padding: 4px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+/* Панель без кнопок платформа не рисует: пустой полосы на форме не видно. */
+.pv-commandbar.is-empty {
+	display: none;
+}
+
+/* Выделенную в дереве панель показываем, иначе непонятно, где она стоит. */
+.pv-commandbar.is-empty.pv-selected {
+	display: block;
+	min-height: 14px;
+}
+
+/* Панель с выравниванием складывает кнопки к своему краю, «Еще» при этом остаётся последним. */
+.pv-commandbar.is-align-right {
+	justify-content: flex-end;
+}
+
+.pv-commandbar.is-align-center {
+	justify-content: center;
+}
+
+.pv-commandbar.is-align-right > .pv-commandbar-more,
+.pv-commandbar.is-align-center > .pv-commandbar-more,
+.pv-commandbar.is-align-right > .pv-commandbar-right,
+.pv-commandbar.is-align-center > .pv-commandbar-right {
+	margin-left: 0;
+}
+
+.pv-button {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
+	background: var(--vscode-button-secondaryBackground, var(--vscode-badge-background));
+	color: var(--vscode-button-secondaryForeground, var(--vscode-badge-foreground));
+	border-radius: 3px;
+	padding: 2px 8px;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.pv-btn-icon {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	flex: none;
+}
+
+.pv-btn-icon svg {
+	width: 14px;
+	height: 14px;
+	fill: currentColor;
+}
+
+/* Кнопку набора платформы в файле формы не найти: её отличает пунктирная рамка. */
+.pv-button.is-standard {
+	border-style: dashed;
+	background: transparent;
+	color: var(--vscode-foreground);
+	opacity: 0.75;
+}
+
+/* Кнопку со значком платформа не подписывает: место она занимает, а назвать её нечем. */
+.pv-button.is-picture {
+	justify-content: center;
+	width: 24px;
+	padding: 2px 0;
+	text-align: center;
+	line-height: 1;
+}
+
+/* Кнопку по умолчанию платформа выделяет цветом; в теме редактора это акцентный цвет кнопки. */
+.pv-button.is-default {
+	background: var(--vscode-button-background, var(--vscode-focusBorder));
+	color: var(--vscode-button-foreground, var(--vscode-editor-background));
+}
+
+/* Панель с автозаполнением платформа наполняет сама: без пометки такая строка выглядит пустой. */
+.pv-commandbar-auto {
+	align-self: center;
+	padding: 1px 6px;
+	font-size: 11px;
+	opacity: 0.6;
+	border: 1px dotted var(--vscode-panel-border);
+	border-radius: 3px;
+	white-space: nowrap;
+}
+
+/* Служебные части таблицы стоят в её панели, перед «Еще», у того же правого края. */
+.pv-commandbar-additions {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	margin-left: auto;
+}
+
+.pv-commandbar > .pv-commandbar-additions + .pv-commandbar-more {
+	margin-left: 0;
+}
+
+/* «Еще» платформа держит у правого края командной панели. */
+.pv-commandbar-more {
+	margin-left: auto;
+	align-self: center;
+	padding: 2px 8px;
+	font-size: 12px;
+	opacity: 0.8;
+	white-space: nowrap;
+}
+
+/* Стандартные команды правой части идут за «Еще», у того же края. */
+.pv-commandbar-right {
+	display: flex;
+	gap: 6px;
+	align-items: center;
+	margin-left: auto;
+}
+
+.pv-commandbar > .pv-commandbar-more + .pv-commandbar-right {
+	margin-left: 0;
+}
+
+/* Колонки шире таблицы платформа не сжимает: лишние уходят за правый край под прокрутку. */
+.pv-table {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	overflow-x: auto;
+	overflow-y: hidden;
+}
+
+/* Панель под таблицей отделена линией сверху, а не снизу. */
+.pv-table > .pv-commandbar:last-child {
+	border-bottom: none;
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.pv-table-head {
+	display: flex;
+	background: var(--vscode-editorWidget-background);
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+/* Шапка и строки идут одной шириной: колонки с записанной шириной складываются в неё целиком. */
+.pv-table-head,
+.pv-table-row {
+	width: max-content;
+	min-width: 100%;
+}
+
+.pv-table-cell {
+	flex: 1 1 auto;
+	padding: 3px 6px;
+	font-size: 12px;
+	border-right: 1px solid var(--vscode-panel-border);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Группа колонок: вертикальная стоит ярусами, горизонтальная разводит колонки под общий заголовок. */
+.pv-table-colgroup {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	border-right: 1px solid var(--vscode-panel-border);
+}
+
+.pv-table-colgroup > .pv-table-cell:last-child,
+.pv-table-colgroup-row > :last-child {
+	border-right: none;
+}
+
+/* Группировка «в ячейке»: колонки стоят рядом в одной ячейке, а не отдельными колонками. */
+.pv-table-colgroup.is-incell {
+	flex-direction: row;
+}
+
+.pv-table-colgroup.is-incell > .pv-table-cell {
+	border-right: none;
+}
+
+.pv-table-colgroup-row {
+	display: flex;
+	flex: 1;
+	min-width: 0;
+}
+
+
+.pv-table-row {
+	display: flex;
+	min-height: 18px;
+}
+
+.pv-table-row:nth-child(odd) {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.pv-radio {
+	font-size: 12px;
+}
+
+.pv-checkbox {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	min-height: 20px;
+}
+
+.pv-checkbox-box {
+	display: inline-block;
+	width: 13px;
+	height: 13px;
+	flex: none;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 2px;
+	background: var(--vscode-input-background);
+}
+
+.pv-checkbox-text {
+	white-space: nowrap;
+}
+
+.pv-tumbler {
+	display: inline-flex;
+	align-items: center;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 3px;
+	overflow: hidden;
+	background: var(--vscode-editorWidget-background);
+}
+
+.pv-tumbler-item {
+	padding: 2px 8px;
+	font-size: 12px;
+	opacity: 0.75;
+	white-space: nowrap;
+}
+
+.pv-tumbler-item + .pv-tumbler-item {
+	border-left: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+}
+
+.pv-tumbler-item.is-active {
+	opacity: 1;
+	background: var(--vscode-input-background);
+	font-weight: 600;
+}
+
+.pv-selected {
+	outline: 2px solid var(--pick);
+	outline-offset: 1px;
+}
+
+.pv-unknown {
+	font-size: 11px;
+	opacity: 0.6;
+	border: 1px dotted var(--vscode-panel-border);
+	border-radius: 3px;
+	padding: 1px 5px;
+}
+
+/* Данные и свойства */
+
+.data-list {
+	display: flex;
+	flex-direction: column;
+}
+
+.data-head {
+	display: flex;
+	gap: 8px;
+	padding: 2px 4px;
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	opacity: 0.6;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	margin-bottom: 2px;
+}
+
+.data-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 4px;
+	border-radius: 4px;
+	cursor: default;
+}
+
+.data-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.data-row.is-column {
+	padding-left: 18px;
+}
+
+.data-name {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.data-note {
+	flex: 0 0 45%;
+	font-size: 11px;
+	opacity: 0.7;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.link-button {
+	background: none;
+	border: none;
+	padding: 0;
+	color: var(--vscode-textLink-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	text-align: left;
+}
+
+.link-button:hover {
+	text-decoration: underline;
+}
+
+.empty-note {
+	font-size: 12px;
+	opacity: 0.6;
+	padding: 4px;
+}
+
+/* Нижние вкладки: форма и её модуль */
+
+.form-tabs {
+	display: flex;
+	gap: 2px;
+	margin-top: 8px;
+	border-top: 1px solid var(--vscode-panel-border);
+	padding-top: 6px;
+}
+
+.form-tab {
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 4px 4px 0 0;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	padding: 4px 14px;
+	cursor: pointer;
+	opacity: 0.75;
+}
+
+.form-tab.is-active {
+	opacity: 1;
+	background: var(--vscode-editorWidget-background);
+	border-color: var(--vscode-panel-border);
+	border-bottom-color: transparent;
+}
+
+/* Форма объекта на поддержке: только просмотр */
+.form-readonly-notice {
+	margin: 6px 0 0;
+	padding: 6px 10px;
+	border-left: 3px solid var(--vscode-editorWarning-foreground, #E1B74D);
+	background: var(--vscode-inputValidation-warningBackground, transparent);
+	color: var(--vscode-descriptionForeground);
+	font-size: 12px;
+}
+.form-readonly-notice.hidden {
+	display: none;
+}
+
+/* Контекстное меню элементов формы */
+.ctx-menu {
+	position: fixed;
+	z-index: 1000;
+	min-width: 170px;
+	padding: 4px 0;
+	background: var(--vscode-menu-background, var(--vscode-editorWidget-background));
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
+	border-radius: 4px;
+	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+	display: flex;
+	flex-direction: column;
+}
+
+.ctx-menu.hidden {
+	display: none;
+}
+
+.ctx-menu-item {
+	background: transparent;
+	border: none;
+	color: inherit;
+	font-family: inherit;
+	font-size: 12px;
+	text-align: left;
+	padding: 5px 12px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.ctx-menu-item:hover {
+	background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+	color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+}
+
+/* Светлая тема превью «1С:Такси» */
+.pane-preview.is-theme-taxi {
+	--pick: #d69800;
+}
+
+.pane-preview.is-theme-taxi .pane-body {
+	background: #ffffff;
+	color: #1f1f1f;
+}
+
+.pane-preview.is-theme-taxi .pv-label {
+	color: #333333;
+	opacity: 1;
+}
+
+.pane-preview.is-theme-taxi .pv-input {
+	background: #ffffff;
+	color: #1f1f1f;
+	border-color: #c8c8c8;
+}
+
+.pane-preview.is-theme-taxi .pv-field-button {
+	background: #f2f2f2;
+	color: #333333;
+	border-color: #c8c8c8;
+}
+
+.pane-preview.is-theme-taxi .pv-button {
+	background: #f7f7f7;
+	color: #1f1f1f;
+	border-color: #d0d0d0;
+}
+
+.pane-preview.is-theme-taxi .pv-button:hover {
+	background: #eeeeee;
+}
+
+.pane-preview.is-theme-taxi .pv-button.is-standard {
+	background: #fafafa;
+	color: #444444;
+	border-style: dashed;
+	border-color: #b8b8b8;
+	opacity: 0.9;
+}
+
+.pane-preview.is-theme-taxi .pv-button.is-default {
+	background: #ffcc00;
+	color: #1f1f1f;
+	border-color: #cfa500;
+	font-weight: 600;
+	opacity: 1;
+}
+
+.pane-preview.is-theme-taxi .pv-commandbar {
+	border-bottom-color: #e0e0e0;
+}
+
+.pane-preview.is-theme-taxi .pv-commandbar-auto {
+	color: #666666;
+	border-color: #cccccc;
+	opacity: 0.85;
+}
+
+.pane-preview.is-theme-taxi .pv-commandbar-more {
+	color: #333333;
+	opacity: 0.9;
+}
+
+.pane-preview.is-theme-taxi .pv-table {
+	border-color: #cccccc;
+	background: #ffffff;
+}
+
+.pane-preview.is-theme-taxi .pv-table > .pv-commandbar:last-child {
+	border-top-color: #e0e0e0;
+}
+
+.pane-preview.is-theme-taxi .pv-table-head {
+	background: #f3f3f3;
+	border-bottom-color: #cccccc;
+	color: #1f1f1f;
+	font-weight: 600;
+}
+
+.pane-preview.is-theme-taxi .pv-table-cell,
+.pane-preview.is-theme-taxi .pv-table-colgroup {
+	border-right-color: #e2e2e2;
+}
+
+.pane-preview.is-theme-taxi .pv-table-row:nth-child(odd) {
+	background: #fafafa;
+}
+
+.pane-preview.is-theme-taxi .pv-group.is-separated {
+	background: #f7f7f7;
+	border: 1px solid #e6e6e6;
+	padding: 6px 8px;
+}
+
+.pane-preview.is-theme-taxi .pv-group.is-lined {
+	border-top-color: #dcdcdc;
+}
+
+.pane-preview.is-theme-taxi .pv-groupbox.is-title-top > .pv-group.is-framed {
+	border-left-color: #d8d8d8;
+}
+
+.pane-preview.is-theme-taxi .pv-group-title {
+	color: #555555;
+	opacity: 1;
+	font-weight: 600;
+}
+
+.pane-preview.is-theme-taxi .pv-pages.is-top > .pv-tabs,
+.pane-preview.is-theme-taxi .pv-pages.is-bottom > .pv-tabs,
+.pane-preview.is-theme-taxi .pv-pages.is-left > .pv-tabs,
+.pane-preview.is-theme-taxi .pv-pages.is-right > .pv-tabs {
+	border-color: #d0d0d0;
+}
+
+.pane-preview.is-theme-taxi .pv-tab {
+	color: #444444;
+	opacity: 0.85;
+}
+
+.pane-preview.is-theme-taxi .pv-tab.is-active {
+	background: #ffffff;
+	color: #1f1f1f;
+	border-color: #d0d0d0;
+	border-top: 2px solid #e6a700;
+	opacity: 1;
+}
+
+.pane-preview.is-theme-taxi .pv-addition {
+	background: #ffffff;
+	border-color: #c8c8c8;
+	color: #1f1f1f;
+}
+
+.pane-preview.is-theme-taxi .pv-checkbox-box {
+	background: #ffffff;
+	border-color: #9e9e9e;
+}
+
+.pane-preview.is-theme-taxi .pv-tumbler {
+	border-color: #c8c8c8;
+	background: #f3f3f3;
+}
+
+.pane-preview.is-theme-taxi .pv-tumbler-item.is-active {
+	background: #ffffff;
+	color: #1f1f1f;
+}
+
+.pane-preview.is-theme-taxi .pv-selected {
+	outline: 2px solid #d69800;
+}
+
+.pane-preview.is-theme-taxi .pv-unknown {
+	border-color: #cccccc;
+	color: #555555;
+}
+
+.pane-preview.is-theme-taxi .empty-note {
+	color: #666666;
+}
+
+/* Тёмная схема 1С:Такси */
+.pane-preview.is-theme-taxi-dark {
+	--pick: #e6b800;
+}
+
+.pane-preview.is-theme-taxi-dark .pane-body {
+	background: #1e1f22;
+	color: #d4d4d4;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-label {
+	color: #b8bcc4;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-input,
+.pane-preview.is-theme-taxi-dark .pv-addition,
+.pane-preview.is-theme-taxi-dark .pv-checkbox-box {
+	background: #2b2d30;
+	color: #e0e0e0;
+	border-color: #46494e;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-field-button,
+.pane-preview.is-theme-taxi-dark .pv-button {
+	background: #2f3136;
+	color: #e0e0e0;
+	border-color: #4b4e54;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-button:hover {
+	background: #3a3d42;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-button.is-standard {
+	background: #27292d;
+	color: #c7cbd1;
+	border-style: dashed;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-button.is-default {
+	background: #d9a400;
+	color: #1a1a1a;
+	border-color: #f0be1a;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-table {
+	background: #232529;
+	border-color: #46494e;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-table-row:nth-child(odd) {
+	background: #27292e;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-group.is-separated {
+	background: #25272b;
+	border-color: #3c3f44;
+	padding: 6px 8px;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-group-title {
+	color: #c0c4cc;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-tab {
+	color: #a9aeb8;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-tab.is-active {
+	background: #2b2d30;
+	color: #ffffff;
+	border-color: #46494e;
+	border-top: 2px solid #e6b800;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-tumbler {
+	background: #25272b;
+	border-color: #46494e;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-tumbler-item.is-active {
+	background: #393c42;
+	color: #ffffff;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-selected {
+	outline: 2px solid #e6b800;
+}
+
+/* Дерево реквизитов и встроенная палитра свойств */
+.data-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.data-toolbar.hidden {
+	display: none;
+}
+
+.data-tool-btn {
+	background: transparent;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 3px;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 11px;
+	line-height: 1.2;
+	padding: 2px 7px;
+	cursor: pointer;
+}
+
+.data-tool-btn:hover:not(:disabled) {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.data-tool-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.data-tree-toggle {
+	background: transparent;
+	border: none;
+	color: inherit;
+	cursor: pointer;
+	padding: 0 4px 0 0;
+	font-size: 11px;
+	opacity: 0.75;
+}
+
+.data-row.is-clickable {
+	cursor: pointer;
+}
+
+.data-row.is-clickable:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.data-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.data-row.is-nested {
+	padding-left: 34px;
+}
+
+.pp-toolbar {
+	display: flex;
+	gap: 4px;
+	align-items: center;
+	padding: 6px 8px;
+}
+
+.pp-toolbar input {
+	flex: 1;
+	min-width: 0;
+	padding: 3px 6px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.pp-toolbar button {
+	flex: none;
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 3px;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 11px;
+	padding: 3px 6px;
+	cursor: pointer;
+	opacity: 0.7;
+}
+
+.pp-toolbar button.is-active {
+	opacity: 1;
+	border-color: var(--vscode-focusBorder);
+}
+
+.pp-header {
+	padding: 0 10px 6px 10px;
+}
+
+.pp-title {
+	font-weight: 600;
+	word-break: break-word;
+}
+
+.pp-subtitle {
+	font-size: 11px;
+	opacity: 0.7;
+}
+
+.pp-list {
+	flex: 1;
+	min-height: 0;
+	overflow: auto;
+	border-top: 1px solid var(--vscode-panel-border);
+	padding-bottom: 4px;
+}
+
+.pp-group-title {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 4px 10px;
+	margin-top: 2px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	opacity: 0.85;
+	background: var(--vscode-sideBarSectionHeader-background, rgba(128, 128, 128, 0.08));
+	cursor: pointer;
+	user-select: none;
+}
+
+.pp-group-title:hover {
+	background: var(--vscode-list-hoverBackground);
+	opacity: 1;
+}
+
+.pp-group-toggle {
+	width: 10px;
+	font-size: 10px;
+	text-align: center;
+	flex: none;
+}
+
+.pp-row {
+	display: flex;
+	gap: 6px;
+	padding: 2px 10px;
+	align-items: baseline;
+	cursor: default;
+}
+
+.pp-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.pp-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.pp-row.is-changed .pp-row-label {
+	opacity: 1;
+	font-weight: 600;
+}
+
+.pp-row-label {
+	flex: 0 0 46%;
+	opacity: 0.85;
+	word-break: break-word;
+	font-size: 12px;
+}
+
+.pp-row-value {
+	flex: 1;
+	min-width: 0;
+	word-break: break-word;
+	font-size: 12px;
+}
+
+.pp-row-value input[type="text"],
+.pp-row-value select {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 1px 3px;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	background: transparent;
+	color: inherit;
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.pp-row-value input[type="text"]:hover,
+.pp-row-value select:hover {
+	border-color: var(--vscode-input-border, var(--vscode-panel-border));
+}
+
+.pp-row-value input[type="text"]:focus,
+.pp-row-value select:focus {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.pp-row-value select option {
+	background: var(--vscode-dropdown-background);
+	color: var(--vscode-dropdown-foreground);
+}
+
+.pp-event-editor {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	width: 100%;
+}
+
+.pp-event-editor input[type="text"] {
+	flex: 1;
+	min-width: 0;
+}
+
+.pp-event-btn {
+	flex: none;
+	padding: 1px 4px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 2px;
+	background: transparent;
+	color: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.pp-hint {
+	border-top: 1px solid var(--vscode-panel-border);
+	padding: 5px 10px;
+	min-height: 28px;
+	font-size: 11px;
+	opacity: 0.8;
+}
+
+.pp-hint-name {
+	font-weight: 600;
+}
+
+.pp-save-bar {
+	display: none;
+	gap: 8px;
+	align-items: center;
+	padding: 6px 10px;
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.pp-save-bar.is-shown {
+	display: flex;
+}
+
+.pp-save-status {
+	flex: 1;
+	min-width: 0;
+	font-size: 11px;
+	opacity: 0.8;
+}
+
+.pp-save-status.is-error {
+	opacity: 1;
+	color: var(--vscode-errorForeground);
+}
+
+.pp-save-bar button {
+	flex: none;
+	padding: 3px 10px;
+	border: none;
+	border-radius: 2px;
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+	font-family: inherit;
+	font-size: inherit;
+	cursor: pointer;
+}
+
+.pp-save-bar button:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.data-tool-btn.hidden {
+	display: none;
+}
+
+.data-search-wrap {
+	margin-left: auto;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex: 0 1 180px;
+	min-width: 90px;
+}
+
+.data-search-input {
+	flex: 1;
+	min-width: 0;
+	padding: 2px 5px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 11px;
+}
+
+.data-search-clear {
+	background: transparent;
+	border: none;
+	color: var(--vscode-foreground);
+	opacity: 0.65;
+	cursor: pointer;
+	padding: 0 4px;
+	font-size: 12px;
+}
+
+.data-search-clear:hover {
+	opacity: 1;
+}
+
+.pane-tabs-sub {
+	display: flex;
+	gap: 2px;
+	padding: 2px 8px 0 8px;
+	border-top: 1px solid var(--vscode-panel-border);
+	background: var(--vscode-sideBar-background, transparent);
+}
+
+.pane-tabs-sub.hidden {
+	display: none;
+}
+
+.pane-subtab {
+	background: transparent;
+	border: 1px solid transparent;
+	border-bottom: 2px solid transparent;
+	color: var(--vscode-foreground);
+	opacity: 0.78;
+	font-family: inherit;
+	font-size: 11px;
+	padding: 3px 8px;
+	cursor: pointer;
+}
+
+.pane-subtab.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-bottom-color: var(--vscode-focusBorder);
+}
+
+.data-row-check {
+	flex: none;
+	margin: 0 6px 0 0;
+	cursor: pointer;
+}
+
+.data-section-row {
+	padding: 4px 10px 2px 10px;
+	font-size: 11px;
+	font-weight: 600;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	opacity: 0.7;
+}
+
+.pp-row-value input[type="number"] {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 1px 3px;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	background: transparent;
+	color: inherit;
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.pp-row-value input[type="number"]:focus {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+/* Модальный диалог «Редактирование типа данных» (Скрин 1 EDT) */
+.te-backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.45);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 200;
+}
+
+.te-backdrop.hidden {
+	display: none;
+}
+
+.te-dialog {
+	width: min(460px, 92vw);
+	max-height: 82vh;
+	display: flex;
+	flex-direction: column;
+	background: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.te-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	font-weight: 600;
+	font-size: 12px;
+}
+
+.te-close-btn {
+	background: transparent;
+	border: none;
+	color: inherit;
+	font-size: 15px;
+	cursor: pointer;
+	opacity: 0.75;
+}
+
+.te-close-btn:hover {
+	opacity: 1;
+}
+
+.te-top-bar {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.te-check-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.te-search-box {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.te-search-box input {
+	flex: 1;
+	padding: 3px 6px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.te-search-box button {
+	background: transparent;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	color: inherit;
+	padding: 2px 6px;
+	cursor: pointer;
+}
+
+.te-tree {
+	flex: 1;
+	min-height: 180px;
+	max-height: 46vh;
+	overflow: auto;
+	padding: 4px 0;
+}
+
+.te-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 2px 10px;
+	font-size: 12px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.te-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.te-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.te-twisty {
+	width: 12px;
+	text-align: center;
+	opacity: 0.75;
+	flex: none;
+}
+
+.te-qualifiers {
+	border-top: 1px solid var(--vscode-panel-border);
+	padding: 8px 12px;
+	min-height: 28px;
+}
+
+.te-q-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	font-size: 12px;
+}
+
+.te-q-row.hidden {
+	display: none;
+}
+
+.te-q-row input[type="number"],
+.te-q-row select {
+	padding: 2px 4px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.te-q-row input[type="number"] {
+	width: 64px;
+}
+
+.te-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.te-btn {
+	padding: 4px 14px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-panel-border);
+	background: transparent;
+	color: var(--vscode-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.te-btn-primary {
+	border-color: transparent;
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+}
+
+.pp-save-bar button:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.pp-banner {
+	margin: 6px 8px 2px 8px;
+	padding: 6px 8px;
+	border-radius: 3px;
+	font-size: 11px;
+	line-height: 1.35;
+	border: 1px solid var(--vscode-inputValidation-warningBorder, var(--vscode-panel-border));
+	background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.14));
+}
+
+.pp-banner.is-error {
+	border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+	background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.14));
+}
+
+.pp-banner-btn {
+	margin-top: 5px;
+	padding: 2px 8px;
+	border: none;
+	border-radius: 2px;
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.data-warn-badge {
+	margin-left: 4px;
+	color: var(--vscode-editorWarning-foreground, #cca700);
+	font-size: 11px;
+	flex: none;
+}
+
+.te-dialog-wide {
+	width: min(540px, 94vw);
+}
+
+.te-dialog-lg {
+	width: min(680px, 95vw);
+}
+
+.te-modal-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	overflow: auto;
+}
+
+.dl-form-grid {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.dl-field-row {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	font-size: 12px;
+}
+
+.dl-field-label {
+	font-size: 11px;
+	opacity: 0.85;
+}
+
+.dl-field-row input[type="text"],
+.dl-field-row select {
+	padding: 3px 6px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.dl-checks-row,
+.dl-key-row,
+.ra-top-controls,
+.dl-query-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.dl-key-type-col {
+	flex: 1 1 180px;
+}
+
+.dl-key-field-col {
+	flex: 2 1 260px;
+}
+
+.dl-query-head {
+	font-size: 12px;
+	font-weight: 600;
+	margin-top: 4px;
+}
+
+.dl-query-textarea {
+	width: 100%;
+	min-height: 200px;
+	box-sizing: border-box;
+	resize: vertical;
+	padding: 6px 8px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.ra-row {
+	justify-content: space-between;
+}
+
+.ra-state-group {
+	display: inline-flex;
+	gap: 2px;
+	margin-left: auto;
+}
+
+.ra-state-btn {
+	padding: 1px 6px;
+	font-size: 11px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	background: transparent;
+	color: var(--vscode-foreground);
+	opacity: 0.72;
+	cursor: pointer;
+}
+
+.ra-state-btn.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-color: var(--vscode-focusBorder);
+	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+}
+
+.ra-state-btn.is-allow.is-active {
+	background: rgba(46, 160, 67, 0.25);
+	border-color: #3fb950;
+}
+
+.ra-state-btn.is-deny.is-active {
+	background: rgba(248, 81, 73, 0.22);
+	border-color: #f85149;
+}
+
+.te-dialog-xl {
+	width: min(860px, 95vw);
+	max-height: 90vh;
+}
+
+.te-dialog-xxl {
+	width: min(1020px, 96vw);
+	height: min(680px, 90vh);
+}
+
+.dl-tabs {
+	display: flex;
+	gap: 2px;
+	padding: 0 10px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	background: var(--vscode-editorGroupHeader-tabsBackground, transparent);
+	flex-shrink: 0;
+}
+
+.dl-tab {
+	border: none;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--vscode-foreground);
+	padding: 6px 10px;
+	font-size: 12px;
+	font-family: inherit;
+	cursor: pointer;
+	opacity: 0.78;
+}
+
+.dl-tab:hover {
+	opacity: 1;
+}
+
+.dl-tab.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-bottom-color: var(--vscode-focusBorder);
+}
+
+.dl-modal-body {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.dl-tab-panel,
+.qb-tab-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.dl-tab-panel.hidden,
+.qb-tab-panel.hidden,
+.dl-modal-error.hidden,
+.qb-preview-wrap.hidden,
+.qb-vparams.hidden {
+	display: none;
+}
+
+.dl-modal-error {
+	padding: 6px 10px;
+	border-radius: 2px;
+	border: 1px solid #f85149;
+	background: rgba(248, 81, 73, 0.14);
+	color: var(--vscode-errorForeground, #f48771);
+	font-size: 12px;
+	line-height: 1.35;
+}
+
+.dl-section-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.dl-section-title {
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.dl-mini-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.dl-table-wrap {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	overflow: auto;
+	background: var(--vscode-editor-background);
+}
+
+.dl-fields-wrap {
+	height: 148px;
+	flex-shrink: 0;
+}
+
+.dl-tall-wrap {
+	flex: 1 1 260px;
+	min-height: 180px;
+}
+
+.dl-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 11px;
+}
+
+.dl-table th {
+	position: sticky;
+	top: 0;
+	z-index: 1;
+	text-align: left;
+	padding: 4px 6px;
+	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	border-bottom: 1px solid var(--vscode-panel-border);
+	border-right: 1px solid var(--vscode-panel-border);
+	white-space: nowrap;
+	font-weight: 600;
+}
+
+.dl-table td {
+	padding: 2px 4px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	border-right: 1px solid var(--vscode-panel-border);
+	vertical-align: middle;
+}
+
+.dl-table tr.is-selected {
+	background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.2));
+}
+
+.dl-table input[type="text"],
+.dl-table select {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 2px 4px;
+	border: 1px solid transparent;
+	background: transparent;
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 11px;
+}
+
+.dl-table input[type="text"]:focus,
+.dl-table select:focus {
+	border-color: var(--vscode-focusBorder);
+	background: var(--vscode-input-background);
+	outline: none;
+}
+
+.dl-table td.dl-cell-center {
+	text-align: center;
+	width: 34px;
+}
+
+.dl-bottom-grid {
+	display: grid;
+	grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+	gap: 8px 16px;
+	align-items: start;
+	padding-top: 4px;
+	border-top: 1px solid var(--vscode-panel-border);
+}
+
+.dl-bottom-left,
+.dl-bottom-right {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+.dl-bottom-row {
+	display: grid;
+	grid-template-columns: 120px minmax(0, 1fr);
+	align-items: center;
+	gap: 6px;
+}
+
+.dl-bottom-row select,
+.dl-bottom-row input[type="text"] {
+	width: 100%;
+	min-width: 0;
+	padding: 3px 6px;
+	border-radius: 2px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.dl-settings-box {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+}
+
+.dl-settings-summary {
+	margin-top: 4px;
+	font-size: 12px;
+	opacity: 0.85;
+	line-height: 1.45;
+}
+
+.qb-body {
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.qb-3pane {
+	display: grid;
+	grid-template-columns: minmax(210px, 1.15fr) 34px minmax(180px, 0.9fr) 34px minmax(220px, 1.15fr);
+	gap: 6px;
+	flex: 1 1 auto;
+	min-height: 260px;
+}
+
+.qb-split-2 {
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 10px;
+	flex: 1 1 auto;
+	min-height: 240px;
+}
+
+.qb-pane {
+	display: flex;
+	flex-direction: column;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	min-height: 0;
+	background: var(--vscode-editor-background);
+}
+
+.qb-pane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 6px;
+	font-size: 11px;
+	font-weight: 600;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+}
+
+.qb-search-input {
+	width: 100px;
+	padding: 2px 5px;
+	font-size: 11px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border-radius: 2px;
+}
+
+.qb-tree-list {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 3px;
+	font-size: 12px;
+}
+
+.qb-arrows-col {
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	gap: 6px;
+}
+
+.qb-arrow-btn {
+	padding: 4px 2px;
+	font-size: 11px;
+	font-weight: 600;
+	border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
+	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+	color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+	border-radius: 2px;
+	cursor: pointer;
+}
+
+.qb-arrow-btn:hover {
+	border-color: var(--vscode-focusBorder);
+}
+
+.qb-node-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 6px;
+	border-radius: 2px;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+}
+
+.qb-node-row:hover {
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.qb-node-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.35));
+	color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+
+.qb-node-toggle {
+	width: 14px;
+	text-align: center;
+	font-size: 10px;
+	opacity: 0.75;
+	flex-shrink: 0;
+}
+
+.qb-node-sub {
+	margin-left: auto;
+	font-size: 10px;
+	opacity: 0.65;
+}
+
+.qb-vparams {
+	padding: 6px 8px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+	font-size: 12px;
+}
+
+.qb-vparams-grid {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	margin-top: 4px;
+}
+
+.qb-vparams-grid label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+}
+
+.qb-vparams-grid input {
+	width: 140px;
+	padding: 2px 5px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border-radius: 2px;
+	font-size: 11px;
+}
+
+.qb-preview-wrap {
+	border-top: 1px solid var(--vscode-panel-border);
+	padding-top: 6px;
+}
+
+.qb-preview-text {
+	min-height: 110px;
+	max-height: 160px;
+}
+
+.qb-top-input {
+	width: 90px !important;
+}
+
+.qb-footer {
+	justify-content: space-between;
+}
+
+.qb-footer-right {
+	display: inline-flex;
+	gap: 6px;
+}
+
+.ait-dialog {
+	width: min(440px, 92vw);
+}
+
+.ait-subtitle {
+	font-size: 12px;
+}
+
+.ait-list {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	height: 280px;
+	overflow: auto;
+	background: var(--vscode-editor-background);
+	padding: 3px;
+}
+
+.ait-item {
+	padding: 5px 8px;
+	font-size: 12px;
+	border-radius: 2px;
+	cursor: pointer;
+}
+
+.ait-item:hover {
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.ait-item.is-selected {
+	background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.35));
+	color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+
+.ait-parent-hint {
+	font-size: 11px;
+	opacity: 0.72;
+}
+
+.atc-dialog {
+	width: min(420px, 90vw);
+}
+
+.atc-message {
+	font-size: 13px;
+	font-weight: 500;
+	padding: 6px 0 2px;
+}
+
+.atc-hint {
+	font-size: 11px;
+	opacity: 0.75;
+}
+
+.el-tree-node.is-drop-target {
+	outline: 1px dashed var(--vscode-focusBorder);
+	background: var(--vscode-list-hoverBackground, rgba(0, 120, 212, 0.14));
+}

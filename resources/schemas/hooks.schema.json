@@ -1,0 +1,218 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://raw.githubusercontent.com/fsdolab/1c-agy-tools/main/resources/schemas/hooks.schema.json",
+  "title": "1C-AGY Tools hooks",
+  "description": "Конфигурация хуков для команд расширения 1C-AGY Tools (.1cpt/hooks.json)",
+  "type": "object",
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "version": {
+      "type": "integer",
+      "description": "Версия формата файла",
+      "enum": [
+        1
+      ]
+    },
+    "hooks": {
+      "type": "object",
+      "description": "Таблица хуков: ключ — VS Code command id или \"*\" для всех команд",
+      "propertyNames": {
+        "enum": [
+          "*",
+          "1c-agy-tools.bsl.queryWizard",
+          "1c-agy-tools.bsl.queryWizardWithResult",
+          "1c-agy-tools.cf.compile",
+          "1c-agy-tools.cf.convert",
+          "1c-agy-tools.cf.decompile",
+          "1c-agy-tools.cf.dump",
+          "1c-agy-tools.cf.dumpIncrement",
+          "1c-agy-tools.cf.load",
+          "1c-agy-tools.cf.loadByList",
+          "1c-agy-tools.cf.loadFile",
+          "1c-agy-tools.cf.loadIncrement",
+          "1c-agy-tools.cf.makeDist",
+          "1c-agy-tools.cf.unload",
+          "1c-agy-tools.cfe.borrowObject",
+          "1c-agy-tools.cfe.compile",
+          "1c-agy-tools.cfe.convert",
+          "1c-agy-tools.cfe.decompile",
+          "1c-agy-tools.cfe.dump",
+          "1c-agy-tools.cfe.initializeFromIb",
+          "1c-agy-tools.cfe.load",
+          "1c-agy-tools.cfe.loadByList",
+          "1c-agy-tools.cfe.loadFile",
+          "1c-agy-tools.cfe.unload",
+          "1c-agy-tools.cfe.updateDb",
+          "1c-agy-tools.debug.measure.clear",
+          "1c-agy-tools.debug.measure.showResults",
+          "1c-agy-tools.debug.measure.start",
+          "1c-agy-tools.debug.measure.stop",
+          "1c-agy-tools.debug.showVariableInWindow",
+          "1c-agy-tools.dependencies.check",
+          "1c-agy-tools.dependencies.doctor",
+          "1c-agy-tools.dependencies.initializePackagedef",
+          "1c-agy-tools.dependencies.initializeProjectStructure",
+          "1c-agy-tools.dependencies.install",
+          "1c-agy-tools.dependencies.installOscript",
+          "1c-agy-tools.dependencies.remove",
+          "1c-agy-tools.dependencies.updateOpm",
+          "1c-agy-tools.dependencies.upgrade",
+          "1c-agy-tools.edt.export",
+          "1c-agy-tools.edt.formatModules",
+          "1c-agy-tools.edt.import",
+          "1c-agy-tools.edt.projectInfo",
+          "1c-agy-tools.edt.sortProject",
+          "1c-agy-tools.edt.validate",
+          "1c-agy-tools.env.clearOverrides",
+          "1c-agy-tools.env.editSettingsFile",
+          "1c-agy-tools.env.openProfileEditor",
+          "1c-agy-tools.env.selectEnvironment",
+          "1c-agy-tools.env.selectProfile",
+          "1c-agy-tools.epf.addBspRegistration",
+          "1c-agy-tools.epf.clearCache",
+          "1c-agy-tools.epf.compileProcessor",
+          "1c-agy-tools.epf.compileReport",
+          "1c-agy-tools.epf.decompileProcessor",
+          "1c-agy-tools.epf.decompileReport",
+          "1c-agy-tools.infobase.blockExternalResources",
+          "1c-agy-tools.infobase.create",
+          "1c-agy-tools.infobase.dumpDt",
+          "1c-agy-tools.infobase.initFromSrc",
+          "1c-agy-tools.infobase.initialize",
+          "1c-agy-tools.infobase.restoreDt",
+          "1c-agy-tools.infobase.runUpdateHandlers",
+          "1c-agy-tools.infobase.updateDb",
+          "1c-agy-tools.odata.query",
+          "1c-agy-tools.odata.setup",
+          "1c-agy-tools.package.build",
+          "1c-agy-tools.package.install",
+          "1c-agy-tools.package.push",
+          "1c-agy-tools.pipelines.run",
+          "1c-agy-tools.project.initialize",
+          "1c-agy-tools.project.list",
+          "1c-agy-tools.project.select",
+          "1c-agy-tools.properties.openBeside",
+          "1c-agy-tools.properties.show",
+          "1c-agy-tools.run.designer",
+          "1c-agy-tools.run.edt",
+          "1c-agy-tools.run.enterprise",
+          "1c-agy-tools.server.debug",
+          "1c-agy-tools.server.openConfig",
+          "1c-agy-tools.server.openInBrowser",
+          "1c-agy-tools.server.restart",
+          "1c-agy-tools.server.selectServices",
+          "1c-agy-tools.server.showLogs",
+          "1c-agy-tools.server.start",
+          "1c-agy-tools.server.stop",
+          "1c-agy-tools.serviceFiles.createEnvJson",
+          "1c-agy-tools.serviceFiles.createGitattributes",
+          "1c-agy-tools.serviceFiles.createGitignore",
+          "1c-agy-tools.serviceFiles.createRecommendedSet",
+          "1c-agy-tools.session.checkClosed",
+          "1c-agy-tools.session.kill",
+          "1c-agy-tools.session.list",
+          "1c-agy-tools.session.lock",
+          "1c-agy-tools.session.lockJobs",
+          "1c-agy-tools.session.unlock",
+          "1c-agy-tools.session.unlockJobs",
+          "1c-agy-tools.syntaxCheck.clear",
+          "1c-agy-tools.syntaxCheck.refresh",
+          "1c-agy-tools.syntaxCheck.run",
+          "1c-agy-tools.tasks.edit",
+          "1c-agy-tools.tasks.view",
+          "1c-agy-tools.test.addYaxunit",
+          "1c-agy-tools.test.allure",
+          "1c-agy-tools.test.compileEpf",
+          "1c-agy-tools.test.compileExtensions",
+          "1c-agy-tools.test.configure",
+          "1c-agy-tools.test.decompileEpf",
+          "1c-agy-tools.test.decompileExtensions",
+          "1c-agy-tools.test.dumpExtensions",
+          "1c-agy-tools.test.loadExtensions",
+          "1c-agy-tools.test.mutatos",
+          "1c-agy-tools.test.onescript",
+          "1c-agy-tools.test.validateEdt",
+          "1c-agy-tools.test.vanessa",
+          "1c-agy-tools.test.xunit",
+          "1c-agy-tools.test.yaxunit"
+        ]
+      },
+      "additionalProperties": {
+        "$ref": "#/definitions/hookEntry"
+      }
+    }
+  },
+  "additionalProperties": false,
+  "definitions": {
+    "hookStep": {
+      "oneOf": [
+        {
+          "type": "string",
+          "description": "Команда оболочки"
+        },
+        {
+          "$ref": "#/definitions/hookAction"
+        }
+      ]
+    },
+    "hookPhase": {
+      "oneOf": [
+        {
+          "$ref": "#/definitions/hookStep"
+        },
+        {
+          "type": "array",
+          "items": {
+            "$ref": "#/definitions/hookStep"
+          },
+          "description": "Последовательность команд"
+        }
+      ]
+    },
+    "hookAction": {
+      "type": "object",
+      "required": [
+        "command"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "command": {
+          "type": "string",
+          "description": "Команда оболочки"
+        },
+        "continueOnError": {
+          "type": "boolean",
+          "description": "Не прерывать выполнение при ненулевом коде возврата",
+          "default": false
+        },
+        "timeout": {
+          "type": "number",
+          "description": "Таймаут в секундах",
+          "minimum": 1,
+          "default": 30
+        }
+      }
+    },
+    "hookEntry": {
+      "type": "object",
+      "description": "Хуки для одной команды",
+      "additionalProperties": false,
+      "properties": {
+        "pre": {
+          "$ref": "#/definitions/hookPhase",
+          "description": "Выполняется до команды. Ненулевой код прерывает команду и запускает onError (если нет continueOnError)"
+        },
+        "post": {
+          "$ref": "#/definitions/hookPhase",
+          "description": "Выполняется после успешной команды"
+        },
+        "onError": {
+          "$ref": "#/definitions/hookPhase",
+          "description": "Выполняется при ошибке: ненулевой pre, ненулевой код команды или исключение"
+        }
+      }
+    }
+  }
+}

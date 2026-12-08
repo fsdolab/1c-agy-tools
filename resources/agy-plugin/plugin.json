@@ -1,0 +1,29 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "1c-developer",
+  "displayName": "1C-DEVELOPER",
+  "version": "2.5.0",
+  "description": "Фабрика агентов 1С (только 1C:EDT): архитекторы, разработчики, ЭТВ (ТЖ ClickHouse techlog_ch), Vanessa Automation 1.2.043.1 + VanessaExt, СППР, 1С:Элемент Скрипт (.sbsl) и RAG в pgvector.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Проведи задачу через фабрику агентов 1С: от функционального архитектора до QA",
+    "Синхронизируй метаданные проекта EDT в Markdown и обнови базу знаний pgvector",
+    "Проведи технический аудит производительности BSL и блокировок СУБД PostgreSQL"
+  ],
+  "author": {
+    "name": "AGY 1C Engineering",
+    "url": "https://antigravity.google"
+  },
+  "license": "MIT",
+  "keywords": [
+    "1c",
+    "bsl",
+    "edt",
+    "ka2",
+    "erp",
+    "factory",
+    "rag",
+    "pgvector",
+    "vanessa"
+  ]
+}
