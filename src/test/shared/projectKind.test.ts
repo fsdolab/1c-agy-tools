@@ -74,9 +74,9 @@ suite('вид проекта', () => {
 		}
 	});
 
-	test('шаблоны нового проекта: 1С и OneScript', () => {
+	test('шаблоны нового проекта: 1С (EDT без OneScript-зависимостей) и OneScript', () => {
 		const read = (name: string) => fs.readFileSync(path.join(TEMPLATES, name), 'utf8');
-		assert.strictEqual(projectKindOf(layout(), read('packagedef-1c.template')), 'onec');
+		assert.strictEqual(projectKindOf(layout({ configuration: root('edt') }), read('packagedef-1c.template')), 'edt');
 		assert.strictEqual(projectKindOf(layout(), read('packagedef-onescript.template')), 'onescript');
 	});
 

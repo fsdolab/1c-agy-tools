@@ -15,6 +15,7 @@ const IS_PROJECT = '1c-agy-tools.is1CProject == true';
  * список баз и кластер нужны и без исходников конфигурации под рукой.
  */
 const ALWAYS_AVAILABLE = new Map<string, string>([
+	['1c-agy-tools-quick-actions', 'панель быстрого доступа AGY Фабрики доступна всегда для первичной настройки'],
 	['1c-agy-tools-projects-workspace', 'панель проектов работает без открытого проекта'],
 	['1c-agy-tools-projects-favorites', 'панель проектов работает без открытого проекта'],
 	['1c-agy-tools-projects-all', 'панель проектов работает без открытого проекта'],

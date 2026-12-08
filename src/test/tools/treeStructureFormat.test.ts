@@ -91,8 +91,8 @@ suite('дерево команд под вид проекта', () => {
 	const visibleGroups = (traits: ReturnType<typeof treeTraitsOf>) =>
 		TREE_GROUPS.filter((item) => item.sectionType !== 'helpAndSupport' && groupVisibleFor(item, traits)).map((item) => item.sectionType);
 
-	test('у проекта OneScript зависимости, пакет, тесты и навыки, групп платформы нет', () => {
-		assert.deepStrictEqual(visibleGroups(oneScript), ['package', 'dependency', 'test', 'skills']);
+	test('у проекта OneScript зависимости, пакет, тесты и AGY, групп платформы нет', () => {
+		assert.deepStrictEqual(visibleGroups(oneScript), ['package', 'dependency', 'test', 'agy']);
 	});
 
 	test('у проекта 1С группы платформы, пакет только у пакета OneScript', () => {

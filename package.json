@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.58",
+  "version": "0.9.59",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -26,7 +26,6 @@
       "supported": "limited",
       "description": "В режиме ограниченной функциональности расширение не запускает программы по проекту: команды 1С и vrunner, прогон тестов, 1С:EDT, запуск баз из списка, консоль кластера, автономный сервер, отладку, цепочки и хуки, установку OneScript и зависимостей. Канал для агентов не открывается. Панели, дерево команд и просмотр метаданных работают.",
       "restrictedConfigurations": [
-        "1c-agy-tools.vrunner.path.executable",
         "1c-agy-tools.execution.useTasks",
         "1c-agy-tools.components.path.adapter",
         "1c-agy-tools.components.path.metadataJar",
@@ -34,12 +33,17 @@
         "1c-agy-tools.components.path.ovm",
         "1c-agy-tools.components.path.allure",
         "1c-agy-tools.components.path.oscript",
+        "1c-agy-tools.components.path.vanessaAutomation",
+        "1c-agy-tools.components.path.vanessaExt",
         "1c-agy-tools.test.path.onescriptRunner",
         "1c-agy-tools.test.path.onebdd",
+        "1c-agy-tools.test.vanessa.runner",
         "1c-agy-tools.platform.path",
         "1c-agy-tools.edt.path",
         "1c-agy-tools.edt.java",
         "1c-agy-tools.edt.vmargs",
+        "1c-agy-tools.element.path",
+        "1c-agy-tools.modules.agyPlugin.path",
         "1c-agy-tools.docker.enabled",
         "1c-agy-tools.docker.image",
         "1c-agy-tools.docker.runArgs"
@@ -1146,7 +1150,7 @@
       },
       {
         "command": "1c-agy-tools.properties.openBeside",
-        "title": "Открыть Свойства справа (рядом с редактором)",
+        "title": "Открыть справа (рядом с редактором)",
         "shortTitle": "Свойства справа",
         "category": "1С: Свойства"
       },
@@ -1912,17 +1916,17 @@
       {
         "command": "1c-agy-tools.repoSync.updateDevIbFromEdt",
         "title": "Обновить ИБ разработки (DEV_IB) из EDT",
-        "category": "1C-AGY-DEV"
+        "category": "1С: AGY-DEV"
       },
       {
         "command": "1c-agy-tools.repoSync.triggerGitlabCi",
         "title": "Запустить синхронизацию 1C-REP в GitLab CI",
-        "category": "1C-AGY-DEV"
+        "category": "1С: AGY-DEV"
       },
       {
         "command": "1c-agy-tools.repoSync.setGitlabToken",
         "title": "Задать токен GitLab CI (SecretStorage)",
-        "category": "1C-AGY-DEV"
+        "category": "1С: AGY-DEV"
       },
       {
         "command": "1c-agy-tools.run.enterprise",
@@ -5603,7 +5607,7 @@
             "scope": "resource",
             "description": "Включить интеграцию с 1С:СППР (файловый обмен сценариями .feature, требованиями и статусами выполнения spprreport)."
           },
-          "1c-agy-tools.sppr.exchangePath": {
+          "1c-agy-tools.sppr.path.exchange": {
             "type": "string",
             "default": "./sppr",
             "scope": "resource",

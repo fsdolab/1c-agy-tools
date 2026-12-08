@@ -367,7 +367,7 @@ export class AgyControlCenterProvider {
 			await config.update('sppr.enabled', settings.spprEnabled, target);
 		}
 		if (settings.spprExchangePath !== undefined) {
-			await config.update('sppr.exchangePath', settings.spprExchangePath, target);
+			await config.update('sppr.path.exchange', settings.spprExchangePath, target);
 		}
 		if (settings.moduleRag !== undefined) {
 			await config.update('modules.rag.enabled', normalizeOptionalModuleMode(settings.moduleRag), target);
@@ -463,7 +463,7 @@ export class AgyControlCenterProvider {
 				useVanessaExt: config.get<boolean>('test.vanessa.useVanessaExt', true),
 				elementPath: config.get<string>('element.path', ''),
 				spprEnabled: sppr.enabled,
-				spprExchangePath: config.get<string>('sppr.exchangePath', envData.values.SPPR_EXCHANGE_DIR || './sppr'),
+				spprExchangePath: config.get<string>('sppr.path.exchange', envData.values.SPPR_EXCHANGE_DIR || './sppr'),
 				moduleRag: moduleModes.rag,
 				moduleTechlogCh: moduleModes.techlogCh,
 				moduleDataConnector: moduleModes.dataConnector,

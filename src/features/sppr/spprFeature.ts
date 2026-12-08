@@ -43,7 +43,7 @@ export function readSpprSettings(root: string | undefined = currentRoot()): Sppr
 		}
 	}
 
-	const configuredDir = config.get<string>('sppr.exchangePath', '').trim();
+	const configuredDir = config.get<string>('sppr.path.exchange', '').trim();
 	const exchangeDir = configuredDir || envVars.get('SPPR_EXCHANGE_DIR')?.trim() || './sppr';
 	const edtOutputDir = envVars.get('EDT_OUTPUT_DIR')?.trim() || './docs/metadata';
 	const enabled = config.get<boolean>('sppr.enabled', true);

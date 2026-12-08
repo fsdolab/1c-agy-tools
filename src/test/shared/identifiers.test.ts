@@ -18,7 +18,9 @@ const VIEW_PREFIX = '1c-agy-tools-';
  * идентификатора.
  */
 const DOMAINS = new Set([
+	'agy',
 	'artifacts',
+	'bsl',
 	'cf',
 	'cfe',
 	'clusters',
@@ -27,6 +29,7 @@ const DOMAINS = new Set([
 	'dependencies',
 	'editors',
 	'edt',
+	'element',
 	'env',
 	'epf',
 	'file',
@@ -43,11 +46,13 @@ const DOMAINS = new Set([
 	'project',
 	'projects',
 	'properties',
+	'repoSync',
 	'run',
 	'server',
 	'serviceFiles',
 	'session',
 	'skills',
+	'sppr',
 	'support',
 	'syntaxCheck',
 	'tasks',
@@ -64,6 +69,7 @@ const SUBDOMAINS = new Set(['metadata.er', 'metadata.filters', 'debug.measure'])
 
 /** Контейнеры расширения: представление живёт либо в своём, либо в чужом. */
 const OWN_CONTAINERS = new Set([
+	'1c-agy-tools-sidebar',
 	'1c-agy-tools-projects',
 	'1c-agy-tools-admin',
 	'1c-agy-tools-tools',
@@ -71,6 +77,11 @@ const OWN_CONTAINERS = new Set([
 	'1c-agy-tools-properties',
 	'1c-agy-tools-service-files',
 	'1c-agy-tools-todo',
+]);
+
+/** Исключения для представлений, названных без префикса контейнера (сохранение совместимости). */
+const CONTAINER_VIEW_PREFIX_EXEMPT = new Set([
+	'1c-agy-tools-quick-actions',
 ]);
 
 interface Contributed {
@@ -167,6 +178,9 @@ suite('идентификаторы представлений', () => {
 				continue;
 			}
 			for (const view of views) {
+				if (CONTAINER_VIEW_PREFIX_EXEMPT.has(view.id)) {
+					continue;
+				}
 				if (view.id === container || !view.id.startsWith(`${container}-`)) {
 					wrong.push(`${view.id} в контейнере ${container}`);
 				}

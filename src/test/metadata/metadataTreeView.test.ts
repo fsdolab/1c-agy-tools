@@ -413,20 +413,20 @@ suite('metadataTreeView object modules', () => {
 	test('contextValue получает токены модулей по типу', () => {
 		assert.strictEqual(
 			leaf('Catalog', 'Контрагенты', 'src/cf/Catalogs/Контрагенты.xml').contextValue,
-			'metadataObjectProperties mdObjModule mdMgrModule mdDesigner'
+			'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdDesigner'
 		);
 		assert.strictEqual(
 			leaf('InformationRegister', 'Курсы', 'src/cf/InformationRegisters/Курсы.xml').contextValue,
-			'metadataObjectProperties mdRecModule mdMgrModule mdDesigner'
+			'metadataObjectProperties mdMainSource mdRecModule mdMgrModule mdDesigner'
 		);
 		// Константа: модуль менеджера значения + модуль менеджера (как в конфигураторе).
 		assert.strictEqual(
 			leaf('Constant', 'Версия', 'src/cf/Constants/Версия.xml').contextValue,
-			'metadataObjectProperties mdValModule mdMgrModule mdDesigner'
+			'metadataObjectProperties mdMainSource mdValModule mdMgrModule mdDesigner'
 		);
 		assert.strictEqual(
 			leaf('CommonModule', 'Общий', 'src/cf/CommonModules/Общий.xml').contextValue,
-			'metadataObjectProperties mdModule mdDesigner'
+			'metadataObjectProperties mdMainSource mdModule mdDesigner'
 		);
 	});
 
@@ -441,7 +441,7 @@ suite('metadataTreeView object modules', () => {
 	test('типы без модулей не получают токенов модулей', () => {
 		assert.strictEqual(
 			leaf('Role', 'Администратор', 'src/cf/Roles/Администратор.xml').contextValue,
-			'metadataObjectProperties mdDesigner'
+			'metadataObjectProperties mdMainSource mdDesigner'
 		);
 		assert.strictEqual(objectModuleKindsForType('Role').length, 0);
 	});
@@ -468,7 +468,7 @@ suite('metadataTreeView object modules', () => {
 	test('клик по объекту вызывает ту же команду, что основной пункт меню', () => {
 		const commonForm = leaf('CommonForm', 'Настройки', 'src/cf/CommonForms/Настройки.xml');
 		assert.ok(isMetadataCommonForm(commonForm.objectType));
-		assert.strictEqual(commonForm.contextValue, 'metadataObjectProperties mdFormModule mdDesigner');
+		assert.strictEqual(commonForm.contextValue, 'metadataObjectProperties mdMainSource mdFormModule mdDesigner');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(commonForm), '1c-agy-tools.metadata.openForm');
 		assert.strictEqual(commonForm.command?.command, '1c-agy-tools.metadata.openForm');
 		// Свойства общей формы лежат в её собственном XML: палитра их читает
@@ -490,12 +490,12 @@ suite('metadataTreeView object modules', () => {
 		assert.strictEqual(metadataLeafReadsObjectProperties(register), true);
 
 		const httpService = leaf('HTTPService', 'Обмен', 'src/cf/HTTPServices/Обмен.xml');
-		assert.strictEqual(httpService.contextValue, 'metadataObjectProperties mdModule mdDesigner');
+		assert.strictEqual(httpService.contextValue, 'metadataObjectProperties mdMainSource mdModule mdDesigner');
 		assert.strictEqual(httpService.command?.command, '1c-agy-tools.metadata.openModule');
 		assert.strictEqual(metadataLeafReadsObjectProperties(httpService), true);
 
 		const language = leaf('Language', 'Русский', 'src/cf/Languages/Русский.xml');
-		assert.strictEqual(language.contextValue, 'metadataObjectProperties mdDesigner');
+		assert.strictEqual(language.contextValue, 'metadataObjectProperties mdMainSource mdDesigner');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(language), '1c-agy-tools.metadata.openProperties');
 		assert.strictEqual(language.command?.command, '1c-agy-tools.metadata.openProperties');
 		assert.strictEqual(metadataLeafReadsObjectProperties(language), true);

@@ -7,7 +7,7 @@ import * as vscode from 'vscode';
 import type { AgyToolsApi } from '../../app/extensionApi';
 import { WindowChannel } from '../../shared/windowChannel';
 import { WindowRegistration, type WindowProjects } from '../../shared/windowRegistration';
-import { readWindowRecords, windowRegistryDir, type WindowRecord } from '../../shared/windowRegistry';
+import { readWindowRecords, type WindowRecord } from '../../shared/windowRegistry';
 import { normalizeProjectRoot, type CurrentProjectChange } from '../../shared/workspaceProjects';
 import { setWorkspaceTrustProbe } from '../../shared/workspaceTrust';
 import { channelRequest } from '../fixtures/helpers/channelRequest';
@@ -86,33 +86,14 @@ suite('окно в реестре окон для MCP-сервера', () => {
 		fs.rmSync(path.dirname(dir), { recursive: true, force: true });
 	});
 
-	test('API отдаёт окно из реестра, его канал отвечает только с токеном', async function () {
+	test('API не открывает внешний канал MCP-окна (отключён в пользу AGY)', async function () {
 		this.timeout(30_000);
 		const extension = vscode.extensions.getExtension<AgyToolsApi>(EXTENSION_ID);
 		assert.ok(extension, 'расширение должно быть в хосте тестов');
 		const api = await extension.activate();
 
 		const id = await api.getMcpWindow();
-		assert.ok(id, 'окно должно записаться в реестр');
-		assert.strictEqual(await api.getMcpWindow(), id, 'повторный запрос должен давать то же окно');
-
-		const record = await recordOf(windowRegistryDir(), id);
-		assert.ok(record, 'запись окна должна быть в реестре');
-		assert.strictEqual(record.pid, process.pid);
-		assert.deepStrictEqual(
-			record.folders,
-			(vscode.workspace.workspaceFolders ?? []).map((folder) => normalizeProjectRoot(folder.uri.fsPath))
-		);
-
-		const ping = await channelRequest(record.pipe, { id: '1', method: 'ping', token: record.token });
-		assert.strictEqual(ping.result?.ok, true);
-		assert.strictEqual(ping.result?.extensionId, EXTENSION_ID);
-
-		const withoutToken = await channelRequest(record.pipe, { id: '2', method: 'ping' });
-		assert.strictEqual(withoutToken.error?.code, 'UNAUTHORIZED');
-
-		const otherToken = await channelRequest(record.pipe, { id: '3', method: 'ping', token: 'f'.repeat(64) });
-		assert.strictEqual(otherToken.error?.code, 'UNAUTHORIZED');
+		assert.strictEqual(id, undefined, 'внешний канал MCP-окна отключён в пользу AGY');
 	});
 
 	test('запись несёт папки и проекты окна, следует за текущим проектом и убирается с окном', async () => {

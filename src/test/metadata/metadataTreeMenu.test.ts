@@ -59,7 +59,7 @@ const NODES = {
 	externalRoot: 'metadataSourceExternalArtifact mdDesigner',
 	group: 'metadataGroup_catalogs',
 	groupWithoutCreate: 'metadataGroup_informationRegisters',
-	catalog: 'metadataObjectProperties mdObjModule mdMgrModule mdDesigner',
+	catalog: 'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdDesigner',
 	commonModule: 'metadataObjectProperties mdModule',
 	commonForm: 'metadataObjectProperties mdFormModule',
 	subsystem: 'metadataObjectPropertiesSubsystem',
@@ -77,7 +77,7 @@ const NODES = {
 	command: 'metadataChild_command mdChildEdit',
 	enumValue: 'metadataChild_value mdChildEdit mdChildDuplicate',
 	edtSource: 'metadataSourceConfigLike mdEdt',
-	edtCatalog: 'metadataObjectProperties mdObjModule mdMgrModule mdEdt',
+	edtCatalog: 'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdEdt',
 	edtAttribute: 'metadataChild_attribute mdChildEdit mdChildTyped mdChildDuplicate mdEdt',
 };
 

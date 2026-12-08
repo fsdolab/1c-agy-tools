@@ -128,6 +128,5 @@ export const SETTING_DEFAULTS: ReadonlyArray<{ readonly key: string; readonly va
 	{ key: '1c-agy-tools.test.directoryName', value: DEFAULT_TESTING.directoryName },
 	{ key: '1c-agy-tools.test.path.features', value: DEFAULT_TESTING.featuresPath },
 	{ key: '1c-agy-tools.test.path.onescriptTests', value: DEFAULT_TESTING.onescriptTestsPath },
-	{ key: '1c-agy-tools.vrunner.path.initSettings', value: DEFAULT_VRUNNER.initSettingsPath },
 	{ key: '1c-agy-tools.env.defaultProfile', value: DEFAULT_ENV.defaultProfile },
 ];

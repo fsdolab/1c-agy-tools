@@ -2,8 +2,9 @@
  * Поиск программы по PATH так, как её находит оболочка.
  * Запуск: npm run test:node
  */
-import { describe, test } from 'node:test';
+import { before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { findExecutable } from '../../shared/executableLookup';
 
@@ -17,6 +18,18 @@ const windows = { skip: process.platform !== 'win32' };
 const posix = { skip: process.platform === 'win32' };
 
 describe('findExecutable', () => {
+	before(() => {
+		if (process.platform !== 'win32') {
+			for (const file of [path.join(FDD, 'oscript'), path.join(NATIVE, 'oscript')]) {
+				try {
+					fs.accessSync(file, fs.constants.X_OK);
+				} catch {
+					fs.chmodSync(file, 0o755);
+				}
+			}
+		}
+	});
+
 	test('на Windows берётся первый каталог PATH, где есть файл с расширением из PATHEXT', windows, () => {
 		const env = { Path: pathOf(FDD, SCD), PATHEXT: '.COM;.EXE;.BAT;.CMD' };
 		assert.equal(findExecutable('oscript', env), path.join(FDD, 'oscript.bat'));

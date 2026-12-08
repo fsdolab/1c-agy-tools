@@ -5,6 +5,13 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.59] - 2026-12-08
+
+### Исправления, безопасность и CI
+- **ci / Сохранение POSIX-бита исполняемости (`100755`) при публикации в GitHub:** в `scripts/publish-github.mjs` добавлено восстановление режима `100755` (`git update-index --chmod=+x`) для исполняемых файлов индекса при сборке дерева с Windows; в `executableLookup.node.ts` добавлена страховка прав `0o755` на POSIX.
+- **security / Workspace Trust (`restrictedConfigurations`):** усилены ограничения в недоверенных рабочих областях для настроек `components.path.vanessaAutomation`, `components.path.vanessaExt`, `test.vanessa.runner`, `element.path` и `modules.agyPlugin.path`; удалена устаревшая запись `vrunner.path.executable`.
+- **manifest / Согласование ключей настроек, категорий и walkthrough:** настройка `1c-agy-tools.sppr.exchangePath` переименована в `1c-agy-tools.sppr.path.exchange` по стандарту `.path.<name>`, категория команд `1С: AGY-DEV` приведена к единому кириллическому префиксу `1С: `, уточнён заголовок `properties.openBeside`, добавлен скриншот `walkthrough/images/step17.png` для шага 17 и актуализированы инвариантные тесты Extension Host.
+
 ## [0.9.58] - 2026-12-08
 
 ### Очистка и гигиена публикации

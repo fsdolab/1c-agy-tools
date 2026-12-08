@@ -102,6 +102,25 @@ function collectSourceFiles(includeUntracked) {
 	return result.sort();
 }
 
+function collectExecutableFiles() {
+	const raw = runGit(['ls-files', '-s', '-z']);
+	const execSet = new Set();
+	for (const entry of raw.split('\0')) {
+		if (!entry) {
+			continue;
+		}
+		const tabIdx = entry.indexOf('\t');
+		if (tabIdx < 0) {
+			continue;
+		}
+		const meta = entry.slice(0, tabIdx);
+		if (meta.startsWith('100755 ')) {
+			execSet.add(normalizeRel(entry.slice(tabIdx + 1)));
+		}
+	}
+	return execSet;
+}
+
 function readPackageVersion() {
 	try {
 		const pkg = JSON.parse(fs.readFileSync(path.join(repoRoot, 'package.json'), 'utf8'));
@@ -187,6 +206,15 @@ function main() {
 			env: gitEnv,
 			stdio: 'inherit',
 		});
+		// Сохраняем POSIX-бит исполняемости (100755) из основного индекса при публикации с Windows
+		const execFiles = collectExecutableFiles();
+		const includedExec = included.filter((rel) => execFiles.has(rel));
+		if (includedExec.length > 0) {
+			execFileSync('git', [`--git-dir=${path.join(repoRoot, '.git')}`, 'update-index', '--chmod=+x', '--', ...includedExec], {
+				env: gitEnv,
+				stdio: 'inherit',
+			});
+		}
 		const treeSha = execFileSync('git', [`--git-dir=${path.join(repoRoot, '.git')}`, 'write-tree'], {
 			env: gitEnv,
 			encoding: 'utf8',
