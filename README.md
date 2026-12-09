@@ -7,6 +7,7 @@
 [![Скачать .vsix](https://img.shields.io/badge/Download-.vsix%20(GitHub%20Releases)-2ea44f?style=for-the-badge)](https://github.com/fsdolab/1c-agy-tools/releases/latest)
 [![Документация](https://img.shields.io/badge/Docs-1C--AGY%20Tools-0969da?style=for-the-badge)](docs/README.md)
 [![Лицензия MIT](https://img.shields.io/badge/License-MIT-blue?style=for-the-badge)](LICENSE)
+[![Статья на Инфостарт](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/public/2869225/)
 
 ![Общий вид 1C-AGY Tools: дерево метаданных 1C:EDT, редактор управляемой формы и палитра свойств](docs/images/hero-overview.png)
 
