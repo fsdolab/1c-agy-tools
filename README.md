@@ -110,6 +110,10 @@ flowchart TB
 
 ---
 
+[![Статья на Инфостарт](https://infostart.ru/bitrix/templates/sandbox_empty/assets/tpl/abo/img/logo.svg)](https://infostart.ru/public/2869225/)
+
+---
+
 ## Совместимость и лицензия
 
 - **ОС:** Windows 11, Ubuntu 24.04+ (headless-тесты автоматически используют `xvfb-run -a`).
