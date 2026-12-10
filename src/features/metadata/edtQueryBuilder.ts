@@ -49,6 +49,22 @@ export interface QueryBuilderOptions {
 	readonly autoOrder: boolean;
 }
 
+export interface QueryTotalsAggregateItem {
+	readonly expression: string;
+	readonly alias: string;
+}
+
+export interface QueryTotalsSpec {
+	readonly aggregates: readonly QueryTotalsAggregateItem[];
+	readonly byFields: readonly string[];
+	readonly overall?: boolean;
+}
+
+export interface QueryUnionItem {
+	readonly all: boolean;
+	readonly rawQuery: string;
+}
+
 export interface QueryBuilderModel {
 	readonly tables: readonly QueryTableItem[];
 	readonly fields: readonly QueryFieldItem[];
@@ -57,7 +73,115 @@ export interface QueryBuilderModel {
 	readonly conditions: readonly QueryConditionItem[];
 	readonly orderBy: readonly QueryOrderItem[];
 	readonly options: QueryBuilderOptions;
+	readonly tempTableName?: string;
+	readonly destroyTempTableName?: string;
+	readonly indexByFields?: readonly string[];
+	readonly totals?: QueryTotalsSpec;
+	readonly unions?: readonly QueryUnionItem[];
 }
+
+export interface QueryLanguageFunctionItem {
+	readonly name: string;
+	readonly template: string;
+	readonly hint: string;
+}
+
+export interface QueryLanguageFunctionCategory {
+	readonly id: string;
+	readonly label: string;
+	readonly items: readonly QueryLanguageFunctionItem[];
+}
+
+/**
+ * Справочник встроенных функций и операторов языка запросов 1С (по грамматике Ql.xtext).
+ */
+export const QUERY_LANGUAGE_FUNCTIONS: readonly QueryLanguageFunctionCategory[] = [
+	{
+		id: 'aggregate',
+		label: 'Агрегатные',
+		items: [
+			{ name: 'СУММА', template: 'СУММА(<Выражение>)', hint: 'Сумма значений выражения в группе' },
+			{ name: 'КОЛИЧЕСТВО', template: 'КОЛИЧЕСТВО(<Выражение>)', hint: 'Количество не-NULL значений' },
+			{ name: 'КОЛИЧЕСТВО(РАЗЛИЧНЫЕ)', template: 'КОЛИЧЕСТВО(РАЗЛИЧНЫЕ <Выражение>)', hint: 'Количество уникальных значений' },
+			{ name: 'МИНИМУМ', template: 'МИНИМУМ(<Выражение>)', hint: 'Минимальное значение в группе' },
+			{ name: 'МАКСИМУМ', template: 'МАКСИМУМ(<Выражение>)', hint: 'Максимальное значение в группе' },
+			{ name: 'СРЕДНЕЕ', template: 'СРЕДНЕЕ(<Выражение>)', hint: 'Среднее арифметическое не-NULL значений' },
+		],
+	},
+	{
+		id: 'dates',
+		label: 'Работа с датами',
+		items: [
+			{ name: 'ГОД', template: 'ГОД(<Дата>)', hint: 'Извлекает год из даты' },
+			{ name: 'КВАРТАЛ', template: 'КВАРТАЛ(<Дата>)', hint: 'Номер квартала (1–4)' },
+			{ name: 'МЕСЯЦ', template: 'МЕСЯЦ(<Дата>)', hint: 'Номер месяца (1–12)' },
+			{ name: 'ДЕНЬ', template: 'ДЕНЬ(<Дата>)', hint: 'День месяца (1–31)' },
+			{ name: 'ДЕНЬГОДА', template: 'ДЕНЬГОДА(<Дата>)', hint: 'Порядковый номер дня в году' },
+			{ name: 'ДЕНЬНЕДЕЛИ', template: 'ДЕНЬНЕДЕЛИ(<Дата>)', hint: 'День недели (1–7)' },
+			{ name: 'НЕДЕЛЯ', template: 'НЕДЕЛЯ(<Дата>)', hint: 'Номер недели в году' },
+			{ name: 'ЧАС', template: 'ЧАС(<Дата>)', hint: 'Час (0–23)' },
+			{ name: 'МИНУТА', template: 'МИНУТА(<Дата>)', hint: 'Минута (0–59)' },
+			{ name: 'СЕКУНДА', template: 'СЕКУНДА(<Дата>)', hint: 'Секунда (0–59)' },
+			{ name: 'НАЧАЛОПЕРИОДА', template: 'НАЧАЛОПЕРИОДА(<Дата>, МЕСЯЦ)', hint: 'Начало периода (ГОД, КВАРТАЛ, МЕСЯЦ, НЕДЕЛЯ, ДЕНЬ, ДЕКАДА, ПОЛУГОДИЕ, ЧАС, МИНУТА)' },
+			{ name: 'КОНЕЦПЕРИОДА', template: 'КОНЕЦПЕРИОДА(<Дата>, МЕСЯЦ)', hint: 'Конец периода указанного вида' },
+			{ name: 'ДОБАВИТЬКДАТЕ', template: 'ДОБАВИТЬКДАТЕ(<Дата>, ДЕНЬ, 1)', hint: 'Прибавляет указанное число периодов к дате' },
+			{ name: 'РАЗНОСТЬДАТ', template: 'РАЗНОСТЬДАТ(<Дата1>, <Дата2>, ДЕНЬ)', hint: 'Разность между двумя датами в единицах периода' },
+			{ name: 'ДАТАВРЕМЯ', template: 'ДАТАВРЕМЯ(2025, 1, 1)', hint: 'Литерал даты/времени: ДАТАВРЕМЯ(Год, Месяц, День[, Час, Мин, Сек])' },
+		],
+	},
+	{
+		id: 'strings',
+		label: 'Работа со строками',
+		items: [
+			{ name: 'ПОДСТРОКА', template: 'ПОДСТРОКА(<Строка>, 1, 10)', hint: 'Извлекает подстроку с позиции (1-based) заданной длины' },
+			{ name: 'СТРДЛИНА', template: 'СТРДЛИНА(<Строка>)', hint: 'Возвращает длину строки (8.3.16+)' },
+			{ name: 'ВРЕГ', template: 'ВРЕГ(<Строка>)', hint: 'Преобразует строку в верхний регистр' },
+			{ name: 'НРЕГ', template: 'НРЕГ(<Строка>)', hint: 'Преобразует строку в нижний регистр' },
+			{ name: 'ЛЕВ', template: 'ЛЕВ(<Строка>, 5)', hint: 'Первые N символов слева (8.3.16+)' },
+			{ name: 'ПРАВ', template: 'ПРАВ(<Строка>, 5)', hint: 'Последние N символов справа (8.3.16+)' },
+			{ name: 'СОКРЛП', template: 'СОКРЛП(<Строка>)', hint: 'Удаляет ведущие и хвостовые пробелы (8.3.16+)' },
+			{ name: 'СТРНАЙТИ', template: 'СТРНАЙТИ(<Строка>, "<Подстрока>")', hint: 'Позиция первого вхождения подстроки (8.3.16+)' },
+			{ name: 'СТРЗАМЕНИТЬ', template: 'СТРЗАМЕНИТЬ(<Строка>, "<Что>", "<НаЧто>")', hint: 'Заменяет вхождения подстроки (8.3.16+)' },
+			{ name: 'ПОДОБНО', template: '<Поле> ПОДОБНО "%<Текст>%"', hint: 'Проверка строки по шаблону (%, _, [...])' },
+		],
+	},
+	{
+		id: 'types',
+		label: 'Работа с типами / ЕСТЬNULL / ВЫБОР / ВЫРАЗИТЬ',
+		items: [
+			{ name: 'ЕСТЬNULL', template: 'ЕСТЬNULL(<Выражение>, 0)', hint: 'Возвращает замену, если выражение равно NULL' },
+			{ name: 'ВЫБОР', template: 'ВЫБОР\n\tКОГДА <Условие>\n\t\tТОГДА <Значение1>\n\tИНАЧЕ <Значение2>\nКОНЕЦ', hint: 'Условное выражение ВЫБОР КОГДА ... ТОГДА ... ИНАЧЕ ... КОНЕЦ' },
+			{ name: 'ВЫРАЗИТЬ', template: 'ВЫРАЗИТЬ(<Выражение> КАК ЧИСЛО(15, 2))', hint: 'Приведение составного типа (ЧИСЛО, СТРОКА, БУЛЕВО, ДАТА, Справочник...)' },
+			{ name: 'ТИП', template: 'ТИП(<Справочник.Имя>)', hint: 'Тип ссылки/примитива для сравнения с ТИПЗНАЧЕНИЯ()' },
+			{ name: 'ТИПЗНАЧЕНИЯ', template: 'ТИПЗНАЧЕНИЯ(<Выражение>)', hint: 'Возвращает тип значения выражения' },
+			{ name: 'ЗНАЧЕНИЕ', template: 'ЗНАЧЕНИЕ(<Перечисление.Имя.Элемент>)', hint: 'Предопределённое значение, перечисление или ПустаяСсылка' },
+			{ name: 'ПРЕДСТАВЛЕНИЕ', template: 'ПРЕДСТАВЛЕНИЕ(<Выражение>)', hint: 'Строковое представление значения' },
+			{ name: 'ПРЕДСТАВЛЕНИЕССЫЛКИ', template: 'ПРЕДСТАВЛЕНИЕССЫЛКИ(<Выражение>)', hint: 'Строковое представление ссылки' },
+			{ name: 'ССЫЛКА', template: '<Поле> ССЫЛКА <Справочник.Имя>', hint: 'Проверка принадлежности ссылки к таблице' },
+			{ name: 'ЕСТЬ NULL', template: '<Поле> ЕСТЬ NULL', hint: 'Проверка значения на NULL' },
+			{ name: 'ЕСТЬ НЕ NULL', template: '<Поле> ЕСТЬ НЕ NULL', hint: 'Проверка значения на НЕ NULL' },
+			{ name: 'МЕЖДУ', template: '<Поле> МЕЖДУ &Начало И &Конец', hint: 'Проверка вхождения значения в диапазон' },
+			{ name: 'В ИЕРАРХИИ', template: '<Поле> В ИЕРАРХИИ (&СписокИлиГруппа)', hint: 'Проверка вхождения в иерархию справочника' },
+		],
+	},
+	{
+		id: 'math',
+		label: 'Математические',
+		items: [
+			{ name: 'ОКР', template: 'ОКР(<Число>, 2)', hint: 'Округление числа до указанной точности (8.3.14+)' },
+			{ name: 'ЦЕЛ', template: 'ЦЕЛ(<Число>)', hint: 'Целая часть числа (8.3.14+)' },
+			{ name: 'ABS', template: 'ABS(<Число>)', hint: 'Модуль числа (8.3.14+)' },
+			{ name: 'POW', template: 'POW(<Основание>, <Степень>)', hint: 'Возведение в степень (8.3.14+)' },
+			{ name: 'SQRT', template: 'SQRT(<Число>)', hint: 'Квадратный корень (8.3.14+)' },
+			{ name: 'LOG', template: 'LOG(<Число>)', hint: 'Натуральный логарифм' },
+			{ name: 'LOG10', template: 'LOG10(<Число>)', hint: 'Десятичный логарифм' },
+			{ name: 'EXP', template: 'EXP(<Число>)', hint: 'Экспонента e^x' },
+			{ name: 'SIN', template: 'SIN(<Угол>)', hint: 'Синус угла в радианах' },
+			{ name: 'COS', template: 'COS(<Угол>)', hint: 'Косинус угла в радианах' },
+			{ name: 'TAN', template: 'TAN(<Угол>)', hint: 'Тангенс угла в радианах' },
+		],
+	},
+];
 
 export interface QuerySourceTableCandidate {
 	readonly queryTable: string;
@@ -300,6 +424,182 @@ function splitTopLevel(text: string, separatorRegex: RegExp): string[] {
 	return parts;
 }
 
+/** Разбивает текст пакетного запроса 1С по верхнеуровневому `;` (игнорируя `;` в строках и комментариях). */
+export function splitQueryBatches(queryText: string): string[] {
+	const text = String(queryText || '');
+	if (!text.trim()) {
+		return [];
+	}
+	const rawBatches: string[] = [];
+	let current = '';
+	let depth = 0;
+	let braceDepth = 0;
+	let inString = false;
+	let inComment = false;
+
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (inComment) {
+			current += ch;
+			if (ch === '\n') {
+				inComment = false;
+			}
+			continue;
+		}
+		if (inString) {
+			current += ch;
+			if (ch === '"') {
+				if (text[i + 1] === '"') {
+					current += '"';
+					i += 1;
+				} else {
+					inString = false;
+				}
+			}
+			continue;
+		}
+		if (ch === '/' && text[i + 1] === '/') {
+			inComment = true;
+			current += '//';
+			i += 1;
+			continue;
+		}
+		if (ch === '"') {
+			inString = true;
+			current += ch;
+			continue;
+		}
+		if (ch === '(') {
+			depth += 1;
+		} else if (ch === ')' && depth > 0) {
+			depth -= 1;
+		} else if (ch === '{') {
+			braceDepth += 1;
+		} else if (ch === '}' && braceDepth > 0) {
+			braceDepth -= 1;
+		} else if (ch === ';' && depth === 0 && braceDepth === 0) {
+			const normalized = normalizeBatchSegment(current);
+			if (normalized) {
+				rawBatches.push(normalized);
+			}
+			current = '';
+			continue;
+		}
+		current += ch;
+	}
+	const tail = normalizeBatchSegment(current);
+	if (tail) {
+		rawBatches.push(tail);
+	}
+	return rawBatches;
+}
+
+function normalizeBatchSegment(segment: string): string {
+	// Убираем чисто разделительные строки-линейки `////...`, но сохраняем содержательные комментарии
+	const lines = segment.replace(/\r\n/g, '\n').split('\n');
+	while (lines.length > 0 && /^\s*(?:\/{4,}\s*)?$/.test(lines[0])) {
+		lines.shift();
+	}
+	while (lines.length > 0 && /^\s*(?:\/{4,}\s*)?$/.test(lines[lines.length - 1])) {
+		lines.pop();
+	}
+	const trimmed = lines.join('\n').trim();
+	if (!trimmed) {
+		return '';
+	}
+	if (!stripCommentsAndStringsForScan(trimmed, false).trim()) {
+		return '';
+	}
+	return trimmed;
+}
+
+/** Разбивает запрос по верхнеуровневым операторам ОБЪЕДИНИТЬ / ОБЪЕДИНИТЬ ВСЕ (UNION / UNION ALL). */
+function splitTopLevelUnions(text: string): Array<{ all: boolean; text: string }> {
+	const result: Array<{ all: boolean; text: string }> = [];
+	const unionRe = /^(?:ОБЪЕДИНИТЬ(?:\s+ВСЕ)?|UNION(?:\s+ALL)?)(?![\p{L}\p{N}_])/iu;
+	let current = '';
+	let depth = 0;
+	let braceDepth = 0;
+	let inString = false;
+	let nextAll = false;
+
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inString = !inString;
+			current += ch;
+			continue;
+		}
+		if (!inString) {
+			if (ch === '(') {
+				depth += 1;
+			} else if (ch === ')' && depth > 0) {
+				depth -= 1;
+			} else if (ch === '{') {
+				braceDepth += 1;
+			} else if (ch === '}' && braceDepth > 0) {
+				braceDepth -= 1;
+			} else if (depth === 0 && braceDepth === 0) {
+				const prevChar = i > 0 ? text[i - 1] : '';
+				if (!prevChar || !/[\p{L}\p{N}_]/u.test(prevChar)) {
+					const m = unionRe.exec(text.slice(i));
+					if (m && m.index === 0) {
+						result.push({ all: nextAll, text: current.trim() });
+						nextAll = /\s+(?:ВСЕ|ALL)$/iu.test(m[0]);
+						current = '';
+						i += m[0].length - 1;
+						continue;
+					}
+				}
+			}
+		}
+		current += ch;
+	}
+	result.push({ all: nextAll, text: current.trim() });
+	return result;
+}
+
+/** Отделяет хвостовые секции пакета (УПОРЯДОЧИТЬ ПО, АВТОУПОРЯДОЧИВАНИЕ, ИНДЕКСИРОВАТЬ ПО, ИТОГИ) от последнего UNION-оператора. */
+function splitOuterTailFromUnionBranch(text: string): { core: string; tail: string } {
+	const tailRe =
+		/^(?:УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY|АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER|ИНДЕКСИРОВАТЬ\s+ПО|INDEX\s+BY|ИТОГИ|TOTALS)(?![\p{L}\p{N}_])/iu;
+	let depth = 0;
+	let braceDepth = 0;
+	let inString = false;
+
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inString = !inString;
+			continue;
+		}
+		if (inString) {
+			continue;
+		}
+		if (ch === '(') {
+			depth += 1;
+		} else if (ch === ')' && depth > 0) {
+			depth -= 1;
+		} else if (ch === '{') {
+			braceDepth += 1;
+		} else if (ch === '}' && braceDepth > 0) {
+			braceDepth -= 1;
+		} else if (depth === 0 && braceDepth === 0) {
+			const prevChar = i > 0 ? text[i - 1] : '';
+			if (!prevChar || !/[\p{L}\p{N}_]/u.test(prevChar)) {
+				const m = tailRe.exec(text.slice(i));
+				if (m && m.index === 0) {
+					return {
+						core: text.slice(0, i).trim(),
+						tail: text.slice(i).trim(),
+					};
+				}
+			}
+		}
+	}
+	return { core: text.trim(), tail: '' };
+}
+
 /** Находит верхнеуровневые секции последнего SELECT-запроса пакета. */
 function splitLastSelectOperator(queryText: string): string {
 	const cleaned = stripCommentsAndStringsForScan(queryText, false).trim();
@@ -328,11 +628,13 @@ interface QueryClauseSlices {
 	readonly groupBy: string;
 	readonly having: string;
 	readonly orderBy: string;
+	readonly indexBy: string;
+	readonly totals: string;
 }
 
 function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 	const clauseRe =
-		/(?<![\p{L}\p{N}_])(ВЫБРАТЬ|SELECT|ПОМЕСТИТЬ|INTO|ИЗ|FROM|ГДЕ|WHERE|СГРУППИРОВАТЬ\s+ПО|GROUP\s+BY|ИМЕЮЩИЕ|HAVING|УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY|АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER|ИТОГИ|TOTALS|ДЛЯ\s+ИЗМЕНЕНИЯ|FOR\s+UPDATE)(?![\p{L}\p{N}_])/giu;
+		/(?<![\p{L}\p{N}_])(ВЫБРАТЬ|SELECT|ПОМЕСТИТЬ|INTO|ИЗ|FROM|ГДЕ|WHERE|СГРУППИРОВАТЬ\s+ПО|GROUP\s+BY|ИМЕЮЩИЕ|HAVING|УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY|АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER|ИНДЕКСИРОВАТЬ\s+ПО|INDEX\s+BY|ИТОГИ|TOTALS|ДЛЯ\s+ИЗМЕНЕНИЯ|FOR\s+UPDATE)(?![\p{L}\p{N}_])/giu;
 
 	const markers: Array<{ kind: string; index: number; endIndex: number }> = [];
 	let depth = 0;
@@ -376,6 +678,8 @@ function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 				else if (kw === 'GROUP BY' || kw === 'СГРУППИРОВАТЬ ПО') {kind = 'GROUP';}
 				else if (kw === 'HAVING' || kw === 'ИМЕЮЩИЕ') {kind = 'HAVING';}
 				else if (kw === 'ORDER BY' || kw === 'УПОРЯДОЧИТЬ ПО') {kind = 'ORDER';}
+				else if (kw === 'INDEX BY' || kw === 'ИНДЕКСИРОВАТЬ ПО') {kind = 'INDEX';}
+				else if (kw === 'TOTALS' || kw === 'ИТОГИ') {kind = 'TOTALS';}
 				else {kind = 'OTHER';}
 				markers.push({ kind, index: m.index, endIndex: m.index + m[0].length });
 				i = m.index + m[0].length - 1;
@@ -401,6 +705,8 @@ function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 		groupBy: result.GROUP ?? '',
 		having: result.HAVING ?? '',
 		orderBy: result.ORDER ?? '',
+		indexBy: result.INDEX ?? '',
+		totals: result.TOTALS ?? '',
 	};
 }
 
@@ -555,19 +861,132 @@ function parseFromAndJoins(fromText: string): { tables: QueryTableItem[]; joins:
 	return { tables, joins };
 }
 
-/** Разбирает текст запроса 1С в структурированную модель Конструктора запросов. */
-export function parseQueryTextToModel(queryText: string): QueryBuilderModel {
-	const opText = splitLastSelectOperator(queryText);
-	if (!opText) {
+function emptyQueryBuilderModel(): QueryBuilderModel {
+	return {
+		tables: [],
+		fields: [],
+		joins: [],
+		groupByFields: [],
+		conditions: [],
+		orderBy: [],
+		options: { distinct: false, allowed: false, autoOrder: false },
+	};
+}
+
+function parseTotalsClause(totalsText: string): QueryTotalsSpec | undefined {
+	const text = totalsText.trim();
+	if (!text) {
+		return undefined;
+	}
+	let poIdx = -1;
+	let poLen = 0;
+	let depth = 0;
+	let braceDepth = 0;
+	let inString = false;
+	const poRe = /^(?:ПО|BY)(?![\p{L}\p{N}_])/iu;
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inString = !inString;
+			continue;
+		}
+		if (inString) {
+			continue;
+		}
+		if (ch === '(') {
+			depth += 1;
+		} else if (ch === ')' && depth > 0) {
+			depth -= 1;
+		} else if (ch === '{') {
+			braceDepth += 1;
+		} else if (ch === '}' && braceDepth > 0) {
+			braceDepth -= 1;
+		} else if (depth === 0 && braceDepth === 0) {
+			const prevChar = i > 0 ? text[i - 1] : '';
+			if (!prevChar || !/[\p{L}\p{N}_]/u.test(prevChar)) {
+				const m = poRe.exec(text.slice(i));
+				if (m && m.index === 0) {
+					poIdx = i;
+					poLen = m[0].length;
+					break;
+				}
+			}
+		}
+	}
+
+	const aggPart = poIdx !== -1 ? text.slice(0, poIdx).trim() : text;
+	const byPart = poIdx !== -1 ? text.slice(poIdx + poLen).trim() : '';
+
+	const aggregates: QueryTotalsAggregateItem[] = [];
+	if (aggPart) {
+		for (const rawItem of splitTopLevel(aggPart, /^,/)) {
+			let expr = rawItem.trim();
+			if (!expr) {
+				continue;
+			}
+			let alias = '';
+			const aliasMatch = /(?<![\p{L}\p{N}_])(?:КАК|AS)\s+([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)\s*$/iu.exec(expr);
+			if (aliasMatch) {
+				alias = aliasMatch[1];
+				expr = expr.slice(0, aliasMatch.index).trim();
+			}
+			if (expr) {
+				aggregates.push({ expression: expr, alias });
+			}
+		}
+	}
+
+	const byFields: string[] = [];
+	let overall = false;
+	if (byPart) {
+		for (const rawBy of splitTopLevel(byPart, /^,/)) {
+			const fld = rawBy.trim();
+			if (!fld) {
+				continue;
+			}
+			if (/^(?:ОБЩИЕ|OVERALL)$/iu.test(fld)) {
+				overall = true;
+			} else {
+				byFields.push(fld);
+			}
+		}
+	}
+
+	if (aggregates.length === 0 && byFields.length === 0 && !overall) {
+		return undefined;
+	}
+	return {
+		aggregates,
+		byFields,
+		...(overall ? { overall: true } : {}),
+	};
+}
+
+function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
+	const cleaned = stripCommentsAndStringsForScan(batchText, false).trim();
+	if (!cleaned) {
+		return emptyQueryBuilderModel();
+	}
+
+	const dropMatch = /^\s*(?:УНИЧТОЖИТЬ|DROP)(?![\p{L}\p{N}_])\s+([A-Za-zА-Яа-яЁё_#][A-Za-zА-Яа-яЁё0-9_.]*)\s*$/iu.exec(cleaned);
+	if (dropMatch) {
 		return {
-			tables: [],
-			fields: [],
-			joins: [],
-			groupByFields: [],
-			conditions: [],
-			orderBy: [],
-			options: { distinct: false, allowed: false, autoOrder: false },
+			...emptyQueryBuilderModel(),
+			destroyTempTableName: dropMatch[1].trim(),
 		};
+	}
+
+	const unionParts = splitTopLevelUnions(cleaned);
+	let opText = cleaned;
+	let unions: QueryUnionItem[] | undefined;
+	if (unionParts.length > 1) {
+		const lastRaw = unionParts[unionParts.length - 1].text;
+		const { core, tail } = splitOuterTailFromUnionBranch(lastRaw);
+		opText = unionParts[0].text + (tail ? `\n${tail}` : '');
+		unions = unionParts.slice(1).map((u, idx) => ({
+			all: u.all,
+			rawQuery: idx === unionParts.length - 2 ? core : u.text,
+		}));
 	}
 
 	const clauses = sliceTopLevelClauses(opText);
@@ -679,6 +1098,11 @@ export function parseQueryTextToModel(queryText: string): QueryBuilderModel {
 	}
 
 	const autoOrder = /(?<![\p{L}\p{N}_])(?:АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER)(?![\p{L}\p{N}_])/iu.test(opText);
+	const tempTableName = clauses.into?.trim().split(/\s+/)[0] || undefined;
+	const indexByFields = clauses.indexBy.trim()
+		? splitTopLevel(clauses.indexBy, /^,/).map((s) => s.trim()).filter(Boolean)
+		: undefined;
+	const totals = parseTotalsClause(clauses.totals);
 
 	return {
 		tables,
@@ -688,12 +1112,42 @@ export function parseQueryTextToModel(queryText: string): QueryBuilderModel {
 		conditions,
 		orderBy,
 		options: { distinct, ...(topCount !== undefined ? { topCount } : {}), allowed, autoOrder },
+		...(tempTableName ? { tempTableName } : {}),
+		...(indexByFields && indexByFields.length > 0 ? { indexByFields } : {}),
+		...(totals ? { totals } : {}),
+		...(unions && unions.length > 0 ? { unions } : {}),
 	};
+}
+
+/** Разбирает текст запроса 1С в структурированную модель Конструктора запросов. */
+export function parseQueryTextToModel(queryText: string): QueryBuilderModel {
+	const batches = splitQueryBatches(queryText);
+	if (batches.length === 0) {
+		return emptyQueryBuilderModel();
+	}
+	if (batches.length === 1) {
+		return parseSingleBatchToModel(batches[0]);
+	}
+	for (let idx = batches.length - 1; idx >= 0; idx -= 1) {
+		if (/(?<![\p{L}\p{N}_])(?:ВЫБРАТЬ|SELECT)(?![\p{L}\p{N}_])/iu.test(batches[idx])) {
+			return parseSingleBatchToModel(batches[idx]);
+		}
+	}
+	return parseSingleBatchToModel(batches[batches.length - 1]);
+}
+
+/** Разбирает пакетный текст запроса 1С в массив моделей пакетов. */
+export function parseQueryBatches(queryText: string): QueryBuilderModel[] {
+	return splitQueryBatches(queryText).map(parseSingleBatchToModel);
 }
 
 /** Формирует чистый текст запроса 1С по модели Конструктора запросов. */
 export function generateQueryText(model: QueryBuilderModel): string {
-	if (model.tables.length === 0 && model.fields.length === 0) {
+	if (model.destroyTempTableName?.trim()) {
+		return `УНИЧТОЖИТЬ ${model.destroyTempTableName.trim()}`;
+	}
+	const hasUnions = Boolean(model.unions && model.unions.some((u) => u.rawQuery.trim()));
+	if (model.tables.length === 0 && model.fields.length === 0 && !hasUnions) {
 		return '';
 	}
 	const headMods: string[] = [];
@@ -718,6 +1172,10 @@ export function generateQueryText(model: QueryBuilderModel): string {
 			: ['\t*'];
 
 	const lines: string[] = [selectHeader, selectLines.join(',\n')];
+
+	if (model.tempTableName?.trim()) {
+		lines.push(`ПОМЕСТИТЬ ${model.tempTableName.trim()}`);
+	}
 
 	if (model.tables.length > 0) {
 		lines.push('ИЗ');
@@ -773,6 +1231,15 @@ export function generateQueryText(model: QueryBuilderModel): string {
 		lines.push(model.groupByFields.map((g) => `\t${g.trim()}`).join(',\n'));
 	}
 
+	for (const u of model.unions ?? []) {
+		const body = u.rawQuery.trim();
+		if (!body) {
+			continue;
+		}
+		lines.push(u.all ? 'ОБЪЕДИНИТЬ ВСЕ' : 'ОБЪЕДИНИТЬ');
+		lines.push(body);
+	}
+
 	if (model.orderBy.length > 0) {
 		lines.push('УПОРЯДОЧИТЬ ПО');
 		lines.push(
@@ -786,7 +1253,103 @@ export function generateQueryText(model: QueryBuilderModel): string {
 		lines.push('АВТОУПОРЯДОЧИВАНИЕ');
 	}
 
+	const indexFields = (model.indexByFields ?? []).map((f) => f.trim()).filter(Boolean);
+	if (indexFields.length > 0) {
+		lines.push('ИНДЕКСИРОВАТЬ ПО');
+		lines.push(indexFields.map((f) => `\t${f}`).join(',\n'));
+	}
+
+	if (model.totals) {
+		const aggs = model.totals.aggregates
+			.map((a) => {
+				const expr = a.expression.trim();
+				const alias = a.alias.trim();
+				if (!expr) {
+					return '';
+				}
+				return alias ? `\t${expr} КАК ${alias}` : `\t${expr}`;
+			})
+			.filter(Boolean);
+		const byParts: string[] = [];
+		if (model.totals.overall) {
+			byParts.push('\tОБЩИЕ');
+		}
+		for (const bf of model.totals.byFields) {
+			const t = bf.trim();
+			if (t) {
+				byParts.push(`\t${t}`);
+			}
+		}
+		if (aggs.length > 0 || byParts.length > 0) {
+			lines.push('ИТОГИ');
+			if (aggs.length > 0) {
+				lines.push(aggs.join(',\n'));
+			}
+			if (byParts.length > 0) {
+				lines.push('ПО');
+				lines.push(byParts.join(',\n'));
+			}
+		}
+	}
+
 	return lines.join('\n');
+}
+
+/** Собирает текст пакетного запроса, разделяя пакеты стандартным разделителем 1С. */
+export function generateQueryBatchesText(batches: readonly QueryBuilderModel[]): string {
+	return batches
+		.map((b) => generateQueryText(b).trim())
+		.filter(Boolean)
+		.join(';\n\n////////////////////////////////////////////////////////////////////////////////\n');
+}
+
+/**
+ * Возвращает активные временные таблицы (созданные через ПОМЕСТИТЬ и ещё не уничтоженные через УНИЧТОЖИТЬ)
+ * из предыдущих пакетов `[0 .. batchIndex - 1]` вместе с их выходными полями.
+ */
+export function collectTempTablesBeforeBatch(
+	batches: readonly QueryBuilderModel[],
+	batchIndex: number
+): Array<{ name: string; fields: string[] }> {
+	const limit = Math.max(0, Math.min(batchIndex, batches.length));
+	const active = new Map<string, { name: string; fields: string[] }>();
+
+	for (let i = 0; i < limit; i += 1) {
+		const b = batches[i];
+		const destroyName = b.destroyTempTableName?.trim();
+		if (destroyName) {
+			active.delete(destroyName.toLowerCase());
+			continue;
+		}
+		const tempName = b.tempTableName?.trim();
+		if (!tempName) {
+			continue;
+		}
+		const fieldNames: string[] = [];
+		const seenFields = new Set<string>();
+		for (const f of b.fields) {
+			const rawAlias = f.alias.trim();
+			let candidate = rawAlias;
+			if (!candidate) {
+				const expr = f.expression.trim();
+				if (expr === '*' || expr.endsWith('.*')) {
+					continue;
+				}
+				const dotIdx = expr.lastIndexOf('.');
+				candidate = dotIdx >= 0 ? expr.slice(dotIdx + 1).trim() : expr;
+			}
+			if (!candidate || !/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(candidate)) {
+				continue;
+			}
+			if (!seenFields.has(candidate.toLowerCase())) {
+				seenFields.add(candidate.toLowerCase());
+				fieldNames.push(candidate);
+			}
+		}
+		active.set(tempName.toLowerCase(), { name: tempName, fields: fieldNames });
+	}
+
+	return Array.from(active.values());
 }
 
 /**

@@ -38,9 +38,32 @@
 			<section class="pane pane-preview">
 				<div class="pane-title pane-title-row">
 					<span>Форма</span>
-					<div class="pv-theme-switch" role="group" aria-label="Схема превью">
-						<button type="button" class="pv-theme-btn" id="themeTaxi">Светлая</button>
-						<button type="button" class="pv-theme-btn" id="themeVscode">Тёмная</button>
+					<div class="pv-toolbar-controls">
+						<label class="pv-control-label" title="Пресет разрешения экрана для превью">
+							<span>Экран:</span>
+							<select id="previewViewportSelect" class="pv-select" aria-label="Экран">
+								<option value="auto">Авто (по панели)</option>
+								<option value="1280x1024">1280 × 1024 (SXGA)</option>
+								<option value="1366x768">1366 × 768 (HD)</option>
+								<option value="1920x1080">1920 × 1080 (Full HD)</option>
+								<option value="1024x768">1024 × 768 (XGA)</option>
+								<option value="390x844">Мобильный (390 × 844)</option>
+							</select>
+						</label>
+						<label class="pv-control-label" title="Масштаб превью">
+							<span>Масштаб:</span>
+							<select id="previewScaleSelect" class="pv-select" aria-label="Масштаб">
+								<option value="0.75">75%</option>
+								<option value="0.85">85%</option>
+								<option value="1" selected>100%</option>
+								<option value="1.25">125%</option>
+								<option value="1.5">150%</option>
+							</select>
+						</label>
+						<div class="pv-theme-switch" role="group" aria-label="Схема превью">
+							<button type="button" class="pv-theme-btn" id="themeTaxi">Светлая</button>
+							<button type="button" class="pv-theme-btn" id="themeVscode">Тёмная</button>
+						</div>
 					</div>
 				</div>
 				<div class="pane-body" id="preview"></div>

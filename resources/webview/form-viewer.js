@@ -175,6 +175,23 @@
 	 */
 	const SPLIT_STORAGE_KEY = 'form-viewer.split.2.';
 	const THEME_STORAGE_KEY = 'form-viewer.previewTheme';
+	const PREVIEW_VIEWPORTS = {
+		auto: null,
+		'1280x1024': { width: 1280, height: 1024 },
+		'1366x768': { width: 1366, height: 768 },
+		'1920x1080': { width: 1920, height: 1080 },
+		'1024x768': { width: 1024, height: 768 },
+		'390x844': { width: 390, height: 844 },
+	};
+	const PREVIEW_SCALES = [0.75, 0.85, 1, 1.25, 1.5];
+	const initialWebviewState = (typeof vscode.getState === 'function' ? vscode.getState() : null) || {};
+	let previewViewport = typeof initialWebviewState.previewViewport === 'string'
+		&& Object.prototype.hasOwnProperty.call(PREVIEW_VIEWPORTS, initialWebviewState.previewViewport)
+		? initialWebviewState.previewViewport
+		: 'auto';
+	let previewScale = PREVIEW_SCALES.includes(Number(initialWebviewState.previewScale))
+		? Number(initialWebviewState.previewScale)
+		: 1;
 
 	/** Сторона заголовка поля по свойству `TitleLocation`; со значением `Auto` платформа ставит его слева. */
 	const TITLE_SIDES = {
@@ -784,6 +801,58 @@
 
 	// Превью
 
+	function syncPreviewViewportLayout(host) {
+		if (!host) {
+			return;
+		}
+		const outer = host.querySelector('.pv-viewport-outer');
+		const frame = host.querySelector('.pv-viewport-frame');
+		if (!outer || !frame) {
+			foldTightGroups(host);
+			alignGroupTitles(host);
+			alignLabelColumns(host);
+			return;
+		}
+		const preset = PREVIEW_VIEWPORTS[previewViewport] || null;
+		const scale = previewScale || 1;
+		const isScaled = Math.abs(scale - 1) > 0.001;
+
+		frame.style.transform = '';
+		frame.classList.remove('is-scaled');
+		outer.style.width = '';
+		outer.style.height = '';
+
+		if (preset) {
+			frame.classList.remove('is-auto');
+			frame.classList.add('is-fixed-viewport');
+			frame.style.width = preset.width + 'px';
+			frame.style.minHeight = preset.height + 'px';
+		} else {
+			frame.classList.add('is-auto');
+			frame.classList.remove('is-fixed-viewport');
+			frame.style.minHeight = '';
+			if (isScaled) {
+				const availWidth = Math.max(320, host.clientWidth - 24);
+				frame.style.width = availWidth + 'px';
+			} else {
+				frame.style.width = '';
+			}
+		}
+
+		foldTightGroups(frame);
+		alignGroupTitles(frame);
+		alignLabelColumns(frame);
+
+		if (isScaled) {
+			const unscaledWidth = Math.max(1, Math.ceil(frame.offsetWidth));
+			const unscaledHeight = Math.max(1, Math.ceil(frame.offsetHeight));
+			frame.classList.add('is-scaled');
+			frame.style.transform = 'scale(' + scale + ')';
+			outer.style.width = Math.ceil(unscaledWidth * scale) + 'px';
+			outer.style.height = Math.ceil(unscaledHeight * scale) + 'px';
+		}
+	}
+
 	function renderPreview() {
 		const host = document.getElementById('preview');
 		host.textContent = '';
@@ -835,10 +904,12 @@
 		for (const bar of place === 'bottom' ? bars : []) {
 			form.append(previewNode(bar));
 		}
-		host.append(form);
-		foldTightGroups(host);
-		alignGroupTitles(host);
-		alignLabelColumns(host);
+		const outer = element('div', 'pv-viewport-outer');
+		const frame = element('div', 'pv-viewport-frame');
+		frame.append(form);
+		outer.append(frame);
+		host.append(outer);
+		syncPreviewViewportLayout(host);
 	}
 
 	/**
@@ -3015,6 +3086,7 @@
 		});
 	}
 	setUpPreviewTheme();
+	setUpPreviewViewportControls();
 	setUpContextMenu();
 	setUpSplitters();
 	const handlePaletteMessage = setUpPropsPane();
@@ -3225,8 +3297,7 @@
 			applyTheme(theme);
 			const host = document.getElementById('preview');
 			if (host) {
-				alignGroupTitles(host);
-				alignLabelColumns(host);
+				syncPreviewViewportLayout(host);
 			}
 		};
 		if (btnLight) {
@@ -3234,6 +3305,45 @@
 		}
 		if (btnDark) {
 			btnDark.addEventListener('click', () => choose('dark'));
+		}
+	}
+
+	function setUpPreviewViewportControls() {
+		const viewportSelect = document.getElementById('previewViewportSelect');
+		const scaleSelect = document.getElementById('previewScaleSelect');
+		const saveState = () => {
+			if (typeof vscode.setState !== 'function') {
+				return;
+			}
+			const prev = (typeof vscode.getState === 'function' ? vscode.getState() : null) || {};
+			vscode.setState(Object.assign({}, prev, {
+				previewViewport: previewViewport,
+				previewScale: previewScale,
+			}));
+		};
+		if (viewportSelect) {
+			viewportSelect.value = previewViewport;
+			viewportSelect.addEventListener('change', () => {
+				const next = viewportSelect.value;
+				previewViewport = Object.prototype.hasOwnProperty.call(PREVIEW_VIEWPORTS, next) ? next : 'auto';
+				saveState();
+				const host = document.getElementById('preview');
+				if (host) {
+					syncPreviewViewportLayout(host);
+				}
+			});
+		}
+		if (scaleSelect) {
+			scaleSelect.value = String(previewScale);
+			scaleSelect.addEventListener('change', () => {
+				const next = Number(scaleSelect.value);
+				previewScale = PREVIEW_SCALES.includes(next) ? next : 1;
+				saveState();
+				const host = document.getElementById('preview');
+				if (host) {
+					syncPreviewViewportLayout(host);
+				}
+			});
 		}
 	}
 
@@ -3963,9 +4073,7 @@
 				return;
 			}
 			known = width;
-			foldTightGroups(host);
-			alignGroupTitles(host);
-			alignLabelColumns(host);
+			syncPreviewViewportLayout(host);
 		}).observe(host);
 	}
 

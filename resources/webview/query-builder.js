@@ -25,6 +25,7 @@
 		const resultKindSelect = document.getElementById('qbResultKind');
 		const queryVarInput = document.getElementById('qbQueryVarName');
 		const tabsWrap = document.getElementById('qbTabs');
+		const qlFunctions = Array.isArray(deps.qlFunctions) ? deps.qlFunctions : [];
 		const tabPanels = {
 			tables: document.getElementById('qbTabTables'),
 			links: document.getElementById('qbTabLinks'),
@@ -32,7 +33,49 @@
 			conditions: document.getElementById('qbTabConditions'),
 			extra: document.getElementById('qbTabExtra'),
 			order: document.getElementById('qbTabOrder'),
+			unions: document.getElementById('qbTabUnions'),
+			indexes: document.getElementById('qbTabIndexes'),
+			totals: document.getElementById('qbTabTotals'),
+			batch: document.getElementById('qbTabBatch'),
+			query: document.getElementById('qbTabQuery'),
 		};
+
+		const activeBatchSelect = document.getElementById('qbActiveBatchSelect');
+		const barAddBatchBtn = document.getElementById('qbBarAddBatchBtn');
+		const barMoveUpBtn = document.getElementById('qbBarMoveUpBtn');
+		const barMoveDownBtn = document.getElementById('qbBarMoveDownBtn');
+		const barDelBatchBtn = document.getElementById('qbBarDelBatchBtn');
+		const batchKindSelect = document.getElementById('qbBatchKindSelect');
+		const batchTempTableInput = document.getElementById('qbBatchTempTableInput');
+
+		const unionAddBtn = document.getElementById('qbUnionAddBtn');
+		const unionsList = document.getElementById('qbUnionsList');
+		const indexAddBtn = document.getElementById('qbIndexAddBtn');
+		const indexAvailList = document.getElementById('qbIndexAvailList');
+		const indexFieldsList = document.getElementById('qbIndexFieldsList');
+		const totalsOverall = document.getElementById('qbTotalsOverall');
+		const totalsAggAddBtn = document.getElementById('qbTotalsAggAddBtn');
+		const totalsByAddBtn = document.getElementById('qbTotalsByAddBtn');
+		const totalsAggBody = document.getElementById('qbTotalsAggBody');
+		const totalsByList = document.getElementById('qbTotalsByList');
+
+		const batchAddBtn = document.getElementById('qbBatchAddBtn');
+		const batchAddDestroyBtn = document.getElementById('qbBatchAddDestroyBtn');
+		const batchUpBtn = document.getElementById('qbBatchUpBtn');
+		const batchDownBtn = document.getElementById('qbBatchDownBtn');
+		const batchDelBtn = document.getElementById('qbBatchDelBtn');
+		const batchListBody = document.getElementById('qbBatchListBody');
+
+		const queryDbSearch = document.getElementById('qbQueryDbSearch');
+		const queryDbTree = document.getElementById('qbQueryDbTree');
+		const fullRefreshBtn = document.getElementById('qbFullRefreshBtn');
+		const fullApplyBtn = document.getElementById('qbFullApplyBtn');
+		const fullQueryText = document.getElementById('qbFullQueryText');
+		const queryBatchesList = document.getElementById('qbQueryBatchesList');
+		const queryParamsList = document.getElementById('qbQueryParamsList');
+		const funcSearch = document.getElementById('qbFuncSearch');
+		const queryFunctionsList = document.getElementById('qbQueryFunctionsList');
+		const supportsBatches = isStandalone && Boolean(activeBatchSelect || batchListBody);
 
 		const dbSearch = document.getElementById('qbDbSearch');
 		const dbTreeHost = document.getElementById('qbDbTree');
@@ -82,8 +125,9 @@
 		let onApplyCallback = null;
 		let pendingApplyClose = false;
 		let textEditedManually = false;
+		let lastActiveEditor = fullQueryText || previewText || null;
 
-		let model = {
+		const createEmptyModel = () => ({
 			tables: [],
 			joins: [],
 			fields: [],
@@ -91,6 +135,134 @@
 			conditions: [],
 			orderBy: [],
 			options: { distinct: false, allowed: false, autoOrder: false, topCount: undefined },
+			tempTableName: '',
+			destroyTempTableName: '',
+			indexByFields: [],
+			totals: { aggregates: [], byFields: [], overall: false },
+			unions: [],
+		});
+
+		const normalizeModel = (parsed) => {
+			const parsedOpts = (parsed && parsed.options) || {};
+			const rawTotals = (parsed && parsed.totals) || {};
+			return {
+				tables: Array.isArray(parsed && parsed.tables) ? parsed.tables.map((t) => Object.assign({}, t)) : [],
+				joins: Array.isArray(parsed && parsed.joins) ? parsed.joins.map((j) => Object.assign({}, j)) : [],
+				fields: Array.isArray(parsed && parsed.fields) ? parsed.fields.map((f) => Object.assign({}, f)) : [],
+				groupByFields: Array.isArray(parsed && parsed.groupByFields) ? [...parsed.groupByFields] : [],
+				conditions: Array.isArray(parsed && parsed.conditions) ? parsed.conditions.map((c) => Object.assign({}, c)) : [],
+				orderBy: Array.isArray(parsed && parsed.orderBy) ? parsed.orderBy.map((o) => Object.assign({}, o)) : [],
+				options: {
+					distinct: Boolean(parsedOpts.distinct),
+					allowed: Boolean(parsedOpts.allowed),
+					autoOrder: Boolean(parsedOpts.autoOrder),
+					topCount: parsedOpts.topCount,
+				},
+				tempTableName: (parsed && parsed.tempTableName) ? String(parsed.tempTableName) : '',
+				destroyTempTableName: (parsed && parsed.destroyTempTableName) ? String(parsed.destroyTempTableName) : '',
+				indexByFields: Array.isArray(parsed && parsed.indexByFields) ? [...parsed.indexByFields] : [],
+				totals: {
+					aggregates: Array.isArray(rawTotals.aggregates) ? rawTotals.aggregates.map((a) => Object.assign({}, a)) : [],
+					byFields: Array.isArray(rawTotals.byFields) ? [...rawTotals.byFields] : [],
+					overall: Boolean(rawTotals.overall),
+				},
+				unions: Array.isArray(parsed && parsed.unions) ? parsed.unions.map((u) => Object.assign({}, u)) : [],
+			};
+		};
+
+		let batches = [createEmptyModel()];
+		let activeBatchIdx = 0;
+		let model = batches[0];
+
+		const getActiveTempTables = (beforeIndex) => {
+			const limit = Math.max(0, Math.min(beforeIndex, batches.length));
+			const active = new Map();
+			for (let i = 0; i < limit; i += 1) {
+				const b = batches[i];
+				const destroyName = (b.destroyTempTableName || '').trim();
+				if (destroyName) {
+					active.delete(destroyName.toLowerCase());
+					continue;
+				}
+				const tempName = (b.tempTableName || '').trim();
+				if (!tempName) { continue; }
+				const fieldNames = [];
+				const seenFields = new Set();
+				for (const f of b.fields || []) {
+					const rawAlias = (f.alias || '').trim();
+					let candidate = rawAlias;
+					if (!candidate) {
+						const expr = (f.expression || '').trim();
+						if (expr === '*' || expr.endsWith('.*')) { continue; }
+						const dotIdx = expr.lastIndexOf('.');
+						candidate = dotIdx >= 0 ? expr.slice(dotIdx + 1).trim() : expr;
+					}
+					if (!candidate || seenFields.has(candidate.toLowerCase())) { continue; }
+					seenFields.add(candidate.toLowerCase());
+					fieldNames.push(candidate);
+				}
+				active.set(tempName.toLowerCase(), { name: tempName, fields: fieldNames });
+			}
+			return Array.from(active.values());
+		};
+
+		const findTempTableDef = (tableName) => {
+			if (!tableName) { return null; }
+			const low = tableName.toLowerCase();
+			return getActiveTempTables(activeBatchIdx).find((t) => t.name.toLowerCase() === low) || null;
+		};
+
+		const collectCandidateFieldNames = () => {
+			const seen = new Set();
+			const out = [];
+			const push = (v) => {
+				const s = String(v || '').trim();
+				if (!s || s === '*' || s.endsWith('.*') || seen.has(s.toLowerCase())) { return; }
+				seen.add(s.toLowerCase());
+				out.push(s);
+			};
+			for (const f of model.fields || []) {
+				push(f.alias || f.expression);
+			}
+			for (const t of model.tables || []) {
+				const vt = findTempTableDef(t.table);
+				const fields = vt ? vt.fields.map((name) => ({ name })) : (tableFieldsCache.get(t.table) || []);
+				for (const fld of fields) {
+					push(t.alias + '.' + fld.name);
+				}
+			}
+			return out;
+		};
+
+		const extractParamsFromTextLocal = (text) => {
+			const masked = String(text || '').replace(/\/\/[^\n]*/g, ' ').replace(/"(?:""|[^"])*"/g, ' ');
+			const seen = new Set();
+			const params = [];
+			for (const m of masked.matchAll(/&([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)/g)) {
+				const name = m[1];
+				if (!seen.has(name.toLowerCase())) {
+					seen.add(name.toLowerCase());
+					params.push(name);
+				}
+			}
+			return params;
+		};
+
+		const insertTextAtCursor = (targetEl, snippet) => {
+			const editor = targetEl || lastActiveEditor || fullQueryText || previewText;
+			if (!editor || !snippet) { return; }
+			const start = typeof editor.selectionStart === 'number' ? editor.selectionStart : editor.value.length;
+			const end = typeof editor.selectionEnd === 'number' ? editor.selectionEnd : start;
+			const before = editor.value.slice(0, start);
+			const after = editor.value.slice(end);
+			editor.value = before + snippet + after;
+			const nextPos = start + snippet.length;
+			editor.focus();
+			if (typeof editor.setSelectionRange === 'function') {
+				editor.setSelectionRange(nextPos, nextPos);
+			}
+			textEditedManually = true;
+			renderQueryParams(extractParamsFromTextLocal(editor.value));
 		};
 
 		const close = () => {
@@ -105,7 +277,7 @@
 		};
 
 		const ensureFieldsLoaded = (queryTable) => {
-			if (!queryTable || tableFieldsCache.has(queryTable) || loadingTables.has(queryTable)) { return; }
+			if (!queryTable || findTempTableDef(queryTable) || tableFieldsCache.has(queryTable) || loadingTables.has(queryTable)) { return; }
 			loadingTables.add(queryTable);
 			vscode.postMessage({ type: 'queryDbExpandTable', queryTable });
 		};
@@ -145,7 +317,72 @@
 			if (!dbTreeHost) { return; }
 			dbTreeHost.textContent = '';
 			const q = (dbSearch ? dbSearch.value : '').trim().toLowerCase();
-			if (dbCatalog.length === 0) {
+			const tempTables = getActiveTempTables(activeBatchIdx).filter((t) =>
+				!q || t.name.toLowerCase().includes(q)
+			);
+			if (tempTables.length > 0) {
+				const vtCatKey = '__temp_tables__';
+				const isVtCatExp = Boolean(q) || expandedCats.has(vtCatKey) || tempTables.length > 0;
+				const vtCatRow = element('div', 'qb-node-row');
+				vtCatRow.append(element('span', 'qb-node-toggle', isVtCatExp ? '▾' : '▸'));
+				vtCatRow.append(element('span', null, 'Временные таблицы'));
+				vtCatRow.append(element('span', 'qb-node-sub', String(tempTables.length)));
+				vtCatRow.addEventListener('click', () => {
+					if (expandedCats.has(vtCatKey)) { expandedCats.delete(vtCatKey); }
+					else { expandedCats.add(vtCatKey); }
+					renderDbTree();
+				});
+				dbTreeHost.append(vtCatRow);
+				if (isVtCatExp) {
+					for (const vt of tempTables) {
+						const isSelected = selectedDbItem && selectedDbItem.kind === 'table' && selectedDbItem.queryTable === vt.name;
+						const isTblExp = expandedDbTables.has('vt:' + vt.name);
+						const tRow = element('div', 'qb-node-row' + (isSelected ? ' is-selected' : ''));
+						tRow.style.paddingLeft = '18px';
+						const tw = element('span', 'qb-node-toggle', isTblExp ? '▾' : '▸');
+						tw.addEventListener('click', (ev) => {
+							ev.stopPropagation();
+							if (expandedDbTables.has('vt:' + vt.name)) { expandedDbTables.delete('vt:' + vt.name); }
+							else { expandedDbTables.add('vt:' + vt.name); }
+							renderDbTree();
+						});
+						tRow.append(tw);
+						tRow.append(element('span', null, vt.name));
+						tRow.append(element('span', 'qb-node-sub', 'ВТ'));
+						tRow.addEventListener('click', () => {
+							selectedDbItem = { kind: 'table', queryTable: vt.name, defaultAlias: vt.name };
+							renderDbTree();
+						});
+						tRow.addEventListener('dblclick', () => {
+							addQueryTable(vt.name, vt.name);
+						});
+						dbTreeHost.append(tRow);
+						if (isTblExp) {
+							for (const fName of vt.fields) {
+								const isFSel = selectedDbItem && selectedDbItem.kind === 'field' && selectedDbItem.queryTable === vt.name && selectedDbItem.fieldName === fName;
+								const fRow = element('div', 'qb-node-row' + (isFSel ? ' is-selected' : ''));
+								fRow.style.paddingLeft = '34px';
+								fRow.append(element('span', 'qb-node-toggle', '·'));
+								fRow.append(element('span', null, fName));
+								fRow.addEventListener('click', () => {
+									selectedDbItem = { kind: 'field', queryTable: vt.name, defaultAlias: vt.name, fieldName: fName };
+									renderDbTree();
+								});
+								fRow.addEventListener('dblclick', () => {
+									let existing = model.tables.find((t) => t.table === vt.name);
+									if (!existing) {
+										addQueryTable(vt.name, vt.name);
+										existing = model.tables[model.tables.length - 1];
+									}
+									addOutField(existing.alias + '.' + fName, fName);
+								});
+								dbTreeHost.append(fRow);
+							}
+						}
+					}
+				}
+			}
+			if (dbCatalog.length === 0 && tempTables.length === 0) {
 				dbTreeHost.append(element('div', 'empty-note', 'Загрузка базы данных...'));
 				return;
 			}
@@ -300,7 +537,8 @@
 					renderVirtualParams();
 				});
 				tRow.addEventListener('dblclick', () => {
-					const fields = tableFieldsCache.get(tbl.table) || [];
+					const vtDef = findTempTableDef(tbl.table);
+					const fields = vtDef ? vtDef.fields.map((name) => ({ name })) : (tableFieldsCache.get(tbl.table) || []);
 					for (const f of fields) {
 						addOutField(tbl.alias + '.' + f.name, f.name);
 					}
@@ -308,7 +546,8 @@
 				selectedTablesHost.append(tRow);
 
 				if (isExp) {
-					const fields = tableFieldsCache.get(tbl.table) || [];
+					const vtDef = findTempTableDef(tbl.table);
+					const fields = vtDef ? vtDef.fields.map((name) => ({ name })) : (tableFieldsCache.get(tbl.table) || []);
 					if (fields.length === 0) {
 						const note = element('div', 'empty-note', loadingTables.has(tbl.table) ? 'Загрузка...' : 'Нет полей');
 						note.style.paddingLeft = '22px';
@@ -603,7 +842,507 @@
 			});
 		};
 
+		const batchTitleLabel = (b, idx) => {
+			if (b.destroyTempTableName && b.destroyTempTableName.trim()) {
+				return `Пакет ${idx + 1}: УНИЧТОЖИТЬ ${b.destroyTempTableName.trim()}`;
+			}
+			if (b.tempTableName && b.tempTableName.trim()) {
+				return `Пакет ${idx + 1}: ПОМЕСТИТЬ ${b.tempTableName.trim()}`;
+			}
+			return `Пакет ${idx + 1}: Обычный`;
+		};
+
+		const selectBatch = (idx) => {
+			if (idx < 0 || idx >= batches.length) { return; }
+			activeBatchIdx = idx;
+			model = batches[activeBatchIdx];
+			selectedSelTableIdx = model.tables.length > 0 ? 0 : -1;
+			selectedSelTableField = null;
+			selectedOutFieldIdx = model.fields.length > 0 ? 0 : -1;
+			for (const tbl of model.tables) {
+				expandedSelTables.add(tbl.alias);
+				ensureFieldsLoaded(tbl.table);
+			}
+			renderAll();
+		};
+
+		const renderBatchControls = () => {
+			if (activeBatchSelect) {
+				activeBatchSelect.textContent = '';
+				batches.forEach((b, idx) => {
+					const opt = document.createElement('option');
+					opt.value = String(idx);
+					opt.textContent = batchTitleLabel(b, idx);
+					if (idx === activeBatchIdx) { opt.selected = true; }
+					activeBatchSelect.append(opt);
+				});
+			}
+			if (batchKindSelect && batchTempTableInput) {
+				if (model.destroyTempTableName && model.destroyTempTableName.trim()) {
+					batchKindSelect.value = 'destroy';
+					batchTempTableInput.classList.remove('hidden');
+					batchTempTableInput.value = model.destroyTempTableName;
+				} else if (model.tempTableName && model.tempTableName.trim()) {
+					batchKindSelect.value = 'into';
+					batchTempTableInput.classList.remove('hidden');
+					batchTempTableInput.value = model.tempTableName;
+				} else {
+					batchKindSelect.value = 'select';
+					batchTempTableInput.classList.add('hidden');
+					batchTempTableInput.value = '';
+				}
+			}
+			if (barDelBatchBtn) { barDelBatchBtn.disabled = batches.length <= 1; }
+			if (barMoveUpBtn) { barMoveUpBtn.disabled = activeBatchIdx <= 0; }
+			if (barMoveDownBtn) { barMoveDownBtn.disabled = activeBatchIdx >= batches.length - 1; }
+		};
+
+		const renderUnions = () => {
+			if (!unionsList) { return; }
+			unionsList.textContent = '';
+			if (!Array.isArray(model.unions)) { model.unions = []; }
+			if (model.unions.length === 0) {
+				unionsList.append(element('div', 'empty-note', 'Нет объединённых запросов. Нажмите «+ Добавить объединение», чтобы добавить ветку ОБЪЕДИНИТЬ [ВСЕ].'));
+				return;
+			}
+			model.unions.forEach((u, idx) => {
+				const card = element('div', 'qb-union-card');
+				const head = element('div', 'qb-union-head');
+				const left = element('div', 'dl-mini-actions');
+				left.append(element('span', 'dl-section-title', `Объединение #${idx + 1}`));
+				const chkLbl = element('label', 'te-check-label');
+				const chk = document.createElement('input');
+				chk.type = 'checkbox';
+				chk.checked = Boolean(u.all);
+				chk.addEventListener('change', () => {
+					textEditedManually = false;
+					u.all = chk.checked;
+				});
+				chkLbl.append(chk, element('span', null, 'ОБЪЕДИНИТЬ ВСЕ'));
+				left.append(chkLbl);
+
+				const actions = element('div', 'dl-mini-actions');
+				const tplBtn = element('button', 'data-tool-btn', 'Шаблон ВЫБРАТЬ');
+				tplBtn.type = 'button';
+				tplBtn.addEventListener('click', () => {
+					textEditedManually = false;
+					u.rawQuery = 'ВЫБРАТЬ\n\t*\nИЗ\n\tСправочник.Имя КАК Таблица';
+					renderUnions();
+				});
+				const upBtn = element('button', 'data-tool-btn', '↑');
+				upBtn.type = 'button';
+				upBtn.disabled = idx === 0;
+				upBtn.addEventListener('click', () => {
+					const tmp = model.unions[idx - 1];
+					model.unions[idx - 1] = model.unions[idx];
+					model.unions[idx] = tmp;
+					textEditedManually = false;
+					renderUnions();
+				});
+				const dnBtn = element('button', 'data-tool-btn', '↓');
+				dnBtn.type = 'button';
+				dnBtn.disabled = idx === model.unions.length - 1;
+				dnBtn.addEventListener('click', () => {
+					const tmp = model.unions[idx + 1];
+					model.unions[idx + 1] = model.unions[idx];
+					model.unions[idx] = tmp;
+					textEditedManually = false;
+					renderUnions();
+				});
+				const delBtn = element('button', 'data-tool-btn', '×');
+				delBtn.type = 'button';
+				delBtn.addEventListener('click', () => {
+					model.unions.splice(idx, 1);
+					textEditedManually = false;
+					renderUnions();
+				});
+				actions.append(tplBtn, upBtn, dnBtn, delBtn);
+				head.append(left, actions);
+
+				const ta = document.createElement('textarea');
+				ta.className = 'dl-query-textarea qb-union-textarea';
+				ta.spellcheck = false;
+				ta.value = u.rawQuery || '';
+				ta.placeholder = 'ВЫБРАТЬ\n\tПоле КАК Поле\nИЗ\n\tТаблица КАК Таблица';
+				ta.addEventListener('input', () => {
+					textEditedManually = false;
+					u.rawQuery = ta.value;
+				});
+				card.append(head, ta);
+				unionsList.append(card);
+			});
+		};
+
+		const renderIndexes = () => {
+			if (!indexAvailList || !indexFieldsList) { return; }
+			if (!Array.isArray(model.indexByFields)) { model.indexByFields = []; }
+			indexAvailList.textContent = '';
+			indexFieldsList.textContent = '';
+			const candidates = collectCandidateFieldNames();
+			if (candidates.length === 0) {
+				indexAvailList.append(element('div', 'empty-note', 'Выберите таблицы или поля на первой вкладке'));
+			} else {
+				for (const name of candidates) {
+					const row = element('div', 'qb-node-row');
+					const chk = document.createElement('input');
+					chk.type = 'checkbox';
+					chk.checked = model.indexByFields.includes(name);
+					chk.addEventListener('change', () => {
+						textEditedManually = false;
+						if (chk.checked) {
+							if (!model.indexByFields.includes(name)) { model.indexByFields.push(name); }
+						} else {
+							model.indexByFields = model.indexByFields.filter((x) => x !== name);
+						}
+						renderIndexes();
+					});
+					row.append(chk, element('span', null, name));
+					indexAvailList.append(row);
+				}
+			}
+
+			if (model.indexByFields.length === 0) {
+				indexFieldsList.append(element('div', 'empty-note', 'Поля индексации не выбраны'));
+			} else {
+				model.indexByFields.forEach((fld, idx) => {
+					const row = element('div', 'qb-node-row');
+					row.append(element('span', null, fld));
+					const right = element('div', 'dl-mini-actions');
+					right.style.marginLeft = 'auto';
+					const up = element('button', 'data-tool-btn', '↑');
+					up.type = 'button';
+					up.disabled = idx === 0;
+					up.addEventListener('click', () => {
+						const tmp = model.indexByFields[idx - 1];
+						model.indexByFields[idx - 1] = model.indexByFields[idx];
+						model.indexByFields[idx] = tmp;
+						textEditedManually = false;
+						renderIndexes();
+					});
+					const del = element('button', 'data-tool-btn', '×');
+					del.type = 'button';
+					del.addEventListener('click', () => {
+						model.indexByFields.splice(idx, 1);
+						textEditedManually = false;
+						renderIndexes();
+					});
+					right.append(up, del);
+					row.append(right);
+					indexFieldsList.append(row);
+				});
+			}
+		};
+
+		const renderTotals = () => {
+			if (!totalsAggBody || !totalsByList) { return; }
+			if (!model.totals) { model.totals = { aggregates: [], byFields: [], overall: false }; }
+			if (totalsOverall) { totalsOverall.checked = Boolean(model.totals.overall); }
+
+			totalsAggBody.textContent = '';
+			model.totals.aggregates.forEach((agg, idx) => {
+				const tr = document.createElement('tr');
+				const tdE = document.createElement('td');
+				const inpE = document.createElement('input');
+				inpE.type = 'text';
+				inpE.value = agg.expression || '';
+				inpE.placeholder = 'СУММА(Сумма)';
+				inpE.addEventListener('input', () => {
+					textEditedManually = false;
+					agg.expression = inpE.value;
+				});
+				tdE.append(inpE);
+
+				const tdA = document.createElement('td');
+				const inpA = document.createElement('input');
+				inpA.type = 'text';
+				inpA.value = agg.alias || '';
+				inpA.placeholder = 'Сумма';
+				inpA.addEventListener('input', () => {
+					textEditedManually = false;
+					agg.alias = inpA.value;
+				});
+				tdA.append(inpA);
+
+				const tdD = document.createElement('td');
+				const del = element('button', 'data-tool-btn', '×');
+				del.type = 'button';
+				del.addEventListener('click', () => {
+					model.totals.aggregates.splice(idx, 1);
+					textEditedManually = false;
+					renderTotals();
+				});
+				tdD.append(del);
+				tr.append(tdE, tdA, tdD);
+				totalsAggBody.append(tr);
+			});
+
+			totalsByList.textContent = '';
+			const candidates = collectCandidateFieldNames();
+			const combined = [...candidates];
+			for (const bf of model.totals.byFields) {
+				if (!combined.includes(bf)) { combined.push(bf); }
+			}
+			if (combined.length === 0) {
+				totalsByList.append(element('div', 'empty-note', 'Добавьте поля запроса или нажмите «+ Поле группировки»'));
+				return;
+			}
+			for (const name of combined) {
+				const row = element('div', 'qb-node-row');
+				const chk = document.createElement('input');
+				chk.type = 'checkbox';
+				chk.checked = model.totals.byFields.includes(name);
+				chk.addEventListener('change', () => {
+					textEditedManually = false;
+					if (chk.checked) {
+						if (!model.totals.byFields.includes(name)) { model.totals.byFields.push(name); }
+					} else {
+						model.totals.byFields = model.totals.byFields.filter((x) => x !== name);
+					}
+					renderTotals();
+				});
+				row.append(chk, element('span', null, name));
+				totalsByList.append(row);
+			}
+		};
+
+		const renderBatchTab = () => {
+			if (!batchListBody) { return; }
+			batchListBody.textContent = '';
+			batches.forEach((b, idx) => {
+				const tr = document.createElement('tr');
+				if (idx === activeBatchIdx) { tr.style.background = 'var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.2))'; }
+				const tdIdx = document.createElement('td');
+				tdIdx.textContent = String(idx + 1);
+
+				const tdKind = document.createElement('td');
+				const sel = document.createElement('select');
+				for (const pair of [['select', 'Обычный'], ['into', 'ПОМЕСТИТЬ ВТ'], ['destroy', 'УНИЧТОЖИТЬ ВТ']]) {
+					const opt = document.createElement('option');
+					opt.value = pair[0];
+					opt.textContent = pair[1];
+					sel.append(opt);
+				}
+				sel.value = b.destroyTempTableName ? 'destroy' : (b.tempTableName ? 'into' : 'select');
+				sel.addEventListener('change', () => {
+					textEditedManually = false;
+					if (sel.value === 'select') {
+						b.tempTableName = '';
+						b.destroyTempTableName = '';
+					} else if (sel.value === 'into') {
+						b.destroyTempTableName = '';
+						if (!b.tempTableName) { b.tempTableName = 'ВТ_Данные' + (idx + 1); }
+					} else {
+						b.tempTableName = '';
+						if (!b.destroyTempTableName) {
+							const activeVts = getActiveTempTables(idx);
+							b.destroyTempTableName = activeVts.length > 0 ? activeVts[0].name : 'ВТ_Данные';
+						}
+					}
+					renderBatchControls();
+					renderBatchTab();
+					renderDbTree();
+					renderQueryTabSidebars();
+				});
+				tdKind.append(sel);
+
+				const tdVt = document.createElement('td');
+				const vtKind = sel.value;
+				if (vtKind !== 'select') {
+					const inp = document.createElement('input');
+					inp.type = 'text';
+					inp.value = vtKind === 'destroy' ? (b.destroyTempTableName || '') : (b.tempTableName || '');
+					inp.placeholder = 'ИмяВТ';
+					inp.addEventListener('input', () => {
+						textEditedManually = false;
+						if (vtKind === 'destroy') { b.destroyTempTableName = inp.value; }
+						else { b.tempTableName = inp.value; }
+						renderBatchControls();
+						renderDbTree();
+					});
+					tdVt.append(inp);
+				} else {
+					tdVt.textContent = '—';
+				}
+
+				const tdSum = document.createElement('td');
+				if (b.destroyTempTableName) {
+					tdSum.textContent = `УНИЧТОЖИТЬ ${b.destroyTempTableName}`;
+				} else {
+					const tblNames = (b.tables || []).map((t) => t.table).join(', ');
+					tdSum.textContent = tblNames ? `${tblNames} (полей: ${(b.fields || []).length})` : `Полей: ${(b.fields || []).length}`;
+				}
+
+				const tdGo = document.createElement('td');
+				const btn = element('button', 'data-tool-btn', idx === activeBatchIdx ? 'Активен' : 'Открыть');
+				btn.type = 'button';
+				btn.addEventListener('click', () => {
+					selectBatch(idx);
+				});
+				tdGo.append(btn);
+
+				tr.append(tdIdx, tdKind, tdVt, tdSum, tdGo);
+				batchListBody.append(tr);
+			});
+		};
+
+		const renderQueryDbTree = () => {
+			if (!queryDbTree) { return; }
+			queryDbTree.textContent = '';
+			const q = (queryDbSearch ? queryDbSearch.value : '').trim().toLowerCase();
+			const tempTables = getActiveTempTables(batches.length).filter((t) => !q || t.name.toLowerCase().includes(q));
+			if (tempTables.length > 0) {
+				const hdr = element('div', 'qb-node-row');
+				hdr.append(element('span', 'qb-node-toggle', '▾'), element('span', null, 'Временные таблицы'));
+				queryDbTree.append(hdr);
+				for (const vt of tempTables) {
+					const tRow = element('div', 'qb-node-row');
+					tRow.style.paddingLeft = '16px';
+					tRow.append(element('span', 'qb-node-toggle', '◆'), element('span', null, vt.name));
+					tRow.title = 'Двойной клик — вставить в текст запроса';
+					tRow.addEventListener('dblclick', () => insertTextAtCursor(fullQueryText, vt.name));
+					queryDbTree.append(tRow);
+					for (const fName of vt.fields) {
+						const fRow = element('div', 'qb-node-row');
+						fRow.style.paddingLeft = '30px';
+						fRow.append(element('span', 'qb-node-toggle', '·'), element('span', null, fName));
+						fRow.addEventListener('dblclick', () => insertTextAtCursor(fullQueryText, fName));
+						queryDbTree.append(fRow);
+					}
+				}
+			}
+			for (const cat of dbCatalog) {
+				const tables = (cat.tables || []).filter((t) =>
+					!q ||
+					(t.name || '').toLowerCase().includes(q) ||
+					(t.synonym || '').toLowerCase().includes(q) ||
+					(t.queryTable || '').toLowerCase().includes(q)
+				);
+				if (tables.length === 0 && q) { continue; }
+				const catKey = 'q:' + (cat.id || cat.label);
+				const isCatExp = Boolean(q) || expandedCats.has(catKey);
+				const cRow = element('div', 'qb-node-row');
+				cRow.append(element('span', 'qb-node-toggle', isCatExp ? '▾' : '▸'), element('span', null, cat.label || cat.id));
+				cRow.addEventListener('click', () => {
+					if (expandedCats.has(catKey)) { expandedCats.delete(catKey); }
+					else { expandedCats.add(catKey); }
+					renderQueryDbTree();
+				});
+				queryDbTree.append(cRow);
+				if (!isCatExp) { continue; }
+				for (const tbl of tables) {
+					const tblKey = 'q:' + tbl.queryTable;
+					const isTblExp = expandedDbTables.has(tblKey);
+					const tRow = element('div', 'qb-node-row');
+					tRow.style.paddingLeft = '16px';
+					const tw = element('span', 'qb-node-toggle', isTblExp ? '▾' : '▸');
+					tw.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						if (expandedDbTables.has(tblKey)) { expandedDbTables.delete(tblKey); }
+						else {
+							expandedDbTables.add(tblKey);
+							ensureFieldsLoaded(tbl.queryTable);
+						}
+						renderQueryDbTree();
+					});
+					tRow.append(tw, element('span', null, tbl.name));
+					tRow.title = 'Двойной клик — вставить имя таблицы';
+					tRow.addEventListener('dblclick', () => insertTextAtCursor(fullQueryText, `${tbl.queryTable} КАК ${tbl.name}`));
+					queryDbTree.append(tRow);
+					if (isTblExp) {
+						for (const f of tableFieldsCache.get(tbl.queryTable) || []) {
+							if (f.isTabularSection) { continue; }
+							const fRow = element('div', 'qb-node-row');
+							fRow.style.paddingLeft = '30px';
+							fRow.append(element('span', 'qb-node-toggle', '·'), element('span', null, f.name));
+							fRow.addEventListener('dblclick', () => insertTextAtCursor(fullQueryText, `${tbl.name}.${f.name}`));
+							queryDbTree.append(fRow);
+						}
+					}
+				}
+			}
+		};
+
+		const renderQueryParams = (params) => {
+			if (!queryParamsList) { return; }
+			queryParamsList.textContent = '';
+			const list = Array.isArray(params) ? params : extractParamsFromTextLocal(fullQueryText ? fullQueryText.value : '');
+			if (list.length === 0) {
+				queryParamsList.append(element('div', 'empty-note', 'Параметры (&...) не найдены'));
+				return;
+			}
+			for (const p of list) {
+				const row = element('div', 'qb-node-row');
+				row.append(element('span', 'qb-node-toggle', '&'), element('span', null, p));
+				row.title = 'Двойной клик — вставить &' + p;
+				row.addEventListener('dblclick', () => insertTextAtCursor(fullQueryText, '&' + p));
+				queryParamsList.append(row);
+			}
+		};
+
+		const renderQueryFunctions = () => {
+			if (!queryFunctionsList) { return; }
+			queryFunctionsList.textContent = '';
+			const q = (funcSearch ? funcSearch.value : '').trim().toLowerCase();
+			if (qlFunctions.length === 0) {
+				queryFunctionsList.append(element('div', 'empty-note', 'Справочник функций недоступен'));
+				return;
+			}
+			for (const cat of qlFunctions) {
+				const items = (cat.items || []).filter((fn) =>
+					!q ||
+					(fn.name || '').toLowerCase().includes(q) ||
+					(fn.template || '').toLowerCase().includes(q) ||
+					(fn.hint || '').toLowerCase().includes(q)
+				);
+				if (items.length === 0) { continue; }
+				const det = document.createElement('details');
+				det.open = true;
+				const sum = document.createElement('summary');
+				sum.className = 'qb-func-cat-title';
+				sum.textContent = cat.label || cat.id;
+				det.append(sum);
+				for (const fn of items) {
+					const row = element('div', 'qb-func-item');
+					row.title = 'Двойной клик — вставить шаблон в позицию курсора';
+					row.append(element('div', 'qb-func-name', fn.template));
+					row.append(element('div', 'qb-func-hint', fn.hint));
+					row.addEventListener('dblclick', () => {
+						insertTextAtCursor(lastActiveEditor || fullQueryText || previewText, fn.template);
+					});
+					det.append(row);
+				}
+				queryFunctionsList.append(det);
+			}
+		};
+
+		const renderQueryTabSidebars = () => {
+			renderQueryDbTree();
+			if (queryBatchesList) {
+				queryBatchesList.textContent = '';
+				batches.forEach((b, idx) => {
+					const row = element('div', 'qb-node-row' + (idx === activeBatchIdx ? ' is-selected' : ''));
+					row.append(element('span', null, batchTitleLabel(b, idx)));
+					row.addEventListener('click', () => {
+						selectBatch(idx);
+					});
+					queryBatchesList.append(row);
+				});
+			}
+			renderQueryParams(extractParamsFromTextLocal(fullQueryText ? fullQueryText.value : (previewText ? previewText.value : '')));
+			renderQueryFunctions();
+		};
+
+		const requestBuildQuery = (forApply) => {
+			pendingApplyClose = Boolean(forApply);
+			if (supportsBatches) {
+				vscode.postMessage({ type: 'buildQueryBatchesFromAst', batches });
+			} else {
+				vscode.postMessage({ type: 'buildQueryFromAst', queryModel: model });
+			}
+		};
+
 		const renderAll = () => {
+			renderBatchControls();
 			renderDbTree();
 			renderSelectedTables();
 			renderSelectedFields();
@@ -612,6 +1351,11 @@
 			renderConditions();
 			renderExtra();
 			renderOrder();
+			renderUnions();
+			renderIndexes();
+			renderTotals();
+			renderBatchTab();
+			renderQueryTabSidebars();
 		};
 
 		const switchTab = (tabName) => {
@@ -623,6 +1367,14 @@
 			}
 			for (const [k, el] of Object.entries(tabPanels)) {
 				if (el) { el.classList.toggle('hidden', k !== tabName); }
+			}
+			if (tabName === 'query') {
+				lastActiveEditor = fullQueryText || lastActiveEditor;
+				if (!textEditedManually) {
+					requestBuildQuery(false);
+				} else {
+					renderQueryTabSidebars();
+				}
 			}
 		};
 
@@ -700,7 +1452,8 @@
 			addAllFieldsBtn.addEventListener('click', () => {
 				const tbl = model.tables[selectedSelTableIdx];
 				if (!tbl) { return; }
-				const fields = tableFieldsCache.get(tbl.table) || [];
+				const vtDef = findTempTableDef(tbl.table);
+				const fields = vtDef ? vtDef.fields.map((name) => ({ name })) : (tableFieldsCache.get(tbl.table) || []);
 				for (const f of fields) {
 					addOutField(tbl.alias + '.' + f.name, f.name);
 				}
@@ -835,7 +1588,152 @@
 				model.options = Object.assign({}, model.options, { topCount: n > 0 ? n : undefined });
 			});
 		}
+		const addNewBatch = (kind) => {
+			const next = createEmptyModel();
+			if (kind === 'destroy') {
+				const activeVts = getActiveTempTables(batches.length);
+				next.destroyTempTableName = activeVts.length > 0 ? activeVts[0].name : 'ВТ_Данные';
+			}
+			batches.push(next);
+			textEditedManually = false;
+			selectBatch(batches.length - 1);
+		};
+		const deleteCurrentBatch = () => {
+			if (batches.length <= 1) { return; }
+			batches.splice(activeBatchIdx, 1);
+			textEditedManually = false;
+			selectBatch(Math.min(activeBatchIdx, batches.length - 1));
+		};
+		const moveCurrentBatch = (dir) => {
+			const targetIdx = activeBatchIdx + dir;
+			if (targetIdx < 0 || targetIdx >= batches.length) { return; }
+			const tmp = batches[targetIdx];
+			batches[targetIdx] = batches[activeBatchIdx];
+			batches[activeBatchIdx] = tmp;
+			textEditedManually = false;
+			selectBatch(targetIdx);
+		};
+
+		if (activeBatchSelect) {
+			activeBatchSelect.addEventListener('change', () => {
+				selectBatch(Number(activeBatchSelect.value) || 0);
+			});
+		}
+		if (barAddBatchBtn) { barAddBatchBtn.addEventListener('click', () => addNewBatch('select')); }
+		if (barMoveUpBtn) { barMoveUpBtn.addEventListener('click', () => moveCurrentBatch(-1)); }
+		if (barMoveDownBtn) { barMoveDownBtn.addEventListener('click', () => moveCurrentBatch(1)); }
+		if (barDelBatchBtn) { barDelBatchBtn.addEventListener('click', deleteCurrentBatch); }
+		if (batchKindSelect && batchTempTableInput) {
+			batchKindSelect.addEventListener('change', () => {
+				textEditedManually = false;
+				const k = batchKindSelect.value;
+				if (k === 'select') {
+					model.tempTableName = '';
+					model.destroyTempTableName = '';
+				} else if (k === 'into') {
+					model.destroyTempTableName = '';
+					if (!model.tempTableName) { model.tempTableName = 'ВТ_Данные' + (activeBatchIdx + 1); }
+				} else {
+					model.tempTableName = '';
+					if (!model.destroyTempTableName) {
+						const vts = getActiveTempTables(activeBatchIdx);
+						model.destroyTempTableName = vts.length > 0 ? vts[0].name : 'ВТ_Данные';
+					}
+				}
+				renderBatchControls();
+				renderBatchTab();
+				renderQueryTabSidebars();
+			});
+			batchTempTableInput.addEventListener('input', () => {
+				textEditedManually = false;
+				if (batchKindSelect.value === 'destroy') { model.destroyTempTableName = batchTempTableInput.value; }
+				else if (batchKindSelect.value === 'into') { model.tempTableName = batchTempTableInput.value; }
+				renderBatchControls();
+				renderBatchTab();
+			});
+		}
+		if (batchAddBtn) { batchAddBtn.addEventListener('click', () => addNewBatch('select')); }
+		if (batchAddDestroyBtn) { batchAddDestroyBtn.addEventListener('click', () => addNewBatch('destroy')); }
+		if (batchUpBtn) { batchUpBtn.addEventListener('click', () => moveCurrentBatch(-1)); }
+		if (batchDownBtn) { batchDownBtn.addEventListener('click', () => moveCurrentBatch(1)); }
+		if (batchDelBtn) { batchDelBtn.addEventListener('click', deleteCurrentBatch); }
+
+		if (unionAddBtn) {
+			unionAddBtn.addEventListener('click', () => {
+				if (!Array.isArray(model.unions)) { model.unions = []; }
+				model.unions.push({ all: true, rawQuery: 'ВЫБРАТЬ\n\t*\nИЗ\n\tСправочник.Имя КАК Таблица' });
+				textEditedManually = false;
+				renderUnions();
+			});
+		}
+		if (indexAddBtn) {
+			indexAddBtn.addEventListener('click', () => {
+				const fld = window.prompt('Поле для индексирования (ИНДЕКСИРОВАТЬ ПО):', '');
+				if (!fld || !fld.trim()) { return; }
+				if (!Array.isArray(model.indexByFields)) { model.indexByFields = []; }
+				if (!model.indexByFields.includes(fld.trim())) {
+					model.indexByFields.push(fld.trim());
+					textEditedManually = false;
+					renderIndexes();
+				}
+			});
+		}
+		if (totalsOverall) {
+			totalsOverall.addEventListener('change', () => {
+				if (!model.totals) { model.totals = { aggregates: [], byFields: [], overall: false }; }
+				model.totals.overall = totalsOverall.checked;
+				textEditedManually = false;
+			});
+		}
+		if (totalsAggAddBtn) {
+			totalsAggAddBtn.addEventListener('click', () => {
+				if (!model.totals) { model.totals = { aggregates: [], byFields: [], overall: false }; }
+				const firstField = model.fields[0] ? (model.fields[0].alias || model.fields[0].expression) : 'Сумма';
+				model.totals.aggregates.push({ expression: `СУММА(${firstField})`, alias: firstField });
+				textEditedManually = false;
+				renderTotals();
+			});
+		}
+		if (totalsByAddBtn) {
+			totalsByAddBtn.addEventListener('click', () => {
+				const fld = window.prompt('Поле группировки итогов (ПО):', '');
+				if (!fld || !fld.trim()) { return; }
+				if (!model.totals) { model.totals = { aggregates: [], byFields: [], overall: false }; }
+				if (!model.totals.byFields.includes(fld.trim())) {
+					model.totals.byFields.push(fld.trim());
+					textEditedManually = false;
+					renderTotals();
+				}
+			});
+		}
+
+		if (queryDbSearch) { queryDbSearch.addEventListener('input', renderQueryDbTree); }
+		if (funcSearch) { funcSearch.addEventListener('input', renderQueryFunctions); }
+		if (fullQueryText) {
+			fullQueryText.addEventListener('focus', () => { lastActiveEditor = fullQueryText; });
+			fullQueryText.addEventListener('input', () => {
+				textEditedManually = true;
+				renderQueryParams(extractParamsFromTextLocal(fullQueryText.value));
+			});
+		}
+		if (fullRefreshBtn) {
+			fullRefreshBtn.addEventListener('click', () => {
+				textEditedManually = false;
+				requestBuildQuery(false);
+			});
+		}
+		if (fullApplyBtn && fullQueryText) {
+			fullApplyBtn.addEventListener('click', () => {
+				const txt = String(fullQueryText.value || '').trim();
+				if (txt) {
+					textEditedManually = false;
+					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: txt });
+				}
+			});
+		}
+
 		if (previewText) {
+			previewText.addEventListener('focus', () => { lastActiveEditor = previewText; });
 			previewText.addEventListener('input', () => {
 				textEditedManually = true;
 			});
@@ -845,7 +1743,7 @@
 				const txt = String(previewText.value || '').trim();
 				if (txt) {
 					textEditedManually = false;
-					vscode.postMessage({ type: 'parseQueryToAst', queryText: txt });
+					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: txt });
 				}
 			});
 		}
@@ -854,8 +1752,7 @@
 				const willShow = previewWrap.classList.contains('hidden');
 				previewWrap.classList.toggle('hidden', !willShow);
 				if (willShow && !textEditedManually) {
-					pendingApplyClose = false;
-					vscode.postMessage({ type: 'buildQueryFromAst', queryModel: model });
+					requestBuildQuery(false);
 				}
 			});
 		}
@@ -865,9 +1762,12 @@
 					resultKind: resultKindSelect ? resultKindSelect.value : 'iteration',
 					queryVarName: queryVarInput ? (queryVarInput.value || 'Запрос').trim() : 'Запрос',
 				};
-				if (textEditedManually && previewText && previewText.value.trim()) {
+				const activeManualText = (activeTab === 'query' && fullQueryText && fullQueryText.value.trim())
+					? fullQueryText.value
+					: (previewText && previewText.value.trim() ? previewText.value : '');
+				if (textEditedManually && activeManualText) {
 					const data = {
-						queryText: previewText.value,
+						queryText: activeManualText,
 						resultKind: resultOpts.resultKind,
 						queryVarName: resultOpts.queryVarName,
 					};
@@ -878,13 +1778,7 @@
 					if (cb) { cb(data); }
 					return;
 				}
-				pendingApplyClose = true;
-				vscode.postMessage({
-					type: 'buildQueryFromAst',
-					queryModel: model,
-					resultKind: resultOpts.resultKind,
-					queryVarName: resultOpts.queryVarName,
-				});
+				requestBuildQuery(true);
 			});
 		}
 		if (closeBtn) { closeBtn.addEventListener('click', close); }
@@ -901,6 +1795,7 @@
 				textEditedManually = false;
 				if (previewWrap) { previewWrap.classList.toggle('hidden', !o.showPreview); }
 				if (previewText) { previewText.value = o.queryText || ''; }
+				if (fullQueryText) { fullQueryText.value = o.queryText || ''; }
 				if (resultOptionsBox) {
 					resultOptionsBox.classList.toggle('hidden', o.mode !== 'withResult');
 				}
@@ -916,17 +1811,11 @@
 				}
 				const initialText = String(o.queryText || '').trim();
 				if (initialText) {
-					vscode.postMessage({ type: 'parseQueryToAst', queryText: initialText });
+					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: initialText });
 				} else {
-					model = {
-						tables: [],
-						joins: [],
-						fields: [],
-						groupByFields: [],
-						conditions: [],
-						orderBy: [],
-						options: { distinct: false, allowed: false, autoOrder: false, topCount: undefined },
-					};
+					batches = [createEmptyModel()];
+					activeBatchIdx = 0;
+					model = batches[0];
 					selectedSelTableIdx = -1;
 					selectedSelTableField = null;
 					selectedOutFieldIdx = -1;
@@ -939,29 +1828,21 @@
 			setDbCatalog: (cat) => {
 				dbCatalog = Array.isArray(cat) ? cat : [];
 				renderDbTree();
+				renderQueryDbTree();
 			},
 			setTableFields: (queryTable, fields) => {
 				loadingTables.delete(queryTable);
 				tableFieldsCache.set(queryTable, Array.isArray(fields) ? fields : []);
 				renderDbTree();
 				renderSelectedTables();
+				renderIndexes();
+				renderTotals();
+				renderQueryDbTree();
 			},
 			applyParsedModel: (parsed) => {
-				const parsedOpts = (parsed && parsed.options) || {};
-				model = {
-					tables: Array.isArray(parsed.tables) ? parsed.tables.map((t) => Object.assign({}, t)) : [],
-					joins: Array.isArray(parsed.joins) ? parsed.joins.map((j) => Object.assign({}, j)) : [],
-					fields: Array.isArray(parsed.fields) ? parsed.fields.map((f) => Object.assign({}, f)) : [],
-					groupByFields: Array.isArray(parsed.groupByFields) ? [...parsed.groupByFields] : [],
-					conditions: Array.isArray(parsed.conditions) ? parsed.conditions.map((c) => Object.assign({}, c)) : [],
-					orderBy: Array.isArray(parsed.orderBy) ? parsed.orderBy.map((o) => Object.assign({}, o)) : [],
-					options: {
-						distinct: Boolean(parsedOpts.distinct),
-						allowed: Boolean(parsedOpts.allowed),
-						autoOrder: Boolean(parsedOpts.autoOrder),
-						topCount: parsedOpts.topCount,
-					},
-				};
+				const norm = normalizeModel(parsed);
+				batches[activeBatchIdx] = norm;
+				model = norm;
 				selectedSelTableIdx = model.tables.length > 0 ? 0 : -1;
 				selectedSelTableField = null;
 				selectedOutFieldIdx = model.fields.length > 0 ? 0 : -1;
@@ -971,9 +1852,25 @@
 				}
 				renderAll();
 			},
+			applyParsedBatches: (parsedList, extractedParams) => {
+				const list = Array.isArray(parsedList) && parsedList.length > 0
+					? parsedList.map((p) => normalizeModel(p))
+					: [createEmptyModel()];
+				batches = list;
+				selectBatch(0);
+				if (Array.isArray(extractedParams)) {
+					renderQueryParams(extractedParams);
+				}
+			},
 			handleBuiltQuery: (data) => {
 				const qText = (data && data.queryText) || '';
 				if (previewText) { previewText.value = qText; }
+				if (fullQueryText) { fullQueryText.value = qText; }
+				if (Array.isArray(data && data.extractedParams)) {
+					renderQueryParams(data.extractedParams);
+				} else {
+					renderQueryParams(extractParamsFromTextLocal(qText));
+				}
 				if (pendingApplyClose) {
 					const payload = Object.assign({}, data, {
 						resultKind: resultKindSelect ? resultKindSelect.value : 'iteration',

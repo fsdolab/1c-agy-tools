@@ -13,6 +13,8 @@ import {
 import { logger } from '../../shared/logger';
 import { registerBslBreakpointNormalizer } from './bslBreakpoints';
 import { DEBUG_TYPE } from './debugConstants';
+import { openDebugEvaluatePanel, openDebugVariableInspector } from './debugEvaluatePanel';
+import { createDebugSnapshotManager, type DebugSnapshotManager } from './debugSnapshot';
 import { registerMeasureFeature } from './measure';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
@@ -91,11 +93,20 @@ export function isAdapterShutdownNoise(error: Error): boolean {
  * Остановку кнопкой не показываем как аварию: клиент закрывает pipe раньше ответа disconnect.
  */
 class OnecDebugAdapterTrackerFactory implements vscode.DebugAdapterTrackerFactory {
-	createDebugAdapterTracker(): vscode.DebugAdapterTracker {
+	constructor(private readonly snapshotManager: DebugSnapshotManager) {}
+
+	createDebugAdapterTracker(session: vscode.DebugSession): vscode.DebugAdapterTracker {
 		let sessionStopping = false;
+		const snapshotManager = this.snapshotManager;
 		return {
 			onWillStopSession() {
 				sessionStopping = true;
+			},
+			onDidSendMessage(message: unknown) {
+				const msg = message as { type?: string; event?: string; body?: unknown } | undefined;
+				if (msg?.type === 'event' && msg.event === 'stopped') {
+					void snapshotManager.onStopped(session, msg.body);
+				}
 			},
 			onError(error: Error) {
 				if (isAdapterShutdownNoise(error)) {
@@ -137,8 +148,13 @@ export function registerDebugFeature(context: vscode.ExtensionContext): void {
 			new OnecDebugAdapterDescriptorFactory(context)
 		)
 	);
+	const snapshotManager = createDebugSnapshotManager(context);
+	context.subscriptions.push(snapshotManager);
 	context.subscriptions.push(
-		vscode.debug.registerDebugAdapterTrackerFactory(DEBUG_TYPE, new OnecDebugAdapterTrackerFactory())
+		vscode.debug.registerDebugAdapterTrackerFactory(
+			DEBUG_TYPE,
+			new OnecDebugAdapterTrackerFactory(snapshotManager)
+		)
 	);
 	watchTargetTypesChanged(context);
 	context.subscriptions.push(
@@ -170,53 +186,26 @@ export function registerDebugFeature(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		vscode.commands.registerCommand(
 			'1c-agy-tools.debug.showVariableInWindow',
-			(arg?: unknown) => showVariableInWindow(arg)
+			(arg?: unknown) => openDebugVariableInspector(context, arg)
+		),
+		vscode.commands.registerCommand(
+			'1c-agy-tools.debug.evaluateExpression',
+			() => {
+				const editor = vscode.window.activeTextEditor;
+				const selectedText =
+					editor && !editor.selection.isEmpty
+						? editor.document.getText(editor.selection).trim()
+						: undefined;
+				return openDebugEvaluatePanel(context, selectedText || undefined);
+			}
+		),
+		vscode.commands.registerCommand(
+			'1c-agy-tools.debug.copyAgentSnapshot',
+			() => snapshotManager.copyLatestSnapshot()
 		)
 	);
 	registerBslBreakpointNormalizer(context);
 	registerMeasureFeature(context);
 	checkOnecDebugAdapterUpdateInBackground(context);
 	onecDebugTargets.init(context);
-}
-
-/**
- * Открывает полное значение переменной отладки в отдельном редакторе. Неусечённое значение
- * по возможности берётся через evaluate (контекст clipboard), иначе — value из панели.
- */
-async function showVariableInWindow(arg?: unknown): Promise<void> {
-	// Контекстное меню панелей передаёт объект с полем variable; поддерживаем и прямую передачу.
-	const container = arg as { variable?: Record<string, unknown> } | undefined;
-	const variable = (container?.variable ?? arg) as Record<string, unknown> | undefined;
-	if (!variable) {
-		void vscode.window.showWarningMessage('Не удалось определить переменную отладки.');
-		return;
-	}
-
-	const name = String(variable.name ?? variable.evaluateName ?? 'значение');
-	const type = typeof variable.type === 'string' ? variable.type : undefined;
-	let value = typeof variable.value === 'string' ? variable.value : String(variable.value ?? '');
-
-	const session = vscode.debug.activeDebugSession;
-	const evaluateName = typeof variable.evaluateName === 'string' ? variable.evaluateName : undefined;
-	// activeStackItem есть не во всех версиях VS Code API.
-	const stackItem = (vscode.debug as { activeStackItem?: { frameId?: number } }).activeStackItem;
-	const frameId = stackItem?.frameId;
-	if (session && evaluateName && typeof frameId === 'number') {
-		try {
-			const res = await session.customRequest('evaluate', {
-				expression: evaluateName,
-				frameId,
-				context: 'clipboard',
-			});
-			if (res && typeof res.result === 'string' && res.result.length > 0) {
-				value = res.result;
-			}
-		} catch {
-			// откатываемся на value из панели
-		}
-	}
-
-	const header = type ? `// ${name}: ${type}\n` : `// ${name}\n`;
-	const doc = await vscode.workspace.openTextDocument({ content: header + value, language: 'plaintext' });
-	await vscode.window.showTextDocument(doc, { preview: false });
 }

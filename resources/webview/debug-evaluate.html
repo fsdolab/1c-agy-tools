@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>1С: Рассчитать значение</title>
+	<link rel="stylesheet" href="{{CSS_URI}}">
+</head>
+<body>
+	<div class="de-page">
+		<header class="de-header">
+			<div class="de-title-row">
+				<h1 class="de-title">1С: Рассчитать значение</h1>
+				<span id="sessionBadge" class="de-session-badge is-offline">Нет активной сессии</span>
+			</div>
+
+			<form id="evalForm" class="de-eval-bar">
+				<div class="de-expr-wrap">
+					<input
+						id="expressionInput"
+						class="de-input de-expr-input"
+						type="text"
+						placeholder="Введите BSL-выражение (например, Запрос.Выполнить().Выгрузить())…"
+						autocomplete="off"
+					>
+					<select id="historySelect" class="de-select de-history-select" title="История выражений (последние 20)">
+						<option value="">История…</option>
+					</select>
+				</div>
+				<div class="de-frame-wrap">
+					<select id="frameSelect" class="de-select de-frame-select" title="Активный кадр стека"></select>
+					<button type="button" id="refreshFramesBtn" class="de-btn de-btn-ghost" title="Обновить кадры стека">↻</button>
+				</div>
+				<button type="submit" id="evaluateBtn" class="de-btn de-btn-primary">Рассчитать</button>
+			</form>
+		</header>
+
+		<div id="errorBanner" class="de-error hidden" role="alert"></div>
+
+		<section class="de-meta-bar">
+			<div class="de-badges">
+				<span id="kindBadge" class="de-badge hidden"></span>
+				<span id="typeBadge" class="de-badge de-badge-type hidden"></span>
+				<span id="summaryText" class="de-summary"></span>
+			</div>
+			<div class="de-view-switch" role="group" aria-label="Режим отображения">
+				<button type="button" id="viewTableBtn" class="de-seg-btn is-active" data-view="table">Таблица</button>
+				<button type="button" id="viewTextBtn" class="de-seg-btn" data-view="text">Текст</button>
+			</div>
+		</section>
+
+		<nav id="breadcrumbsBar" class="de-breadcrumbs hidden" aria-label="Путь к значению"></nav>
+
+		<section class="de-toolbar">
+			<input id="filterInput" class="de-input de-filter-input" type="search" placeholder="Фильтр по строкам таблицы…" autocomplete="off">
+			<span id="rowCountLabel" class="de-muted"></span>
+			<div class="de-export-actions">
+				<button type="button" id="copyCsvBtn" class="de-btn de-btn-ghost" disabled>Копировать CSV</button>
+				<button type="button" id="copyJsonBtn" class="de-btn de-btn-ghost" disabled>Копировать JSON</button>
+				<button type="button" id="copyMdBtn" class="de-btn de-btn-ghost" disabled>Копировать Markdown</button>
+				<button type="button" id="openTextBtn" class="de-btn de-btn-ghost" disabled>Открыть как текст</button>
+			</div>
+		</section>
+
+		<main class="de-content">
+			<div id="tableContainer" class="de-table-wrap">
+				<table id="resultTable" class="de-table">
+					<thead id="tableHead"></thead>
+					<tbody id="tableBody"></tbody>
+				</table>
+				<div id="emptyState" class="de-empty">Введите выражение и нажмите «Рассчитать» (Enter).</div>
+				<div id="loadMoreWrap" class="de-load-more hidden">
+					<button type="button" id="loadMoreBtn" class="de-btn de-btn-ghost">Загрузить ещё (200)</button>
+				</div>
+			</div>
+
+			<div id="textContainer" class="de-text-wrap hidden">
+				<pre id="fullTextPre" class="de-text-pre"></pre>
+			</div>
+		</main>
+	</div>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

@@ -14,6 +14,26 @@
 				<div class="qb-standalone-title" id="qbTitle">{{QB_TITLE}}</div>
 				<div class="qb-standalone-subtitle" id="qbSubtitle">{{QB_SUBTITLE}}</div>
 			</div>
+			<div class="qb-batch-bar" id="qbBatchBar">
+				<label class="qb-batch-label">
+					<span>Пакет:</span>
+					<select id="qbActiveBatchSelect" class="qb-batch-select" title="Активный пакет запроса"></select>
+				</label>
+				<button type="button" id="qbBarAddBatchBtn" class="data-tool-btn" title="Добавить новый пакет">+ Пакет</button>
+				<button type="button" id="qbBarMoveUpBtn" class="data-tool-btn" title="Переместить пакет вверх">↑</button>
+				<button type="button" id="qbBarMoveDownBtn" class="data-tool-btn" title="Переместить пакет вниз">↓</button>
+				<button type="button" id="qbBarDelBatchBtn" class="data-tool-btn" title="Удалить текущий пакет">Удалить</button>
+				<span class="qb-batch-sep"></span>
+				<label class="qb-batch-label">
+					<span>Тип:</span>
+					<select id="qbBatchKindSelect" class="qb-batch-select">
+						<option value="select">Обычный</option>
+						<option value="into">ПОМЕСТИТЬ ВТ</option>
+						<option value="destroy">УНИЧТОЖИТЬ ВТ</option>
+					</select>
+				</label>
+				<input type="text" id="qbBatchTempTableInput" class="qb-batch-vt-input hidden" placeholder="ИмяВТ" title="Имя временной таблицы" />
+			</div>
 		</div>
 
 		<div class="dl-tabs" id="qbTabs">
@@ -23,6 +43,11 @@
 			<button type="button" class="dl-tab" data-qb-tab="conditions">Условия</button>
 			<button type="button" class="dl-tab" data-qb-tab="extra">Дополнительно</button>
 			<button type="button" class="dl-tab" data-qb-tab="order">Порядок</button>
+			<button type="button" class="dl-tab" data-qb-tab="unions">Объединения</button>
+			<button type="button" class="dl-tab" data-qb-tab="indexes">Индексы</button>
+			<button type="button" class="dl-tab" data-qb-tab="totals">Итоги</button>
+			<button type="button" class="dl-tab" data-qb-tab="batch">Пакет запросов</button>
+			<button type="button" class="dl-tab" data-qb-tab="query">Запрос</button>
 		</div>
 
 		<div class="qb-body">
@@ -158,6 +183,128 @@
 				</div>
 			</div>
 
+			<div id="qbTabUnions" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Объединения запросов (ОБЪЕДИНИТЬ / ОБЪЕДИНИТЬ ВСЕ):</span>
+					<button type="button" id="qbUnionAddBtn" class="data-tool-btn">+ Добавить объединение</button>
+				</div>
+				<div id="qbUnionsList" class="qb-unions-list"></div>
+			</div>
+
+			<div id="qbTabIndexes" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Индексирование (ИНДЕКСИРОВАТЬ ПО):</span>
+					<button type="button" id="qbIndexAddBtn" class="data-tool-btn">+ Добавить поле индекса</button>
+				</div>
+				<div class="qb-split-2">
+					<div class="qb-pane">
+						<div class="qb-pane-head"><span>Доступные поля пакета</span></div>
+						<div id="qbIndexAvailList" class="qb-tree-list"></div>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head"><span>Поля индекса (ИНДЕКСИРОВАТЬ ПО)</span></div>
+						<div id="qbIndexFieldsList" class="qb-tree-list"></div>
+					</div>
+				</div>
+			</div>
+
+			<div id="qbTabTotals" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<label class="te-check-label"><input type="checkbox" id="qbTotalsOverall" /> Общие итоги (ОБЩИЕ)</label>
+					<div class="dl-mini-actions">
+						<button type="button" id="qbTotalsAggAddBtn" class="data-tool-btn">+ Итоговое выражение</button>
+						<button type="button" id="qbTotalsByAddBtn" class="data-tool-btn">+ Поле группировки</button>
+					</div>
+				</div>
+				<div class="qb-split-2">
+					<div class="qb-pane">
+						<div class="qb-pane-head"><span>Агрегатные выражения итогов (ИТОГИ)</span></div>
+						<div class="dl-table-wrap qb-totals-wrap">
+							<table class="dl-table">
+								<thead>
+									<tr>
+										<th>Выражение</th>
+										<th>Псевдоним</th>
+										<th></th>
+									</tr>
+								</thead>
+								<tbody id="qbTotalsAggBody"></tbody>
+							</table>
+						</div>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head"><span>Поля группировки итогов (ПО ...)</span></div>
+						<div id="qbTotalsByList" class="qb-tree-list"></div>
+					</div>
+				</div>
+			</div>
+
+			<div id="qbTabBatch" class="qb-tab-panel hidden">
+				<div class="dl-section-bar">
+					<span class="dl-section-title">Пакет запросов:</span>
+					<div class="dl-mini-actions">
+						<button type="button" id="qbBatchAddBtn" class="data-tool-btn">+ Добавить пакет</button>
+						<button type="button" id="qbBatchAddDestroyBtn" class="data-tool-btn">+ УНИЧТОЖИТЬ ВТ</button>
+						<button type="button" id="qbBatchUpBtn" class="data-tool-btn">↑ Вверх</button>
+						<button type="button" id="qbBatchDownBtn" class="data-tool-btn">↓ Вниз</button>
+						<button type="button" id="qbBatchDelBtn" class="data-tool-btn">Удалить</button>
+					</div>
+				</div>
+				<div class="dl-table-wrap dl-tall-wrap">
+					<table class="dl-table">
+						<thead>
+							<tr>
+								<th>#</th>
+								<th>Тип пакета</th>
+								<th>Временная таблица</th>
+								<th>Сводка</th>
+								<th></th>
+							</tr>
+						</thead>
+						<tbody id="qbBatchListBody"></tbody>
+					</table>
+				</div>
+			</div>
+
+			<div id="qbTabQuery" class="qb-tab-panel hidden">
+				<div class="qb-query-tab-grid">
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>Метаданные и ВТ</span>
+							<input type="text" id="qbQueryDbSearch" class="qb-search-input" placeholder="Поиск..." />
+						</div>
+						<div id="qbQueryDbTree" class="qb-tree-list"></div>
+					</div>
+					<div class="qb-pane">
+						<div class="qb-pane-head">
+							<span>Текст запроса (весь пакет)</span>
+							<div class="dl-mini-actions">
+								<button type="button" id="qbFullRefreshBtn" class="data-tool-btn" title="Сгенерировать текст из конструктора">Из конструктора</button>
+								<button type="button" id="qbFullApplyBtn" class="data-tool-btn" title="Разобрать текст обратно в пакеты конструктора">Применить в конструктор</button>
+							</div>
+						</div>
+						<textarea id="qbFullQueryText" class="dl-query-textarea qb-full-query-text" spellcheck="false" placeholder="ВЫБРАТЬ ..."></textarea>
+					</div>
+					<div class="qb-query-right-col">
+						<details class="qb-ref-section" open>
+							<summary class="qb-ref-summary">Пакеты запроса</summary>
+							<div id="qbQueryBatchesList" class="qb-ref-body"></div>
+						</details>
+						<details class="qb-ref-section" open>
+							<summary class="qb-ref-summary">Параметры (&amp;...)</summary>
+							<div id="qbQueryParamsList" class="qb-ref-body"></div>
+						</details>
+						<details class="qb-ref-section qb-ref-functions" open>
+							<summary class="qb-ref-summary">Функции языка запросов</summary>
+							<div class="qb-func-search-wrap">
+								<input type="text" id="qbFuncSearch" class="qb-search-input qb-func-search" placeholder="Фильтр функций..." />
+							</div>
+							<div id="qbQueryFunctionsList" class="qb-ref-body qb-func-list"></div>
+						</details>
+					</div>
+				</div>
+			</div>
+
 			<div id="qbResultOptionsBox" class="qb-result-box hidden">
 				<label>
 					<span>Обработка результата:</span>
@@ -208,6 +355,7 @@
 				vscode: vscode,
 				element: element,
 				isStandalone: true,
+				qlFunctions: init.qlFunctions || [],
 			});
 			window.addEventListener('message', (event) => {
 				const msg = event.data;
@@ -216,6 +364,8 @@
 					controller.setDbCatalog(msg.catalog || []);
 				} else if (msg.type === 'queryDbTableFieldsLoaded') {
 					controller.setTableFields(msg.queryTable, msg.fields || []);
+				} else if (msg.type === 'queryBatchesParsed' && Array.isArray(msg.batches)) {
+					controller.applyParsedBatches(msg.batches, msg.extractedParams || []);
 				} else if (msg.type === 'queryAstParsed' && msg.queryModel) {
 					controller.applyParsedModel(msg.queryModel);
 				} else if (msg.type === 'queryTextBuiltFromAst') {

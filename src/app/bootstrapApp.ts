@@ -3,6 +3,7 @@ import { ProfileEditorProvider } from '../features/profileEditor/profileEditorPr
 import { PipelineEditorProvider } from '../features/pipelines/pipelineEditorProvider';
 import { PipelineTaskProvider } from '../features/pipelines/pipelineTaskProvider';
 import { registerFormSaveCommand } from '../features/editors/formPanels';
+import { registerBslBookmarks } from '../features/editors/bslBookmarks';
 import { HooksEditorProvider } from '../features/hooks/hooksEditorProvider';
 import { ArtifactPreviewProvider } from '../features/artifacts/artifactPreviewProvider';
 import { SpreadsheetEditorProvider } from '../features/spreadsheet/spreadsheetEditorProvider';
@@ -39,6 +40,8 @@ import { registerIbasesFeature } from '../features/ibases/registerIbasesFeature'
 import { registerAgyFeature } from '../features/agy/agyControlCenterProvider';
 import { registerRepoSyncFeature } from '../features/repoSync/repoSyncFeature';
 import { registerSpprFeature } from '../features/sppr/spprFeature';
+import { registerCfeAdoptCommands } from '../features/extensions/cfeAdoptCommands';
+import { registerIncrementalSyncFeature } from '../features/configuration/incrementalSync';
 import { initGithubToken } from '../shared/githubToken';
 import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
@@ -162,6 +165,9 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const agyDisposables = registerAgyFeature(context);
 	const repoSyncDisposables = registerRepoSyncFeature(context);
 	const spprDisposables = registerSpprFeature(context);
+	const cfeAdoptDisposables = registerCfeAdoptCommands(context);
+	const bslBookmarksDisposables = registerBslBookmarks(context);
+	const incrementalSyncDisposables = registerIncrementalSyncFeature(context);
 	const { todoFeatureDisposables } = registerTodoFlow(context, isProjectRef);
 
 	context.subscriptions.push(
@@ -182,6 +188,9 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 		...agyDisposables,
 		...repoSyncDisposables,
 		...spprDisposables,
+		...cfeAdoptDisposables,
+		...bslBookmarksDisposables,
+		...incrementalSyncDisposables,
 		...commandDisposables
 	);
 

@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Права роли: {{ROLE_NAME}}</title>
+	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
+	<link rel="stylesheet" href="{{CSS_URI}}">
+</head>
+<body>
+	<div class="rr-page">
+		<header class="rr-header">
+			<div class="rr-header-main">
+				<div class="rr-header-top">
+					<span class="kind-badge">Роль</span>
+					<span id="dirtyBadge" class="rr-dirty-badge hidden">Есть несохранённые изменения</span>
+					<span id="saveStatus" class="rr-status"></span>
+				</div>
+				<h1 class="rr-title">{{ROLE_NAME}}</h1>
+				<div class="rr-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
+			</div>
+			<div class="rr-header-actions">
+				<button type="button" id="saveBtn" class="primary-btn" disabled>Сохранить</button>
+			</div>
+		</header>
+
+		<div id="externalChangeBanner" class="external-change hidden" role="status">
+			<span class="external-change-text">Файл прав роли был изменён на диске.</span>
+			<button type="button" id="reloadBtn" class="ghost-btn">Перезагрузить</button>
+		</div>
+
+		<section class="rr-global-flags" aria-label="Свойства роли">
+			<label class="rr-flag">
+				<input type="checkbox" id="flagSetForNewObjects">
+				<span>Устанавливать права для новых объектов</span>
+			</label>
+			<label class="rr-flag">
+				<input type="checkbox" id="flagSetForAttributesByDefault">
+				<span>Устанавливать права по умолчанию для реквизитов и табличных частей</span>
+			</label>
+			<label class="rr-flag">
+				<input type="checkbox" id="flagIndependentRightsOfChildObjects">
+				<span>Независимые права подчинённых объектов</span>
+			</label>
+		</section>
+
+		<main class="rr-workspace">
+			<aside class="rr-sidebar" aria-label="Объекты метаданных">
+				<div class="rr-sidebar-controls">
+					<input type="search" id="objectSearch" class="edit-input rr-search" placeholder="Поиск объекта..." autocomplete="off">
+					<div class="rr-filters">
+						<label class="rr-filter-check">
+							<input type="checkbox" id="filterOnlyWithRights">
+							<span>Только с правами</span>
+						</label>
+						<label class="rr-filter-check">
+							<input type="checkbox" id="filterOnlyWithRls">
+							<span>Только с RLS</span>
+						</label>
+					</div>
+				</div>
+				<div id="objectsTree" class="rr-tree" role="tree"></div>
+			</aside>
+
+			<section class="rr-main" aria-label="Редактор прав">
+				<nav class="tabs rr-tabs" role="tablist">
+					<button type="button" class="tab active" id="tabRightsBtn" data-tab="rights" role="tab" aria-selected="true">Права объекта</button>
+					<button type="button" class="tab" id="tabTemplatesBtn" data-tab="templates" role="tab" aria-selected="false">Шаблоны ограничений (RLS)</button>
+				</nav>
+
+				<div id="rightsTabPane" class="rr-tab-pane"></div>
+				<div id="templatesTabPane" class="rr-tab-pane hidden"></div>
+			</section>
+		</main>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

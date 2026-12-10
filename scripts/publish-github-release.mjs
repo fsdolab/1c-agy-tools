@@ -116,7 +116,7 @@ function buildReleaseBody(version, assetName, sha256, changelogSection) {
 		'2. В **VS Code** или **Antigravity IDE** откройте расширения (`Ctrl+Shift+X`) → меню **`...`** → **Install from VSIX…**.',
 		'3. Откройте папку вашего проекта **1C:EDT** и нажмите иконку **1C-AGY Tools** на левой панели.',
 		'',
-		'> **Без OneScript и vrunner:** отладка RDBG, редактор форм `Form.form`, палитра свойств EDT, 6-вкладочный Конструктор запросов BSL, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
+		'> **Без OneScript и vrunner:** отладка RDBG с инспектором коллекций и замером производительности, редактор форм `Form.form`, палитра свойств EDT, 10-вкладочный Конструктор запросов BSL (с пакетами и итогами), редакторы прав ролей + RLS и предопределённых, перехваты CFE, инкрементальная загрузка, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
 		'',
 		`SHA-256 (\`${assetName}\`): \`${sha256}\``,
 	);

@@ -1,5 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import type { MeasureResults } from './measure';
+import {
+	aggregateMeasureByProcedures,
+	type MeasureLineInput,
+	type MeasureProcedureRow,
+} from './measureProcedures';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 interface MeasureRow {
@@ -14,14 +20,19 @@ interface MeasureRow {
 	server: boolean;
 }
 
+interface BuiltMeasureData {
+	rows: MeasureRow[];
+	procedures: MeasureProcedureRow[];
+}
+
 let panel: vscode.WebviewPanel | undefined;
 
 /**
- * Таблица результатов замера производительности: модуль, строка, код, число выполнений,
- * время и доля от общего. Клик по строке открывает модуль на нужной позиции.
+ * Таблица результатов замера производительности: вкладки «Строки» и «Процедуры»,
+ * фильтр, сортировка по колонкам. Двойной клик открывает модуль на нужной позиции.
  */
 export async function showMeasureResultsPanel(results: MeasureResults, extensionUri: vscode.Uri): Promise<void> {
-	const rows = await buildRows(results);
+	const built = await buildMeasureData(results);
 
 	if (!panel) {
 		panel = vscode.window.createWebviewPanel(
@@ -40,7 +51,7 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 			try {
 				const doc = await vscode.workspace.openTextDocument(msg.path);
 				const editor = await vscode.window.showTextDocument(doc, { preview: true, viewColumn: vscode.ViewColumn.One });
-				const position = new vscode.Position(msg.line - 1, 0);
+				const position = new vscode.Position(Math.max(0, msg.line - 1), 0);
 				editor.selection = new vscode.Selection(position, position);
 				editor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.InCenter);
 			} catch {
@@ -49,7 +60,7 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 		});
 	}
 
-	panel.webview.html = await renderHtml(extensionUri, results.totalSeconds, rows);
+	panel.webview.html = await renderHtml(extensionUri, results.totalSeconds, built.rows, built.procedures);
 	panel.reveal(undefined, true);
 }
 
@@ -58,16 +69,19 @@ export function disposeMeasureResultsPanel(): void {
 	panel = undefined;
 }
 
-async function buildRows(results: MeasureResults): Promise<MeasureRow[]> {
+async function buildMeasureData(results: MeasureResults): Promise<BuiltMeasureData> {
 	const rows: MeasureRow[] = [];
+	const lineInputs: MeasureLineInput[] = [];
+	const moduleTexts = new Map<string, string>();
 	const total = results.totalSeconds;
 
 	for (const module of results.modules) {
 		let doc: vscode.TextDocument | undefined;
 		try {
 			doc = await vscode.workspace.openTextDocument(module.path);
+			moduleTexts.set(module.path, doc.getText());
 		} catch {
-			// Модуль вне рабочей области — строки покажем без текста кода.
+			// Модуль вне рабочей области — строки покажем без текста кода и границ процедур.
 		}
 		const relative = vscode.workspace.asRelativePath(module.path);
 
@@ -83,16 +97,38 @@ async function buildRows(results: MeasureResults): Promise<MeasureRow[]> {
 				percent: total > 0 ? (line.seconds / total) * 100 : 0,
 				server: line.serverCall,
 			});
+			lineInputs.push({
+				path: module.path,
+				module: relative,
+				line: line.line,
+				count: line.count,
+				seconds: line.seconds,
+				ownSeconds: line.ownSeconds,
+				serverCall: line.serverCall,
+			});
 		}
 	}
 
-	return rows;
+	const procedures = aggregateMeasureByProcedures(lineInputs, moduleTexts, total);
+	return { rows, procedures };
 }
 
-async function renderHtml(extensionUri: vscode.Uri, totalSeconds: number, rows: MeasureRow[]): Promise<string> {
+async function renderHtml(
+	extensionUri: vscode.Uri,
+	totalSeconds: number,
+	rows: MeasureRow[],
+	procedures: MeasureProcedureRow[]
+): Promise<string> {
 	// «</script>» внутри данных не должен разрывать встроенный скрипт.
 	const data = JSON.stringify(rows).replace(/</g, '\\u003c');
+	const proceduresData = JSON.stringify(procedures).replace(/</g, '\\u003c');
 	const total = totalSeconds >= 1 ? `${totalSeconds.toFixed(2)} с` : `${(totalSeconds * 1000).toFixed(1)} мс`;
+	const nonce = randomUUID();
 	const template = await loadWebviewTemplate(extensionUri, 'measure-results.html');
-	return fillWebviewTemplate(template, { TOTAL: total, DATA: data });
+	return fillWebviewTemplate(template, {
+		NONCE: nonce,
+		TOTAL: total,
+		DATA: data,
+		PROCEDURES_DATA: proceduresData,
+	});
 }

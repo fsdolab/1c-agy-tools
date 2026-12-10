@@ -151,6 +151,19 @@ const HIDDEN_EXACT = [
 	`${COMMAND_PREFIX}tasks.runOscript`,
 	// Пункт контекстного меню редактора/проводника для открытия палитры свойств
 	`${COMMAND_PREFIX}properties.openForEditor`,
+	// Интерактивные UI-команды BSL, CFE, отладчика и инкрементальной синхронизации
+	`${COMMAND_PREFIX}bsl.toggleBookmark`,
+	`${COMMAND_PREFIX}bsl.nextBookmark`,
+	`${COMMAND_PREFIX}bsl.prevBookmark`,
+	`${COMMAND_PREFIX}bsl.clearBookmarks`,
+	`${COMMAND_PREFIX}bsl.clearAllBookmarks`,
+	`${COMMAND_PREFIX}cfe.adoptObjectWithModules`,
+	`${COMMAND_PREFIX}cfe.interceptMethod`,
+	`${COMMAND_PREFIX}debug.evaluateExpression`,
+	`${COMMAND_PREFIX}debug.copyAgentSnapshot`,
+	`${COMMAND_PREFIX}configuration.loadChangedFiles`,
+	`${COMMAND_PREFIX}configuration.showChangedFiles`,
+	`${COMMAND_PREFIX}configuration.clearChangedFilesList`,
 ];
 
 /**

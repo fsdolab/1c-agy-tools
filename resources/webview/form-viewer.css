@@ -182,6 +182,42 @@ body.vscode-high-contrast {
 	opacity: 0.75;
 }
 
+.pv-toolbar-controls {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	text-transform: none;
+	letter-spacing: 0;
+}
+
+.pv-control-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+	color: var(--vscode-foreground);
+	opacity: 0.9;
+}
+
+.pv-select {
+	background: var(--vscode-dropdown-background, var(--vscode-input-background));
+	color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+	border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
+	border-radius: 3px;
+	font-family: inherit;
+	font-size: 11px;
+	line-height: 1.2;
+	padding: 1px 4px;
+	height: 20px;
+	cursor: pointer;
+}
+
+.pv-select:focus {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
 .pv-theme-switch {
 	display: inline-flex;
 	align-items: center;
@@ -190,6 +226,48 @@ body.vscode-high-contrast {
 	overflow: hidden;
 	text-transform: none;
 	letter-spacing: 0;
+}
+
+.pv-viewport-outer {
+	position: relative;
+	box-sizing: border-box;
+	min-height: 100%;
+}
+
+.pv-viewport-frame {
+	box-sizing: border-box;
+	display: flex;
+	flex-direction: column;
+	transform-origin: top left;
+}
+
+.pv-viewport-frame.is-auto {
+	width: 100%;
+	min-height: 100%;
+}
+
+.pv-viewport-frame.is-fixed-viewport {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	padding: 10px 12px;
+	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+	background: var(--vscode-editor-background);
+}
+
+.pane-preview.is-theme-taxi .pv-viewport-frame.is-fixed-viewport {
+	background: #ffffff;
+	border-color: #c8c8c8;
+}
+
+.pane-preview.is-theme-taxi-dark .pv-viewport-frame.is-fixed-viewport {
+	background: #1e1f22;
+	border-color: #3c3f45;
+}
+
+.pv-viewport-frame.is-scaled {
+	position: absolute;
+	top: 0;
+	left: 0;
 }
 
 .pv-theme-btn {

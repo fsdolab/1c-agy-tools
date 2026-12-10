@@ -2,20 +2,28 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline';">
-<style>
-	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 12px; }
-	.summary { margin: 10px 0; display: flex; gap: 16px; align-items: center; }
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';">
+<style nonce="{{NONCE}}">
+	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 0 12px 16px; margin: 0; }
+	.summary { margin: 10px 0; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+	.tabs { display: inline-flex; gap: 4px; border: 1px solid var(--vscode-panel-border); border-radius: 4px; padding: 2px; }
+	.tab-btn { background: transparent; color: var(--vscode-foreground); border: none; padding: 3px 10px;
+		cursor: pointer; border-radius: 3px; font-family: inherit; font-size: inherit; opacity: .8; }
+	.tab-btn:hover { background: var(--vscode-list-hoverBackground); opacity: 1; }
+	.tab-btn.active { background: var(--vscode-button-background); color: var(--vscode-button-foreground); opacity: 1; }
 	input { background: var(--vscode-input-background); color: var(--vscode-input-foreground);
 		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); padding: 3px 6px; min-width: 240px; }
 	table { border-collapse: collapse; width: 100%; }
+	table.hidden { display: none; }
 	th, td { text-align: left; padding: 3px 8px; border-bottom: 1px solid var(--vscode-editorGroup-border); }
 	th { cursor: pointer; user-select: none; position: sticky; top: 0; background: var(--vscode-editor-background); white-space: nowrap; }
 	th .dir { opacity: .7; }
 	td.num, th.num { text-align: right; white-space: nowrap; }
-	/* Код забирает остаток ширины и обрезается, чтобы числа справа оставались в окне */
+	/* Код и имя процедуры забирают остаток ширины и обрезаются, чтобы числа справа оставались в окне */
 	td.code { font-family: var(--vscode-editor-font-family); white-space: nowrap; overflow: hidden;
 		text-overflow: ellipsis; max-width: 0; width: 45%; }
+	td.proc { font-family: var(--vscode-editor-font-family); white-space: nowrap; overflow: hidden;
+		text-overflow: ellipsis; max-width: 0; width: 35%; }
 	tbody tr { cursor: pointer; user-select: none; }
 	tbody tr:hover { background: var(--vscode-list-hoverBackground); }
 	tbody tr.selected { background: var(--vscode-list-activeSelectionBackground); color: var(--vscode-list-activeSelectionForeground);
@@ -28,10 +36,15 @@
 <body>
 	<div class="summary">
 		<b>Всего: {{TOTAL}}</b>
+		<div class="tabs" role="tablist" aria-label="Режим отображения замера">
+			<button type="button" class="tab-btn active" data-tab="lines" role="tab" aria-selected="true">Строки</button>
+			<button type="button" class="tab-btn" data-tab="procedures" role="tab" aria-selected="false">Процедуры</button>
+		</div>
 		<span class="muted" id="counter"></span>
-		<input id="filter" type="text" placeholder="Фильтр по модулю или коду…">
+		<input id="filter" type="text" placeholder="Фильтр по модулю, процедуре или коду…">
 	</div>
-	<table>
+
+	<table id="linesTable">
 		<thead><tr>
 			<th data-key="module">Модуль <span class="dir"></span></th>
 			<th data-key="line" class="num">Строка <span class="dir"></span></th>
@@ -42,67 +55,225 @@
 			<th data-key="percent" class="num">% <span class="dir"></span></th>
 			<th data-key="server">Сервер <span class="dir"></span></th>
 		</tr></thead>
-		<tbody id="rows"></tbody>
+		<tbody id="linesBody"></tbody>
 	</table>
-<script>
-	const vscode = acquireVsCodeApi();
-	const data = {{DATA}};
-	data.forEach((r, i) => { r._i = i; });
-	let sortKey = 'ms';
-	let sortDesc = true;
-	let filter = '';
 
-	function fmt(ms) { return ms >= 1000 ? (ms / 1000).toFixed(2) + ' с' : ms.toFixed(1); }
+	<table id="procsTable" class="hidden">
+		<thead><tr>
+			<th data-key="module">Модуль <span class="dir"></span></th>
+			<th data-key="procedure">Процедура / функция <span class="dir"></span></th>
+			<th data-key="line" class="num">Строка <span class="dir"></span></th>
+			<th data-key="count" class="num">Вызовов <span class="dir"></span></th>
+			<th data-key="ms" class="num">Время, мс <span class="dir"></span></th>
+			<th data-key="ownMs" class="num">Без вложенных, мс <span class="dir"></span></th>
+			<th data-key="percent" class="num">% <span class="dir"></span></th>
+			<th data-key="serverCalls" class="num">Серверных вызовов <span class="dir"></span></th>
+		</tr></thead>
+		<tbody id="procsBody"></tbody>
+	</table>
 
-	function esc(s) { return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+<script nonce="{{NONCE}}">
+	(function () {
+		const vscode = acquireVsCodeApi();
+		const lineRows = {{DATA}};
+		const procRows = {{PROCEDURES_DATA}};
+		lineRows.forEach((r, i) => { r._i = i; });
+		procRows.forEach((r, i) => { r._i = i; });
 
-	function render() {
-		const needle = filter.toLowerCase();
-		const rows = data
-			.filter(r => !needle || r.module.toLowerCase().includes(needle) || r.code.toLowerCase().includes(needle))
-			.sort((a, b) => {
-				const x = a[sortKey], y = b[sortKey];
-				const cmp = typeof x === 'string' ? x.localeCompare(y) : (x === y ? 0 : x < y ? -1 : 1);
-				return sortDesc ? -cmp : cmp;
+		let activeTab = 'lines';
+		const sortState = {
+			lines: { key: 'ms', desc: true },
+			procedures: { key: 'ms', desc: true },
+		};
+		let filter = '';
+
+		const counterEl = document.getElementById('counter');
+		const filterEl = document.getElementById('filter');
+		const linesTable = document.getElementById('linesTable');
+		const procsTable = document.getElementById('procsTable');
+		const linesBody = document.getElementById('linesBody');
+		const procsBody = document.getElementById('procsBody');
+
+		function fmt(ms) {
+			return ms >= 1000 ? (ms / 1000).toFixed(2) + ' с' : ms.toFixed(1);
+		}
+
+		function compareValues(a, b, key, desc) {
+			const x = a[key];
+			const y = b[key];
+			let cmp = 0;
+			if (typeof x === 'string' && typeof y === 'string') {
+				cmp = x.localeCompare(y);
+			} else if (typeof x === 'boolean' && typeof y === 'boolean') {
+				cmp = x === y ? 0 : (x ? 1 : -1);
+			} else {
+				cmp = x === y ? 0 : (x < y ? -1 : 1);
+			}
+			return desc ? -cmp : cmp;
+		}
+
+		function makeTextCell(text, className, title) {
+			const td = document.createElement('td');
+			if (className) {
+				td.className = className;
+			}
+			if (title !== undefined) {
+				td.title = title;
+			}
+			td.textContent = text;
+			return td;
+		}
+
+		function makePercentCell(percent) {
+			const td = document.createElement('td');
+			td.className = 'num';
+			td.appendChild(document.createTextNode(percent.toFixed(1)));
+			const bar = document.createElement('div');
+			bar.className = 'bar';
+			bar.style.width = Math.min(100, Math.max(0, percent)) + '%';
+			td.appendChild(bar);
+			return td;
+		}
+
+		function updateHeaderDirs(tableEl, state) {
+			tableEl.querySelectorAll('th').forEach((th) => {
+				const dirEl = th.querySelector('.dir');
+				if (dirEl) {
+					dirEl.textContent = th.dataset.key === state.key ? (state.desc ? '↓' : '↑') : '';
+				}
 			});
-		document.getElementById('counter').textContent = 'строк: ' + rows.length;
-		document.getElementById('rows').innerHTML = rows.map(r =>
-			'<tr data-i="' + r._i + '">' +
-			'<td>' + esc(r.module) + '</td>' +
-			'<td class="num">' + r.line + '</td>' +
-			'<td class="code" title="' + esc(r.code).replace(/"/g, '&quot;') + '">' + esc(r.code) + '</td>' +
-			'<td class="num">' + r.count + '</td>' +
-			'<td class="num">' + fmt(r.ms) + '</td>' +
-			'<td class="num">' + fmt(r.ownMs) + '</td>' +
-			'<td class="num">' + r.percent.toFixed(1) + '<div class="bar" style="width:' + Math.min(100, r.percent) + '%"></div></td>' +
-			'<td>' + (r.server ? '✓' : '') + '</td>' +
-			'</tr>').join('');
-		document.querySelectorAll('th').forEach(th => {
-			th.querySelector('.dir').textContent = th.dataset.key === sortKey ? (sortDesc ? '↓' : '↑') : '';
+		}
+
+		function renderLines() {
+			const needle = filter.toLowerCase();
+			const state = sortState.lines;
+			const filtered = lineRows
+				.filter((r) => !needle || r.module.toLowerCase().includes(needle) || r.code.toLowerCase().includes(needle))
+				.slice()
+				.sort((a, b) => compareValues(a, b, state.key, state.desc));
+
+			counterEl.textContent = 'строк: ' + filtered.length;
+			const frag = document.createDocumentFragment();
+			for (const r of filtered) {
+				const tr = document.createElement('tr');
+				tr.dataset.i = String(r._i);
+				tr.appendChild(makeTextCell(r.module));
+				tr.appendChild(makeTextCell(String(r.line), 'num'));
+				tr.appendChild(makeTextCell(r.code, 'code', r.code));
+				tr.appendChild(makeTextCell(String(r.count), 'num'));
+				tr.appendChild(makeTextCell(fmt(r.ms), 'num'));
+				tr.appendChild(makeTextCell(fmt(r.ownMs), 'num'));
+				tr.appendChild(makePercentCell(r.percent));
+				tr.appendChild(makeTextCell(r.server ? '✓' : ''));
+				frag.appendChild(tr);
+			}
+			linesBody.replaceChildren(frag);
+			updateHeaderDirs(linesTable, state);
+		}
+
+		function renderProcedures() {
+			const needle = filter.toLowerCase();
+			const state = sortState.procedures;
+			const filtered = procRows
+				.filter((r) => !needle || r.module.toLowerCase().includes(needle) || r.procedure.toLowerCase().includes(needle))
+				.slice()
+				.sort((a, b) => compareValues(a, b, state.key, state.desc));
+
+			counterEl.textContent = 'процедур: ' + filtered.length;
+			const frag = document.createDocumentFragment();
+			for (const r of filtered) {
+				const tr = document.createElement('tr');
+				tr.dataset.i = String(r._i);
+				tr.appendChild(makeTextCell(r.module));
+				tr.appendChild(makeTextCell(r.procedure, 'proc', r.procedure));
+				tr.appendChild(makeTextCell(String(r.line), 'num'));
+				tr.appendChild(makeTextCell(String(r.count), 'num'));
+				tr.appendChild(makeTextCell(fmt(r.ms), 'num'));
+				tr.appendChild(makeTextCell(fmt(r.ownMs), 'num'));
+				tr.appendChild(makePercentCell(r.percent));
+				tr.appendChild(makeTextCell(r.serverCalls > 0 ? String(r.serverCalls) : '', 'num'));
+				frag.appendChild(tr);
+			}
+			procsBody.replaceChildren(frag);
+			updateHeaderDirs(procsTable, state);
+		}
+
+		function render() {
+			const isLines = activeTab === 'lines';
+			linesTable.classList.toggle('hidden', !isLines);
+			procsTable.classList.toggle('hidden', isLines);
+			if (isLines) {
+				renderLines();
+			} else {
+				renderProcedures();
+			}
+		}
+
+		document.querySelectorAll('.tab-btn').forEach((btn) => {
+			btn.addEventListener('click', () => {
+				const tab = btn.dataset.tab;
+				if (!tab || tab === activeTab) {
+					return;
+				}
+				activeTab = tab;
+				document.querySelectorAll('.tab-btn').forEach((other) => {
+					const active = other.dataset.tab === activeTab;
+					other.classList.toggle('active', active);
+					other.setAttribute('aria-selected', active ? 'true' : 'false');
+				});
+				render();
+			});
 		});
-	}
 
-	document.querySelectorAll('th').forEach(th => th.addEventListener('click', () => {
-		const key = th.dataset.key;
-		if (sortKey === key) { sortDesc = !sortDesc; } else { sortKey = key; sortDesc = true; }
+		function bindTableEvents(tableEl, bodyEl, sourceRows, tabKey) {
+			tableEl.querySelectorAll('th').forEach((th) => {
+				th.addEventListener('click', () => {
+					const key = th.dataset.key;
+					if (!key) {
+						return;
+					}
+					const state = sortState[tabKey];
+					if (state.key === key) {
+						state.desc = !state.desc;
+					} else {
+						state.key = key;
+						state.desc = true;
+					}
+					render();
+				});
+			});
+
+			bodyEl.addEventListener('click', (e) => {
+				const tr = e.target.closest('tr');
+				if (!tr) {
+					return;
+				}
+				bodyEl.querySelectorAll('tr.selected').forEach((el) => el.classList.remove('selected'));
+				tr.classList.add('selected');
+			});
+
+			bodyEl.addEventListener('dblclick', (e) => {
+				const tr = e.target.closest('tr');
+				if (!tr) {
+					return;
+				}
+				const row = sourceRows[Number(tr.dataset.i)];
+				if (row) {
+					vscode.postMessage({ path: row.path, line: row.line });
+				}
+			});
+		}
+
+		bindTableEvents(linesTable, linesBody, lineRows, 'lines');
+		bindTableEvents(procsTable, procsBody, procRows, 'procedures');
+
+		filterEl.addEventListener('input', (e) => {
+			filter = e.target.value;
+			render();
+		});
+
 		render();
-	}));
-	document.getElementById('filter').addEventListener('input', e => { filter = e.target.value; render(); });
-	// Одиночный клик — выделение строки, двойной — переход к строке модуля.
-	document.getElementById('rows').addEventListener('click', e => {
-		const tr = e.target.closest('tr');
-		if (!tr) { return; }
-		document.querySelectorAll('tbody tr.selected').forEach(el => el.classList.remove('selected'));
-		tr.classList.add('selected');
-	});
-	document.getElementById('rows').addEventListener('dblclick', e => {
-		const tr = e.target.closest('tr');
-		if (!tr) { return; }
-		const row = data[Number(tr.dataset.i)];
-		vscode.postMessage({ path: row.path, line: row.line });
-	});
-
-	render();
+	})();
 </script>
 </body>
 </html>

@@ -19,9 +19,12 @@ import {
 } from './bslQueryWizard';
 import { listEdtQueryDbCatalog, readEdtQueryTableFields, type EdtQueryDbCategory } from './edtFormTypeCatalog';
 import {
+	QUERY_LANGUAGE_FUNCTIONS,
 	extractQueryParameters,
 	extractQuerySourceTables,
+	generateQueryBatchesText,
 	generateQueryText,
+	parseQueryBatches,
 	parseQueryTextToModel,
 	type QueryBuilderModel,
 } from './edtQueryBuilder';
@@ -80,6 +83,7 @@ async function loadQueryBuilderHtml(
 		mode: initData.mode,
 		resultKind: initData.resultKind,
 		queryVarName: initData.queryVarName,
+		qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
 	}).replaceAll('<', String.raw`\u003c`);
 
 	return template
@@ -180,6 +184,7 @@ export async function openBslQueryBuilderPanel(
 			type?: string;
 			queryTable?: string;
 			queryModel?: QueryBuilderModel;
+			batches?: QueryBuilderModel[];
 			queryText?: string;
 			resultKind?: BslQueryResultKind;
 			queryVarName?: string;
@@ -217,6 +222,28 @@ export async function openBslQueryBuilderPanel(
 				void panel.webview.postMessage({
 					type: 'queryAstParsed',
 					queryModel,
+					sourceTables: extractQuerySourceTables(queryText),
+					extractedParams: extractQueryParameters(queryText),
+				});
+				return;
+			}
+			if (message.type === 'buildQueryBatchesFromAst' && Array.isArray(message.batches)) {
+				const queryText = generateQueryBatchesText(message.batches);
+				void panel.webview.postMessage({
+					type: 'queryTextBuiltFromAst',
+					queryText,
+					sourceTables: extractQuerySourceTables(queryText),
+					extractedParams: extractQueryParameters(queryText),
+				});
+				return;
+			}
+			if (message.type === 'parseQueryBatchesToAst') {
+				const queryText = message.queryText ?? '';
+				const batches = parseQueryBatches(queryText);
+				void panel.webview.postMessage({
+					type: 'queryBatchesParsed',
+					batches,
+					queryText,
 					sourceTables: extractQuerySourceTables(queryText),
 					extractedParams: extractQueryParameters(queryText),
 				});

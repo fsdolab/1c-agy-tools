@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Предопределённые элементы: {{OBJECT_NAME}} ({{KIND_LABEL}})</title>
+	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
+	<link rel="stylesheet" href="{{CSS_URI}}">
+</head>
+<body>
+	<div class="pe-page">
+		<header class="pe-header">
+			<div class="pe-header-main">
+				<div class="pe-header-top">
+					<span class="kind-badge">{{KIND_LABEL}}</span>
+					<span id="countBadge" class="pe-count-badge">Элементов: 0</span>
+					<span id="dirtyBadge" class="pe-dirty-badge hidden">Есть несохранённые изменения</span>
+					<span id="saveStatus" class="pe-status"></span>
+				</div>
+				<h1 class="pe-title">Предопределённые элементы: {{OBJECT_NAME}} ({{KIND_LABEL}})</h1>
+				<div id="constraintsBar" class="pe-constraints"></div>
+				<div class="pe-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
+			</div>
+			<div class="pe-header-actions">
+				<button type="button" id="addItemBtn" class="ghost-btn">+ Элемент</button>
+				<button type="button" id="addFolderBtn" class="ghost-btn hidden">+ Группа</button>
+				<button type="button" id="saveBtn" class="primary-btn" disabled>Сохранить</button>
+			</div>
+		</header>
+
+		<div id="externalChangeBanner" class="external-change hidden" role="status">
+			<span class="external-change-text">Файл предопределённых элементов был изменён на диске.</span>
+			<button type="button" id="reloadBtn" class="ghost-btn">Перезагрузить</button>
+		</div>
+
+		<div class="pe-toolbar">
+			<input type="search" id="searchInput" class="edit-input pe-search" placeholder="Поиск по имени, коду или наименованию..." autocomplete="off">
+			<button type="button" id="expandAllBtn" class="ghost-btn">Развернуть всё</button>
+			<button type="button" id="collapseAllBtn" class="ghost-btn">Свернуть всё</button>
+			<div id="validationSummary" class="pe-validation-summary hidden"></div>
+		</div>
+
+		<main class="pe-workspace">
+			<section class="pe-table-pane" aria-label="Дерево предопределённых элементов">
+				<div class="pe-table-scroll">
+					<table class="pe-table" id="itemsTable">
+						<thead id="itemsHead"></thead>
+						<tbody id="itemsBody"></tbody>
+					</table>
+				</div>
+				<div id="emptyState" class="empty hidden">Предопределённые элементы отсутствуют. Нажмите «+ Элемент», чтобы добавить первый.</div>
+			</section>
+
+			<aside id="inspectorPane" class="pe-inspector" aria-label="Карточка выбранного элемента"></aside>
+		</main>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

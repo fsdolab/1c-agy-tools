@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.59",
+  "version": "0.9.60",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -1171,6 +1171,16 @@
         "category": "1С: Метаданные"
       },
       {
+        "command": "1c-agy-tools.metadata.openRoleRights",
+        "title": "Редактор прав роли",
+        "category": "1С: Метаданные"
+      },
+      {
+        "command": "1c-agy-tools.metadata.openPredefined",
+        "title": "Предопределённые элементы",
+        "category": "1С: Метаданные"
+      },
+      {
         "command": "1c-agy-tools.metadata.openSourceXml",
         "title": "Открыть XML",
         "category": "1С: Метаданные"
@@ -1292,6 +1302,20 @@
         "command": "1c-agy-tools.debug.showVariableInWindow",
         "title": "Показать значение в окне",
         "shortTitle": "Показать в окне",
+        "category": "1С: Отладка"
+      },
+      {
+        "command": "1c-agy-tools.debug.evaluateExpression",
+        "title": "Рассчитать значение",
+        "shortTitle": "Рассчитать значение",
+        "icon": "$(symbol-operator)",
+        "category": "1С: Отладка"
+      },
+      {
+        "command": "1c-agy-tools.debug.copyAgentSnapshot",
+        "title": "Скопировать стек отладки для агента",
+        "shortTitle": "Стек отладки для агента",
+        "icon": "$(copy)",
         "category": "1С: Отладка"
       },
       {
@@ -1578,6 +1602,21 @@
         "category": "1С: Конфигурация"
       },
       {
+        "command": "1c-agy-tools.configuration.loadChangedFiles",
+        "title": "Загрузить только изменённые файлы (Git / список)",
+        "category": "1С: Конфигурация"
+      },
+      {
+        "command": "1c-agy-tools.configuration.showChangedFiles",
+        "title": "Показать изменённые файлы (Git / список)",
+        "category": "1С: Конфигурация"
+      },
+      {
+        "command": "1c-agy-tools.configuration.clearChangedFilesList",
+        "title": "Очистить список изменённых файлов (.1cpt/changed-files.txt)",
+        "category": "1С: Конфигурация"
+      },
+      {
         "command": "1c-agy-tools.infobase.initFromSrc",
         "title": "Инициализировать конфигурацию из исходного кода",
         "category": "1С: Конфигурация"
@@ -1661,6 +1700,41 @@
         "command": "1c-agy-tools.cfe.borrowObject",
         "title": "Добавить объект в расширение",
         "category": "1С: Конфигурация"
+      },
+      {
+        "command": "1c-agy-tools.cfe.adoptObjectWithModules",
+        "title": "Добавить объект с модулями в расширение (EDT)",
+        "category": "1С: Конфигурация"
+      },
+      {
+        "command": "1c-agy-tools.cfe.interceptMethod",
+        "title": "Перехватить метод в расширении CFE",
+        "category": "1С: BSL"
+      },
+      {
+        "command": "1c-agy-tools.bsl.toggleBookmark",
+        "title": "Установить/удалить закладку",
+        "category": "1С: BSL"
+      },
+      {
+        "command": "1c-agy-tools.bsl.nextBookmark",
+        "title": "Следующая закладка",
+        "category": "1С: BSL"
+      },
+      {
+        "command": "1c-agy-tools.bsl.prevBookmark",
+        "title": "Предыдущая закладка",
+        "category": "1С: BSL"
+      },
+      {
+        "command": "1c-agy-tools.bsl.clearBookmarks",
+        "title": "Удалить закладки в файле",
+        "category": "1С: BSL"
+      },
+      {
+        "command": "1c-agy-tools.bsl.clearAllBookmarks",
+        "title": "Удалить все закладки в проекте",
+        "category": "1С: BSL"
       },
       {
         "command": "1c-agy-tools.metadata.supportRemove",
@@ -2804,6 +2878,14 @@
           "when": "false"
         },
         {
+          "command": "1c-agy-tools.debug.evaluateExpression",
+          "when": "inDebugMode && debugType == '1c-agy-tools'"
+        },
+        {
+          "command": "1c-agy-tools.debug.copyAgentSnapshot",
+          "when": "inDebugMode && debugType == '1c-agy-tools'"
+        },
+        {
           "command": "1c-agy-tools.tools.configureGroupVisibilityActive",
           "when": "false"
         },
@@ -3268,6 +3350,34 @@
           "when": "false"
         },
         {
+          "command": "1c-agy-tools.cfe.adoptObjectWithModules",
+          "when": "false"
+        },
+        {
+          "command": "1c-agy-tools.cfe.interceptMethod",
+          "when": "resourceScheme == 'file' && resourceExtname == '.bsl'"
+        },
+        {
+          "command": "1c-agy-tools.bsl.toggleBookmark",
+          "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+        },
+        {
+          "command": "1c-agy-tools.bsl.nextBookmark",
+          "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+        },
+        {
+          "command": "1c-agy-tools.bsl.prevBookmark",
+          "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+        },
+        {
+          "command": "1c-agy-tools.bsl.clearBookmarks",
+          "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+        },
+        {
+          "command": "1c-agy-tools.bsl.clearAllBookmarks",
+          "when": "1c-agy-tools.is1CProject == true"
+        },
+        {
           "command": "1c-agy-tools.epf.addBspRegistration",
           "when": "false"
         },
@@ -3285,6 +3395,14 @@
         },
         {
           "command": "1c-agy-tools.metadata.openCommandInterface",
+          "when": "false"
+        },
+        {
+          "command": "1c-agy-tools.metadata.openRoleRights",
+          "when": "false"
+        },
+        {
+          "command": "1c-agy-tools.metadata.openPredefined",
           "when": "false"
         },
         {
@@ -3351,6 +3469,11 @@
           "command": "1c-agy-tools.debug.showVariableInWindow",
           "when": "debugType == '1c-agy-tools'",
           "group": "1_view@1"
+        },
+        {
+          "command": "1c-agy-tools.debug.evaluateExpression",
+          "when": "debugType == '1c-agy-tools'",
+          "group": "1_view@2"
         }
       ],
       "view/title": [
@@ -4292,6 +4415,11 @@
           "group": "3_create@9"
         },
         {
+          "command": "1c-agy-tools.cfe.adoptObjectWithModules",
+          "when": "view == 1c-agy-tools-metadata-tree && viewItem =~ /(^| )metadataObjectProperties( |$)/ && viewItem =~ /(^| )mdMainSource( |$)/",
+          "group": "3_create@10"
+        },
+        {
           "command": "1c-agy-tools.epf.addBspRegistration",
           "when": "view == 1c-agy-tools-metadata-tree && viewItem =~ /(^| )metadataLeafFile( |$)/",
           "group": "3_create@8"
@@ -4392,6 +4520,16 @@
           "group": "1_open@6"
         },
         {
+          "command": "1c-agy-tools.metadata.openRoleRights",
+          "when": "view == 1c-agy-tools-metadata-tree && viewItem =~ /(^| )mdRoleRights( |$)/",
+          "group": "1_open@1"
+        },
+        {
+          "command": "1c-agy-tools.metadata.openPredefined",
+          "when": "view == 1c-agy-tools-metadata-tree && viewItem =~ /(^| )mdHasPredefined( |$)/",
+          "group": "1_open@7"
+        },
+        {
           "command": "1c-agy-tools.metadata.supportRemove",
           "when": "view == 1c-agy-tools-metadata-tree && viewItem =~ /(^| )mdSupportRules( |$)/",
           "group": "5_support@2"
@@ -4474,6 +4612,36 @@
           "command": "1c-agy-tools.bsl.queryWizardWithResult",
           "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && resourceExtname == '.bsl'",
           "group": "1c_bsl_query@2"
+        },
+        {
+          "command": "1c-agy-tools.cfe.interceptMethod",
+          "when": "resourceScheme == 'file' && resourceExtname == '.bsl'",
+          "group": "1c_bsl_query@3"
+        },
+        {
+          "command": "1c-agy-tools.debug.showVariableInWindow",
+          "when": "inDebugMode && debugType == '1c-agy-tools' && resourceExtname == '.bsl'",
+          "group": "1c_bsl_debug@1"
+        },
+        {
+          "command": "1c-agy-tools.debug.evaluateExpression",
+          "when": "inDebugMode && debugType == '1c-agy-tools' && resourceExtname == '.bsl'",
+          "group": "1c_bsl_debug@2"
+        },
+        {
+          "command": "1c-agy-tools.bsl.toggleBookmark",
+          "when": "resourceExtname == '.bsl' || resourceExtname == '.os'",
+          "group": "1c_bsl_bookmarks@1"
+        },
+        {
+          "command": "1c-agy-tools.bsl.nextBookmark",
+          "when": "resourceExtname == '.bsl' || resourceExtname == '.os'",
+          "group": "1c_bsl_bookmarks@2"
+        },
+        {
+          "command": "1c-agy-tools.bsl.clearBookmarks",
+          "when": "resourceExtname == '.bsl' || resourceExtname == '.os'",
+          "group": "1c_bsl_bookmarks@3"
         }
       ],
       "1c-agy-tools.projects.viewAndSortMenu": [
@@ -4563,6 +4731,11 @@
           "command": "1c-agy-tools.bsl.queryWizardWithResult",
           "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && resourceExtname == '.bsl'",
           "group": "1c_bsl_query@2"
+        },
+        {
+          "command": "1c-agy-tools.cfe.interceptMethod",
+          "when": "resourceScheme == 'file' && resourceExtname == '.bsl'",
+          "group": "1c_bsl_query@3"
         }
       ],
       "explorer/context": [
@@ -4601,6 +4774,27 @@
       }
     ],
     "keybindings": [
+      {
+        "command": "1c-agy-tools.debug.evaluateExpression",
+        "key": "ctrl+alt+e",
+        "mac": "cmd+alt+e",
+        "when": "inDebugMode && debugType == '1c-agy-tools'"
+      },
+      {
+        "command": "1c-agy-tools.bsl.toggleBookmark",
+        "key": "alt+f2",
+        "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+      },
+      {
+        "command": "1c-agy-tools.bsl.nextBookmark",
+        "key": "f2",
+        "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+      },
+      {
+        "command": "1c-agy-tools.bsl.prevBookmark",
+        "key": "shift+f2",
+        "when": "editorTextFocus && (editorLangId == 'bsl' || resourceExtname == '.bsl' || resourceExtname == '.os')"
+      },
       {
         "command": "1c-agy-tools.bsl.queryWizard",
         "key": "ctrl+alt+q",
@@ -5613,6 +5807,12 @@
             "scope": "resource",
             "description": "Каталог обмена с 1С:СППР (относительно корня проекта или абсолютный путь)."
           },
+          "1c-agy-tools.incrementalSync.trackSavedFiles": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Автоматически записывать сохранённые исходные файлы 1С (.bsl, .mdo, .xml, .form, .rights) в .1cpt/changed-files.txt для инкрементальной загрузки."
+          },
           "1c-agy-tools.modules.rag.enabled": {
             "type": "string",
             "enum": [
@@ -5723,7 +5923,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js",
+    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "publish:github": "node scripts/publish-github.mjs",
     "release:github": "node scripts/publish-github-release.mjs",

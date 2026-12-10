@@ -49,6 +49,7 @@ import {
 	type MetadataObjectSectionSource,
 } from './metadataObjectSectionProfiles';
 import { templateMenuToken } from '../spreadsheet/templateContent';
+import { isPredefinedSupportedKind } from './predefinedSpec';
 import {
 	formatOfFile,
 	formModuleFileOf,
@@ -607,6 +608,12 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 				if (token) {
 					tokens.push(token);
 				}
+			}
+			if (normalizedObjectType === 'Role') {
+				tokens.push('mdRoleRights');
+			}
+			if (isPredefinedSupportedKind(normalizedObjectType)) {
+				tokens.push('mdHasPredefined');
 			}
 			if (tokens.length > 0) {
 				this.contextValue = [this.contextValue, ...tokens].join(' ');

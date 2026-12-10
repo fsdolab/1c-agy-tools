@@ -85,6 +85,9 @@ import {
 	supportEnabled,
 } from './mdSparrowParams';
 import { openDcsEditorPanel } from './dcsEditorPanel';
+import { openRoleRightsPanel } from './roleRightsPanel';
+import { openPredefinedEditorPanel } from './predefinedEditorPanel';
+import { isPredefinedSupportedKind } from './predefinedSpec';
 import { openSpreadsheetPanel } from '../spreadsheet/openSpreadsheetPanel';
 import { classifyTemplateContent, findTemplateContent } from '../spreadsheet/templateContent';
 import { loadProjectMetadataTree } from './metadataTreeService';
@@ -2772,6 +2775,38 @@ export function registerMetadataFeature(
 					return;
 				}
 				await openObjectPropertiesTab(node, 'commandInterface');
+			}
+		),
+		registerMetadataCommand(
+			'1c-agy-tools.metadata.openRoleRights',
+			async (item?: MetadataLeafTreeItem) => {
+				const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
+				if (!node?.resourceUri || node.objectType !== 'Role') {
+					void vscode.window.showInformationMessage('Выберите роль в дереве метаданных.');
+					return;
+				}
+				await openRoleRightsPanel(context, {
+					roleName: node.name,
+					roleDescriptorPath: node.resourceUri.fsPath,
+					configurationRoot: node.metadataRootAbs,
+				});
+			}
+		),
+		registerMetadataCommand(
+			'1c-agy-tools.metadata.openPredefined',
+			async (item?: MetadataLeafTreeItem) => {
+				const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
+				if (!node?.resourceUri || !isPredefinedSupportedKind(node.objectType)) {
+					void vscode.window.showInformationMessage(
+						'Выберите справочник, план видов характеристик, план счетов или план видов расчёта.'
+					);
+					return;
+				}
+				await openPredefinedEditorPanel(context, {
+					objectKind: node.objectType,
+					objectName: node.name,
+					objectDescriptorPath: node.resourceUri.fsPath,
+				});
 			}
 		),
 		registerMetadataCommand(

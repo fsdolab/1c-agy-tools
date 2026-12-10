@@ -462,3 +462,172 @@ body {
 	color: var(--vscode-button-foreground);
 	border-color: var(--vscode-button-background);
 }
+
+.qb-batch-bar {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.qb-batch-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 11px;
+}
+
+.qb-batch-select,
+.qb-batch-vt-input {
+	padding: 2px 6px;
+	font-size: 11px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border-radius: 2px;
+}
+
+.qb-batch-vt-input {
+	width: 130px;
+}
+
+.qb-batch-sep {
+	width: 1px;
+	height: 16px;
+	background: var(--vscode-panel-border);
+	margin: 0 2px;
+}
+
+.qb-unions-list {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	overflow: auto;
+	flex: 1 1 auto;
+}
+
+.qb-union-card {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	padding: 6px 8px;
+	background: var(--vscode-editor-background);
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.qb-union-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.qb-union-textarea {
+	min-height: 90px;
+}
+
+.qb-totals-wrap {
+	flex: 1 1 auto;
+	min-height: 180px;
+	border: none;
+}
+
+.qb-query-tab-grid {
+	display: grid;
+	grid-template-columns: minmax(210px, 0.9fr) minmax(320px, 1.5fr) minmax(240px, 1fr);
+	gap: 8px;
+	flex: 1 1 auto;
+	min-height: 280px;
+}
+
+.qb-full-query-text {
+	flex: 1 1 auto;
+	min-height: 240px;
+	border: none;
+	resize: none;
+}
+
+.qb-query-right-col {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-height: 0;
+	overflow: auto;
+}
+
+.qb-ref-section {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 2px;
+	background: var(--vscode-editor-background);
+	display: flex;
+	flex-direction: column;
+}
+
+.qb-ref-section.qb-ref-functions {
+	flex: 1 1 auto;
+	min-height: 140px;
+}
+
+.qb-ref-summary {
+	padding: 4px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	user-select: none;
+	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.qb-ref-body {
+	padding: 4px;
+	max-height: 140px;
+	overflow: auto;
+	font-size: 11px;
+}
+
+.qb-func-search-wrap {
+	padding: 4px 6px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.qb-func-search {
+	width: 100%;
+}
+
+.qb-func-list {
+	max-height: 260px;
+	flex: 1 1 auto;
+}
+
+.qb-func-cat-title {
+	padding: 3px 6px;
+	font-size: 11px;
+	font-weight: 600;
+	opacity: 0.85;
+	cursor: pointer;
+}
+
+.qb-func-item {
+	display: flex;
+	flex-direction: column;
+	gap: 1px;
+	padding: 3px 6px 3px 14px;
+	border-radius: 2px;
+	cursor: pointer;
+}
+
+.qb-func-item:hover {
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.qb-func-name {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 11px;
+	font-weight: 600;
+}
+
+.qb-func-hint {
+	font-size: 10px;
+	opacity: 0.7;
+}
