@@ -107,6 +107,24 @@ test('buildYaxunitDirectProgramCall: формирует argv, xvfb-run и бло
 			}),
 		/PROTECTED_IB_PATTERNS/
 	);
+	assert.throws(
+		() =>
+			buildYaxunitDirectProgramCall({
+				platformBin: '1cv8c',
+				connectionString: 'Srvr="127.0.0.1";Ref="OTHER_DEV";',
+				configPath: 'cfg.json',
+				allowedDbs: ['127.0.0.1\\DemoDev'],
+			}),
+		/RUNTIME_1C_ALLOWED_DBS/
+	);
+	assert.doesNotThrow(() =>
+		buildYaxunitDirectProgramCall({
+			platformBin: '1cv8c',
+			connectionString: 'Srvr="127.0.0.1";Ref="DemoDev";',
+			configPath: 'cfg.json',
+			allowedDbs: ['127.0.0.1\\DemoDev'],
+		})
+	);
 });
 
 test('resolveDirectPlatformBinary и readYaxunitExitCode', async () => {

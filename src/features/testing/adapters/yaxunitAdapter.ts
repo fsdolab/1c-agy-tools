@@ -21,7 +21,7 @@ import {
 	buildYaxunitDirectProgramCall,
 	resolveDirectPlatformBinary,
 } from '../../../shared/yaxunitDirectCore';
-import { parseProtectedIbPatterns } from '../../configuration/incrementalSyncCore';
+import { parseAllowedDbs, parseProtectedIbPatterns } from '../../configuration/incrementalSyncCore';
 
 const NO_REPORT_HINT =
 	'Для YAxUnit в информационной базе должны быть загружены: расширение-движок YAXUNIT ' +
@@ -331,12 +331,16 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			useXvfb: needsXvfbWrapper(),
 			forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
 			protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
+			allowedDbs: parseAllowedDbs(envMap.get('RUNTIME_1C_ALLOWED_DBS')),
 		});
 
 		const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
 		return {
 			tool: 'direct',
 			program,
+			ibLockConnection: ibConnection,
+			exitCodePath,
+			...(ibPassword ? { secretsToMask: [ibPassword] } : {}),
 			args: [],
 			timeoutMs: timeoutSeconds * 1000,
 			diagnosticLogPaths: [logFilePath, outLogPath],

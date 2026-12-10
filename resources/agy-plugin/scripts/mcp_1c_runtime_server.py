@@ -213,13 +213,19 @@ def mask_secrets(text: str, extra_secrets: Iterable[str] = ()) -> str:
     return masked
 
 
+def _is_windows_or_unc_path(value: str) -> bool:
+    return bool(re.match(r"^(?:[A-Za-z]:[\\/]|\\\\)", value))
+
+
 def parse_ib_connection_args(connection: str) -> list[str]:
-    """Parse 1C connection string (`Srvr=...;Ref=...;`, `File=...;`, `/S ...`, `/F ...`, `host\\base`)
+    """Parse 1C connection string (`Srvr=...;Ref=...;`, `File=...;`, `/S ...`, `/F ...`, `host\\base`, file paths)
     into CLI arguments matching `src/features/repoSync/repoSyncCore.ts` (`parseIbConnectionArgs`).
     """
     trimmed = (connection or "").strip()
     if not trimmed:
         return []
+
+    unquoted = re.sub(r'^"(.*)"$', r"\1", trimmed).strip()
 
     srvr_match = re.search(r'(?:^|;)\s*Srvr\s*=\s*"?([^";]+)"?', trimmed, flags=re.IGNORECASE)
     ref_match = re.search(r'(?:^|;)\s*Ref\s*=\s*"?([^";]+)"?', trimmed, flags=re.IGNORECASE)
@@ -230,20 +236,39 @@ def parse_ib_connection_args(connection: str) -> list[str]:
     if file_match:
         return ["/F", file_match.group(1).strip()]
 
-    if re.match(r"^/[SF]\s+", trimmed, flags=re.IGNORECASE):
-        flag = trimmed[:2].upper()
-        value = re.sub(r'^"(.*)"$', r"\1", trimmed[2:].strip())
+    if _is_windows_or_unc_path(unquoted):
+        return ["/F", unquoted]
+
+    explicit_ws = re.match(r"^(/([SF]))\s+(.+)$", trimmed, flags=re.IGNORECASE)
+    if explicit_ws:
+        flag = "/" + explicit_ws.group(2).upper()
+        value = re.sub(r'^"(.*)"$', r"\1", explicit_ws.group(3).strip())
         return [flag, value]
 
-    if re.match(r"^/[SF]", trimmed, flags=re.IGNORECASE):
-        flag = trimmed[:2].upper()
-        value = re.sub(r'^"(.*)"$', r"\1", trimmed[2:].strip())
-        return [flag, value]
+    explicit_q = re.match(r'^(/([SF]))"([^"]*)"$', trimmed, flags=re.IGNORECASE)
+    if explicit_q:
+        return ["/" + explicit_q.group(2).upper(), explicit_q.group(3)]
 
-    if "\\" in trimmed or "/" in trimmed:
-        return ["/S", re.sub(r'^"(.*)"$', r"\1", trimmed)]
+    compact_f_win = re.match(r"^/F([A-Za-z]:[\\/].*|\\\\.*)$", trimmed, flags=re.IGNORECASE)
+    if compact_f_win:
+        return ["/F", compact_f_win.group(1)]
 
-    return ["/F", trimmed]
+    compact_f_posix = re.match(r"^/F(/.*)$", trimmed)
+    if compact_f_posix:
+        return ["/F", compact_f_posix.group(1)]
+
+    compact_s = re.match(r'^/S([^\s\\/"\']+\\[^\s\\/"\']+)$', trimmed, flags=re.IGNORECASE)
+    if compact_s:
+        return ["/S", compact_s.group(1)]
+
+    # POSIX absolute path (e.g. /tmp/local_ib, /srv/1c/devbase, /files/ib)
+    if unquoted.startswith("/"):
+        return ["/F", unquoted]
+
+    if "\\" in unquoted or "/" in unquoted:
+        return ["/S", unquoted]
+
+    return ["/F", unquoted]
 
 
 def canonical_ib_key(connection: str) -> str:
@@ -327,14 +352,26 @@ def assert_safe_dev_ib(
     allowed_list = _parse_patterns(env.get("RUNTIME_1C_ALLOWED_DBS"))
     if allowed_list:
         allowed_hit = False
+        conn_key = canonical_ib_key(conn)
+        target_slash = target_norm.replace("\\", "/")
+        conn_slash = conn.lower().replace("\\", "/")
         for allowed in allowed_list:
             allowed_low = allowed.lower()
+            allowed_slash = allowed_low.replace("\\", "/")
             is_glob = any(ch in allowed for ch in "*?[")
             if is_glob:
-                if fnmatch.fnmatch(conn.lower(), allowed_low) or fnmatch.fnmatch(target_norm, allowed_low):
+                if (
+                    fnmatch.fnmatch(conn_slash, allowed_slash)
+                    or fnmatch.fnmatch(target_slash, allowed_slash)
+                ):
                     allowed_hit = True
                     break
-            elif allowed_low == target_norm or allowed_low == conn.lower() or target_norm.endswith("/" + allowed_low) or target_norm.endswith("\\" + allowed_low):
+            elif (
+                allowed_slash == target_slash
+                or allowed_slash == conn_slash
+                or canonical_ib_key(allowed) == conn_key
+                or target_slash.endswith("/" + allowed_slash)
+            ):
                 allowed_hit = True
                 break
         if not allowed_hit:
@@ -396,6 +433,7 @@ class FileLock:
         self.target_label = mask_secrets(_extract_db_identifier(connection))
         self.lock_path = project_root / ".1cpt" / "locks" / f"ib-{self.ib_key}.lock.json"
         self._acquired = False
+        self._payload: dict[str, Any] | None = None
 
     def _try_acquire_once(self) -> tuple[bool, dict[str, Any] | None]:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
@@ -406,25 +444,28 @@ class FileLock:
             "operation": self.operation,
             "targetLabel": self.target_label,
         }
-        try:
-            fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        for attempt in range(2):
             try:
-                os.write(fd, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
-            finally:
-                os.close(fd)
-            self._acquired = True
-            return True, None
-        except FileExistsError:
-            existing = self._read_existing()
-            if existing and existing.get("host") == socket.gethostname():
-                pid = existing.get("pid")
-                if isinstance(pid, int) and not _is_local_pid_alive(pid):
-                    try:
-                        self.lock_path.unlink(missing_ok=True)
-                    except OSError:
-                        pass
-                    return self._try_acquire_once()
-            return False, existing
+                fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                try:
+                    os.write(fd, (json.dumps(payload, ensure_ascii=False, indent=2) + "\n").encode("utf-8"))
+                finally:
+                    os.close(fd)
+                self._acquired = True
+                self._payload = payload
+                return True, None
+            except FileExistsError:
+                existing = self._read_existing()
+                if attempt == 0 and existing and existing.get("host") == socket.gethostname():
+                    pid = existing.get("pid")
+                    if isinstance(pid, int) and not _is_local_pid_alive(pid):
+                        try:
+                            self.lock_path.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        continue
+                return False, existing
+        return False, self._read_existing()
 
     def _read_existing(self) -> dict[str, Any] | None:
         try:
@@ -457,11 +498,20 @@ class FileLock:
         if self._acquired:
             try:
                 existing = self._read_existing()
-                if not existing or existing.get("pid") == os.getpid():
+                own = self._payload or {}
+                if (
+                    not existing
+                    or (
+                        existing.get("pid") == os.getpid()
+                        and existing.get("host") == own.get("host")
+                        and existing.get("startedAt") == own.get("startedAt")
+                    )
+                ):
                     self.lock_path.unlink(missing_ok=True)
             except OSError:
                 pass
             self._acquired = False
+            self._payload = None
 
 
 def decode_1c_output(raw: bytes) -> str:
@@ -859,6 +909,61 @@ def parse_edt_tsv_issues(tsv_path: Path) -> list[dict[str, str]]:
     return issues
 
 
+_EDT_POSITIVE_PATTERNS = (
+    r"ошибок не обнаружено",
+    r"не обнаружено ни одной ошибки",
+    r"\b0\s+ошибок\b",
+    r"\b0\s+errors?\b",
+)
+
+_EDT_ERROR_LINE_RE = re.compile(
+    r"^(?:"
+    r"ошибка(?:\b|:)|error(?:\b|:)|exception(?:\b|:)|caused by:|"
+    r"неверный аргумент|invalid argument|usage:|использование:|"
+    r"проект с именем .+ уже существует|"
+    r"project (?:with name )?.+ already exist|"
+    r"не найдено проекта|project not found|"
+    r"cannot\b|failed\b|не удалось\b|не существует\b|"
+    r"рабочая область .+ уже используется|workspace .+ is currently in use|"
+    r"не удалось прочитать|.*\$exception printStackTrace"
+    r")",
+    flags=re.IGNORECASE,
+)
+
+
+def _detect_edt_cli_error(output: str) -> str | None:
+    """Detect non-zero failure messages from 1cedtcli stdout/stderr (especially in interactive mode)."""
+    for raw_line in (output or "").splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        low = line.lower()
+        if any(re.search(pat, low) for pat in _EDT_POSITIVE_PATTERNS):
+            continue
+        if _EDT_ERROR_LINE_RE.search(line):
+            return line[:300]
+    return None
+
+
+def _is_edt_project_in_workspace(workspace: Path, proj_name: str) -> bool:
+    return (
+        workspace / ".metadata" / ".plugins" / "org.eclipse.core.resources" / ".projects" / proj_name
+    ).is_dir()
+
+
+def _is_edt_cfe_project(edt_dir: Path) -> bool:
+    mdo_candidates = [edt_dir / "src" / "Configuration" / "Configuration.mdo", edt_dir / "Configuration" / "Configuration.mdo"]
+    for mdo in mdo_candidates:
+        if mdo.is_file():
+            try:
+                text = mdo.read_text(encoding="utf-8", errors="replace")[:4000]
+                if "configurationExtensionPurpose" in text:
+                    return True
+            except OSError:
+                pass
+    return False
+
+
 class EdtSessionManager:
     """Thread-safe persistent `1cedtcli` interactive actor (`RUNTIME_1C_EDT_PERSISTENT`)."""
 
@@ -967,8 +1072,10 @@ class EdtSessionManager:
                 output, ok = self._drain_until_prompt(timeout_sec)
                 duration_ms = int((time.monotonic() - started) * 1000)
                 if ok:
+                    err_line = _detect_edt_cli_error(output)
                     return {
-                        "exit_code": 0,
+                        "exit_code": 1 if err_line else 0,
+                        "error_detected": err_line,
                         "timed_out": False,
                         "duration_ms": duration_ms,
                         "persistent_session": True,
@@ -1014,8 +1121,40 @@ _EDT_MANAGER = EdtSessionManager()
 
 
 def _quote_edt_arg(value: str | Path) -> str:
-    s = str(value).replace('"', '""')
-    return f'"""{s}"""' if (" " in s or "\t" in s) else s
+    # 1cedtcli interactive JLine parser unescapes backslashes on Windows; forward slashes work cleanly on Win & Linux.
+    if isinstance(value, Path):
+        s = value.as_posix()
+    else:
+        s = str(value)
+        if re.match(r"^(?:[A-Za-z]:\\|\\\\)", s) or "\\" in s:
+            s = s.replace("\\", "/")
+    s = s.replace('"', '\\"')
+    return f'"{s}"' if (isinstance(value, Path) or any(ch.isspace() for ch in s) or "/" in s) else s
+
+
+def _ensure_edt_projects_imported(
+    *,
+    edt_cli: str,
+    edt_ws: Path,
+    project_dirs: Iterable[Path],
+    timeout_sec: int,
+    persistent: bool,
+) -> dict[str, Any] | None:
+    """Import EDT projects into workspace only if they are not registered yet."""
+    for pdir in project_dirs:
+        proj_name = _read_edt_project_name(pdir)
+        if _is_edt_project_in_workspace(edt_ws, proj_name):
+            continue
+        res = _EDT_MANAGER.execute_command(
+            edt_cli=edt_cli,
+            workspace=edt_ws,
+            command=f"import --project {_quote_edt_arg(pdir)}",
+            timeout_sec=timeout_sec,
+            persistent=persistent,
+        )
+        if res["timed_out"] or res.get("exit_code", 0) != 0 or _detect_edt_cli_error(res.get("stdout") or ""):
+            return res
+    return None
 
 
 def _resolve_edt_project_dir(env: dict[str, str], project_root: Path, edt_project_path: str | None) -> Path:
@@ -1072,6 +1211,19 @@ _STANDALONE_BSL_EXACT_NAMES = {
 }
 
 
+def _resolve_edt_base_dir(env: dict[str, str], project_root: Path, edt_dir: Path) -> Path | None:
+    """If `edt_dir` is a CFE extension, find its base EDT project directory."""
+    env_cfg = (env.get("EDT_PROJECT_SRC") or "").strip()
+    if env_cfg:
+        cand = Path(env_cfg)
+        cand = (project_root / cand).resolve() if not cand.is_absolute() else cand.resolve()
+        if cand.name.lower() == "src" and (cand.parent / ".project").is_file():
+            cand = cand.parent
+        if cand != edt_dir.resolve() and (cand / ".project").is_file():
+            return cand
+    return None
+
+
 def _is_standalone_editable_module(rel: str) -> bool:
     norm = rel.replace("\\", "/")
     base = Path(norm).name
@@ -1102,12 +1254,12 @@ def _is_standalone_editable_module(rel: str) -> bool:
     return False
 
 
-def _map_edt_files_to_xml_files(edt_rel_files: Iterable[str], xml_root: Path) -> list[str]:
-    """Map changed EDT `src/...` files to existing XML dump paths without full dump traversal."""
-    matched: list[str] = []
+def _map_edt_files_to_xml_files(edt_rel_files: Iterable[str | dict[str, Any]], xml_root: Path) -> list[dict[str, Any]]:
+    """Map changed EDT `src/...` files to existing XML dump entries without full dump traversal."""
+    matched: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    def _add(rel_path: str) -> None:
+    def _add(rel_path: str, status: str = "") -> None:
         norm = rel_path.replace("\\", "/")
         full_path = xml_root / norm
         if not full_path.is_file():
@@ -1115,9 +1267,16 @@ def _map_edt_files_to_xml_files(edt_rel_files: Iterable[str], xml_root: Path) ->
         key = norm.lower()
         if key not in seen:
             seen.add(key)
-            matched.append(norm)
+            matched.append({"relativePath": norm, "status": status})
 
-    for raw in edt_rel_files:
+    for item in edt_rel_files:
+        if isinstance(item, dict):
+            raw = str(item.get("relativePath") or item.get("path") or "")
+            status = str(item.get("status") or "").strip().upper()
+        else:
+            raw = str(item or "")
+            status = ""
+
         norm = raw.replace("\\", "/").lstrip("./")
         if "/src/" in norm:
             norm = "src/" + norm.split("/src/", 1)[1]
@@ -1127,28 +1286,47 @@ def _map_edt_files_to_xml_files(edt_rel_files: Iterable[str], xml_root: Path) ->
         if len(parts) < 2:
             continue
         meta_kind, obj_name = parts[0], parts[1]
-        if meta_kind == "Configuration" and obj_name == "Configuration.mdo":
-            _add("Configuration.xml")
+        last = parts[-1]
+        last_low = last.lower()
+
+        if meta_kind == "Configuration":
+            if obj_name == "Configuration.mdo":
+                _add("Configuration.xml", status)
+            elif last_low.endswith(".bsl"):
+                _add(f"Ext/{last}", status)
             continue
 
-        _add(f"{meta_kind}/{obj_name}.xml")
-        last = parts[-1]
-        if last.lower().endswith(".bsl"):
+        _add(f"{meta_kind}/{obj_name}.xml", status)
+
+        if meta_kind == "CommonForms":
+            _add(f"CommonForms/{obj_name}/Ext/Form.xml", status)
+            if last_low.endswith(".bsl"):
+                _add(f"CommonForms/{obj_name}/Ext/Form/Module.bsl", status)
+            continue
+
+        if meta_kind == "Roles" and (last_low == "rights.rights" or obj_name.lower().endswith("rights")):
+            _add(f"Roles/{obj_name}/Ext/Rights.xml", status)
+            continue
+
+        if last_low.endswith(".bsl"):
             bsl_base = Path(last).stem
             if len(parts) >= 4 and parts[2] == "Forms":
-                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}.xml")
-                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form.xml")
-                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form/Module.bsl")
+                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}.xml", status)
+                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form.xml", status)
+                _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form/Module.bsl", status)
             elif len(parts) >= 4 and parts[2] == "Commands":
-                _add(f"{meta_kind}/{obj_name}/Commands/{parts[3]}/Ext/CommandModule.bsl")
+                _add(f"{meta_kind}/{obj_name}/Commands/{parts[3]}/Ext/CommandModule.bsl", status)
             else:
-                _add(f"{meta_kind}/{obj_name}/Ext/{bsl_base}.bsl")
+                _add(f"{meta_kind}/{obj_name}/Ext/{bsl_base}.bsl", status)
         elif len(parts) >= 4 and parts[2] == "Forms":
-            _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}.xml")
-            _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form.xml")
+            _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}.xml", status)
+            _add(f"{meta_kind}/{obj_name}/Forms/{parts[3]}/Ext/Form.xml", status)
         elif len(parts) >= 4 and parts[2] == "Templates":
-            _add(f"{meta_kind}/{obj_name}/Templates/{parts[3]}.xml")
-            _add(f"{meta_kind}/{obj_name}/Templates/{parts[3]}/Ext/Template.xml")
+            _add(f"{meta_kind}/{obj_name}/Templates/{parts[3]}.xml", status)
+            for ext in ("xml", "bin", "txt", "html", "mxl"):
+                _add(f"{meta_kind}/{obj_name}/Templates/{parts[3]}/Ext/Template.{ext}", status)
+        elif last_low == "predefined.xml" or last_low.endswith(".mdo"):
+            _add(f"{meta_kind}/{obj_name}/Ext/Predefined.xml", status)
 
     return matched
 
@@ -1298,34 +1476,199 @@ def parse_junit_xml(junit_path: Path) -> dict[str, Any]:
     }
 
 
-def _collect_git_changed_files(project_root: Path, source_mode: str, changed_files: list[str] | None) -> list[str]:
-    if source_mode == "explicit":
-        return list(changed_files or [])
-    if source_mode == "changed_list":
-        return list(changed_files or [])
-    if source_mode == "git_head1":
-        res = run_process_tree(
-            ["git", "diff", "--name-only", "HEAD~1..HEAD"],
-            cwd=project_root,
-            timeout_sec=30,
-        )
-        return [line.strip() for line in res["stdout"].splitlines() if line.strip()]
-    # Default: git_status
-    res = run_process_tree(
-        ["git", "status", "--porcelain", "-uall"],
-        cwd=project_root,
-        timeout_sec=30,
-    )
-    out: list[str] = []
-    for raw in res["stdout"].splitlines():
-        if len(raw) < 4:
+def _decode_git_quoted_path(raw: str) -> str:
+    """Decode Git C-style quoted paths with octal UTF-8 byte sequences (e.g. Cyrillic on Windows)."""
+    s = raw.strip()
+    if len(s) >= 2 and s.startswith('"') and s.endswith('"'):
+        inner = s[1:-1]
+        buf = bytearray()
+        i = 0
+        n = len(inner)
+        while i < n:
+            ch = inner[i]
+            if ch == "\\" and i + 1 < n:
+                if i + 3 < n and all(c in "01234567" for c in inner[i + 1 : i + 4]):
+                    buf.append(int(inner[i + 1 : i + 4], 8))
+                    i += 4
+                    continue
+                esc = inner[i + 1]
+                esc_map = {"n": ord("\n"), "r": ord("\r"), "t": ord("\t"), '"': ord('"'), "\\": ord("\\")}
+                if esc in esc_map:
+                    buf.append(esc_map[esc])
+                else:
+                    buf.extend(esc.encode("utf-8"))
+                i += 2
+                continue
+            buf.extend(ch.encode("utf-8"))
+            i += 1
+        return buf.decode("utf-8", errors="replace")
+    return s
+
+
+def _discover_git_roots(project_root: Path, env: dict[str, str] | None = None) -> list[Path]:
+    """Discover git repository roots in project_root (supports single-repo and multi-repo layouts like DEMOAI27)."""
+    if (project_root / ".git").exists():
+        return [project_root]
+
+    roots: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(candidate: Path) -> None:
+        try:
+            resolved = candidate.resolve()
+        except OSError:
+            return
+        if not (resolved / ".git").exists():
+            return
+        key = str(resolved).lower() if os.name == "nt" else str(resolved)
+        if key not in seen:
+            seen.add(key)
+            roots.append(resolved)
+
+    if env:
+        for env_key in ("EDT_PROJECT_SRC", "EDT_EXT_SRC"):
+            raw = (env.get(env_key) or "").strip()
+            if not raw:
+                continue
+            p = Path(raw)
+            cand = (project_root / p).resolve() if not p.is_absolute() else p.resolve()
+            _add(cand)
+            _add(cand.parent)
+
+    skip_dirs = {".git", "node_modules", ".1cpt", "backups", "out", "dist", "__pycache__"}
+    root_depth = len(project_root.resolve().parts)
+    if project_root.is_dir():
+        for cur, dirs, _ in os.walk(project_root):
+            cur_path = Path(cur)
+            if (cur_path / ".git").exists():
+                _add(cur_path)
+                dirs[:] = []
+                continue
+            depth = len(cur_path.parts) - root_depth
+            if depth >= 3:
+                dirs[:] = []
+                continue
+            dirs[:] = sorted(d for d in dirs if d not in skip_dirs)
+    return roots
+
+
+def _parse_changed_files_list(project_root: Path) -> list[dict[str, Any]]:
+    list_path = project_root / ".1cpt" / "changed-files.txt"
+    if not list_path.is_file():
+        return []
+    entries: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for raw_line in read_text_auto(list_path).splitlines():
+        line = raw_line.lstrip("\ufeff").strip()
+        if not line or line.startswith("#"):
             continue
-        rel = raw[3:].strip()
-        if " -> " in rel:
-            rel = rel.split(" -> ", 1)[1].strip()
-        if rel:
-            out.append(rel.strip('"'))
-    return out
+        p = Path(line)
+        abs_p = p.resolve() if p.is_absolute() else (project_root / line).resolve()
+        try:
+            rel = str(abs_p.relative_to(project_root.resolve())).replace("\\", "/")
+        except ValueError:
+            rel = line.replace("\\", "/").lstrip("./")
+        key = rel.lower() if os.name == "nt" else rel
+        if key not in seen:
+            seen.add(key)
+            entries.append({"path": rel, "status": "", "deleted": not abs_p.exists()})
+    return entries
+
+
+def _collect_git_changed_files(
+    project_root: Path,
+    source_mode: str,
+    changed_files: list[str] | None,
+    env: dict[str, str] | None = None,
+) -> list[dict[str, Any]]:
+    if source_mode == "explicit":
+        return [{"path": str(p), "status": "", "deleted": False} for p in (changed_files or []) if str(p).strip()]
+    if source_mode == "changed_list":
+        entries = _parse_changed_files_list(project_root)
+        seen = {(e["path"].lower() if os.name == "nt" else e["path"]) for e in entries}
+        for raw_p in changed_files or []:
+            s = str(raw_p).strip().replace("\\", "/")
+            if not s:
+                continue
+            key = s.lower() if os.name == "nt" else s
+            if key not in seen:
+                seen.add(key)
+                entries.append({"path": s, "status": "", "deleted": False})
+        return entries
+
+    git_roots = _discover_git_roots(project_root, env)
+    if not git_roots:
+        return []
+
+    collected: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    resolved_root = project_root.resolve()
+
+    def _to_project_rel(repo_dir: Path, repo_rel: str) -> str:
+        abs_path = (repo_dir / repo_rel).resolve()
+        try:
+            return str(abs_path.relative_to(resolved_root)).replace("\\", "/")
+        except ValueError:
+            return str(abs_path).replace("\\", "/")
+
+    for repo_dir in git_roots:
+        if source_mode == "git_head1":
+            res = run_process_tree(
+                ["git", "-c", "core.quotepath=false", "diff", "--name-status", "HEAD~1..HEAD"],
+                cwd=repo_dir,
+                timeout_sec=30,
+            )
+            if res["exit_code"] != 0:
+                continue
+            for raw in res["stdout"].splitlines():
+                line = raw.strip()
+                if not line:
+                    continue
+                parts = line.split("\t")
+                if len(parts) < 2:
+                    continue
+                status_raw = parts[0].strip().upper()
+                repo_rel = _decode_git_quoted_path(parts[-1])
+                if not repo_rel:
+                    continue
+                status = status_raw[:1]
+                rel = _to_project_rel(repo_dir, repo_rel)
+                key = rel.lower() if os.name == "nt" else rel
+                if key not in seen:
+                    seen.add(key)
+                    collected.append({"path": rel, "status": status, "deleted": status == "D"})
+        else:
+            res = run_process_tree(
+                ["git", "-c", "core.quotepath=false", "status", "--porcelain", "-uall"],
+                cwd=repo_dir,
+                timeout_sec=30,
+            )
+            if res["exit_code"] != 0:
+                continue
+            for raw in res["stdout"].splitlines():
+                if len(raw) < 4:
+                    continue
+                xy = raw[:2]
+                payload_rel = raw[3:].strip()
+                if " -> " in payload_rel:
+                    payload_rel = payload_rel.split(" -> ", 1)[1].strip()
+                repo_rel = _decode_git_quoted_path(payload_rel)
+                if not repo_rel:
+                    continue
+                if xy == "??":
+                    status = "??"
+                elif "D" in xy:
+                    status = "D"
+                elif "A" in xy:
+                    status = "A"
+                else:
+                    status = xy.strip() or "M"
+                rel = _to_project_rel(repo_dir, repo_rel)
+                key = rel.lower() if os.name == "nt" else rel
+                if key not in seen:
+                    seen.add(key)
+                    collected.append({"path": rel, "status": status, "deleted": status == "D"})
+    return collected
 
 
 def _safe_runtime_tool(op_name: str) -> Callable[[Callable[..., dict[str, Any]]], Callable[..., str]]:
@@ -1523,24 +1866,42 @@ def runtime_1c_validate_edt(
     proj_name = _read_edt_project_name(edt_dir)
     persistent = _env_flag_enabled(env, "RUNTIME_1C_EDT_PERSISTENT", default=True)
     edt_ws = root / ".1cpt" / "edt-mcp-workspace"
-    report_fd, report_name = tempfile.mkstemp(prefix="edt-validate-", suffix=".tsv")
-    os.close(report_fd)
-    report_path = Path(report_name)
+    report_dir = Path(tempfile.mkdtemp(prefix="edt-validate-"))
+    # 1cedtcli validate требует, чтобы целевой --file НЕ существовал до запуска
+    report_path = report_dir / "report.tsv"
     eff_timeout = _clamp_timeout(timeout_sec, env, default_sec=300)
 
     try:
-        # Ensure project imported into dedicated workspace, then validate
-        import_cmd = f"import --project {_quote_edt_arg(edt_dir)}"
-        if not (edt_ws / ".metadata").is_dir() or persistent:
-            _EDT_MANAGER.execute_command(
-                edt_cli=edt_cli,
-                workspace=edt_ws,
-                command=import_cmd,
-                timeout_sec=eff_timeout,
-                persistent=persistent,
-            )
+        projects_to_import: list[Path] = []
+        if _is_edt_cfe_project(edt_dir):
+            base_dir = _resolve_edt_base_dir(env, root, edt_dir)
+            if base_dir is not None:
+                projects_to_import.append(base_dir)
+        projects_to_import.append(edt_dir)
 
-        validate_cmd = f"validate --project-list {_quote_edt_arg(proj_name)} --file {_quote_edt_arg(report_path)}"
+        imp_err = _ensure_edt_projects_imported(
+            edt_cli=edt_cli,
+            edt_ws=edt_ws,
+            project_dirs=projects_to_import,
+            timeout_sec=eff_timeout,
+            persistent=persistent,
+        )
+        if imp_err is not None:
+            imp_out = (imp_err.get("stdout") or "") + "\n" + (imp_err.get("stderr") or "")
+            return {
+                "ok": False,
+                "status": "timeout" if imp_err.get("timed_out") else "failed",
+                "project": proj_name,
+                "step": "import",
+                "error": imp_err.get("error_detected") or _detect_edt_cli_error(imp_out) or f"1cedtcli import failed (exit={imp_err.get('exit_code')})",
+                "issues_count": 0,
+                "errors_count": 0,
+                "issues": [],
+                "persistent_session": bool(imp_err.get("persistent_session", persistent)),
+                "output_tail": imp_out[-2000:],
+            }
+
+        validate_cmd = f"validate --project-name-list {_quote_edt_arg(proj_name)} --file {_quote_edt_arg(report_path)}"
         res = _EDT_MANAGER.execute_command(
             edt_cli=edt_cli,
             workspace=edt_ws,
@@ -1548,24 +1909,30 @@ def runtime_1c_validate_edt(
             timeout_sec=eff_timeout,
             persistent=persistent,
         )
-        issues = parse_edt_tsv_issues(report_path)
+        combined_out = ((res.get("stdout") or "") + "\n" + (res.get("stderr") or "")).strip()
+        cli_err = res.get("error_detected") or _detect_edt_cli_error(combined_out)
+        report_exists = report_path.is_file()
+        issues = parse_edt_tsv_issues(report_path) if report_exists else []
         errors_count = sum(1 for item in issues if "error" in item.get("severity", "").lower() or "ошиб" in item.get("severity", "").lower())
-        ok = (not res["timed_out"]) and errors_count == 0
-        return {
+        cli_ok = (not res["timed_out"]) and res.get("exit_code", 1) == 0 and (cli_err is None) and report_exists
+        ok = cli_ok and errors_count == 0
+        result: dict[str, Any] = {
             "ok": ok,
-            "status": "ok" if ok else "failed",
+            "status": "timeout" if res["timed_out"] else ("ok" if ok else "failed"),
             "project": proj_name,
             "issues_count": len(issues),
             "errors_count": errors_count,
             "issues": issues[:100],
             "persistent_session": bool(res.get("persistent_session", persistent)),
-            "output_tail": (res.get("stdout") or "")[-2000:],
+            "output_tail": combined_out[-2000:],
         }
+        if not cli_ok:
+            result["error"] = cli_err or (
+                "1cedtcli не сформировал файл отчёта валидации (.tsv)." if not report_exists else f"1cedtcli завершился с кодом {res.get('exit_code')}"
+            )
+        return result
     finally:
-        try:
-            report_path.unlink(missing_ok=True)
-        except OSError:
-            pass
+        shutil.rmtree(report_dir, ignore_errors=True)
 
 
 @mcp.tool()
@@ -1646,17 +2013,68 @@ def runtime_1c_check_syntax(
             pass
 
 
-def _resolve_xml_and_edt_roots(env: dict[str, str], root: Path, xml_dir: str | None) -> tuple[Path, Path | None]:
-    edt_src_raw = (env.get("EDT_PROJECT_SRC") or "").strip()
-    edt_src = (root / edt_src_raw).resolve() if edt_src_raw and not Path(edt_src_raw).is_absolute() else (Path(edt_src_raw).resolve() if edt_src_raw else None)
+def _resolve_xml_and_edt_roots(
+    env: dict[str, str],
+    root: Path,
+    xml_dir: str | None,
+    extension_name: str | None = None,
+) -> tuple[Path, Path | None, Path | None, bool]:
+    """Resolve XML staging/dump root + EDT cfg/ext source roots."""
+    def _abs_env(key: str) -> Path | None:
+        raw = (env.get(key) or "").strip()
+        if not raw:
+            return None
+        p = Path(raw)
+        return (root / p).resolve() if not p.is_absolute() else p.resolve()
+
+    edt_cfg_src = _abs_env("EDT_PROJECT_SRC")
+    edt_ext_src = _abs_env("EDT_EXT_SRC")
+    target_is_ext = bool(extension_name and extension_name.strip())
     if xml_dir and xml_dir.strip():
         p = Path(xml_dir.strip())
-        return (p.resolve() if p.is_absolute() else (root / p).resolve()), edt_src
-    env_xml = (env.get("ONEC_XML_DIR") or env.get("XML_SRC_DIR") or "").strip()
+        return (p.resolve() if p.is_absolute() else (root / p).resolve()), edt_cfg_src, edt_ext_src, False
+
+    env_xml_key = ("DEV_XML_EXT_DIR" if target_is_ext else "DEV_XML_CFG_DIR")
+    env_xml = (env.get(env_xml_key) or env.get("ONEC_XML_DIR") or env.get("XML_SRC_DIR") or "").strip()
     if env_xml:
         p = Path(env_xml)
-        return (p.resolve() if p.is_absolute() else (root / p).resolve()), edt_src
-    return (root / ".1cpt" / "xml-staging").resolve(), edt_src
+        return (p.resolve() if p.is_absolute() else (root / p).resolve()), edt_cfg_src, edt_ext_src, False
+
+    staging_sub = f"ext-{re.sub(r'[^A-Za-z0-9._-]', '_', extension_name.strip())}" if target_is_ext else "cfg"
+    return (root / ".1cpt" / "xml-staging" / staging_sub).resolve(), edt_cfg_src, edt_ext_src, True
+
+
+_ALLOWED_1C_EXTENSIONS = {
+    ".bsl",
+    ".mdo",
+    ".xml",
+    ".form",
+    ".rights",
+    ".dcs",
+    ".dcss",
+    ".mxlx",
+    ".cmi",
+    ".htmldoc",
+    ".txt",
+    ".html",
+    ".svg",
+    ".png",
+}
+_EXCLUDED_1C_FILENAMES = {"configdumpinfo.xml", ".project", "project.pmf", ".gitlab-ci.yml"}
+_EXCLUDED_1C_SEGMENTS = {".git", ".1cpt", "node_modules", ".vscode", ".settings"}
+
+
+def _is_1c_metadata_source_file(raw_path: str) -> bool:
+    norm = raw_path.replace("\\", "/")
+    parts = [part for part in norm.split("/") if part]
+    if not parts:
+        return False
+    if any(part.lower() in _EXCLUDED_1C_SEGMENTS for part in parts[:-1]):
+        return False
+    fname = parts[-1].lower()
+    if fname in _EXCLUDED_1C_FILENAMES:
+        return False
+    return Path(fname).suffix.lower() in _ALLOWED_1C_EXTENSIONS
 
 
 @mcp.tool()
@@ -1686,31 +2104,61 @@ def runtime_1c_load_changes(
     if not thick:
         raise RuntimeGuardError("not_configured", "Не найден 1cv8.", ["Задайте ONEC_BIN_PATH в .env."])
 
-    xml_root, edt_src = _resolve_xml_and_edt_roots(env, root, xml_dir)
-    raw_changed = _collect_git_changed_files(root, source_mode, changed_files)
+    xml_root, edt_cfg_src, edt_ext_src, is_staging_xml = _resolve_xml_and_edt_roots(env, root, xml_dir, extension_name)
+    raw_entries = _collect_git_changed_files(root, source_mode, changed_files, env=env)
+    target_is_ext = bool(extension_name and extension_name.strip())
+    active_edt_src = (edt_ext_src if target_is_ext else edt_cfg_src) or edt_cfg_src or edt_ext_src
 
-    # Map EDT paths vs direct XML paths
+    def _is_under(candidate: Path, base_dir: Path | None) -> bool:
+        if base_dir is None:
+            return False
+        return (
+            candidate == base_dir
+            or base_dir in candidate.parents
+            or (base_dir.parent in candidate.parents and candidate.name == ".project")
+        )
+
     needs_edt_export = False
-    edt_rel_files: list[str] = []
-    rel_xml_files: list[str] = []
-    for raw_item in raw_changed:
+    edt_entries: list[dict[str, Any]] = []
+    edt_other_files: list[str] = []
+    xml_plan_inputs: list[dict[str, Any]] = []
+
+    for entry in raw_entries:
+        raw_item = str(entry.get("path") or "")
+        status = str(entry.get("status") or "")
+        deleted = bool(entry.get("deleted"))
+        if not raw_item or not _is_1c_metadata_source_file(raw_item):
+            continue
         p = Path(raw_item)
         abs_item = p.resolve() if p.is_absolute() else (root / p).resolve()
-        in_edt = bool(edt_src and (abs_item == edt_src or edt_src in abs_item.parents or (edt_src.parent in abs_item.parents and abs_item.name == ".project")))
-        if in_edt:
+
+        in_active_edt = _is_under(abs_item, active_edt_src)
+        in_other_edt = _is_under(abs_item, edt_cfg_src if target_is_ext else edt_ext_src)
+        if in_active_edt:
             needs_edt_export = True
-            assert edt_src is not None
-            edt_base = edt_src.parent if (edt_src.name.lower() == "src" and (edt_src.parent / ".project").is_file()) else edt_src
+            assert active_edt_src is not None
+            edt_base = (
+                active_edt_src.parent
+                if (active_edt_src.name.lower() == "src" and (active_edt_src.parent / ".project").is_file())
+                else active_edt_src
+            )
             try:
-                edt_rel_files.append(str(abs_item.relative_to(edt_base)).replace("\\", "/"))
+                rel_edt = str(abs_item.relative_to(edt_base)).replace("\\", "/")
             except ValueError:
-                edt_rel_files.append(raw_item.replace("\\", "/").strip("/"))
+                rel_edt = raw_item.replace("\\", "/").strip("/")
+            edt_entries.append({"relativePath": rel_edt, "status": status, "deleted": deleted})
+            continue
+
+        if in_other_edt:
+            edt_other_files.append(raw_item.replace("\\", "/"))
+            continue
+
         try:
             rel_to_xml = abs_item.relative_to(xml_root)
-            rel_xml_files.append(str(rel_to_xml).replace("\\", "/"))
+            xml_plan_inputs.append({"relativePath": str(rel_to_xml).replace("\\", "/"), "status": status, "deleted": deleted})
         except ValueError:
-            if not p.is_absolute() and not in_edt:
-                rel_xml_files.append(raw_item.replace("\\", "/").strip("/"))
+            if source_mode in {"explicit", "changed_list"} and not p.is_absolute():
+                xml_plan_inputs.append({"relativePath": raw_item.replace("\\", "/").strip("/"), "status": status, "deleted": deleted})
 
     if needs_edt_export and not dry_run:
         edt_cli = resolve_edt_cli(env)
@@ -1720,19 +2168,40 @@ def runtime_1c_load_changes(
                 "Обнаружены изменения в EDT-проекте, но 1cedtcli не найден для экспорта XML в staging.",
                 ["Задайте EDT_CLI_PATH в .env или экспортируйте XML вручную и передайте xml_dir."],
             )
-        edt_dir = edt_src.parent if (edt_src and edt_src.name.lower() == "src" and (edt_src.parent / ".project").is_file()) else (edt_src or root)
+        assert active_edt_src is not None
+        edt_dir = (
+            active_edt_src.parent
+            if (active_edt_src.name.lower() == "src" and (active_edt_src.parent / ".project").is_file())
+            else active_edt_src
+        )
         proj_name = _read_edt_project_name(edt_dir)
+        if is_staging_xml and xml_root.exists():
+            shutil.rmtree(xml_root, ignore_errors=True)
         xml_root.mkdir(parents=True, exist_ok=True)
         edt_ws = root / ".1cpt" / "edt-mcp-workspace"
         persistent = _env_flag_enabled(env, "RUNTIME_1C_EDT_PERSISTENT", default=True)
         eff_t = _clamp_timeout(timeout_sec, env, default_sec=420)
-        _EDT_MANAGER.execute_command(
+
+        projects_to_import: list[Path] = []
+        if _is_edt_cfe_project(edt_dir):
+            base_dir = _resolve_edt_base_dir(env, root, edt_dir)
+            if base_dir is not None:
+                projects_to_import.append(base_dir)
+        projects_to_import.append(edt_dir)
+
+        imp_err = _ensure_edt_projects_imported(
             edt_cli=edt_cli,
-            workspace=edt_ws,
-            command=f"import --project {_quote_edt_arg(edt_dir)}",
+            edt_ws=edt_ws,
+            project_dirs=projects_to_import,
             timeout_sec=eff_t,
             persistent=persistent,
         )
+        if imp_err is not None:
+            raise RuntimeGuardError(
+                "timeout" if imp_err.get("timed_out") else "edt_export_failed",
+                f"Ошибка импорта EDT-проекта '{proj_name}' перед экспортом XML: {imp_err.get('error_detected') or imp_err.get('stdout', '')[-300:]}",
+            )
+
         export_res = _EDT_MANAGER.execute_command(
             edt_cli=edt_cli,
             workspace=edt_ws,
@@ -1742,12 +2211,29 @@ def runtime_1c_load_changes(
         )
         if export_res["timed_out"]:
             raise RuntimeGuardError("timeout", "Таймаут экспорта EDT -> XML staging.")
-        mapped_from_edt = _map_edt_files_to_xml_files(edt_rel_files, xml_root)
-        for mapped_rel in mapped_from_edt:
-            if mapped_rel not in rel_xml_files:
-                rel_xml_files.append(mapped_rel)
+        exp_out = (export_res.get("stdout") or "") + "\n" + (export_res.get("stderr") or "")
+        exp_err = export_res.get("error_detected") or _detect_edt_cli_error(exp_out)
+        if export_res.get("exit_code", 1) != 0 or exp_err or not (xml_root / "Configuration.xml").is_file():
+            raise RuntimeGuardError(
+                "edt_export_failed",
+                f"Ошибка экспорта EDT -> XML staging для '{proj_name}': {exp_err or exp_out[-400:]}",
+            )
 
-    plan = plan_xml_partial_load(xml_root, rel_xml_files)
+        existing_xml_keys = {e["relativePath"].lower() for e in xml_plan_inputs}
+        for mapped_entry in _map_edt_files_to_xml_files(edt_entries, xml_root):
+            k = mapped_entry["relativePath"].lower()
+            if k not in existing_xml_keys:
+                existing_xml_keys.add(k)
+                xml_plan_inputs.append(mapped_entry)
+    elif needs_edt_export and dry_run and (xml_root / "Configuration.xml").is_file():
+        existing_xml_keys = {e["relativePath"].lower() for e in xml_plan_inputs}
+        for mapped_entry in _map_edt_files_to_xml_files(edt_entries, xml_root):
+            k = mapped_entry["relativePath"].lower()
+            if k not in existing_xml_keys:
+                existing_xml_keys.add(k)
+                xml_plan_inputs.append(mapped_entry)
+
+    plan = plan_xml_partial_load(xml_root, xml_plan_inputs)
     if plan["deleted_paths"]:
         raise RuntimeGuardError(
             "manual_action_required",
@@ -1755,18 +2241,26 @@ def runtime_1c_load_changes(
             ["Удалите объекты через IDE (с подтверждением) или выполните полную загрузку конфигурации."],
         )
 
+    edt_rel_files = [e["relativePath"] for e in edt_entries]
     if dry_run:
-        return {
+        res_dry: dict[str, Any] = {
             "ok": True,
             "status": "dry_run",
+            "source_mode": source_mode,
             "xml_root": str(xml_root),
             "needs_edt_export": needs_edt_export,
+            "edt_files_count": len(edt_rel_files),
+            "edt_files": edt_rel_files[:200],
             "files_count": len(plan["list_entries"]),
             "files": plan["list_entries"][:200],
             "update_db_cfg": update_db_cfg,
             "dynamic_update": dynamic_update,
             "update_config_dump_info": update_config_dump_info,
         }
+        if edt_other_files:
+            res_dry["other_scope_edt_files_count"] = len(edt_other_files)
+            res_dry["other_scope_edt_files"] = edt_other_files[:100]
+        return res_dry
 
     if not plan["list_entries"]:
         return {
@@ -1789,8 +2283,12 @@ def runtime_1c_load_changes(
     out2_path = Path(out2_name)
 
     try:
-        # Strict UTF-8 with BOM, LF, no trailing blank lines
-        list_path.write_bytes(("\n".join(plan["list_entries"]) + "\n").encode("utf-8-sig"))
+        # Strict UTF-8 with BOM, CRLF, native separators on Windows, no trailing blank lines
+        formatted_entries = [
+            entry.replace("/", "\\") if os.name == "nt" else entry.replace("\\", "/")
+            for entry in plan["list_entries"]
+        ]
+        list_path.write_bytes("\r\n".join(formatted_entries).encode("utf-8-sig"))
 
         with FileLock(root, conn, "runtime_1c_load_changes", wait_timeout_sec=30):
             target_key = generation_target_key(extension_name)
@@ -2120,22 +2618,56 @@ def runtime_1c_run_vanessa(
     if not features_target.is_absolute():
         features_target = (root / features_target).resolve()
 
+    va_ext_raw = (env.get("VANESSA_EXT_PATH") or "").strip()
+    va_ext_resolved = ""
+    if va_ext_raw:
+        vp = Path(va_ext_raw)
+        va_ext_resolved = str(vp if vp.is_absolute() else (root / vp).resolve())
+
     va_params: dict[str, Any] = {
-        "ВерсияПлатформыДляГенерацииEPF": "8.3",
+        "ВерсияПлатформыДляГенерацииСкриншотов": "",
         "ВыполнитьСценарии": True,
         "ЗавершитьРаботуСистемы": True,
         "ЗакрытьTestClientПослеЗапускаСценариев": True,
         "КаталогФич": str(features_target),
-        "ДелатьОтчетВФорметеJUnit": True,
-        "КаталогВыгрузкиJUnit": str(junit_dir),
-        "ВыводитьЛогВФайл": str(va_log_path),
+        "ИспользоватьГласнуюСинхронизацию": False,
+        "ДелатьСкриншотПриВозникновенииОшибки": bool(va_ext_resolved),
+        "ИспользоватьВнешнююКомпоненту": bool(va_ext_resolved),
+        "ИспользоватьБыстрыйПарсерGherkin": bool(va_ext_resolved),
+        "ДелатьОтчетВФорматеjUnit": True,
+        "ОтчетJUnit": {"КаталогВыгрузкиJUnit": str(junit_dir)},
+        "ДелатьЛогВыполненияСценариевВТекстовыйФайл": True,
+        "ИмяФайлаЛогВыполненияСценариев": str(va_log_path),
         "СписокТеговИсключение": ["IgnoreOnCIMainBuild", "Ignore"],
     }
     if tags:
         va_params["СписокТеговОтбор"] = list(tags)
-    va_ext = (env.get("VANESSA_EXT_PATH") or "").strip()
-    if va_ext:
-        va_params["ПутьКVanessaExt"] = va_ext
+    if va_ext_resolved:
+        va_params["ПутьКВнешнейКомпоненте"] = va_ext_resolved
+        va_params["ИспользоватьКомпонентуVanessaExt"] = True
+        va_params["ТихаяУстановкаVanessaExt"] = True
+        va_params["ИспользоватьВнешнююКомпонентуДляСкриншотов"] = True
+        va_params["СпособСнятияСкриншотовВнешнейКомпонентой"] = 2
+        va_params["КаталогВыгрузкиСкриншотов"] = str(junit_dir / "screenshots")
+
+    client_extra: list[str] = []
+    if user:
+        client_extra.append(f'/N"{user}"')
+    if password:
+        client_extra.append(f'/P"{password}"')
+    va_params["КлиентТестирования"] = {
+        "ЗапускатьКлиентТестированияСМаксимизированнымОкном": True,
+        "ДанныеКлиентовТестирования": [
+            {
+                "Имя": "Этот клиент",
+                "Синоним": "",
+                "ТипКлиента": "Обычный" if ordinary_app else "Тонкий",
+                "ПутьКИнфобазе": conn,
+                "ДопПараметры": " ".join(client_extra),
+                "ИмяКомпьютера": "localhost",
+            }
+        ],
+    }
 
     va_params_path = reports_dir / "VAParams.json"
     va_params_path.write_text(json.dumps(va_params, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -2146,6 +2678,7 @@ def runtime_1c_run_vanessa(
             "ENTERPRISE",
             *parse_ib_connection_args(conn),
             *_build_auth_args(user, password),
+            "/TESTMANAGER",
             "/DisableStartupDialogs",
             "/DisableStartupMessages",
         ]
@@ -2213,7 +2746,7 @@ def runtime_1c_build_artifact(
     if not thick:
         raise RuntimeGuardError("not_configured", "Не найден 1cv8 для сборки артефакта.", ["Задайте ONEC_BIN_PATH в .env."])
 
-    xml_root, _ = _resolve_xml_and_edt_roots(env, root, xml_dir)
+    xml_root, _, _, _ = _resolve_xml_and_edt_roots(env, root, xml_dir, extension_name)
     if not xml_root.is_dir():
         raise RuntimeGuardError("not_configured", f"Каталог XML-исходников не найден: {xml_root}")
 

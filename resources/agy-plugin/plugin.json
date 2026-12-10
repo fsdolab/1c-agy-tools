@@ -3,7 +3,7 @@
   "name": "1c-developer",
   "displayName": "1C-DEVELOPER",
   "version": "2.5.0",
-  "description": "Фабрика агентов 1С (только 1C:EDT): архитекторы, разработчики, ЭТВ (ТЖ ClickHouse techlog_ch), Vanessa Automation 1.2.043.1 + VanessaExt, СППР, 1С:Элемент Скрипт (.sbsl) и RAG в pgvector.",
+  "description": "Фабрика агентов 1С (только 1C:EDT): архитекторы, разработчики, ЭТВ (ТЖ ClickHouse techlog_ch), рантайм-оркестратор 1С (runtime_1c), Vanessa Automation 1.2.043.1 + VanessaExt, СППР, 1С:Элемент Скрипт (.sbsl) и RAG в pgvector.",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Проведи задачу через фабрику агентов 1С: от функционального архитектора до QA",

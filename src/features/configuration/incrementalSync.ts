@@ -24,8 +24,9 @@ import { runnerPath } from '../../shared/projectPaths';
 import { currentRoot, projectOf } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, isWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { runEdtExports } from '../edt/edtBridgeRunner';
-import { edtProjectName, resolveEdt } from '../edt/edtRunner';
+import { edtProjectName, readEdtSettings, resolveEdt } from '../edt/edtRunner';
 import { edtBaseProjectOf } from '../edt/edtSourceBridge';
+import { findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
 import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
 import { TaskOutputChain } from '../tasks/vrunnerTask';
 import {
@@ -48,6 +49,7 @@ import {
 	groupChangedFilesBy1CSource,
 	is1CMetadataSourceFile,
 	maskDesignerArgsForLog,
+	parseAllowedDbs,
 	parseChangedFilesListText,
 	parseGitDiffNameStatus,
 	parseGitPorcelainStatus,
@@ -98,6 +100,13 @@ function killSpawnTree(pid: number | undefined): void {
 	} else {
 		try {
 			process.kill(-pid, 'SIGTERM');
+			setTimeout(() => {
+				try {
+					process.kill(-pid, 'SIGKILL');
+				} catch {
+					// Процесс уже завершён
+				}
+			}, 2000).unref();
 		} catch {
 			// Процесс уже завершён
 		}
@@ -433,13 +442,14 @@ function summarizeEdtObjects(files: readonly { relativeToSourceRoot: string }[])
  * Сопоставляет изменённые файлы EDT-группы с существующими XML-файлами в каталоге XML-выгрузки.
  */
 function mapEdtFilesToExistingXmlFiles(
-	edtFiles: readonly { relativeToSourceRoot: string }[],
-	xmlDir: string
-): string[] {
-	const matched: string[] = [];
+	edtFiles: readonly { relativeToSourceRoot: string; absolutePath?: string }[],
+	xmlDir: string,
+	statusByAbsPath?: ReadonlyMap<string, string | undefined>
+): PartialLoadInputEntry[] {
+	const matched: PartialLoadInputEntry[] = [];
 	const seen = new Set<string>();
 
-	const addIfExists = (relPath: string): void => {
+	const addIfExists = (relPath: string, status?: string): void => {
 		const fullPath = path.join(xmlDir, relPath);
 		if (!fssync.existsSync(fullPath)) {
 			return;
@@ -448,7 +458,7 @@ function mapEdtFilesToExistingXmlFiles(
 		const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
 		if (!seen.has(key)) {
 			seen.add(key);
-			matched.push(normalized);
+			matched.push(status ? { relativePath: normalized, status } : { relativePath: normalized });
 		}
 	};
 
@@ -457,6 +467,10 @@ function mapEdtFilesToExistingXmlFiles(
 		if (!norm.startsWith('src/')) {
 			continue;
 		}
+		const absKey = file.absolutePath
+			? (process.platform === 'win32' ? file.absolutePath.toLowerCase() : file.absolutePath)
+			: undefined;
+		const status = absKey ? statusByAbsPath?.get(absKey) : undefined;
 		const withoutSrc = norm.slice('src/'.length);
 		const parts = withoutSrc.split('/').filter(Boolean);
 		if (parts.length < 2) {
@@ -464,33 +478,56 @@ function mapEdtFilesToExistingXmlFiles(
 		}
 		const metaKind = parts[0];
 		const objectName = parts[1];
+		const last = parts[parts.length - 1];
+		const lastLower = last.toLowerCase();
 
-		if (metaKind === 'Configuration' && parts[1] === 'Configuration.mdo') {
-			addIfExists('Configuration.xml');
+		if (metaKind === 'Configuration') {
+			if (objectName === 'Configuration.mdo') {
+				addIfExists('Configuration.xml', status);
+			} else if (lastLower.endsWith('.bsl')) {
+				addIfExists(`Ext/${last}`, status);
+			}
 			continue;
 		}
 
 		// Описание объекта в XML-выгрузке конфигуратора: <MetaKind>/<ObjectName>.xml
-		addIfExists(`${metaKind}/${objectName}.xml`);
+		addIfExists(`${metaKind}/${objectName}.xml`, status);
+
+		if (metaKind === 'CommonForms') {
+			addIfExists(`CommonForms/${objectName}/Ext/Form.xml`, status);
+			if (lastLower.endsWith('.bsl')) {
+				addIfExists(`CommonForms/${objectName}/Ext/Form/Module.bsl`, status);
+			}
+			continue;
+		}
+
+		if (metaKind === 'Roles' && (lastLower === 'rights.rights' || objectName.toLowerCase().endsWith('rights'))) {
+			addIfExists(`Roles/${objectName}/Ext/Rights.xml`, status);
+			continue;
+		}
 
 		// Модули и формы: в EDT лежат в src/<Kind>/<Obj>/<Module>.bsl или Forms/<Form>/...
-		if (parts[parts.length - 1].toLowerCase().endsWith('.bsl')) {
-			const bslBase = path.posix.basename(parts[parts.length - 1], '.bsl');
+		if (lastLower.endsWith('.bsl')) {
+			const bslBase = path.posix.basename(last, '.bsl');
 			if (parts[2] === 'Forms' && parts.length >= 4) {
-				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}.xml`);
-				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form.xml`);
-				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form/Module.bsl`);
+				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}.xml`, status);
+				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form.xml`, status);
+				addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form/Module.bsl`, status);
 			} else if (parts[2] === 'Commands' && parts.length >= 4) {
-				addIfExists(`${metaKind}/${objectName}/Commands/${parts[3]}/Ext/CommandModule.bsl`);
+				addIfExists(`${metaKind}/${objectName}/Commands/${parts[3]}/Ext/CommandModule.bsl`, status);
 			} else {
-				addIfExists(`${metaKind}/${objectName}/Ext/${bslBase}.bsl`);
+				addIfExists(`${metaKind}/${objectName}/Ext/${bslBase}.bsl`, status);
 			}
 		} else if (parts[2] === 'Forms' && parts.length >= 4) {
-			addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}.xml`);
-			addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form.xml`);
+			addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}.xml`, status);
+			addIfExists(`${metaKind}/${objectName}/Forms/${parts[3]}/Ext/Form.xml`, status);
 		} else if (parts[2] === 'Templates' && parts.length >= 4) {
-			addIfExists(`${metaKind}/${objectName}/Templates/${parts[3]}.xml`);
-			addIfExists(`${metaKind}/${objectName}/Templates/${parts[3]}/Ext/Template.xml`);
+			addIfExists(`${metaKind}/${objectName}/Templates/${parts[3]}.xml`, status);
+			for (const ext of ['xml', 'bin', 'txt', 'html', 'mxl']) {
+				addIfExists(`${metaKind}/${objectName}/Templates/${parts[3]}/Ext/Template.${ext}`, status);
+			}
+		} else if (lastLower === 'predefined.xml' || lastLower.endsWith('.mdo')) {
+			addIfExists(`${metaKind}/${objectName}/Ext/Predefined.xml`, status);
 		}
 	}
 
@@ -594,14 +631,38 @@ async function queryConfigGenerationId(options: {
 	}
 }
 
+function resolveEdtInstallationForProject(
+	projectRoot: string,
+	envMap: ReadonlyMap<string, string>
+): EdtInstallation | undefined {
+	const settings = readEdtSettings(projectRoot);
+	const bySettings = resolveEdt(settings);
+	if (bySettings) {
+		return bySettings;
+	}
+	const envEdtCli = envMap.get('EDT_CLI_PATH')?.trim();
+	if (!envEdtCli) {
+		return undefined;
+	}
+	const resolvedEnv = path.isAbsolute(envEdtCli) ? envEdtCli : path.resolve(projectRoot, envEdtCli);
+	const candidateDir =
+		fssync.existsSync(resolvedEnv) && fssync.statSync(resolvedEnv).isFile()
+			? path.dirname(resolvedEnv)
+			: resolvedEnv;
+	const { installations } = findEdtInstallations(candidateDir);
+	return pickEdtInstallation(installations, settings.version);
+}
+
 /**
  * Автоматически экспортирует EDT-проект во временный staging-каталог `.1cpt/incremental-xml/`.
  */
 async function autoExportEdtGroupToStaging(
 	group: IncrementalFileGroup,
-	projectRoot: string
+	projectRoot: string,
+	envMap: ReadonlyMap<string, string>
 ): Promise<string | undefined> {
-	if (!resolveEdt()) {
+	const installation = resolveEdtInstallationForProject(projectRoot, envMap);
+	if (!installation) {
 		return undefined;
 	}
 	const layout = await resolveProjectLayout(projectRoot);
@@ -638,6 +699,7 @@ async function autoExportEdtGroupToStaging(
 			workspaceRoot: projectRoot,
 			buildDir: '.1cpt/incremental-xml',
 			output: new TaskOutputChain(true),
+			installation,
 		}
 	);
 	if (res.exitCode !== 0) {
@@ -1059,12 +1121,13 @@ async function loadChangedFilesCommand(): Promise<void> {
 	const devConnection = envMap.get('DEV_IB_CONNECTION') ?? '';
 	const syncConnection = envMap.get('SYNC_IB_CONNECTION');
 	const protectedPatterns = parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS'));
+	const allowedDbs = parseAllowedDbs(envMap.get('RUNTIME_1C_ALLOWED_DBS'));
 	const ibUser = envMap.get('DEV_IB_USER');
 	const ibPassword = envMap.get('DEV_IB_PASSWORD');
 
 	// Жёсткая защита до любых операций экспорта и подключения
 	try {
-		assertSafeDevIbConnection(devConnection, syncConnection, protectedPatterns);
+		assertSafeDevIbConnection(devConnection, syncConnection, protectedPatterns, allowedDbs);
 	} catch (error) {
 		const message = (error as Error).message;
 		log.error(message);
@@ -1136,7 +1199,7 @@ async function loadChangedFilesCommand(): Promise<void> {
 					title: `1С:EDT экспорт (${title})`,
 					cancellable: false,
 				},
-				() => autoExportEdtGroupToStaging(group, root)
+				() => autoExportEdtGroupToStaging(group, root, envMap)
 			);
 		}
 		if (!xmlDir) {
@@ -1167,11 +1230,11 @@ async function loadChangedFilesCommand(): Promise<void> {
 		}
 
 		if (xmlDir) {
-			const matchedXmlFiles = mapEdtFilesToExistingXmlFiles(group.files, xmlDir);
-			if (matchedXmlFiles.length > 0) {
+			const matchedXmlEntries = mapEdtFilesToExistingXmlFiles(group.files, xmlDir, statusByAbsPath);
+			if (matchedXmlEntries.length > 0) {
 				xmlTasks.push({
 					xmlDir,
-					loadEntries: matchedXmlFiles.map((rel) => ({ relativePath: rel })),
+					loadEntries: matchedXmlEntries,
 					extensionName: group.extensionName,
 					label: `${title} -> XML (${path.basename(xmlDir)})`,
 				});

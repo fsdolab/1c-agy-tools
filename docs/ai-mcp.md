@@ -27,6 +27,24 @@
 | `techlog_ch` (`mcp_techlog_ch_server.py`) | `1c-agy-tools.modules.techlogCh.enabled` | `TECHLOG_CH_URL` | В режиме `auto` не регистрируется; агент `@1c-expert-tech` работает в оффлайн-режиме (BSL/SQL и `.log`/`.zip`). |
 | `runtime_1c` (`mcp_1c_runtime_server.py`) | `1c-agy-tools.modules.runtime.enabled` | `DEV_IB_CONNECTION`, `ONEC_BIN_PATH` или `EDT_CLI_PATH` | В режиме `auto` не регистрируется; разработчики и QA проверяют код статически и используют CLI по скиллу `1c-cli-build-deploy`. |
 
+### Инструменты и защита `runtime_1c`
+
+MCP-сервер `runtime_1c` предоставляет 9 инструментов для замкнутого цикла разработки и верификации без `vrunner` и OneScript:
+
+| Инструмент | Назначение |
+|---|---|
+| `runtime_1c_status` | Диагностика доступных бинарников 1С/EDT, `.env`, активных блокировок и `ConfigGenerationID`. |
+| `runtime_1c_check_connection` | Проверка подключения к ИБ и чтение `/GetConfigGenerationID` без модификации данных. |
+| `runtime_1c_validate_edt` | Валидация проекта 1C:EDT через `1cedtcli validate` (`RUNTIME_1C_EDT_PERSISTENT`) с разбором `.tsv`. |
+| `runtime_1c_check_syntax` | Синтаксический контроль `/CheckConfig` с белым списком флагов 8.3.27. |
+| `runtime_1c_load_changes` | Частичная загрузка XML (`-partial -listFile -Format Hierarchical`) и отдельный шаг `/UpdateDBCfg -Dynamic-`. |
+| `runtime_1c_run_yaxunit` | Прямой запуск тестов YAxUnit через `1cv8c` / `xvfb-run -a` с JUnit XML отчётом. |
+| `runtime_1c_run_vanessa` | Прямой запуск BDD-сценариев Vanessa Automation + VanessaExt через `1cv8c` и `VAParams.json`. |
+| `runtime_1c_build_artifact` | Сборка `.cf` / `.cfe` во временной изолированной файловой ИБ и публикация с SHA-256. |
+| `runtime_1c_read_debug_snapshot` | Чтение актуального снимка отладки из `.1cpt/debug-snapshot.json`. |
+
+Межпроцессная координация с IDE выполняется через эксклюзивные блокировки `.1cpt/locks/ib-<key>.lock.json`. Доступ к базам ограничен правилами `*-STR`, `SYNC_IB_CONNECTION`, `PROTECTED_IB_PATTERNS` и опциональным белым списком `RUNTIME_1C_ALLOWED_DBS`.
+
 ## 4. Подключение собственной базы знаний RAG (опционально)
 
 Исходный открытый репозиторий **не содержит** преднаполненной документации 1С:ИТС. Вы можете:

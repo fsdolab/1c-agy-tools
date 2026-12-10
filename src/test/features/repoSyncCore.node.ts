@@ -18,7 +18,7 @@ import {
 	readEdtProjectName,
 } from '../../features/repoSync/repoSyncCore';
 
-test('parseIbConnectionArgs: разбирает Srvr/Ref, File и прямую строку', () => {
+test('parseIbConnectionArgs: разбирает Srvr/Ref, File, прямую строку и файловые пути Windows/UNC/Linux', () => {
 	assert.deepEqual(parseIbConnectionArgs('Srvr="127.0.0.1";Ref="MyBase-STR";'), [
 		'/S',
 		'127.0.0.1\\MyBase-STR',
@@ -27,7 +27,18 @@ test('parseIbConnectionArgs: разбирает Srvr/Ref, File и прямую �
 		'/S',
 		'127.0.0.1\\MyBase-DEV',
 	]);
+	assert.deepEqual(parseIbConnectionArgs('127.0.0.1/MyBase-DEV'), [
+		'/S',
+		'127.0.0.1/MyBase-DEV',
+	]);
 	assert.deepEqual(parseIbConnectionArgs('/F ./build/ib'), ['/F', './build/ib']);
+	assert.deepEqual(parseIbConnectionArgs('C:\\Bases\\DevBase'), ['/F', 'C:\\Bases\\DevBase']);
+	assert.deepEqual(parseIbConnectionArgs('\\\\1c-srv\\bases\\DevBase'), ['/F', '\\\\1c-srv\\bases\\DevBase']);
+	assert.deepEqual(parseIbConnectionArgs('/tmp/local_ib'), ['/F', '/tmp/local_ib']);
+	assert.deepEqual(parseIbConnectionArgs('/srv/1c/devbase'), ['/F', '/srv/1c/devbase']);
+	assert.deepEqual(parseIbConnectionArgs('/files/ib'), ['/F', '/files/ib']);
+	assert.deepEqual(parseIbConnectionArgs('/F/tmp/ib'), ['/F', '/tmp/ib']);
+	assert.deepEqual(parseIbConnectionArgs('/S127.0.0.1\\MyBase'), ['/S', '127.0.0.1\\MyBase']);
 });
 
 test('buildDesignerRepoUpdateArgs: строит неинтерактивные аргументы для конфигурации и расширения', () => {

@@ -94,14 +94,16 @@ export function extractGitlabProjectPath(remoteUrl: string): string | undefined 
 }
 
 /**
- * Преобразует строку подключения 1С (`Srvr="...";Ref="...";`, `File="...";`, `/S ...`, `/F ...`, `host\base`)
- * в пару аргументов командной строки `1cv8`.
+ * Преобразует строку подключения 1С (`Srvr="...";Ref="...";`, `File="...";`, `/S ...`, `/F ...`, `host\base`, файловые пути)
+ * в пару аргументов командной строки `1cv8`. Алгоритм синхронизирован с `mcp_1c_runtime_server.py`.
  */
 export function parseIbConnectionArgs(raw: string): string[] {
 	const trimmed = raw.trim();
 	if (!trimmed) {
 		return [];
 	}
+
+	const unquoted = trimmed.replace(/^"(.*)"$/, '$1').trim();
 
 	const srvrMatch = /(?:^|;)\s*Srvr\s*=\s*"?([^";]+)"?/i.exec(trimmed);
 	const refMatch = /(?:^|;)\s*Ref\s*=\s*"?([^";]+)"?/i.exec(trimmed);
@@ -114,23 +116,46 @@ export function parseIbConnectionArgs(raw: string): string[] {
 		return ['/F', fileMatch[1].trim()];
 	}
 
-	if (/^\/[SF]\s+/i.test(trimmed)) {
-		const flag = trimmed.slice(0, 2).toUpperCase();
-		const value = trimmed.slice(2).trim().replace(/^"(.*)"$/, '$1');
+	if (/^(?:[A-Za-z]:[\\/]|\\\\)/.test(unquoted)) {
+		return ['/F', unquoted];
+	}
+
+	const explicitWs = /^(\/([SF]))\s+(.+)$/i.exec(trimmed);
+	if (explicitWs) {
+		const flag = `/${explicitWs[2].toUpperCase()}`;
+		const value = explicitWs[3].trim().replace(/^"(.*)"$/, '$1');
 		return [flag, value];
 	}
 
-	if (/^\/[SF]/i.test(trimmed)) {
-		const flag = trimmed.slice(0, 2).toUpperCase();
-		const value = trimmed.slice(2).trim().replace(/^"(.*)"$/, '$1');
-		return [flag, value];
+	const explicitQuoted = /^(\/([SF]))"([^"]*)"$/i.exec(trimmed);
+	if (explicitQuoted) {
+		return [`/${explicitQuoted[2].toUpperCase()}`, explicitQuoted[3]];
 	}
 
-	if (trimmed.includes('\\') || trimmed.includes('/')) {
-		return ['/S', trimmed.replace(/^"(.*)"$/, '$1')];
+	const compactFWin = /^\/F([A-Za-z]:[\\/].*|\\\\.*)$/i.exec(trimmed);
+	if (compactFWin) {
+		return ['/F', compactFWin[1]];
 	}
 
-	return ['/F', trimmed];
+	const compactFPosix = /^\/F(\/.*)$/.exec(trimmed);
+	if (compactFPosix) {
+		return ['/F', compactFPosix[1]];
+	}
+
+	const compactS = /^\/S([^\s\\/"']+\\[^\s\\/"']+)$/i.exec(trimmed);
+	if (compactS) {
+		return ['/S', compactS[1]];
+	}
+
+	if (unquoted.startsWith('/')) {
+		return ['/F', unquoted];
+	}
+
+	if (unquoted.includes('\\') || unquoted.includes('/')) {
+		return ['/S', unquoted];
+	}
+
+	return ['/F', unquoted];
 }
 
 function baseDesignerArgs(opts: IbConnectionOptions): string[] {

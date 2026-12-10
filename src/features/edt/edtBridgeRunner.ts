@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { notifyQuietFailure } from '../../shared/notify';
+import type { EdtInstallation } from '../../shared/edtLocator';
 import { resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
 import type { TaskOutputChain } from '../tasks/vrunnerTask';
 import {
@@ -49,6 +50,8 @@ export interface EdtBridgeContext {
 	buildDir: string;
 	/** Вывод шагов: общий терминал или фон; без него каждая задача очищает терминал. */
 	output?: TaskOutputChain;
+	/** Явная установка EDT (например, из `EDT_CLI_PATH` в `.env`). */
+	installation?: EdtInstallation;
 }
 
 /** Проект, который выгружается или принимает выгрузку; каталоги относительно рабочей области либо абсолютные. */
@@ -217,6 +220,7 @@ async function exportProject(
 		workspaceDir,
 		cwd: context.workspaceRoot,
 		output: context.output,
+		installation: context.installation,
 	});
 }
 
@@ -279,7 +283,13 @@ async function registerProjects(
 			continue;
 		}
 		const projectDir = path.resolve(context.workspaceRoot, dir);
-		const registered = await ensureProjectRegistered(projectDir, workspaceDir, context.workspaceRoot, context.output);
+		const registered = await ensureProjectRegistered(
+			projectDir,
+			workspaceDir,
+			context.workspaceRoot,
+			context.output,
+			context.installation
+		);
 		if (registered.exitCode !== 0) {
 			return registered;
 		}

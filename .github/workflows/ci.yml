@@ -63,6 +63,11 @@ jobs:
           node-version: '20'
           cache: 'npm'
 
+      - name: Установить Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Установить зависимости
         run: npm ci
 
@@ -71,3 +76,6 @@ jobs:
 
       - name: Прогнать аргументы и кодировки через живые процессы
         run: npm run test:node
+
+      - name: Прогнать Python-тесты MCP-сервера runtime_1c
+        run: python -m unittest discover -s resources/agy-plugin/scripts/tests -v

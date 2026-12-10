@@ -93,6 +93,13 @@ function killProcessTree(pid: number): void {
 	} else {
 		try {
 			process.kill(-pid, 'SIGTERM');
+			setTimeout(() => {
+				try {
+					process.kill(-pid, 'SIGKILL');
+				} catch {
+					// Группа процессов уже завершилась
+				}
+			}, 2000).unref();
 		} catch (error) {
 			log.warn(`Не удалось завершить группу процессов ${pid}: ${(error as Error).message}`);
 		}

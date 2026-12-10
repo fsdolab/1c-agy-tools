@@ -537,12 +537,17 @@ function extractInfobaseTargetName(connectionString: string): string {
 }
 
 /**
- * Нормализует строку подключения к каноническому виду `[flag, target]` для сравнения.
+ * Нормализует строку подключения к каноническому виду `[flag, target]` (с `/` вместо `\`) для сравнения.
  */
 function canonicalConnectionKey(connectionString: string): string {
 	const args = parseIbConnectionArgs(connectionString);
 	if (args.length >= 2) {
-		return `${args[0].toUpperCase()}:${args[1].trim().replace(/[\\/]+$/, '').toLowerCase()}`;
+		const normalizedTarget = args[1]
+			.trim()
+			.replace(/[\\/]+$/, '')
+			.replace(/\\/g, '/')
+			.toLowerCase();
+		return `${args[0].toUpperCase()}:${normalizedTarget}`;
 	}
 	return connectionString.trim().toLowerCase();
 }
@@ -558,6 +563,13 @@ export function parseProtectedIbPatterns(raw?: string): string[] {
 		.split(/[,;]/)
 		.map((part) => part.trim())
 		.filter(Boolean);
+}
+
+/**
+ * Разбирает белый список разрешённых ИБ (`RUNTIME_1C_ALLOWED_DBS`, через `,` или `;`).
+ */
+export function parseAllowedDbs(raw?: string): string[] {
+	return parseProtectedIbPatterns(raw);
 }
 
 function matchesProtectedPattern(pattern: string, candidate: string, exactWildcard: boolean): boolean {
@@ -583,7 +595,8 @@ function matchesProtectedPattern(pattern: string, candidate: string, exactWildca
 export function assertSafeDevIbConnection(
 	connectionString: string,
 	forbiddenSyncConnection?: string,
-	protectedPatterns: readonly string[] = []
+	protectedPatterns: readonly string[] = [],
+	allowedDbs: readonly string[] = []
 ): void {
 	const trimmed = connectionString.trim();
 	if (!trimmed) {
@@ -626,6 +639,36 @@ export function assertSafeDevIbConnection(
 			);
 		}
 	}
+
+	if (allowedDbs.length > 0) {
+		const targetSlash = targetName.replace(/\\/g, '/').toLowerCase();
+		const trimmedSlash = trimmed.replace(/\\/g, '/').toLowerCase();
+		const connKey = canonicalConnectionKey(trimmed);
+		const matched = allowedDbs.some((allowed) => {
+			const clean = allowed.trim();
+			if (!clean) {
+				return false;
+			}
+			const cleanSlash = clean.replace(/\\/g, '/').toLowerCase();
+			if (clean.includes('*')) {
+				return (
+					matchesProtectedPattern(cleanSlash, targetSlash, true) ||
+					matchesProtectedPattern(cleanSlash, trimmedSlash, false)
+				);
+			}
+			return (
+				cleanSlash === targetSlash ||
+				cleanSlash === trimmedSlash ||
+				canonicalConnectionKey(clean) === connKey ||
+				targetSlash.endsWith(`/${cleanSlash}`)
+			);
+		});
+		if (!matched) {
+			throw new Error(
+				`Операция заблокирована: база «${targetName || trimmed}» отсутствует в белом списке RUNTIME_1C_ALLOWED_DBS.`
+			);
+		}
+	}
 }
 
 /**
@@ -642,12 +685,31 @@ export function encodeListFileUtf8Bom(content: string): Buffer {
 	return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, 'utf8')]);
 }
 
+const STANDALONE_EXT_MODULES = new Set([
+	'ObjectModule.bsl',
+	'ManagerModule.bsl',
+	'RecordSetModule.bsl',
+	'ValueManagerModule.bsl',
+]);
+
+const STANDALONE_ROOT_MODULES = new Set([
+	'ManagedApplicationModule.bsl',
+	'OrdinaryApplicationModule.bsl',
+	'SessionModule.bsl',
+	'ExternalConnectionModule.bsl',
+	'ApplicationModule.bsl',
+]);
+
 function isStandaloneEditableModulePath(relPosix: string): boolean {
 	const parts = relPosix.split('/').filter(Boolean);
-	if (parts.length === 4 && parts[0] === 'CommonModules' && parts[2] === 'Ext' && parts[3] === 'Module.bsl') {
+	const base = parts[parts.length - 1] ?? '';
+	if (parts.length === 2 && parts[0] === 'Ext' && STANDALONE_ROOT_MODULES.has(base)) {
 		return true;
 	}
-	if (parts.length === 4 && parts[2] === 'Ext' && parts[3] === 'ObjectModule.bsl') {
+	if (parts.length === 4 && parts[0] === 'CommonModules' && parts[2] === 'Ext' && base === 'Module.bsl') {
+		return true;
+	}
+	if (parts.length === 4 && parts[2] === 'Ext' && STANDALONE_EXT_MODULES.has(base)) {
 		return true;
 	}
 	if (
@@ -655,8 +717,20 @@ function isStandaloneEditableModulePath(relPosix: string): boolean {
 		parts[2] === 'Forms' &&
 		parts[4] === 'Ext' &&
 		parts[5] === 'Form' &&
-		parts[6] === 'Module.bsl'
+		base === 'Module.bsl'
 	) {
+		return true;
+	}
+	if (
+		parts.length === 5 &&
+		parts[0] === 'CommonForms' &&
+		parts[2] === 'Ext' &&
+		parts[3] === 'Form' &&
+		base === 'Module.bsl'
+	) {
+		return true;
+	}
+	if (parts.length === 6 && parts[2] === 'Commands' && parts[4] === 'Ext' && base === 'CommandModule.bsl') {
 		return true;
 	}
 	return false;

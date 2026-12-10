@@ -38,6 +38,7 @@ export interface YaxunitDirectProgramOptions {
 	useXvfb?: boolean;
 	forbiddenSyncConnection?: string;
 	protectedPatterns?: readonly string[];
+	allowedDbs?: readonly string[];
 }
 
 /**
@@ -155,7 +156,8 @@ export function buildYaxunitDirectProgramCall(options: YaxunitDirectProgramOptio
 	assertSafeDevIbConnection(
 		options.connectionString,
 		options.forbiddenSyncConnection,
-		options.protectedPatterns
+		options.protectedPatterns,
+		options.allowedDbs
 	);
 
 	const connArgs = parseIbConnectionArgs(options.connectionString);

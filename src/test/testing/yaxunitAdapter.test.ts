@@ -387,4 +387,43 @@ suite('yaxunitAdapter: testcase отчёта', () => {
 		const moduleOnly = { ...testCase, className: 'Док_АктыВыполненныхРабот' };
 		assert.strictEqual(procedureCase(moduleOnly), moduleOnly);
 	});
+
+	test('buildRunPlan (direct): передаёт ibLockConnection, exitCodePath и secretsToMask', async () => {
+		const tmpRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-direct-plan-'));
+		const reportDir = path.join(tmpRoot, 'reports');
+		const prevOnedrive = process.env.ONEC_BIN_PATH;
+		try {
+			await fs.mkdir(reportDir, { recursive: true });
+			const binName = process.platform === 'win32' ? '1cv8c.exe' : '1cv8c';
+			await fs.writeFile(path.join(tmpRoot, binName), 'dummy', 'utf8');
+			await fs.writeFile(
+				path.join(tmpRoot, '.env'),
+				[
+					'DEV_IB_CONNECTION=Srvr="127.0.0.1";Ref="DemoDirect";',
+					'DEV_IB_USER=Tester',
+					'DEV_IB_PASSWORD=MyTopSecretPass',
+					`ONEC_BIN_PATH=${tmpRoot}`,
+					'RUNTIME_1C_ALLOWED_DBS=127.0.0.1\\DemoDirect',
+				].join('\n'),
+				'utf8'
+			);
+			const modFile = path.join(tmpRoot, 'tests', 'CommonModules', 'ТестМодуль', 'Ext', 'Module.bsl');
+			await fs.mkdir(path.dirname(modFile), { recursive: true });
+			await fs.writeFile(modFile, '// test', 'utf8');
+
+			await withYaxunitRunner('direct', async () => {
+				const adapter = new YaxunitAdapter(vrunnerAt(tmpRoot));
+				const plan = await adapter.buildRunPlan({ fileUri: vscode.Uri.file(modFile) }, reportDir);
+				assert.strictEqual(plan.tool, 'direct');
+				assert.strictEqual(plan.ibLockConnection, 'Srvr="127.0.0.1";Ref="DemoDirect";');
+				assert.ok(plan.exitCodePath && plan.exitCodePath.endsWith('yaxunit-exitcode.txt'));
+				assert.deepStrictEqual(plan.secretsToMask, ['MyTopSecretPass']);
+			});
+		} finally {
+			if (prevOnedrive !== undefined) {
+				process.env.ONEC_BIN_PATH = prevOnedrive;
+			}
+			await fs.rm(tmpRoot, { recursive: true, force: true });
+		}
+	});
 });

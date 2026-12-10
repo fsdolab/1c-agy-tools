@@ -1,9 +1,12 @@
 import json
 import os
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 if str(SCRIPTS_DIR) not in sys.path:
@@ -269,12 +272,16 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
 
             def fake_run_process_tree(cmd: list[str], **_: object) -> dict[str, object]:
                 captured_cmds.append(cmd)
-                # Write a passing JUnit XML into the requested directory from VAParams.json
+                # Write a passing JUnit XML into the nested directory ОтчетJUnit.КаталогВыгрузкиJUnit
                 for part in cmd:
                     if part.startswith("StartFeaturePlayer;VAParams="):
                         params_path = Path(part.split("=", 1)[1])
                         params = json.loads(params_path.read_text(encoding="utf-8"))
-                        junit_dir = Path(params["КаталогВыгрузкиJUnit"])
+                        self.assertTrue(params.get("ДелатьОтчетВФорматеjUnit"))
+                        self.assertTrue(params.get("ДелатьЛогВыполненияСценариевВТекстовыйФайл"))
+                        self.assertIn("ИмяФайлаЛогВыполненияСценариев", params)
+                        self.assertIn("КлиентТестирования", params)
+                        junit_dir = Path(params["ОтчетJUnit"]["КаталогВыгрузкиJUnit"])
                         (junit_dir / "va.xml").write_text(
                             '<testsuite tests="1" failures="0" errors="0"><testcase name="ok"/></testsuite>',
                             encoding="utf-8",
@@ -293,16 +300,171 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
                     res_thin = json.loads(srv.runtime_1c_run_vanessa(workspace_root=tmp))
                     self.assertTrue(res_thin["ok"])
                     self.assertIn("1cv8c", Path(captured_cmds[0][0]).name)
+                    self.assertIn("/TESTMANAGER", captured_cmds[0])
                     self.assertNotIn("/RunModeOrdinaryApplication", captured_cmds[0])
 
                     res_thick = json.loads(srv.runtime_1c_run_vanessa(ordinary_app=True, workspace_root=tmp))
                     self.assertTrue(res_thick["ok"])
                     self.assertIn("1cv8", Path(captured_cmds[1][0]).name)
+                    self.assertIn("/TESTMANAGER", captured_cmds[1])
                     self.assertIn("/RunModeOrdinaryApplication", captured_cmds[1])
             finally:
                 os.environ.clear()
                 os.environ.update(old_env)
                 srv._DOTENV_CACHE = None
+
+    def test_parse_ib_connection_args_file_paths_and_cross_language_ts_parity(self) -> None:
+        samples = [
+            'Srvr="127.0.0.1";Ref="DemoDev";',
+            'File="C:\\Bases\\MyDev";',
+            r"C:\Bases\DevBase",
+            r"\\1c-srv\bases\DevBase",
+            "/tmp/local_ib",
+            "/srv/1c/devbase",
+            "/files/ib",
+            "/F /tmp/ib",
+            "/F/tmp/ib",
+            r"/S127.0.0.1\DemoDev",
+            "127.0.0.1/DemoDev",
+        ]
+        self.assertEqual(srv.parse_ib_connection_args(r"C:\Bases\DevBase"), ["/F", r"C:\Bases\DevBase"])
+        self.assertEqual(srv.parse_ib_connection_args(r"\\1c-srv\bases\DevBase"), ["/F", r"\\1c-srv\bases\DevBase"])
+        self.assertEqual(srv.parse_ib_connection_args("/tmp/local_ib"), ["/F", "/tmp/local_ib"])
+        self.assertEqual(srv.parse_ib_connection_args("/srv/1c/devbase"), ["/F", "/srv/1c/devbase"])
+        self.assertEqual(srv.parse_ib_connection_args("/files/ib"), ["/F", "/files/ib"])
+        self.assertEqual(srv.parse_ib_connection_args("/F/tmp/ib"), ["/F", "/tmp/ib"])
+        self.assertEqual(srv.parse_ib_connection_args(r"/S127.0.0.1\DemoDev"), ["/S", r"127.0.0.1\DemoDev"])
+
+        repo_root = Path(__file__).resolve().parents[4]
+        guard_js = repo_root / "out" / "features" / "configuration" / "ibExecutionGuard.js"
+        sync_js = repo_root / "out" / "features" / "repoSync" / "repoSyncCore.js"
+        node_bin = shutil.which("node")
+        if node_bin and guard_js.is_file() and sync_js.is_file():
+            script = (
+                "const g = require(process.argv[1]);"
+                "const r = require(process.argv[2]);"
+                "const samples = JSON.parse(process.argv[3]);"
+                "console.log(JSON.stringify(samples.map(s => ({ s, args: r.parseIbConnectionArgs(s), key: g.canonicalIbLockKey(s) }))));"
+            )
+            proc = subprocess.run(
+                [node_bin, "-e", script, str(guard_js), str(sync_js), json.dumps(samples)],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                check=True,
+            )
+            ts_rows = json.loads(proc.stdout)
+            for row in ts_rows:
+                self.assertEqual(srv.parse_ib_connection_args(row["s"]), row["args"], f"Mismatch args for {row['s']}")
+                self.assertEqual(srv.canonical_ib_key(row["s"]), row["key"], f"Mismatch key for {row['s']}")
+
+    def test_validate_edt_quote_and_no_false_positive_ok(self) -> None:
+        self.assertEqual(srv._quote_edt_arg(r"C:\My Path\edt"), '"C:/My Path/edt"')
+        self.assertEqual(srv._quote_edt_arg(Path(r"C:\NoSpace\edt")), '"C:/NoSpace/edt"')
+        self.assertEqual(srv._quote_edt_arg("DemoCfg"), "DemoCfg")
+        self.assertIsNone(srv._detect_edt_cli_error("Ошибок не обнаружено"))
+        self.assertIsNotNone(srv._detect_edt_cli_error("Ошибка: неверный аргумент --project-list"))
+        self.assertIsNotNone(srv._detect_edt_cli_error("Введите '$exception printStackTrace' для получения"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            edt_dir = root / "cfg"
+            edt_dir.mkdir()
+            (edt_dir / ".project").write_text("<projectDescription><name>DemoCfg</name></projectDescription>", encoding="utf-8")
+            fake_cli = root / ("1cedtcli.exe" if os.name == "nt" else "1cedtcli")
+            fake_cli.write_text("dummy", encoding="utf-8")
+
+            observed_cmds: list[str] = []
+
+            def fake_exec(*, edt_cli: str, workspace: Path, command: str, timeout_sec: int, persistent: bool) -> dict[str, object]:
+                observed_cmds.append(command)
+                if command.startswith("import "):
+                    return {
+                        "exit_code": 0,
+                        "timed_out": False,
+                        "stdout": "1C:EDT> ",
+                        "stderr": "",
+                        "persistent_session": persistent,
+                    }
+                # Return exit_code=0 without writing report.tsv (simulating CLI failure on validate)
+                return {
+                    "exit_code": 0,
+                    "timed_out": False,
+                    "stdout": "Invalid argument --project-list",
+                    "stderr": "",
+                    "persistent_session": persistent,
+                }
+
+            old_env = os.environ.copy()
+            try:
+                os.environ["EDT_CLI_PATH"] = str(fake_cli)
+                os.environ["EDT_PROJECT_SRC"] = str(edt_dir)
+                os.environ["RUNTIME_1C_ENABLED"] = "true"
+                srv._DOTENV_CACHE = None
+
+                with patch.object(srv._EDT_MANAGER, "execute_command", side_effect=fake_exec):
+                    res = json.loads(srv.runtime_1c_validate_edt(workspace_root=tmp))
+                    self.assertFalse(res["ok"])
+                    self.assertEqual(res["status"], "failed")
+                    val_cmds = [c for c in observed_cmds if c.startswith("validate ")]
+                    self.assertEqual(len(val_cmds), 1)
+                    self.assertIn("--project-name-list DemoCfg", val_cmds[0])
+            finally:
+                os.environ.clear()
+                os.environ.update(old_env)
+                srv._DOTENV_CACHE = None
+
+    def test_edt_mapping_octal_decode_and_changed_list(self) -> None:
+        octal = '"src/Documents/\\320\\227\\320\\260\\320\\272\\320\\260\\320\\267/Ext/ObjectModule.bsl"'
+        self.assertEqual(srv._decode_git_quoted_path(octal), "src/Documents/Заказ/Ext/ObjectModule.bsl")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # Prepare XML dump targets
+            for rel in (
+                "Configuration.xml",
+                "Ext/SessionModule.bsl",
+                "CommonForms/ФормаНастройки.xml",
+                "CommonForms/ФормаНастройки/Ext/Form.xml",
+                "CommonForms/ФормаНастройки/Ext/Form/Module.bsl",
+                "Roles/ПолныеПрава.xml",
+                "Roles/ПолныеПрава/Ext/Rights.xml",
+                "Catalogs/Товары.xml",
+                "Catalogs/Товары/Ext/Predefined.xml",
+                "Reports/Отчет.xml",
+                "Reports/Отчет/Templates/Схема.xml",
+                "Reports/Отчет/Templates/Схема/Ext/Template.xml",
+            ):
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("<xml/>", encoding="utf-8")
+
+            mapped = srv._map_edt_files_to_xml_files(
+                [
+                    {"relativePath": "src/Configuration/SessionModule.bsl", "status": "M"},
+                    {"relativePath": "src/CommonForms/ФормаНастройки/Module.bsl", "status": "M"},
+                    {"relativePath": "src/Roles/ПолныеПрава/Rights.rights", "status": "M"},
+                    {"relativePath": "src/Catalogs/Товары/Товары.mdo", "status": "A"},
+                    {"relativePath": "src/Reports/Отчет/Templates/Схема/Template.dcs", "status": "M"},
+                ],
+                root,
+            )
+            rel_paths = [m["relativePath"] for m in mapped]
+            self.assertIn("Ext/SessionModule.bsl", rel_paths)
+            self.assertIn("CommonForms/ФормаНастройки/Ext/Form/Module.bsl", rel_paths)
+            self.assertIn("Roles/ПолныеПрава/Ext/Rights.xml", rel_paths)
+            self.assertIn("Catalogs/Товары/Ext/Predefined.xml", rel_paths)
+            self.assertIn("Reports/Отчет/Templates/Схема/Ext/Template.xml", rel_paths)
+
+            list_dir = root / ".1cpt"
+            list_dir.mkdir(exist_ok=True)
+            (list_dir / "changed-files.txt").write_text("# comment\nCatalogs/Товары.xml\n\n", encoding="utf-8-sig")
+            entries = srv._collect_git_changed_files(root, "changed_list", None)
+            self.assertEqual(len(entries), 1)
+            self.assertEqual(entries[0]["path"], "Catalogs/Товары.xml")
+            self.assertFalse(srv._is_1c_metadata_source_file("epf/EPF/bin/EPF.epf"))
+            self.assertFalse(srv._is_1c_metadata_source_file("cfg/.project"))
+            self.assertTrue(srv._is_1c_metadata_source_file("cfg/src/Documents/Заказ/Module.bsl"))
 
 
 if __name__ == "__main__":

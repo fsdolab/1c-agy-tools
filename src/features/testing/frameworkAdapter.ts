@@ -56,6 +56,12 @@ export interface AdapterRunPlan {
 	args: string[];
 	/** Прямой вызов исполняемого файла без оболочки (для tool: 'direct') */
 	program?: ProgramCall;
+	/** Строка подключения ИБ для эксклюзивной файловой блокировки `.1cpt/locks/` на время прогона */
+	ibLockConnection?: string;
+	/** Путь к файлу числового кода возврата (например, `exitCode` YAxUnit) */
+	exitCodePath?: string;
+	/** Секреты (пароль ИБ), которые должны маскироваться в логах и хвосте ошибок */
+	secretsToMask?: readonly string[];
 	/** Таймаут выполнения прогона (мс) для tool: 'direct' */
 	timeoutMs?: number;
 	/** Пути диагностических журналов (yaxunit.log, /Out) для вывода при отсутствии отчёта */

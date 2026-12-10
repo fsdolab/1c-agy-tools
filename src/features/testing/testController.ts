@@ -7,6 +7,8 @@ import { runCancellableCommand, CancellableProcessResult, type ProgramCall } fro
 import { logger } from '../../shared/logger';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { maskSecrets } from '../repoSync/repoSyncCore';
+import { acquireExclusiveLock, resolveIbLockPath, type ExclusiveLockHandle } from '../configuration/ibExecutionGuard';
+import { readYaxunitExitCode } from '../../shared/yaxunitDirectCore';
 import { EdtCommandError } from '../edt/edtRunner';
 import { TestFrameworkAdapter, RunUnit, AdapterRunPlan, AdapterRunStep, FileTreeLocation, type TestFrameworkId } from './frameworkAdapter';
 import { DiscoveredFile } from './parsers/parserTypes';
@@ -1058,6 +1060,7 @@ export class TestingController implements vscode.Disposable {
 
 		let plan: AdapterRunPlan | undefined;
 		let result: CancellableProcessResult;
+		let lockHandle: ExclusiveLockHandle | undefined;
 		try {
 			const discovered = this.discoveredFilesOf(adapter);
 			plan = await adapter.buildBatchRunPlan!(runUnits, reportDir, discovered);
@@ -1070,9 +1073,14 @@ export class TestingController implements vscode.Disposable {
 				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
 				await this.clearReportTarget(plan.reportTarget);
 			}
+			if (plan.exitCodePath) {
+				await fs.rm(plan.exitCodePath, { force: true }).catch(() => undefined);
+			}
 
 			// Вывод общий (один процесс на все файлы) — привязываем к прогону, не к узлу
-			const onOutput = (chunk: string) => run.appendOutput(chunk.replaceAll(/(?<!\r)\n/g, '\r\n'));
+			const secrets = plan.secretsToMask ?? [];
+			const onOutput = (chunk: string) =>
+				run.appendOutput(maskSecrets(chunk, secrets).replaceAll(/(?<!\r)\n/g, '\r\n'));
 			run.appendOutput(`\r\n=== ${adapter.label}: батч-прогон (${entries.length} файлов) ===\r\n`);
 
 			for (const item of allLeaves) {
@@ -1080,6 +1088,13 @@ export class TestingController implements vscode.Disposable {
 			}
 			for (const suite of allSuites) {
 				run.started(suite);
+			}
+
+			if (plan.ibLockConnection) {
+				lockHandle = await acquireExclusiveLock(resolveIbLockPath(root, plan.ibLockConnection), {
+					operation: `test.${adapter.id}`,
+					targetLabel: adapter.label,
+				});
 			}
 
 			for (const step of plan.prepare ?? []) {
@@ -1096,7 +1111,7 @@ export class TestingController implements vscode.Disposable {
 					return true;
 				}
 				if (!stepResult.success) {
-					const tail = (stepResult.stdout + '\n' + stepResult.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+					const tail = maskSecrets((stepResult.stdout + '\n' + stepResult.stderr), secrets).slice(-ERROR_OUTPUT_TAIL_LENGTH);
 					this.markAll(
 						run,
 						allLeaves,
@@ -1114,6 +1129,8 @@ export class TestingController implements vscode.Disposable {
 			this.markAll(run, allLeaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, allSuites);
 			await this.cleanupReportDir(reportDir);
 			return true;
+		} finally {
+			await lockHandle?.release().catch(() => undefined);
 		}
 
 		if (result.cancelled) {
@@ -1128,7 +1145,9 @@ export class TestingController implements vscode.Disposable {
 		}
 
 		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths);
+			const exitCodeFromFile = plan.exitCodePath ? await readYaxunitExitCode(plan.exitCodePath) : undefined;
+			const displayCode = exitCodeFromFile ?? result.exitCode;
+			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths, plan.secretsToMask);
 			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
 			// Батч применяется только там, где раннер выполняет набор целиком, —
 			// поштучный прогон упёрся бы в ту же причину
@@ -1136,7 +1155,7 @@ export class TestingController implements vscode.Disposable {
 				run,
 				allLeaves,
 				'errored',
-				`Прогон завершился без отчёта (код возврата ${result.exitCode}).` +
+				`Прогон завершился без отчёта (код возврата ${displayCode}).` +
 					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
 				allSuites
 			);
@@ -1365,6 +1384,7 @@ export class TestingController implements vscode.Disposable {
 
 		let result: CancellableProcessResult;
 		let plan: AdapterRunPlan;
+		let lockHandle: ExclusiveLockHandle | undefined;
 		try {
 			const runUnit: RunUnit = { fileUri, caseNames, ...(tags ? { tags } : {}) };
 			plan = await adapter.buildRunPlan(runUnit, reportDir);
@@ -1374,12 +1394,23 @@ export class TestingController implements vscode.Disposable {
 				await this.ensureConfiguredReportDir(plan.reportTarget, adapter.id);
 				await this.clearReportTarget(plan.reportTarget);
 			}
+			if (plan.exitCodePath) {
+				await fs.rm(plan.exitCodePath, { force: true }).catch(() => undefined);
+			}
 
 			// Привязываем вывод к узлу файла: в Test Explorer работает «Перейти к выводу теста»
+			const secrets = plan.secretsToMask ?? [];
 			const onOutput = (chunk: string) =>
-				run.appendOutput(chunk.replaceAll(/(?<!\r)\n/g, '\r\n'), undefined, entry.item);
+				run.appendOutput(maskSecrets(chunk, secrets).replaceAll(/(?<!\r)\n/g, '\r\n'), undefined, entry.item);
 
 			run.appendOutput(`\r\n=== ${adapter.label}: ${entry.item.label} ===\r\n`, undefined, entry.item);
+
+			if (plan.ibLockConnection) {
+				lockHandle = await acquireExclusiveLock(resolveIbLockPath(root, plan.ibLockConnection), {
+					operation: `test.${adapter.id}`,
+					targetLabel: adapter.label,
+				});
+			}
 
 			// Подготовительные шаги (например, сборка тестовой обработки)
 			for (const step of plan.prepare ?? []) {
@@ -1396,7 +1427,7 @@ export class TestingController implements vscode.Disposable {
 					return;
 				}
 				if (!stepResult.success) {
-					const tail = (stepResult.stdout + '\n' + stepResult.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+					const tail = maskSecrets((stepResult.stdout + '\n' + stepResult.stderr), secrets).slice(-ERROR_OUTPUT_TAIL_LENGTH);
 					this.markAll(
 						run,
 						leaves,
@@ -1414,6 +1445,8 @@ export class TestingController implements vscode.Disposable {
 			this.markAll(run, leaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, suite ? [suite] : undefined);
 			await this.cleanupReportDir(reportDir);
 			return;
+		} finally {
+			await lockHandle?.release().catch(() => undefined);
 		}
 
 		if (result.cancelled) {
@@ -1429,13 +1462,15 @@ export class TestingController implements vscode.Disposable {
 
 		// Ненулевой код возврата при наличии отчёта — это упавшие тесты, не ошибка запуска
 		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths);
+			const exitCodeFromFile = plan.exitCodePath ? await readYaxunitExitCode(plan.exitCodePath) : undefined;
+			const displayCode = exitCodeFromFile ?? result.exitCode;
+			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths, plan.secretsToMask);
 			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
 			this.markAll(
 				run,
 				leaves,
 				'errored',
-				`Прогон завершился без jUnit-отчёта (код возврата ${result.exitCode}).` +
+				`Прогон завершился без jUnit-отчёта (код возврата ${displayCode}).` +
 					`${planHint}${missingRunnerHint(result)}${missingDependencyHint(result)}\n${tail}`,
 				suite ? [suite] : undefined
 			);
@@ -1448,10 +1483,16 @@ export class TestingController implements vscode.Disposable {
 
 	private async buildMissingReportTail(
 		result: CancellableProcessResult,
-		diagnosticLogPaths?: readonly string[]
+		diagnosticLogPaths?: readonly string[],
+		secretsToMask: readonly string[] = []
 	): Promise<string> {
+		const redact = (text: string): string =>
+			maskSecrets(text, secretsToMask)
+				.replace(/(\/(?:P|AP)(?:\s+)?)(?:"[^"]*"|'[^']*'|\S+)/gi, '$1***')
+				.replace(/((?:Pwd|Password)\s*=\s*)(?:"[^"]*"|'[^']*'|[^;\s]+)/gi, '$1***');
+
 		const parts: string[] = [];
-		const stdioText = `${result.stdout}\n${result.stderr}`.trim();
+		const stdioText = redact(`${result.stdout}\n${result.stderr}`).trim();
 		if (stdioText) {
 			parts.push(stdioText);
 		}
@@ -1461,10 +1502,7 @@ export class TestingController implements vscode.Disposable {
 			}
 			try {
 				const raw = await fs.readFile(logPath);
-				const decoded = maskSecrets(decodeProcessOutput(raw), [])
-					.replace(/(\/(?:P|AP)\s+)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
-					.replace(/((?:Pwd|Password)\s*=\s*)("[^"]*"|'[^']*'|[^;\s]+)/gi, '$1***')
-					.trim();
+				const decoded = redact(decodeProcessOutput(raw)).trim();
 				if (decoded) {
 					parts.push(`[${path.basename(logPath)}]\n${decoded}`);
 				}

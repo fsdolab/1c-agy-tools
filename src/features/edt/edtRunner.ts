@@ -533,7 +533,8 @@ export async function ensureProjectRegistered(
 	projectDir: string,
 	workspaceDir: string,
 	cwd: string,
-	output?: TaskOutputChain
+	output?: TaskOutputChain,
+	installation?: EdtInstallation
 ): Promise<EdtRunResult> {
 	const projectName = edtProjectName(projectDir);
 	if (isProjectRegistered(workspaceDir, projectName)) {
@@ -547,6 +548,7 @@ export async function ensureProjectRegistered(
 		workspaceDir,
 		cwd,
 		output,
+		installation,
 	});
 }
 

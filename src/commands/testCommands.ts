@@ -46,7 +46,8 @@ import {
 	readYaxunitExitCode,
 	resolveDirectPlatformBinary,
 } from '../shared/yaxunitDirectCore';
-import { parseProtectedIbPatterns } from '../features/configuration/incrementalSyncCore';
+import { acquireExclusiveLock, resolveIbLockPath } from '../features/configuration/ibExecutionGuard';
+import { parseAllowedDbs, parseProtectedIbPatterns } from '../features/configuration/incrementalSyncCore';
 import { maskSecrets } from '../features/repoSync/repoSyncCore';
 import { notifyQuiet } from '../shared/notify';
 
@@ -704,80 +705,93 @@ export class TestCommands extends BaseCommand {
 				useXvfb: needsXvfbWrapper(),
 				forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
 				protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
+				allowedDbs: parseAllowedDbs(envMap.get('RUNTIME_1C_ALLOWED_DBS')),
 			});
 
-			const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
-			const timeoutMs = timeoutSeconds * 1000;
+			await fs.rm(exitCodePath, { force: true }).catch(() => undefined);
+			const lockHandle = ibConnection.trim()
+				? await acquireExclusiveLock(resolveIbLockPath(workspaceRoot, ibConnection), {
+						operation: 'yaxunit.direct',
+						targetLabel: 'yaxunit',
+					})
+				: undefined;
 
-			const executeWithToken = async (token?: vscode.CancellationToken) => {
-				const linked = new vscode.CancellationTokenSource();
-				let timedOut = false;
-				const sub = token?.onCancellationRequested(() => linked.cancel());
-				const timer = setTimeout(() => {
-					timedOut = true;
-					linked.cancel();
-				}, timeoutMs);
-				try {
-					const res = await runCancellableCommand(program, {
-						cwd: workspaceRoot,
-						token: linked.token,
-						onOutput: (chunk) => log.info(maskSecrets(chunk, [ibPassword])),
-					});
-					const exitCodeFromFile = await readYaxunitExitCode(exitCodePath);
-					const outLogText = fssync.existsSync(outLogPath)
-						? maskSecrets(decodeProcessOutput(await fs.readFile(outLogPath)), [ibPassword]).trim()
-						: '';
-					const yaxLogText = fssync.existsSync(logFilePath)
-						? maskSecrets(decodeProcessOutput(await fs.readFile(logFilePath)), [ibPassword]).trim()
-						: '';
-					const effectiveCode = exitCodeFromFile ?? res.exitCode;
-					const combinedOut = [res.stdout, outLogText, yaxLogText].filter(Boolean).join(NL);
-					const stderrText = timedOut && !token?.isCancellationRequested
-						? [res.stderr, `Превышен таймаут YAxUnit (${timeoutSeconds} с).`].filter(Boolean).join(NL)
-						: res.stderr;
-					return {
-						success: effectiveCode === 0 && !res.cancelled && !timedOut,
-						exitCode: effectiveCode,
-						stdout: maskSecrets(combinedOut, [ibPassword]),
-						stderr: maskSecrets(stderrText, [ibPassword]),
-						cancelled: res.cancelled && !timedOut,
-					};
-				} finally {
-					clearTimeout(timer);
-					sub?.dispose();
-					linked.dispose();
+			try {
+				const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
+				const timeoutMs = timeoutSeconds * 1000;
+
+				const executeWithToken = async (token?: vscode.CancellationToken) => {
+					const linked = new vscode.CancellationTokenSource();
+					let timedOut = false;
+					const sub = token?.onCancellationRequested(() => linked.cancel());
+					const timer = setTimeout(() => {
+						timedOut = true;
+						linked.cancel();
+					}, timeoutMs);
+					try {
+						const res = await runCancellableCommand(program, {
+							cwd: workspaceRoot,
+							token: linked.token,
+							onOutput: (chunk) => log.info(maskSecrets(chunk, [ibPassword])),
+						});
+						const exitCodeFromFile = await readYaxunitExitCode(exitCodePath);
+						const outLogText = fssync.existsSync(outLogPath)
+							? maskSecrets(decodeProcessOutput(await fs.readFile(outLogPath)), [ibPassword]).trim()
+							: '';
+						const yaxLogText = fssync.existsSync(logFilePath)
+							? maskSecrets(decodeProcessOutput(await fs.readFile(logFilePath)), [ibPassword]).trim()
+							: '';
+						const effectiveCode = exitCodeFromFile ?? res.exitCode;
+						const combinedOut = [res.stdout, outLogText, yaxLogText].filter(Boolean).join(NL);
+						const stderrText = timedOut && !token?.isCancellationRequested
+							? [res.stderr, `Превышен таймаут YAxUnit (${timeoutSeconds} с).`].filter(Boolean).join(NL)
+							: res.stderr;
+						return {
+							success: effectiveCode === 0 && !res.cancelled && !timedOut,
+							exitCode: effectiveCode,
+							stdout: maskSecrets(combinedOut, [ibPassword]),
+							stderr: maskSecrets(stderrText, [ibPassword]),
+							cancelled: res.cancelled && !timedOut,
+						};
+					} finally {
+						clearTimeout(timer);
+						sub?.dispose();
+						linked.dispose();
+					}
+				};
+
+				if (opts?.wait === true) {
+					const procResult = await executeWithToken();
+					return this.withRunReport(procResult, 'yaxunit', startedAtMs, opts, reportTarget);
 				}
-			};
 
-			if (opts?.wait === true) {
-				const procResult = await executeWithToken();
-				return this.withRunReport(procResult, 'yaxunit', startedAtMs, opts, reportTarget);
-			}
+				const procResult = await vscode.window.withProgress(
+					{
+						location: vscode.ProgressLocation.Notification,
+						title: yaxCmd.title,
+						cancellable: true,
+					},
+					(_progress, token) => executeWithToken(token)
+				);
 
-			const procResult = await vscode.window.withProgress(
-				{
-					location: vscode.ProgressLocation.Notification,
-					title: yaxCmd.title,
-					cancellable: true,
-				},
-				(_progress, token) => executeWithToken(token)
-			);
-
-			if (procResult.cancelled) {
-				notifyQuiet('Прогон YAxUnit отменён');
-				return;
-			}
-			const summary = await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format);
-			if (summary) {
-				const summaryText = formatRunSummary(summary);
-				log.info(summaryText);
-				if (summary.failed === 0 && summary.errors === 0 && summary.total > 0) {
-					notifyQuiet(summaryText);
-				} else {
-					void vscode.window.showWarningMessage(summaryText);
+				if (procResult.cancelled) {
+					notifyQuiet('Прогон YAxUnit отменён');
+					return;
 				}
-			} else if (!procResult.success) {
-				void vscode.window.showErrorMessage(`YAxUnit завершился с кодом ${procResult.exitCode}. Подробности в журнале «1C-AGY Tools».`);
+				const summary = await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format);
+				if (summary) {
+					const summaryText = formatRunSummary(summary);
+					log.info(summaryText);
+					if (summary.failed === 0 && summary.errors === 0 && summary.total > 0) {
+						notifyQuiet(summaryText);
+					} else {
+						void vscode.window.showWarningMessage(summaryText);
+					}
+				} else if (!procResult.success) {
+					void vscode.window.showErrorMessage(`YAxUnit завершился с кодом ${procResult.exitCode}. Подробности в журнале «1C-AGY Tools».`);
+				}
+			} finally {
+				await lockHandle?.release().catch(() => undefined);
 			}
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : String(error);

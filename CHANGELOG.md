@@ -5,6 +5,21 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.63] - 2026-12-10
+
+### Исправления
+- **mcp / `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - Исправлен `runtime_1c_validate_edt()`: передаётся несуществующий до запуска путь отчёта `.tsv`, используется `--project-name-list` после идемпотентного импорта проекта (и базовой конфигурации для CFE), добавлены детектирование ошибок `1cedtcli` в persistent-сессии (`EdtSessionManager`), проверка `exit_code` + наличия `.tsv` (устранён ложноположительный `ok: true`) и исправлено экранирование в `_quote_edt_arg()`.
+  - Исправлен `runtime_1c_run_vanessa()`: структура `VAParams.json` синхронизирована с `vanessaConfigBuilder.ts` (`ДелатьОтчетВФорматеjUnit`, вложенный `ОтчетJUnit.КаталогВыгрузкиJUnit`, `ДелатьЛогВыполненияСценариевВТекстовыйФайл`, `ИмяФайлаЛогВыполненияСценариев`, `ПутьКВнешнейКомпоненте`, `ИспользоватьКомпонентуVanessaExt`, `КлиентТестирования`, флаг `/TESTMANAGER`).
+  - Исправлен `runtime_1c_load_changes()`: добавлено автообнаружение multi-repo корней (`DEMOAI27/cfg`, `DEMOAI27/cfe/osn`), `-c core.quotepath=false` + декодирование октальных UTF-8 путей для кириллицы, реальное чтение `.1cpt/changed-files.txt` в режиме `changed_list`, поддержка CFE staging-экспорта, сохранение git-статусов (`A`/`??`), унифицированный формат `-listFile` (UTF-8 BOM, CRLF) и полный маппинг EDT → XML (`CommonForms`, модули `Configuration`, `Roles/Rights.rights`, `Predefined.xml`, `Templates`).
+  - Исправлены `FileLock` (ограниченный retry-цикл и проверка `(pid, host, startedAt)` при снятии блокировки), `RUNTIME_1C_ALLOWED_DBS` по `canonical_ib_key` и разбор файловых путей Windows/UNC/POSIX в `parse_ib_connection_args()`.
+- **configuration & testing (TS):**
+  - В `repoSyncCore.ts` (`parseIbConnectionArgs`) и `incrementalSyncCore.ts` (`canonicalConnectionKey`, `parseAllowedDbs`, `assertSafeDevIbConnection`, `isStandaloneEditableModulePath`) обеспечен 100% паритет с `mcp_1c_runtime_server.py`.
+  - В `incrementalSync.ts`, `edtBridgeRunner.ts` и `edtRunner.ts` обновлена таблица маппинга EDT → XML, добавлено сохранение git-статуса для EDT-групп, поддержка `EDT_CLI_PATH` из `.env` при автоэкспорте и эскалация `SIGKILL` на Linux (`killSpawnTree` / `cancellableProcess.ts`).
+  - В `yaxunitDirectCore.ts`, `yaxunitAdapter.ts`, `testController.ts` и `testCommands.ts` подключены межпроцессная блокировка `.1cpt/locks/` и `RUNTIME_1C_ALLOWED_DBS`, очистка устаревшего `exitCodePath`, чтение `readYaxunitExitCode` при отсутствии отчёта и расширенное маскирование секретов.
+- **ci & tests:**
+  - В `.github/workflows/ci.yml` добавлен автоматический прогон Python-тестов `mcp_1c_runtime_server.py` на `ubuntu-latest` и `windows-latest`, включая кросс-языковой тест паритета TS ↔ Python.
+
 ## [0.9.62] - 2026-12-10
 
 ### Исправления

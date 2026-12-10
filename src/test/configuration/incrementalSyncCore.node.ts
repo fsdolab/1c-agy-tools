@@ -14,6 +14,7 @@ import {
 	groupChangedFilesBy1CSource,
 	is1CMetadataSourceFile,
 	maskDesignerArgsForLog,
+	parseAllowedDbs,
 	parseChangedFilesListText,
 	parseGitDiffNameStatus,
 	parseGitPorcelainStatus,
@@ -198,6 +199,19 @@ test('assertSafeDevIbConnection: блокирует DEMOAI27-STR, *-STR и SYNC_
 		() => assertSafeDevIbConnection('Srvr="127.0.0.1";Ref="DEMOAI27";', '/S 127.0.0.1\\DEMOAI27'),
 		/SYNC_IB_CONNECTION/
 	);
+	assert.throws(
+		() => assertSafeDevIbConnection('127.0.0.1/REPO_BASE', 'Srvr="127.0.0.1";Ref="REPO_BASE";'),
+		/SYNC_IB_CONNECTION/
+	);
+
+	const allowed = parseAllowedDbs('127.0.0.1\\ERP_DEV; C:\\Bases\\LocalDev');
+	assert.doesNotThrow(() =>
+		assertSafeDevIbConnection('Srvr="127.0.0.1";Ref="ERP_DEV";', undefined, [], allowed)
+	);
+	assert.throws(
+		() => assertSafeDevIbConnection('Srvr="127.0.0.1";Ref="OTHER_DEV";', undefined, [], allowed),
+		/RUNTIME_1C_ALLOWED_DBS/
+	);
 });
 
 test('buildIncrementalLoadDesignerArgs и buildUpdateDbCfgDesignerArgs: -partial -listFile -Format Hierarchical, -Dynamic- и маскирование /P', () => {
@@ -366,6 +380,29 @@ test('planXmlPartialLoad: добавляет дескрипторы метада
 		assert.ok(plan.loadFiles.includes('CommonModules/MainLogic/Ext/Module.bsl'));
 		assert.equal(plan.requiresAttentionForDeletions, true);
 		assert.deepEqual(plan.deletedFiles, ['Catalogs/Removed.xml']);
+
+		// Автономные модули ManagerModule / CommandModule / CommonForms / SessionModule не требуют дескрипторов при 'M'
+		await fs.mkdir(path.join(tmpXml, 'Ext'), { recursive: true });
+		await fs.mkdir(path.join(tmpXml, 'CommonForms', 'CfgForm', 'Ext', 'Form'), { recursive: true });
+		await fs.mkdir(path.join(tmpXml, 'Documents', 'Order', 'Commands', 'Print', 'Ext'), { recursive: true });
+		await fs.writeFile(path.join(tmpXml, 'Ext', 'SessionModule.bsl'), '// ses', 'utf8');
+		await fs.writeFile(path.join(tmpXml, 'CommonForms', 'CfgForm.xml'), '<MetaDataObject/>', 'utf8');
+		await fs.writeFile(path.join(tmpXml, 'CommonForms', 'CfgForm', 'Ext', 'Form', 'Module.bsl'), '// f', 'utf8');
+		await fs.writeFile(
+			path.join(tmpXml, 'Documents', 'Order', 'Commands', 'Print', 'Ext', 'CommandModule.bsl'),
+			'// cmd',
+			'utf8'
+		);
+
+		const standalonePlan = planXmlPartialLoad(
+			[
+				{ relativePath: 'Ext/SessionModule.bsl', status: 'M' },
+				{ relativePath: 'CommonForms/CfgForm/Ext/Form/Module.bsl', status: 'M' },
+				{ relativePath: 'Documents/Order/Commands/Print/Ext/CommandModule.bsl', status: 'M' },
+			],
+			tmpXml
+		);
+		assert.deepEqual(standalonePlan.addedDescriptors, []);
 	} finally {
 		await fs.rm(tmpXml, { recursive: true, force: true });
 	}
