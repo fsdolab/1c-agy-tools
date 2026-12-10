@@ -39,21 +39,24 @@ from pathlib import Path, PurePath
 from typing import Any, Callable, Iterable
 
 try:
-    from mcp.server.fastmcp import FastMCP  # type: ignore
-except ImportError:  # pragma: no cover - lightweight fallback for offline unittest / environments without mcp
-    class FastMCP:  # type: ignore[no-redef]
-        def __init__(self, name: str, **_: Any) -> None:
-            self.name = name
-            self._tools: dict[str, Callable[..., Any]] = {}
+    from mcp.server.mcpserver import MCPServer as FastMCP  # type: ignore
+except ImportError:
+    try:
+        from mcp.server.fastmcp import FastMCP  # type: ignore
+    except ImportError:  # pragma: no cover - lightweight fallback for offline unittest / environments without mcp
+        class FastMCP:  # type: ignore[no-redef]
+            def __init__(self, name: str, **_: Any) -> None:
+                self.name = name
+                self._tools: dict[str, Callable[..., Any]] = {}
 
-        def tool(self, *args: Any, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
-            def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
-                self._tools[fn.__name__] = fn
-                return fn
-            return decorator
+            def tool(self, *args: Any, **kwargs: Any) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+                def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+                    self._tools[fn.__name__] = fn
+                    return fn
+                return decorator
 
-        def run(self, *args: Any, **kwargs: Any) -> None:
-            raise RuntimeError("Python package 'mcp' is not installed. Install mcp to run the MCP server.")
+            def run(self, *args: Any, **kwargs: Any) -> None:
+                raise RuntimeError("Python package 'mcp' is not installed. Install mcp to run the MCP server.")
 
 
 _DOTENV_CACHE: dict[str, str] | None = None

@@ -468,6 +468,43 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
             self.assertFalse(srv._is_1c_metadata_source_file("cfg/.project"))
             self.assertTrue(srv._is_1c_metadata_source_file("cfg/src/Documents/Заказ/Module.bsl"))
 
+    def test_prefers_mcp_sdk_v2_mcpserver_over_stub(self) -> None:
+        import importlib.util
+        import types
+
+        created_instances: list[str] = []
+
+        class FakeMCPServer:
+            def __init__(self, name: str, **_: object) -> None:
+                self.name = name
+                created_instances.append(name)
+
+            def tool(self, *_: object, **__: object):
+                return lambda fn: fn
+
+            def run(self, *_: object, **__: object) -> None:
+                pass
+
+        mcp_pkg = types.ModuleType("mcp")
+        mcp_srv_pkg = types.ModuleType("mcp.server")
+        mcp_v2_mod = types.ModuleType("mcp.server.mcpserver")
+        mcp_v2_mod.MCPServer = FakeMCPServer  # type: ignore[attr-defined]
+
+        with patch.dict(
+            sys.modules,
+            {
+                "mcp": mcp_pkg,
+                "mcp.server": mcp_srv_pkg,
+                "mcp.server.mcpserver": mcp_v2_mod,
+            },
+        ):
+            spec = importlib.util.spec_from_file_location("_probe_runtime_v2", SCRIPTS_DIR / "mcp_1c_runtime_server.py")
+            assert spec and spec.loader
+            mod = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(mod)
+            self.assertIsInstance(mod.mcp, FakeMCPServer)
+            self.assertEqual(created_instances, ["runtime_1c"])
+
 
 if __name__ == "__main__":
     unittest.main()

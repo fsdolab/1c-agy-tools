@@ -5,6 +5,12 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.65] - 2026-12-10
+
+### Исправления
+- **mcp / `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - Добавлена поддержка импорта `mcp.server.mcpserver.MCPServer` (MCP SDK v2, используемый в изолированном `.venv` расширения `1c-agy-tools`) с плавным fallback на `mcp.server.fastmcp.FastMCP` и оффлайн-стаб для юнит-тестов.
+
 ## [0.9.64] - 2026-12-10
 
 ### Исправления
