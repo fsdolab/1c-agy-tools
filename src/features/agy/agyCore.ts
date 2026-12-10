@@ -28,12 +28,20 @@ export const AGY_ENV_KEYS = [
 	'PGDATABASE',
 	'PGUSER',
 	'PGPASSWORD',
+	'ONEC_BIN_PATH',
+	'EDT_CLI_PATH',
+	'DEV_IB_CONNECTION',
+	'DEV_IB_USER',
+	'DEV_IB_PASSWORD',
+	'PROTECTED_IB_PATTERNS',
+	'YAXUNIT_CONFIG_PATH',
 ] as const;
 
 export interface EnabledMcpServersOption {
 	rag_1c?: boolean;
 	data_1c?: boolean;
 	techlog_ch?: boolean;
+	runtime_1c?: boolean;
 }
 
 export interface InstallAgyPluginOptions {
@@ -228,6 +236,7 @@ export async function installBundledAgyPlugin(
 	const serverScriptPath = path.join(targetDir, 'scripts', 'mcp_pgvector_server.py');
 	const dataServerScriptPath = path.join(targetDir, 'scripts', 'mcp_1c_data_server.py');
 	const techlogServerScriptPath = path.join(targetDir, 'scripts', 'mcp_techlog_ch_server.py');
+	const runtimeServerScriptPath = path.join(targetDir, 'scripts', 'mcp_1c_runtime_server.py');
 
 	let rawConfig: Record<string, unknown> = {};
 	if (fssync.existsSync(mcpConfigPath)) {
@@ -265,6 +274,7 @@ export async function installBundledAgyPlugin(
 		{ key: 'rag_1c', scriptPath: serverScriptPath, flagEnv: 'RAG_1C_ENABLED' },
 		{ key: 'data_1c', scriptPath: dataServerScriptPath, flagEnv: 'DATA_1C_ENABLED' },
 		{ key: 'techlog_ch', scriptPath: techlogServerScriptPath, flagEnv: 'TECHLOG_CH_ENABLED' },
+		{ key: 'runtime_1c', scriptPath: runtimeServerScriptPath, flagEnv: 'RUNTIME_1C_ENABLED' },
 	];
 
 	const registeredMcpServers: string[] = [];

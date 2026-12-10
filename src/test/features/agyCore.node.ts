@@ -74,6 +74,7 @@ test('installBundledAgyPlugin: копирует файлы плагина и о�
 				rag_1c: { command: string; args: string[]; env: Record<string, string> };
 				data_1c: { command: string; args: string[]; env: Record<string, string> };
 				techlog_ch: { command: string; args: string[]; env: Record<string, string> };
+				runtime_1c: { command: string; args: string[]; env: Record<string, string> };
 			};
 		};
 		assert.strictEqual(cfg.mcpServers.rag_1c.command, venvPy);
@@ -83,14 +84,15 @@ test('installBundledAgyPlugin: копирует файлы плагина и о�
 		assert.strictEqual(cfg.mcpServers.techlog_ch.command, venvPy);
 		assert.strictEqual(cfg.mcpServers.techlog_ch.args[0], path.join(target, 'scripts', 'mcp_techlog_ch_server.py'));
 		assert.strictEqual(cfg.mcpServers.techlog_ch.env.AGY_PROJECT_ENV, envFile);
-		assert.deepStrictEqual(res.registeredMcpServers, ['rag_1c', 'data_1c', 'techlog_ch']);
+		assert.strictEqual(cfg.mcpServers.runtime_1c.args[0], path.join(target, 'scripts', 'mcp_1c_runtime_server.py'));
+		assert.deepStrictEqual(res.registeredMcpServers, ['rag_1c', 'data_1c', 'techlog_ch', 'runtime_1c']);
 		assert.deepStrictEqual(res.skippedMcpServers, []);
 
 		// Повторная установка с отключёнными опциональными MCP удаляет их из mcp_config.json
 		const resFiltered = await installBundledAgyPlugin(bundled, target, {
 			venvPythonPath: venvPy,
 			projectEnvFile: envFile,
-			enabledMcpServers: { rag_1c: true, data_1c: false, techlog_ch: false },
+			enabledMcpServers: { rag_1c: true, data_1c: false, techlog_ch: false, runtime_1c: false },
 		});
 		const cfgFiltered = JSON.parse(await fs.readFile(resFiltered.mcpConfigPath, 'utf8')) as {
 			mcpServers: Record<string, unknown>;
@@ -98,8 +100,9 @@ test('installBundledAgyPlugin: копирует файлы плагина и о�
 		assert.ok('rag_1c' in cfgFiltered.mcpServers);
 		assert.ok(!('data_1c' in cfgFiltered.mcpServers));
 		assert.ok(!('techlog_ch' in cfgFiltered.mcpServers));
+		assert.ok(!('runtime_1c' in cfgFiltered.mcpServers));
 		assert.deepStrictEqual(resFiltered.registeredMcpServers, ['rag_1c']);
-		assert.deepStrictEqual(resFiltered.skippedMcpServers, ['data_1c', 'techlog_ch']);
+		assert.deepStrictEqual(resFiltered.skippedMcpServers, ['data_1c', 'techlog_ch', 'runtime_1c']);
 	} finally {
 		await fs.rm(tmp, { recursive: true, force: true });
 	}

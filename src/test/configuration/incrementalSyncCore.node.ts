@@ -1,9 +1,14 @@
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import { test } from 'node:test';
 import {
 	assertSafeDevIbConnection,
 	buildIncrementalLoadDesignerArgs,
+	buildUpdateDbCfgDesignerArgs,
 	decodeGitQuotedPath,
+	encodeListFileUtf8Bom,
 	formatLoadConfigFilesList,
 	formatRelativePathFor1cv8,
 	groupChangedFilesBy1CSource,
@@ -12,6 +17,8 @@ import {
 	parseChangedFilesListText,
 	parseGitDiffNameStatus,
 	parseGitPorcelainStatus,
+	parseProtectedIbPatterns,
+	planXmlPartialLoad,
 } from '../../features/configuration/incrementalSyncCore';
 
 test('decodeGitQuotedPath: декодирует октальный UTF-8, кавычки, бэкслэши и обычные пути', () => {
@@ -193,64 +200,173 @@ test('assertSafeDevIbConnection: блокирует DEMOAI27-STR, *-STR и SYNC_
 	);
 });
 
-test('buildIncrementalLoadDesignerArgs и maskDesignerArgsForLog: конфигурация, расширение, UpdateDBCfg и маскирование /P', () => {
+test('buildIncrementalLoadDesignerArgs и buildUpdateDbCfgDesignerArgs: -partial -listFile -Format Hierarchical, -Dynamic- и маскирование /P', () => {
 	const cfgArgs = buildIncrementalLoadDesignerArgs({
-		connectionString: 'Srvr="127.0.0.1";Ref="DEMOAI27";',
+		connectionString: 'Srvr="127.0.0.1";Ref="DEMO_DEV";',
 		ibUser: 'DevUser',
 		ibPassword: 'MySecretPassword',
 		xmlDir: 'D:\\work\\xml',
 		filesListPath: 'C:\\Temp\\files.txt',
-		updateDbCfg: true,
 		outLogPath: 'C:\\Temp\\out.log',
 	});
 
 	assert.deepEqual(cfgArgs, [
 		'DESIGNER',
 		'/S',
-		'127.0.0.1\\DEMOAI27',
+		'127.0.0.1\\DEMO_DEV',
 		'/N',
 		'DevUser',
 		'/P',
 		'MySecretPassword',
 		'/DisableStartupDialogs',
 		'/DisableStartupMessages',
+		'/DisableSplash',
 		'/LoadConfigFromFiles',
 		'D:\\work\\xml',
-		'-files',
+		'-partial',
+		'-listFile',
 		'C:\\Temp\\files.txt',
-		'-updateConfigDumpInfo',
-		'/UpdateDBCfg',
+		'-Format',
+		'Hierarchical',
 		'/Out',
 		'C:\\Temp\\out.log',
 	]);
+
+	// По умолчанию -updateConfigDumpInfo НЕ добавляется
+	assert.ok(!cfgArgs.includes('-updateConfigDumpInfo'));
+	// Загрузка и UpdateDBCfg разделены строго на 2 вызова
+	assert.ok(!cfgArgs.includes('/UpdateDBCfg'));
 
 	const maskedCfg = maskDesignerArgsForLog(cfgArgs, ['MySecretPassword']);
 	assert.equal(maskedCfg[maskedCfg.indexOf('/P') + 1], '***');
 	assert.ok(!maskedCfg.includes('MySecretPassword'));
 
 	const extArgs = buildIncrementalLoadDesignerArgs({
-		connectionString: 'Srvr="127.0.0.1";Ref="DEMOAI27";',
+		connectionString: 'Srvr="127.0.0.1";Ref="DEMO_DEV";',
 		xmlDir: 'D:\\work\\xml-ext',
 		filesListPath: 'C:\\Temp\\ext-files.txt',
 		extensionName: 'ОсновноеРасширение',
-		updateDbCfg: true,
+		updateConfigDumpInfo: true,
+		noCheck: true,
 	});
 
 	assert.deepEqual(extArgs, [
 		'DESIGNER',
 		'/S',
-		'127.0.0.1\\DEMOAI27',
+		'127.0.0.1\\DEMO_DEV',
 		'/DisableStartupDialogs',
 		'/DisableStartupMessages',
+		'/DisableSplash',
 		'/LoadConfigFromFiles',
 		'D:\\work\\xml-ext',
-		'-files',
+		'-partial',
+		'-listFile',
 		'C:\\Temp\\ext-files.txt',
+		'-Format',
+		'Hierarchical',
 		'-updateConfigDumpInfo',
+		'-NoCheck',
 		'-Extension',
 		'ОсновноеРасширение',
+	]);
+
+	const updCfgArgs = buildUpdateDbCfgDesignerArgs({
+		connectionString: 'Srvr="127.0.0.1";Ref="DEMO_DEV";',
+		ibUser: 'DevUser',
+		ibPassword: 'MySecretPassword',
+		serverSide: true,
+		sessionTerminate: 'force',
+		outLogPath: 'C:\\Temp\\upd.log',
+	});
+
+	assert.deepEqual(updCfgArgs, [
+		'DESIGNER',
+		'/S',
+		'127.0.0.1\\DEMO_DEV',
+		'/N',
+		'DevUser',
+		'/P',
+		'MySecretPassword',
+		'/DisableStartupDialogs',
+		'/DisableStartupMessages',
+		'/DisableSplash',
+		'/UpdateDBCfg',
+		'-Dynamic-',
+		'-Server',
+		'-SessionTerminate',
+		'force',
+		'/Out',
+		'C:\\Temp\\upd.log',
+	]);
+
+	const updExtArgs = buildUpdateDbCfgDesignerArgs({
+		connectionString: 'File="C:\\Bases\\Dev";',
+		extensionName: 'ОсновноеРасширение',
+		allowDynamic: true,
+	});
+	assert.deepEqual(updExtArgs, [
+		'DESIGNER',
+		'/F',
+		'C:\\Bases\\Dev',
+		'/DisableStartupDialogs',
+		'/DisableStartupMessages',
+		'/DisableSplash',
 		'/UpdateDBCfg',
 		'-Extension',
 		'ОсновноеРасширение',
 	]);
+});
+
+test('PROTECTED_IB_PATTERNS и encodeListFileUtf8Bom: блокировка защищённых баз и кодировка UTF-8 BOM без пустых строк', () => {
+	const patterns = parseProtectedIbPatterns('*-PROD, *_PROD; *prod.example*');
+	assert.deepEqual(patterns, ['*-PROD', '*_PROD', '*prod.example*']);
+
+	assert.throws(
+		() => assertSafeDevIbConnection('Srvr="127.0.0.1";Ref="ERP_PROD";', undefined, patterns),
+		/PROTECTED_IB_PATTERNS/
+	);
+	assert.throws(
+		() => assertSafeDevIbConnection('Srvr="db.prod.example.local";Ref="WORK";', undefined, patterns),
+		/PROTECTED_IB_PATTERNS/
+	);
+	assert.doesNotThrow(() => assertSafeDevIbConnection('Srvr="127.0.0.1";Ref="ERP_DEV";', undefined, patterns));
+
+	const bomBuf = encodeListFileUtf8Bom('Documents/Order.xml\r\n\r\nCommonModules/Test/Ext/Module.bsl\n');
+	assert.deepEqual([...bomBuf.subarray(0, 3)], [0xef, 0xbb, 0xbf]);
+	assert.equal(bomBuf.toString('utf8').slice(1), 'Documents/Order.xml\r\nCommonModules/Test/Ext/Module.bsl');
+});
+
+test('planXmlPartialLoad: добавляет дескрипторы метаданных/форм для структурных XML и фиксирует удаления', async () => {
+	const tmpXml = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-plan-'));
+	try {
+		await fs.mkdir(path.join(tmpXml, 'Documents', 'Order', 'Forms', 'DocumentForm', 'Ext'), { recursive: true });
+		await fs.mkdir(path.join(tmpXml, 'CommonModules', 'MainLogic', 'Ext'), { recursive: true });
+		await fs.writeFile(path.join(tmpXml, 'Configuration.xml'), '<MetaDataObject/>', 'utf8');
+		await fs.writeFile(path.join(tmpXml, 'Documents', 'Order.xml'), '<MetaDataObject/>', 'utf8');
+		await fs.writeFile(path.join(tmpXml, 'Documents', 'Order', 'Forms', 'DocumentForm.xml'), '<MetaDataObject/>', 'utf8');
+		await fs.writeFile(
+			path.join(tmpXml, 'Documents', 'Order', 'Forms', 'DocumentForm', 'Ext', 'Form.xml'),
+			'<Form/>',
+			'utf8'
+		);
+		await fs.writeFile(path.join(tmpXml, 'CommonModules', 'MainLogic', 'Ext', 'Module.bsl'), '// mod bsl', 'utf8');
+
+		const plan = planXmlPartialLoad(
+			[
+				{ relativePath: 'Documents/Order/Forms/DocumentForm/Ext/Form.xml', status: 'M' },
+				{ relativePath: 'CommonModules/MainLogic/Ext/Module.bsl', status: 'M' },
+				{ relativePath: 'Catalogs/Removed.xml', status: 'D', deleted: true },
+			],
+			tmpXml
+		);
+
+		assert.ok(plan.loadFiles.includes('Documents/Order/Forms/DocumentForm/Ext/Form.xml'));
+		assert.ok(plan.loadFiles.includes('Documents/Order/Forms/DocumentForm.xml'));
+		assert.ok(plan.loadFiles.includes('Documents/Order.xml'));
+		assert.ok(plan.loadFiles.includes('CommonModules/MainLogic/Ext/Module.bsl'));
+		assert.equal(plan.requiresAttentionForDeletions, true);
+		assert.deepEqual(plan.deletedFiles, ['Catalogs/Removed.xml']);
+	} finally {
+		await fs.rm(tmpXml, { recursive: true, force: true });
+	}
 });

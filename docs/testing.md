@@ -11,7 +11,7 @@
 | Фреймворк / инструмент | Что в дереве | Как запускается и откуда берутся настройки |
 |---|---|---|
 | **Vanessa Automation 1.2.043.1 + VanessaExt** | `.feature` → сценарии Gherkin | Режимы `direct` (нативный запуск `1cv8c` с автогенерацией `VAParams.json`) или `element` (скрипт `vanessa_runner.sbsl` на Языке 1С:Элемент); подключение через `.env` (`DEV_IB_*`) или активный профиль |
-| **YAxUnit** | модули тестового расширения → тесты | Нативные тестовые расширения в `tests/cfe` или активный профиль (`yaxunit`) |
+| **YAxUnit (`direct`)** | модули тестового расширения → тесты | Режим `direct` по умолчанию: нативный запуск `1cv8c`/`1cv8` с `/C RunUnitTests=<cfg.json>` (Windows и Linux / `xvfb-run`), подключением из `.env` (`DEV_IB_*`) или профиля |
 | **xUnit / Vanessa-ADD** | исходники тестовых обработок (`tests/epf`) → методы | Обработка собирается перед прогоном; настройки из активного профиля (`xunit`) |
 | **1С:СППР** | сценарии `.feature` и `SPPR_Requirements.md` | Двусторонняя синхронизация с 1С:СППР через каталог обмена `SPPR_EXCHANGE_DIR`, выгрузка шагов `va_steps.json` и отчёт `spprreport` |
 
@@ -65,6 +65,10 @@ project/
 | `test.panelEnabled` | `true` | Интеграция с панелью тестирования |
 | `test.vanessa.runner` | `direct` | Способ запуска Vanessa Automation: `direct`, `element` или `vrunner` (legacy) |
 | `test.vanessa.useVanessaExt` | `true` | Подключать внешнюю компоненту VanessaExt (скриншоты и ускоренный парсер Gherkin) |
+| `test.yaxunit.runner` | `direct` | Способ запуска YAxUnit: `direct` (нативный `1cv8c`/`1cv8` без `vrunner`) или `vrunner` (legacy) |
+| `test.yaxunit.configPath` | `""` | Опциональный базовый JSON-конфиг YAxUnit |
+| `test.yaxunit.ordinaryApp` | `false` | Запуск YAxUnit в режиме обычного приложения (`/RunModeOrdinaryApplication`) |
+| `test.yaxunit.timeoutSeconds` | `300` | Таймаут прогона YAxUnit с принудительным завершением дерева процессов |
 | `test.path.features` | `features` | Сценарии Gherkin |
 | `test.directoryName` | `tests` | Имя каталога тестов |
 | `test.frameworks.*` | включены | Включение фреймворков (через «Настроить тесты») |
@@ -87,9 +91,11 @@ project/
 
 Имя расширения берётся из его `Configuration.xml` (или `Configuration.mdo` в EDT), а не из имени каталога. Чтобы окно выбора тестовых расширений не показывалось, перечислите их в `1c-agy-tools.test.cfe.selected`. Отладчику каталоги тестовых расширений передаются автоматически.
 
-## YAxUnit и профиль запуска
+## YAxUnit (`direct` по умолчанию) и профиль запуска
 
-Секция `yaxunit` профиля задаёт запуск тестов YAxUnit из панели и командой «YAxUnit тесты»: конфиг в `--command` (`RunUnitTests=<конфиг>`), режим клиента `--ordinaryapp`, файл кода возврата `--exitCodePath`, а также `--additional` и `--no-wait`. В `autumn-properties.json` это секция `vrunner.test.yaxunit` (совместимость с `vrunner test yaxunit`).
+По умолчанию **`1c-agy-tools.test.yaxunit.runner = "direct"`** запускает YAxUnit напрямую через `1cv8c` (`1cv8` при `ordinaryApp = true`) с передачей `/C RunUnitTests=<generated.json>` без OneScript и `vanessa-runner` (и через `xvfb-run -a` на headless Linux). Для подключения к ИБ используются `DEV_IB_CONNECTION` / `DEV_IB_USER` / `DEV_IB_PASSWORD` из `.env` или настройки активного профиля запуска; сервисные базы `*-STR`, `SYNC_IB_CONNECTION` и `PROTECTED_IB_PATTERNS` жёстко блокируются.
+
+Для обратной совместимости при необходимости можно переключить `test.yaxunit.runner` на `"vrunner"`: тогда используется секция `yaxunit` профиля (`autumn-properties.json` / `vrunner.test.yaxunit`).
 
 ## Проверка проекта EDT и отчёты
 

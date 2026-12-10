@@ -22,6 +22,7 @@
 | `1c-agy-tools.modules.dataConnector.enabled` | `DATA_IB_URL` | Read-Only чтение данных опубликованной ИБ 1С (`MCP data_1c` / `hs/agydata`) |
 | `1c-agy-tools.modules.techlogCh.enabled` | `TECHLOG_CH_URL` | Централизованный анализ ТЖ 1С в ClickHouse (`MCP techlog_ch`) |
 | `1c-agy-tools.modules.repoSync.enabled` | `SYNC_IB_CONNECTION` + `SYNC_REPO_*_URL` | Синхронизация Хранилища 1С → 1C:EDT → Git (`1C-REP`) |
+| `1c-agy-tools.modules.runtime.enabled` | `DEV_IB_CONNECTION` / `ONEC_BIN_PATH` / `EDT_CLI_PATH` | Исполнение 1С/EDT: валидация, инкрементальная загрузка XML, `/CheckConfig`, тесты YAxUnit/Vanessa, сборка `.cf/.cfe`, снимок отладки (`MCP runtime_1c`) |
 | `1c-agy-tools.modules.agyPlugin.path` | — | Опциональный путь к внешнему/Pro каталогу плагина `1c-agy-plugin` (переопределяет встроенный) |
 | `1c-agy-tools.sppr.enabled` | `SPPR_EXCHANGE_DIR` | Интеграция с 1С:СППР (`.feature`, `SPPR_Requirements.md`, `spprreport`) |
 
@@ -31,8 +32,8 @@
 
 Каждый Python MCP-сервер из `1c-agy-plugin` защищён на трёх уровнях:
 
-1. **Условная регистрация:** `installBundledAgyPlugin` прописывает в `~/.gemini/config/plugins/1c-agy-plugin/mcp_config.json` только активные серверы и передаёт им флаги `RAG_1C_ENABLED`, `DATA_1C_ENABLED`, `TECHLOG_CH_ENABLED`.
-2. **Безопасный старт без тяжёлых зависимостей:** `mcp_pgvector_server.py` импортирует `psycopg2` лениво, только при реальном вызове, поэтому сервер не падает на старте даже без настроенного `.venv`.
+1. **Условная регистрация:** `installBundledAgyPlugin` прописывает в `~/.gemini/config/plugins/1c-agy-plugin/mcp_config.json` только активные серверы и передаёт им флаги `RAG_1C_ENABLED`, `DATA_1C_ENABLED`, `TECHLOG_CH_ENABLED`, `RUNTIME_1C_ENABLED`.
+2. **Безопасный старт без тяжёлых зависимостей:** `mcp_pgvector_server.py` импортирует `psycopg2` лениво, а `mcp_1c_runtime_server.py` опирается на стандартную библиотеку Python и лениво изолирует отсутствие пакета `mcp`, поэтому серверы не падают на старте.
 3. **Структурированные ответы вместо traceback:** при отсутствии настроек или недоступности сервера инструменты возвращают JSON со статусом `not_configured` / `disabled` / `unavailable` и `fallback_hint`. Агенты фабрики (`rules/AGENTS.md`) распознают этот статус и продолжают работу по локальной Markdown-базе метаданных (`EDT_OUTPUT_DIR`) и исходникам проекта.
 
 ---

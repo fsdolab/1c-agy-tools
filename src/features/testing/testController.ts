@@ -1,9 +1,12 @@
 import * as vscode from 'vscode';
 import * as path from 'node:path';
+import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { VRunnerManager } from '../../shared/vrunnerManager';
-import { runCancellableCommand, CancellableProcessResult } from '../../shared/cancellableProcess';
+import { runCancellableCommand, CancellableProcessResult, type ProgramCall } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
+import { decodeProcessOutput } from '../../shared/processOutput';
+import { maskSecrets } from '../repoSync/repoSyncCore';
 import { EdtCommandError } from '../edt/edtRunner';
 import { TestFrameworkAdapter, RunUnit, AdapterRunPlan, AdapterRunStep, FileTreeLocation, type TestFrameworkId } from './frameworkAdapter';
 import { DiscoveredFile } from './parsers/parserTypes';
@@ -1106,7 +1109,7 @@ export class TestingController implements vscode.Disposable {
 				}
 			}
 
-			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
+			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.program, plan.timeoutMs);
 		} catch (error) {
 			this.markAll(run, allLeaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, allSuites);
 			await this.cleanupReportDir(reportDir);
@@ -1125,7 +1128,7 @@ export class TestingController implements vscode.Disposable {
 		}
 
 		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths);
 			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
 			// Батч применяется только там, где раннер выполняет набор целиком, —
 			// поштучный прогон упёрся бы в ту же причину
@@ -1406,7 +1409,7 @@ export class TestingController implements vscode.Disposable {
 				}
 			}
 
-			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root);
+			result = await this.executeStep(plan.tool, plan.args, plan.env, token, onOutput, root, plan.program, plan.timeoutMs);
 		} catch (error) {
 			this.markAll(run, leaves, 'errored', `Ошибка запуска: ${(error as Error).message}`, suite ? [suite] : undefined);
 			await this.cleanupReportDir(reportDir);
@@ -1426,7 +1429,7 @@ export class TestingController implements vscode.Disposable {
 
 		// Ненулевой код возврата при наличии отчёта — это упавшие тесты, не ошибка запуска
 		if (junitCases === undefined || junitCases.length === 0) {
-			const tail = (result.stdout + '\n' + result.stderr).slice(-ERROR_OUTPUT_TAIL_LENGTH);
+			const tail = await this.buildMissingReportTail(result, plan.diagnosticLogPaths);
 			const planHint = plan.noReportHint ? `\n${plan.noReportHint}` : '';
 			this.markAll(
 				run,
@@ -1443,22 +1446,90 @@ export class TestingController implements vscode.Disposable {
 		await this.cleanupReportDir(reportDir);
 	}
 
+	private async buildMissingReportTail(
+		result: CancellableProcessResult,
+		diagnosticLogPaths?: readonly string[]
+	): Promise<string> {
+		const parts: string[] = [];
+		const stdioText = `${result.stdout}\n${result.stderr}`.trim();
+		if (stdioText) {
+			parts.push(stdioText);
+		}
+		for (const logPath of diagnosticLogPaths ?? []) {
+			if (!logPath || !fssync.existsSync(logPath)) {
+				continue;
+			}
+			try {
+				const raw = await fs.readFile(logPath);
+				const decoded = maskSecrets(decodeProcessOutput(raw), [])
+					.replace(/(\/(?:P|AP)\s+)("[^"]*"|'[^']*'|\S+)/gi, '$1***')
+					.replace(/((?:Pwd|Password)\s*=\s*)("[^"]*"|'[^']*'|[^;\s]+)/gi, '$1***')
+					.trim();
+				if (decoded) {
+					parts.push(`[${path.basename(logPath)}]\n${decoded}`);
+				}
+			} catch {
+				// Игнорируем недоступный лог
+			}
+		}
+		return parts.join('\n').slice(-ERROR_OUTPUT_TAIL_LENGTH);
+	}
+
 	/**
-	 * Выполняет один шаг плана запуска (vrunner или shell-команда)
+	 * Выполняет один шаг плана запуска (`vrunner`, `shell` или прямой `direct` без shell)
 	 */
 	private async executeStep(
-		tool: 'vrunner' | 'shell',
+		tool: 'vrunner' | 'shell' | 'direct',
 		args: string[],
 		env: NodeJS.ProcessEnv | undefined,
 		token: vscode.CancellationToken,
 		onOutput: (chunk: string) => void,
-		root: string
+		root: string,
+		program?: ProgramCall,
+		timeoutMs?: number
 	): Promise<CancellableProcessResult> {
 		if (tool === 'vrunner') {
 			// Планы адаптеров тестирования финальные (параметры профиля уже в них)
 			return runWithProject(root, () =>
 				this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false })
 			);
+		}
+		if (tool === 'direct') {
+			if (!program) {
+				throw new Error('В плане прямого запуска (direct) отсутствует описание программы.');
+			}
+			if (!timeoutMs || timeoutMs <= 0) {
+				return runCancellableCommand(program, { cwd: root, env, token, onOutput });
+			}
+			const linked = new vscode.CancellationTokenSource();
+			let timedOut = false;
+			const parentSub = token.onCancellationRequested(() => linked.cancel());
+			const timer = setTimeout(() => {
+				timedOut = true;
+				linked.cancel();
+			}, timeoutMs);
+			try {
+				const res = await runCancellableCommand(program, {
+					cwd: root,
+					env,
+					token: linked.token,
+					onOutput,
+				});
+				if (timedOut && !token.isCancellationRequested) {
+					const timeoutMsg = `Превышен таймаут выполнения тестов (${Math.round(timeoutMs / 1000)} с).`;
+					return {
+						...res,
+						success: false,
+						cancelled: false,
+						stderr: [res.stderr, timeoutMsg].filter(Boolean).join('\n'),
+					};
+				}
+				return res;
+			} finally {
+				clearTimeout(timer);
+				parentSub.dispose();
+				linked.dispose();
+			}
 		}
 		// Обёртки раннеров запускают oscript по имени: движок задаёт PATH
 		const processEnv = await runWithProject(root, () => this.vrunner.oneScriptEnv(env));

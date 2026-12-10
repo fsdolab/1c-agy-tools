@@ -6,7 +6,7 @@
  * @module moduleAvailability
  */
 
-export type OptionalModuleId = 'rag' | 'techlogCh' | 'dataConnector' | 'repoSync';
+export type OptionalModuleId = 'rag' | 'techlogCh' | 'dataConnector' | 'repoSync' | 'runtime';
 
 export type OptionalModuleMode = 'auto' | 'enabled' | 'disabled';
 
@@ -17,6 +17,7 @@ export interface OptionalModuleModes {
 	techlogCh: OptionalModuleMode;
 	dataConnector: OptionalModuleMode;
 	repoSync: OptionalModuleMode;
+	runtime: OptionalModuleMode;
 }
 
 export interface OptionalModuleState {
@@ -36,6 +37,7 @@ export const DEFAULT_OPTIONAL_MODULE_MODES: Readonly<OptionalModuleModes> = {
 	techlogCh: 'auto',
 	dataConnector: 'auto',
 	repoSync: 'auto',
+	runtime: 'auto',
 };
 
 /** Нормализует строковое значение настройки модуля в `auto | enabled | disabled`. */
@@ -107,6 +109,7 @@ export function evaluateOptionalModules(
 	const techlogMode = normalizeOptionalModuleMode(modes.techlogCh);
 	const dataMode = normalizeOptionalModuleMode(modes.dataConnector);
 	const repoMode = normalizeOptionalModuleMode(modes.repoSync);
+	const runtimeMode = normalizeOptionalModuleMode(modes.runtime);
 
 	const ragConfigured = nonEmpty(env.PGPASSWORD) && nonEmpty(env.PGHOST ?? 'localhost');
 	const techlogConfigured = nonEmpty(env.TECHLOG_CH_URL);
@@ -114,6 +117,8 @@ export function evaluateOptionalModules(
 	const repoConfigured =
 		nonEmpty(env.SYNC_IB_CONNECTION) &&
 		(nonEmpty(env.SYNC_REPO_CFG_URL) || nonEmpty(env.SYNC_REPO_EXT_URL));
+	const runtimeConfigured =
+		nonEmpty(env.DEV_IB_CONNECTION) || nonEmpty(env.ONEC_BIN_PATH) || nonEmpty(env.EDT_CLI_PATH);
 
 	return {
 		rag: buildState(
@@ -144,6 +149,13 @@ export function evaluateOptionalModules(
 			`Настроен (ветка ${env.SYNC_TARGET_BRANCH || '1C-REP'})`,
 			'Опционально: укажите SYNC_IB_CONNECTION и URL Хранилища 1С на вкладке 6'
 		),
+		runtime: buildState(
+			'runtime',
+			runtimeMode,
+			runtimeConfigured,
+			`Настроен (${env.DEV_IB_CONNECTION ? 'DEV_IB' : env.ONEC_BIN_PATH ? '1cv8' : '1cedtcli'})`,
+			'Опционально: укажите DEV_IB_CONNECTION, ONEC_BIN_PATH или EDT_CLI_PATH в .env для MCP runtime_1c'
+		),
 	};
 }
 
@@ -157,6 +169,7 @@ export function formatModulesSummaryLines(states: OptionalModulesStateMap): stri
 		techlogCh: 'ClickHouse ТЖ (techlog_ch)',
 		dataConnector: '1С:Данные HTTP (data_1c)',
 		repoSync: 'Хранилище 1С / GitLab CI',
+		runtime: '1С:Рантайм и тесты (runtime_1c)',
 	};
 	return (Object.keys(labels) as OptionalModuleId[]).map((id) => {
 		const st = states[id];

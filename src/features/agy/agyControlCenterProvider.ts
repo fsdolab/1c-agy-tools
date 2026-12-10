@@ -80,6 +80,7 @@ interface ControlCenterState {
 		moduleTechlogCh: OptionalModuleMode;
 		moduleDataConnector: OptionalModuleMode;
 		moduleRepoSync: OptionalModuleMode;
+		moduleRuntime: OptionalModuleMode;
 		agyPluginPath: string;
 	};
 	modules: OptionalModulesStateMap;
@@ -381,6 +382,9 @@ export class AgyControlCenterProvider {
 		if (settings.moduleRepoSync !== undefined) {
 			await config.update('modules.repoSync.enabled', normalizeOptionalModuleMode(settings.moduleRepoSync), target);
 		}
+		if (settings.moduleRuntime !== undefined) {
+			await config.update('modules.runtime.enabled', normalizeOptionalModuleMode(settings.moduleRuntime), target);
+		}
 		if (settings.agyPluginPath !== undefined) {
 			await config.update('modules.agyPlugin.path', settings.agyPluginPath.trim(), target);
 		}
@@ -391,6 +395,7 @@ export class AgyControlCenterProvider {
 		techlogCh: OptionalModuleMode;
 		dataConnector: OptionalModuleMode;
 		repoSync: OptionalModuleMode;
+		runtime: OptionalModuleMode;
 		agyPluginPath: string;
 	} {
 		const config = projectConfiguration(root);
@@ -399,6 +404,7 @@ export class AgyControlCenterProvider {
 			techlogCh: normalizeOptionalModuleMode(config.get<string>('modules.techlogCh.enabled', 'auto')),
 			dataConnector: normalizeOptionalModuleMode(config.get<string>('modules.dataConnector.enabled', 'auto')),
 			repoSync: normalizeOptionalModuleMode(config.get<string>('modules.repoSync.enabled', 'auto')),
+			runtime: normalizeOptionalModuleMode(config.get<string>('modules.runtime.enabled', 'auto')),
 			agyPluginPath: config.get<string>('modules.agyPlugin.path', '').trim(),
 		};
 	}
@@ -468,6 +474,7 @@ export class AgyControlCenterProvider {
 				moduleTechlogCh: moduleModes.techlogCh,
 				moduleDataConnector: moduleModes.dataConnector,
 				moduleRepoSync: moduleModes.repoSync,
+				moduleRuntime: moduleModes.runtime,
 				agyPluginPath: moduleModes.agyPluginPath,
 			},
 			modules,
@@ -1025,7 +1032,11 @@ export class AgyControlCenterProvider {
 
 		const envData = root ? await this.readProjectEnv(root) : { exists: false, values: {} as Record<string, string> };
 		const modulesState = evaluateOptionalModules(moduleModes, envData.values);
-		const needVenv = modulesState.rag.registerMcp || modulesState.dataConnector.registerMcp || modulesState.techlogCh.registerMcp;
+		const needVenv =
+			modulesState.rag.registerMcp ||
+			modulesState.dataConnector.registerMcp ||
+			modulesState.techlogCh.registerMcp ||
+			modulesState.runtime.registerMcp;
 
 		if (needVenv && !fssync.existsSync(venvPy)) {
 			const choice = await vscode.window.showInformationMessage(
@@ -1052,6 +1063,7 @@ export class AgyControlCenterProvider {
 				rag_1c: modulesState.rag.registerMcp,
 				data_1c: modulesState.dataConnector.registerMcp,
 				techlog_ch: modulesState.techlogCh.registerMcp,
+				runtime_1c: modulesState.runtime.registerMcp,
 			},
 		});
 

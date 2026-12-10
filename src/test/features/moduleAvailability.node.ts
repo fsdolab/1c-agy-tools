@@ -24,7 +24,7 @@ describe('moduleAvailability', () => {
 
 	test('в режиме auto без .env все опциональные модули не регистрируют MCP и не падают', () => {
 		const states = evaluateOptionalModules({}, {});
-		for (const id of ['rag', 'techlogCh', 'dataConnector', 'repoSync'] as const) {
+		for (const id of ['rag', 'techlogCh', 'dataConnector', 'repoSync', 'runtime'] as const) {
 			assert.equal(states[id].status, 'not_configured');
 			assert.equal(states[id].configured, false);
 			assert.equal(states[id].registerMcp, false);
@@ -33,7 +33,7 @@ describe('moduleAvailability', () => {
 
 	test('в режиме auto настроенные модули активируются автоматически', () => {
 		const states = evaluateOptionalModules(
-			{ rag: 'auto', techlogCh: 'auto', dataConnector: 'auto', repoSync: 'auto' },
+			{ rag: 'auto', techlogCh: 'auto', dataConnector: 'auto', repoSync: 'auto', runtime: 'auto' },
 			{
 				PGHOST: 'localhost',
 				PGPORT: '5433',
@@ -43,6 +43,7 @@ describe('moduleAvailability', () => {
 				DATA_IB_URL: 'http://127.0.0.1:8080/MyBase/hs/agydata',
 				SYNC_IB_CONNECTION: 'Srvr="127.0.0.1";Ref="MyBase-STR";',
 				SYNC_REPO_CFG_URL: 'tcp://1c-repo.example.local:2042/proj/cfg',
+				DEV_IB_CONNECTION: 'Srvr="127.0.0.1";Ref="MyBase_DEV";',
 			}
 		);
 		assert.equal(states.rag.status, 'active');
@@ -52,6 +53,8 @@ describe('moduleAvailability', () => {
 		assert.equal(states.dataConnector.status, 'active');
 		assert.equal(states.dataConnector.registerMcp, true);
 		assert.equal(states.repoSync.status, 'active');
+		assert.equal(states.runtime.status, 'active');
+		assert.equal(states.runtime.registerMcp, true);
 	});
 
 	test('режим disabled отключает модуль даже при наличии настроек в .env', () => {

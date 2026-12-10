@@ -20,6 +20,13 @@
         "${PLUGIN_ROOT}/scripts/mcp_techlog_ch_server.py"
       ],
       "env": {}
+    },
+    "runtime_1c": {
+      "command": "python",
+      "args": [
+        "${PLUGIN_ROOT}/scripts/mcp_1c_runtime_server.py"
+      ],
+      "env": {}
     }
   }
 }

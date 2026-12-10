@@ -21,7 +21,9 @@ import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
 import type { CommandExecutionOptions, StructuredCommandResult, SyntaxCheckError } from '../shared/commandExecutionTypes';
 import { BUILD_SUBDIRS } from '../shared/pathDefaults';
 import { CONVENTIONAL_PATHS } from '../shared/projectPaths';
+import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
 import { resolveConfigPath, reportsXunitFromEnv, extractJUnitPathFromReportsXunit, extractAllurePathFromReportsXunit, vanessaReportTarget, vanessaResultDirs, vanessaSettingsPathFromEnv, syntaxCheckJUnitPathFromEnv, syntaxCheckAllurePathsFromEnv, yaxunitSectionFromEnv, YaxunitProfileSection } from '../features/testing/projectTestConfig';
 import { locateSyntaxCheckFiles, parseSyntaxCheckFindings, toSyntaxCheckErrors, SyntaxCheckFinding } from '../features/diagnostics/syntaxCheckJUnit';
 import { resolveMetadataInRoots } from '../features/tools/terminalLinks';
@@ -32,6 +34,21 @@ import { formatLaunchPreface } from '../features/testing/launchPreface';
 import { openMutationReport, runMutationTesting } from '../features/testing/mutatos/mutatosCommand';
 import { runOneScriptTests } from '../features/testing/oneScriptTestsRun';
 import { logger } from '../shared/logger';
+import { runCancellableCommand } from '../shared/cancellableProcess';
+import { parseDotEnv } from '../shared/dotEnv';
+import { decodeProcessOutput } from '../shared/processOutput';
+import { projectConfiguration } from '../shared/projectConfiguration';
+import { projectPlatformRoots } from '../shared/platformSettings';
+import { needsXvfbWrapper } from '../shared/vanessaComponent';
+import {
+	buildYaxunitDirectConfig,
+	buildYaxunitDirectProgramCall,
+	readYaxunitExitCode,
+	resolveDirectPlatformBinary,
+} from '../shared/yaxunitDirectCore';
+import { parseProtectedIbPatterns } from '../features/configuration/incrementalSyncCore';
+import { maskSecrets } from '../features/repoSync/repoSyncCore';
+import { notifyQuiet } from '../shared/notify';
 
 const log = logger.scope('testing');
 
@@ -115,17 +132,31 @@ export class TestCommands extends BaseCommand {
 			return undefined;
 		}
 		if (framework === 'yaxunit') {
-			const { profile, configPath } = await this.yaxunitRunConfig(opts);
-			if (!configPath) {
-				return profile.report
-					? { path: resolveConfigPath(profile.report, workspaceRoot), format: 'junit' }
-					: undefined;
+			const config = projectConfiguration(workspaceRoot);
+			const configOverride = config.get<string>('test.yaxunit.configPath', '').trim();
+			const { profile, configPath: profileConfigPath } = await this.yaxunitRunConfig(opts).catch(() => ({
+				profile: {} as YaxunitProfileSection,
+				configPath: undefined,
+			}));
+			const effectiveConfigPath = configOverride || profileConfigPath;
+			if (effectiveConfigPath) {
+				const parsed = await this.readJsonObject(resolveConfigPath(effectiveConfigPath, workspaceRoot));
+				const reportPath = parsed?.['reportPath'];
+				if (typeof reportPath === 'string' && reportPath.length > 0) {
+					return { path: resolveConfigPath(reportPath, workspaceRoot), format: 'junit' };
+				}
 			}
-			const parsed = await this.readJsonObject(resolveConfigPath(configPath, workspaceRoot));
-			const reportPath = parsed?.['reportPath'];
-			return typeof reportPath === 'string' && reportPath.length > 0
-				? { path: resolveConfigPath(reportPath, workspaceRoot), format: 'junit' }
-				: undefined;
+			if (profile.report) {
+				return { path: resolveConfigPath(profile.report, workspaceRoot), format: 'junit' };
+			}
+			const runner = config.get<string>('test.yaxunit.runner', 'direct');
+			if (runner !== 'vrunner') {
+				return {
+					path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
+					format: 'junit',
+				};
+			}
+			return undefined;
 		}
 		const { settings, schema } = await this.readRunSettings(opts);
 		if (framework === 'xunit') {
@@ -530,12 +561,9 @@ export class TestCommands extends BaseCommand {
 	/**
 	 * Запускает тесты YAxUnit
 	 *
-	 * Готовый конфиг берётся только из секции yaxunit активного профиля.
-	 * На vanessa-runner 2 это run --command RunUnitTests=<конфиг> с опциями
-	 * секции, на 3 команда test yaxunit, секцию профиля раннер читает сам.
-	 *
-	 * Предварительно в ИБ должны быть загружены расширение-движок YAXUNIT
-	 * и тестовое расширение (с отключённым безопасным режимом).
+	 * По умолчанию (`test.yaxunit.runner = "direct"`) запускает `1cv8c` / `1cv8` напрямую
+	 * с `/C RunUnitTests=<config>` без `vrunner` и OneScript.
+	 * В режиме `"vrunner"` сохраняется legacy-запуск через `vanessa-runner`.
 	 *
 	 * @param opts — опции выполнения; при wait: true — синхронный режим
 	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
@@ -547,6 +575,12 @@ export class TestCommands extends BaseCommand {
 				return this.executionError('Откройте рабочую область с проектом 1С');
 			}
 			return;
+		}
+
+		const config = projectConfiguration(workspaceRoot);
+		const runner = config.get<string>('test.yaxunit.runner', 'direct');
+		if (runner !== 'vrunner') {
+			return this.runYAxUnitDirect(workspaceRoot, opts);
 		}
 
 		const { profile, configPath } = await this.yaxunitRunConfig(opts);
@@ -571,6 +605,190 @@ export class TestCommands extends BaseCommand {
 			{ preface: await this.launchPreface(['yaxunit']) }
 		);
 		return this.withRunReport(result, 'yaxunit', startedAtMs, opts, reportTarget);
+	}
+
+	private async runYAxUnitDirect(
+		workspaceRoot: string,
+		opts?: CommandExecutionOptions
+	): Promise<StructuredCommandResult | void> {
+		const yaxCmd = getYAxUnitTestsCommandName();
+		const config = projectConfiguration(workspaceRoot);
+		const startedAtMs = Date.now();
+
+		let envMap = new Map<string, string>();
+		const dotEnvPath = path.join(workspaceRoot, '.env');
+		if (fssync.existsSync(dotEnvPath)) {
+			try {
+				envMap = parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (n) => process.env[n]);
+			} catch {
+				envMap = new Map();
+			}
+		}
+
+		let profile: YaxunitProfileSection = {};
+		try {
+			({ profile } = await this.yaxunitRunConfig(opts));
+		} catch {
+			profile = {};
+		}
+
+		const envConn =
+			opts?.ibConnection?.trim()
+			|| envMap.get('DEV_IB_CONNECTION')
+			|| envMap.get('IB_CONNECTION')
+			|| envMap.get('ONEC_IB_CONNECTION')
+			|| '';
+		const ibConnection = envConn.trim() || (await this.vrunner.getIbConnectionValue?.() ?? '');
+		const fallbackCreds = envConn.trim() ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
+		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
+
+		const configuredPath =
+			config.get<string>('test.yaxunit.configPath', '').trim()
+			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim()
+			|| profile.configPath;
+		const baseConfig = configuredPath
+			? await this.readJsonObject(resolveConfigPath(configuredPath, workspaceRoot))
+			: undefined;
+
+		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false) || Boolean(profile.ordinaryApp);
+		const binName = ordinaryApp ? '1cv8' : '1cv8c';
+		const platformBin = resolveDirectPlatformBinary(
+			projectPlatformRoots(workspaceRoot),
+			binName,
+			envMap.get('ONEC_BIN_PATH')
+		);
+		if (!platformBin) {
+			const msg = `Не найден исполняемый файл ${binName} для прямого запуска YAxUnit. Задайте ONEC_BIN_PATH в .env или 1c-agy-tools.platform.path.`;
+			if (opts?.wait === true) {
+				return this.executionError(msg);
+			}
+			void vscode.window.showErrorMessage(msg);
+			return;
+		}
+
+		const reportTarget = (await this.resolveRunReportTarget('yaxunit', opts)) ?? {
+			path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
+			format: 'junit' as const,
+		};
+		await this.ensureReportDir('yaxunit', reportTarget);
+
+		const runTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-yaxunit-'));
+		const logFilePath = path.join(runTmpDir, 'yaxunit.log');
+		const outLogPath = path.join(runTmpDir, '1c-out.log');
+		const exitCodePath = profile.exitCodePath
+			? resolveConfigPath(profile.exitCodePath, workspaceRoot)
+			: path.join(runTmpDir, 'yaxunit-exitcode.txt');
+		const configPath = path.join(runTmpDir, 'yaxunit-config.json');
+
+		try {
+			const directConfig = buildYaxunitDirectConfig({
+				baseConfig,
+				filter: {},
+				reportPath: reportTarget.path,
+				logFilePath,
+				exitCodePath,
+				projectPath: workspaceRoot,
+			});
+			await fs.writeFile(configPath, JSON.stringify(directConfig, null, 2), 'utf8');
+
+			const program = buildYaxunitDirectProgramCall({
+				platformBin,
+				connectionString: ibConnection,
+				ibUser,
+				ibPassword,
+				configPath,
+				ordinaryApp,
+				outLogPath,
+				additionalArgs: profile.additional,
+				useXvfb: needsXvfbWrapper(),
+				forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
+				protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
+			});
+
+			const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
+			const timeoutMs = timeoutSeconds * 1000;
+
+			const executeWithToken = async (token?: vscode.CancellationToken) => {
+				const linked = new vscode.CancellationTokenSource();
+				let timedOut = false;
+				const sub = token?.onCancellationRequested(() => linked.cancel());
+				const timer = setTimeout(() => {
+					timedOut = true;
+					linked.cancel();
+				}, timeoutMs);
+				try {
+					const res = await runCancellableCommand(program, {
+						cwd: workspaceRoot,
+						token: linked.token,
+						onOutput: (chunk) => log.info(maskSecrets(chunk, [ibPassword])),
+					});
+					const exitCodeFromFile = await readYaxunitExitCode(exitCodePath);
+					const outLogText = fssync.existsSync(outLogPath)
+						? maskSecrets(decodeProcessOutput(await fs.readFile(outLogPath)), [ibPassword]).trim()
+						: '';
+					const yaxLogText = fssync.existsSync(logFilePath)
+						? maskSecrets(decodeProcessOutput(await fs.readFile(logFilePath)), [ibPassword]).trim()
+						: '';
+					const effectiveCode = exitCodeFromFile ?? res.exitCode;
+					const combinedOut = [res.stdout, outLogText, yaxLogText].filter(Boolean).join(NL);
+					const stderrText = timedOut && !token?.isCancellationRequested
+						? [res.stderr, `Превышен таймаут YAxUnit (${timeoutSeconds} с).`].filter(Boolean).join(NL)
+						: res.stderr;
+					return {
+						success: effectiveCode === 0 && !res.cancelled && !timedOut,
+						exitCode: effectiveCode,
+						stdout: maskSecrets(combinedOut, [ibPassword]),
+						stderr: maskSecrets(stderrText, [ibPassword]),
+						cancelled: res.cancelled && !timedOut,
+					};
+				} finally {
+					clearTimeout(timer);
+					sub?.dispose();
+					linked.dispose();
+				}
+			};
+
+			if (opts?.wait === true) {
+				const procResult = await executeWithToken();
+				return this.withRunReport(procResult, 'yaxunit', startedAtMs, opts, reportTarget);
+			}
+
+			const procResult = await vscode.window.withProgress(
+				{
+					location: vscode.ProgressLocation.Notification,
+					title: yaxCmd.title,
+					cancellable: true,
+				},
+				(_progress, token) => executeWithToken(token)
+			);
+
+			if (procResult.cancelled) {
+				notifyQuiet('Прогон YAxUnit отменён');
+				return;
+			}
+			const summary = await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format);
+			if (summary) {
+				const summaryText = formatRunSummary(summary);
+				log.info(summaryText);
+				if (summary.failed === 0 && summary.errors === 0 && summary.total > 0) {
+					notifyQuiet(summaryText);
+				} else {
+					void vscode.window.showWarningMessage(summaryText);
+				}
+			} else if (!procResult.success) {
+				void vscode.window.showErrorMessage(`YAxUnit завершился с кодом ${procResult.exitCode}. Подробности в журнале «1C-AGY Tools».`);
+			}
+		} catch (error) {
+			const msg = error instanceof Error ? error.message : String(error);
+			log.error(msg);
+			if (opts?.wait === true) {
+				return this.executionError(msg);
+			}
+			void vscode.window.showErrorMessage(msg);
+		} finally {
+			await fs.rm(runTmpDir, { recursive: true, force: true }).catch(() => undefined);
+		}
 	}
 
 	/**

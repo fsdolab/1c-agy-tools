@@ -5,6 +5,19 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.61] - 2026-12-10
+
+### Новые возможности и надёжность промышленного уровня
+- **mcp / Новый оригинальный MIT Clean-Room MCP-сервер `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - Добавлен опциональный MCP-сервер `runtime_1c` в составе `1c-agy-plugin` с 9 инструментами: `runtime_1c_status`, `runtime_1c_check_connection`, `runtime_1c_validate_edt`, `runtime_1c_check_syntax` (`/CheckConfig`), `runtime_1c_load_changes` (`-partial -listFile -Format Hierarchical`), `runtime_1c_run_yaxunit`, `runtime_1c_run_vanessa`, `runtime_1c_build_artifact` (`.cf`/`.cfe` в изолированной ИБ с SHA-256) и `runtime_1c_read_debug_snapshot`.
+  - Реализованы кросс-платформенные межпроцессные блокировки `.1cpt/locks/`, отслеживание поколения `/GetConfigGenerationID` в `.1cpt/ib-state/`, постоянная интерактивная сессия `1cedtcli` (`RUNTIME_1C_EDT_PERSISTENT`), жёсткий белый список/блокировки `*-STR` / `SYNC_IB_CONNECTION` / `PROTECTED_IB_PATTERNS` / `RUNTIME_1C_ALLOWED_DBS`, принудительное завершение дерева процессов по таймауту, маскирование секретов, JSONL-аудит логов и полная поддержка headless Linux через `xvfb-run -a`.
+  - Интеграция с `moduleAvailability.ts`, `agyCore.ts`, `collectEnvironmentSummary.ts`, настройкой `1c-agy-tools.modules.runtime.enabled` и панелью **«1C: AGY Фабрика & Настройка»**.
+- **testing / Нативный прямой (`direct`) запуск YAxUnit без `vrunner` и OneScript (`yaxunitAdapter.ts`, `yaxunitDirectCore.ts`, `testCommands.ts`):**
+  - Значение `1c-agy-tools.test.yaxunit.runner` по умолчанию переведено на `"direct"`: запуск напрямую через `1cv8c` / `1cv8` (или `xvfb-run -a` на headless Linux) с автогенерацией JSON-конфига `/C RunUnitTests=...`, считыванием `exitCode`, принудительным таймаутом дерева процессов и выводом хвостов `yaxunit.log` / `/Out` при отсутствии отчёта (режим `"vrunner"` сохранён как явный fallback).
+  - Добавлены настройки `1c-agy-tools.test.yaxunit.configPath`, `ordinaryApp` и `timeoutSeconds`.
+- **configuration / Усиление инкрементальной синхронизации и межпроцессной защиты ИБ (`ibExecutionGuard.ts`, `incrementalSyncCore.ts`, `incrementalSync.ts`):**
+  - Перевод частичной загрузки на официальный формат 8.3.27 `/LoadConfigFromFiles <dir> -partial -listFile <file> -Format Hierarchical` (UTF-8 BOM), отключение `-updateConfigDumpInfo` по умолчанию (`1c-agy-tools.incrementalSync.updateConfigDumpInfo`), разделение загрузки XML и `/UpdateDBCfg -Dynamic-` в два отдельных процесса, поддержка `PROTECTED_IB_PATTERNS`, автоэкспорт изменённых проектов 1C:EDT в staging-каталог, подтверждение при удалениях, контроль `GetConfigGenerationID` и завершение дерева дочерних процессов по таймауту или отмене.
+
 ## [0.9.60] - 2026-12-09
 
 ### Новые возможности

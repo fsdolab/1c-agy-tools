@@ -5,6 +5,7 @@
  * @module incrementalSyncCore
  */
 
+import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
 
@@ -39,7 +40,7 @@ export interface IncrementalFileGroup {
 	files: IncrementalGroupedFile[];
 }
 
-/** Параметры формирования командной строки `1cv8 DESIGNER` для загрузки `-files`. */
+/** Параметры формирования командной строки `1cv8 DESIGNER` для частичной загрузки `-partial -listFile`. */
 export interface IncrementalLoadDesignerOptions {
 	connectionString: string;
 	ibUser?: string;
@@ -47,8 +48,36 @@ export interface IncrementalLoadDesignerOptions {
 	xmlDir: string;
 	filesListPath: string;
 	extensionName?: string;
-	updateDbCfg?: boolean;
+	updateConfigDumpInfo?: boolean;
+	noCheck?: boolean;
 	outLogPath?: string;
+}
+
+/** Параметры формирования командной строки `1cv8 DESIGNER /UpdateDBCfg`. */
+export interface UpdateDbCfgDesignerOptions {
+	connectionString: string;
+	ibUser?: string;
+	ibPassword?: string;
+	extensionName?: string;
+	allowDynamic?: boolean;
+	serverSide?: boolean;
+	sessionTerminate?: 'disable' | 'force';
+	outLogPath?: string;
+}
+
+/** Элемент планирования частичной XML-загрузки. */
+export interface PartialLoadInputEntry {
+	relativePath: string;
+	status?: string;
+	deleted?: boolean;
+}
+
+/** Итоговый план частичной загрузки XML в ИБ. */
+export interface PartialXmlLoadPlan {
+	loadFiles: string[];
+	deletedFiles: string[];
+	addedDescriptors: string[];
+	requiresAttentionForDeletions: boolean;
 }
 
 /** Опции группировки файлов по корням 1С. */
@@ -519,11 +548,43 @@ function canonicalConnectionKey(connectionString: string): string {
 }
 
 /**
- * Жёсткая защита от случайной загрузки изменений в сервисную ИБ Хранилища (`*-STR` или `SYNC_IB_CONNECTION`).
- * Выбрасывает `Error`, если строка подключения пустая, указывает на сервисную базу `*-STR`
- * или совпадает с `forbiddenSyncConnection`.
+ * Разбирает строку шаблонов защищённых ИБ (`PROTECTED_IB_PATTERNS`, через `,` или `;`).
  */
-export function assertSafeDevIbConnection(connectionString: string, forbiddenSyncConnection?: string): void {
+export function parseProtectedIbPatterns(raw?: string): string[] {
+	if (!raw) {
+		return [];
+	}
+	return raw
+		.split(/[,;]/)
+		.map((part) => part.trim())
+		.filter(Boolean);
+}
+
+function matchesProtectedPattern(pattern: string, candidate: string, exactWildcard: boolean): boolean {
+	if (!candidate) {
+		return false;
+	}
+	const trimmed = pattern.trim();
+	if (!trimmed) {
+		return false;
+	}
+	if (!trimmed.includes('*')) {
+		return candidate.toLowerCase().includes(trimmed.toLowerCase());
+	}
+	const escaped = trimmed.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*');
+	const rx = new RegExp(exactWildcard ? `^${escaped}$` : escaped, 'i');
+	return rx.test(candidate);
+}
+
+/**
+ * Жёсткая защита от случайной загрузки изменений в сервисную ИБ Хранилища (`*-STR`, `SYNC_IB_CONNECTION`)
+ * или в защищённые продовые/эталонные ИБ из `PROTECTED_IB_PATTERNS`.
+ */
+export function assertSafeDevIbConnection(
+	connectionString: string,
+	forbiddenSyncConnection?: string,
+	protectedPatterns: readonly string[] = []
+): void {
 	const trimmed = connectionString.trim();
 	if (!trimmed) {
 		throw new Error('Не задана строка подключения к ИБ разработки (DEV_IB_CONNECTION).');
@@ -554,11 +615,160 @@ export function assertSafeDevIbConnection(connectionString: string, forbiddenSyn
 			);
 		}
 	}
+
+	for (const pattern of protectedPatterns) {
+		if (
+			matchesProtectedPattern(pattern, targetName, true) ||
+			matchesProtectedPattern(pattern, trimmed, false)
+		) {
+			throw new Error(
+				`Операция заблокирована: база «${targetName || trimmed}» попадает под правило защиты PROTECTED_IB_PATTERNS («${pattern}»).`
+			);
+		}
+	}
 }
 
 /**
- * Строит аргументы командной строки `1cv8 DESIGNER` для инкрементальной загрузки
- * файлов через `/LoadConfigFromFiles <xmlDir> -files <filesListPath> -updateConfigDumpInfo`.
+ * Кодирует содержимое файла `-listFile` в UTF-8 с BOM (`\xEF\xBB\xBF`) и CRLF без пустых строк
+ * согласно требованиям `1cv8 DESIGNER /LoadConfigFromFiles -partial -listFile`.
+ */
+export function encodeListFileUtf8Bom(content: string): Buffer {
+	const cleanLines = content
+		.replace(/^\uFEFF/, '')
+		.split(/\r?\n/)
+		.map((line) => line.trim())
+		.filter(Boolean);
+	const body = cleanLines.join('\r\n');
+	return Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(body, 'utf8')]);
+}
+
+function isStandaloneEditableModulePath(relPosix: string): boolean {
+	const parts = relPosix.split('/').filter(Boolean);
+	if (parts.length === 4 && parts[0] === 'CommonModules' && parts[2] === 'Ext' && parts[3] === 'Module.bsl') {
+		return true;
+	}
+	if (parts.length === 4 && parts[2] === 'Ext' && parts[3] === 'ObjectModule.bsl') {
+		return true;
+	}
+	if (
+		parts.length === 7 &&
+		parts[2] === 'Forms' &&
+		parts[4] === 'Ext' &&
+		parts[5] === 'Form' &&
+		parts[6] === 'Module.bsl'
+	) {
+		return true;
+	}
+	return false;
+}
+
+/**
+ * Планирует частичную XML-загрузку: отделяет удаления, добавляет обязательные XML-дескрипторы
+ * объектов/форм/макетов для структурных правок и `Configuration.xml` для новых объектов.
+ */
+export function planXmlPartialLoad(
+	entries: readonly PartialLoadInputEntry[],
+	xmlDir: string,
+	existingFilesSet?: ReadonlySet<string>
+): PartialXmlLoadPlan {
+	const normalizedExisting = existingFilesSet
+		? new Set([...existingFilesSet].map((p) => p.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').toLowerCase()))
+		: undefined;
+
+	const fileExists = (relPosix: string): boolean => {
+		const clean = relPosix.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+		if (normalizedExisting) {
+			return normalizedExisting.has(clean.toLowerCase());
+		}
+		return fssync.existsSync(path.join(xmlDir, clean));
+	};
+
+	const loadFiles: string[] = [];
+	const deletedFiles: string[] = [];
+	const addedDescriptors: string[] = [];
+	const loadSeen = new Set<string>();
+	const deletedSeen = new Set<string>();
+	const descriptorSeen = new Set<string>();
+
+	const pushLoad = (relPosix: string, asDescriptor = false): void => {
+		const clean = relPosix.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+		if (!clean) {
+			return;
+		}
+		const key = clean.toLowerCase();
+		if (!loadSeen.has(key)) {
+			loadSeen.add(key);
+			loadFiles.push(clean);
+		}
+		if (asDescriptor && !descriptorSeen.has(key)) {
+			descriptorSeen.add(key);
+			addedDescriptors.push(clean);
+		}
+	};
+
+	for (const entry of entries) {
+		const rel = entry.relativePath.replace(/\\/g, '/').replace(/^(?:\.\/)+/, '');
+		if (!rel) {
+			continue;
+		}
+		const status = (entry.status ?? '').trim().toUpperCase();
+		if (entry.deleted || status === 'D') {
+			const key = rel.toLowerCase();
+			if (!deletedSeen.has(key)) {
+				deletedSeen.add(key);
+				deletedFiles.push(rel);
+			}
+			continue;
+		}
+
+		pushLoad(rel, false);
+
+		const isNewObject = status === 'A' || status === '??';
+		const standaloneModule = isStandaloneEditableModulePath(rel);
+		if (!isNewObject && standaloneModule) {
+			continue;
+		}
+
+		const parts = rel.split('/').filter(Boolean);
+		if (parts.length >= 2 && parts[0] !== 'Configuration.xml' && parts[0] !== 'Ext') {
+			const metaKind = parts[0];
+			const objName = parts[1].replace(/\.xml$/i, '');
+			const objDescriptor = `${metaKind}/${objName}.xml`;
+			if (objDescriptor.toLowerCase() !== rel.toLowerCase() && fileExists(objDescriptor)) {
+				pushLoad(objDescriptor, true);
+			}
+			if (parts[2] === 'Forms' && parts.length >= 4) {
+				const formName = parts[3].replace(/\.xml$/i, '');
+				const formDescriptor = `${metaKind}/${objName}/Forms/${formName}.xml`;
+				if (formDescriptor.toLowerCase() !== rel.toLowerCase() && fileExists(formDescriptor)) {
+					pushLoad(formDescriptor, true);
+				}
+			} else if (parts[2] === 'Templates' && parts.length >= 4) {
+				const tplName = parts[3].replace(/\.xml$/i, '');
+				const tplDescriptor = `${metaKind}/${objName}/Templates/${tplName}.xml`;
+				if (tplDescriptor.toLowerCase() !== rel.toLowerCase() && fileExists(tplDescriptor)) {
+					pushLoad(tplDescriptor, true);
+				}
+			}
+		}
+
+		if (isNewObject && fileExists('Configuration.xml')) {
+			pushLoad('Configuration.xml', true);
+		}
+	}
+
+	return {
+		loadFiles,
+		deletedFiles,
+		addedDescriptors,
+		requiresAttentionForDeletions: deletedFiles.length > 0,
+	};
+}
+
+/**
+ * Формирует аргументы командной строки `1cv8 DESIGNER` для частичной загрузки файлов
+ * через `/LoadConfigFromFiles <xmlDir> -partial -listFile <filesListPath> -Format Hierarchical`.
+ * Обновление БД (`/UpdateDBCfg`) намеренно выполняется отдельным запуском `1cv8 DESIGNER`.
  */
 export function buildIncrementalLoadDesignerArgs(options: IncrementalLoadDesignerOptions): string[] {
 	const args: string[] = [
@@ -573,25 +783,69 @@ export function buildIncrementalLoadDesignerArgs(options: IncrementalLoadDesigne
 		args.push('/P', options.ibPassword);
 	}
 
-	args.push('/DisableStartupDialogs', '/DisableStartupMessages');
+	args.push('/DisableStartupDialogs', '/DisableStartupMessages', '/DisableSplash');
 	args.push(
 		'/LoadConfigFromFiles',
 		options.xmlDir,
-		'-files',
+		'-partial',
+		'-listFile',
 		options.filesListPath,
-		'-updateConfigDumpInfo'
+		'-Format',
+		'Hierarchical'
 	);
+
+	if (options.updateConfigDumpInfo === true) {
+		args.push('-updateConfigDumpInfo');
+	}
+	if (options.noCheck === true) {
+		args.push('-NoCheck');
+	}
 
 	const extensionName = options.extensionName?.trim();
 	if (extensionName) {
 		args.push('-Extension', extensionName);
 	}
 
-	if (options.updateDbCfg) {
-		args.push('/UpdateDBCfg');
-		if (extensionName) {
-			args.push('-Extension', extensionName);
-		}
+	if (options.outLogPath?.trim()) {
+		args.push('/Out', options.outLogPath.trim());
+	}
+
+	return args;
+}
+
+/**
+ * Формирует аргументы отдельного запуска `1cv8 DESIGNER /UpdateDBCfg`
+ * с обязательным `-Dynamic-` по умолчанию (запрет нестабильного динамического обновления).
+ */
+export function buildUpdateDbCfgDesignerArgs(options: UpdateDbCfgDesignerOptions): string[] {
+	const args: string[] = [
+		'DESIGNER',
+		...parseIbConnectionArgs(options.connectionString),
+	];
+
+	if (options.ibUser?.trim()) {
+		args.push('/N', options.ibUser.trim());
+	}
+	if (options.ibPassword !== undefined && options.ibPassword !== '') {
+		args.push('/P', options.ibPassword);
+	}
+
+	args.push('/DisableStartupDialogs', '/DisableStartupMessages', '/DisableSplash', '/UpdateDBCfg');
+
+	if (options.allowDynamic !== true) {
+		args.push('-Dynamic-');
+	}
+	if (options.serverSide === true) {
+		args.push('-Server');
+	}
+
+	const extensionName = options.extensionName?.trim();
+	if (extensionName) {
+		args.push('-Extension', extensionName);
+	}
+
+	if (options.sessionTerminate === 'force') {
+		args.push('-SessionTerminate', 'force');
 	}
 
 	if (options.outLogPath?.trim()) {

@@ -25,6 +25,7 @@
 | `rag_1c` (`mcp_pgvector_server.py`) | `1c-agy-tools.modules.rag.enabled` | `PGHOST`, `PGPASSWORD` | В режиме `auto` не регистрируется; при вызове возвращает статус `not_configured`, агенты работают по локальным метаданным `EDT_OUTPUT_DIR`. |
 | `data_1c` (`mcp_1c_data_server.py`) | `1c-agy-tools.modules.dataConnector.enabled` | `DATA_IB_URL` | В режиме `auto` не регистрируется; при вызове возвращает `not_configured`, архитектор проектирует по метаданным EDT. |
 | `techlog_ch` (`mcp_techlog_ch_server.py`) | `1c-agy-tools.modules.techlogCh.enabled` | `TECHLOG_CH_URL` | В режиме `auto` не регистрируется; агент `@1c-expert-tech` работает в оффлайн-режиме (BSL/SQL и `.log`/`.zip`). |
+| `runtime_1c` (`mcp_1c_runtime_server.py`) | `1c-agy-tools.modules.runtime.enabled` | `DEV_IB_CONNECTION`, `ONEC_BIN_PATH` или `EDT_CLI_PATH` | В режиме `auto` не регистрируется; разработчики и QA проверяют код статически и используют CLI по скиллу `1c-cli-build-deploy`. |
 
 ## 4. Подключение собственной базы знаний RAG (опционально)
 

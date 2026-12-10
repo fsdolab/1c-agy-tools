@@ -66,6 +66,7 @@ function readSafeModulesSummary(config: vscode.WorkspaceConfiguration): string[]
 			techlogCh: config.get<string>('modules.techlogCh.enabled', 'auto'),
 			dataConnector: config.get<string>('modules.dataConnector.enabled', 'auto'),
 			repoSync: config.get<string>('modules.repoSync.enabled', 'auto'),
+			runtime: config.get<string>('modules.runtime.enabled', 'auto'),
 		},
 		envRecord
 	);

@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.60",
+  "version": "0.9.61",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -38,6 +38,8 @@
         "1c-agy-tools.test.path.onescriptRunner",
         "1c-agy-tools.test.path.onebdd",
         "1c-agy-tools.test.vanessa.runner",
+        "1c-agy-tools.test.yaxunit.runner",
+        "1c-agy-tools.test.yaxunit.configPath",
         "1c-agy-tools.platform.path",
         "1c-agy-tools.edt.path",
         "1c-agy-tools.edt.java",
@@ -5564,6 +5566,39 @@
             "scope": "resource",
             "description": "Подключать внешнюю компоненту VanessaExt (скриншоты и ускоренный парсер Gherkin) при прямом запуске."
           },
+          "1c-agy-tools.test.yaxunit.runner": {
+            "type": "string",
+            "enum": [
+              "direct",
+              "vrunner"
+            ],
+            "enumDescriptions": [
+              "Нативный прямой запуск YAxUnit через 1cv8c / 1cv8 (без OneScript и vanessa-runner; Windows и Linux / xvfb-run).",
+              "Запуск через vanessa-runner (vrunner yaxunit, legacy-режим)."
+            ],
+            "default": "direct",
+            "scope": "resource",
+            "description": "Способ запуска тестов YAxUnit."
+          },
+          "1c-agy-tools.test.yaxunit.configPath": {
+            "type": "string",
+            "default": "",
+            "scope": "resource",
+            "description": "Опциональный путь к базовому JSON-конфигу YAxUnit (если не используется секция yaxunit профиля). Относительные пути считаются от корня проекта."
+          },
+          "1c-agy-tools.test.yaxunit.ordinaryApp": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Запускать YAxUnit в режиме обычного приложения (/RunModeOrdinaryApplication через 1cv8)."
+          },
+          "1c-agy-tools.test.yaxunit.timeoutSeconds": {
+            "type": "number",
+            "default": 300,
+            "minimum": 10,
+            "scope": "resource",
+            "description": "Таймаут прямого запуска YAxUnit (в секундах) с последующим завершением дерева процессов 1cv8c/1cv8."
+          },
           "1c-agy-tools.test.frameworks.xunit": {
             "type": "boolean",
             "default": true,
@@ -5813,6 +5848,24 @@
             "scope": "resource",
             "description": "Автоматически записывать сохранённые исходные файлы 1С (.bsl, .mdo, .xml, .form, .rights) в .1cpt/changed-files.txt для инкрементальной загрузки."
           },
+          "1c-agy-tools.incrementalSync.updateConfigDumpInfo": {
+            "type": "boolean",
+            "default": false,
+            "scope": "resource",
+            "description": "Передавать -updateConfigDumpInfo при инкрементальной загрузке XML (-partial -listFile). По умолчанию выключено, чтобы исключить рассинхронизацию ConfigDumpInfo.xml."
+          },
+          "1c-agy-tools.incrementalSync.checkGenerationId": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Проверять и сохранять /GetConfigGenerationID в .1cpt/ib-state/ для защиты от незамеченных внешних изменений ИБ."
+          },
+          "1c-agy-tools.incrementalSync.autoExportEdt": {
+            "type": "boolean",
+            "default": true,
+            "scope": "resource",
+            "description": "Автоматически экспортировать изменённые проекты 1C:EDT в staging-каталог XML при отсутствии преднастроенного XML-каталога выгрузки."
+          },
           "1c-agy-tools.modules.rag.enabled": {
             "type": "string",
             "enum": [
@@ -5877,6 +5930,22 @@
             ],
             "description": "Режим работы опционального модуля синхронизации Хранилища 1С → EDT → Git (1C-REP)."
           },
+          "1c-agy-tools.modules.runtime.enabled": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "enabled",
+              "disabled"
+            ],
+            "default": "auto",
+            "scope": "resource",
+            "enumDescriptions": [
+              "Автоматически: подключать MCP runtime_1c при заданных DEV_IB_CONNECTION, ONEC_BIN_PATH или EDT_CLI_PATH.",
+              "Включён: всегда регистрировать MCP runtime_1c (при отсутствии инструментов отвечает безопасным статусом not_configured).",
+              "Отключён: не регистрировать MCP runtime_1c."
+            ],
+            "description": "Режим работы опционального MIT MCP-сервера runtime_1c (валидация EDT, инкрементальная загрузка XML, CheckConfig, YAxUnit/Vanessa, сборка .cf/.cfe)."
+          },
           "1c-agy-tools.modules.agyPlugin.path": {
             "type": "string",
             "default": "",
@@ -5923,7 +5992,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js",
+    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "publish:github": "node scripts/publish-github.mjs",
     "release:github": "node scripts/publish-github-release.mjs",

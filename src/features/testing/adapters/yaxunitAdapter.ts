@@ -3,6 +3,7 @@ import { sameOrUnder, type SourceRoot } from '../../../shared/projectLayout';
 import { runnerPath } from '../../../shared/projectPaths';
 import * as vscode from 'vscode';
 import * as path from 'node:path';
+import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { VRunnerManager } from '../../../shared/vrunnerManager';
 import { TestFrameworkAdapter, AdapterRunPlan, RunUnit } from '../frameworkAdapter';
@@ -12,6 +13,15 @@ import type { JUnitCase } from '../parsers/junitParser';
 import { resolveConfigPath, yaxunitSectionFromEnv, type ReportTarget, type YaxunitProfileSection } from '../projectTestConfig';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
 import type { YaxunitFilter } from '../../../shared/vrunnerCli';
+import { parseDotEnv } from '../../../shared/dotEnv';
+import { projectPlatformRoots } from '../../../shared/platformSettings';
+import { needsXvfbWrapper } from '../../../shared/vanessaComponent';
+import {
+	buildYaxunitDirectConfig,
+	buildYaxunitDirectProgramCall,
+	resolveDirectPlatformBinary,
+} from '../../../shared/yaxunitDirectCore';
+import { parseProtectedIbPatterns } from '../../configuration/incrementalSyncCore';
 
 const NO_REPORT_HINT =
 	'Для YAxUnit в информационной базе должны быть загружены: расширение-движок YAXUNIT ' +
@@ -34,9 +44,18 @@ const NO_REPORT_HINT =
 export class YaxunitAdapter implements TestFrameworkAdapter {
 	public readonly id = 'yaxunit' as const;
 	public readonly label = 'YAxUnit';
-	public readonly usesVanessaRunner = true;
+
+	public get usesVanessaRunner(): boolean {
+		return this.runnerMode() === 'vrunner';
+	}
 
 	constructor(private readonly vrunner: VRunnerManager) {}
+
+	private runnerMode(): 'direct' | 'vrunner' {
+		const root = this.vrunner.getWorkspaceRoot();
+		const raw = projectConfiguration(root).get<string>('test.yaxunit.runner', 'direct');
+		return raw === 'vrunner' ? 'vrunner' : 'direct';
+	}
 
 	/** Корни, по которым идёт поиск; читаются вместе с масками, по ним файл получает место в дереве. */
 	private roots: SourceRoot[] = [];
@@ -126,7 +145,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	public async buildBatchRunPlan(units: RunUnit[], reportDir: string): Promise<AdapterRunPlan | undefined> {
 		const modules = [...new Set(units.map((unit) => extractModuleName(unit.fileUri.fsPath)))];
 		const extensions = await this.extensionNames(units);
-		const connectionArgs = await this.vrunner.getIbConnectionParam();
+		const connectionArgs = this.runnerMode() === 'vrunner' ? await this.vrunner.getIbConnectionParam() : undefined;
 		return this.plan({ extensions, modules }, reportDir, connectionArgs);
 	}
 
@@ -145,18 +164,16 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	/**
 	 * План прогона по фильтру.
 	 *
-	 * С готовым конфигом фильтр накладывается на его копию в каталоге прогона:
-	 * раннер читает готовый конфиг как есть, а файл профиля не меняется.
-	 * Без конфига в команду уходит только фильтр выбранных тестов. Путь отчёта
-	 * тогда берётся из report-path секции, если он там записан.
-	 *
-	 * @param filter - Отбор тестов прогона
-	 * @param reportDir - Каталог отчёта прогона
-	 * @param common - Сквозные опции команды
-	 * @returns План прогона
+	 * По умолчанию (`test.yaxunit.runner = "direct"`) запускает `1cv8c` / `1cv8` напрямую
+	 * с автосгенерированным `yaxunit-config.json` без `vrunner` и OneScript.
+	 * В режиме `"vrunner"` сохранена обратная совместимость с профилями `vanessa-runner`.
 	 */
 	private async plan(filter: YaxunitFilter, reportDir: string, common?: string[]): Promise<AdapterRunPlan> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		if (this.runnerMode() === 'direct') {
+			return this.buildDirectRunPlan(filter, reportDir, workspaceRoot);
+		}
+
 		const { settings, schema } = await this.vrunner.readActiveSettings();
 		const profile = yaxunitSectionFromEnv(settings, schema);
 		const baseConfig = await this.readBaseConfig(profile, workspaceRoot);
@@ -212,6 +229,118 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			tool: 'vrunner',
 			args,
 			reportTarget: junitTarget(reportPathRaw, workspaceRoot),
+			noReportHint: NO_REPORT_HINT,
+		};
+	}
+
+	private async buildDirectRunPlan(
+		filter: YaxunitFilter,
+		reportDir: string,
+		workspaceRoot: string | undefined
+	): Promise<AdapterRunPlan> {
+		await fs.mkdir(reportDir, { recursive: true });
+		const config = projectConfiguration(workspaceRoot);
+
+		let envMap = new Map<string, string>();
+		if (workspaceRoot) {
+			const dotEnvPath = path.join(workspaceRoot, '.env');
+			if (fssync.existsSync(dotEnvPath)) {
+				try {
+					envMap = parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (n) => process.env[n]);
+				} catch {
+					envMap = new Map();
+				}
+			}
+		}
+
+		let profile: YaxunitProfileSection = {};
+		try {
+			const { settings, schema } = await this.vrunner.readActiveSettings();
+			profile = yaxunitSectionFromEnv(settings, schema);
+		} catch {
+			profile = {};
+		}
+
+		const envConn =
+			envMap.get('DEV_IB_CONNECTION')
+			?? envMap.get('IB_CONNECTION')
+			?? envMap.get('ONEC_IB_CONNECTION')
+			?? '';
+		const ibConnection = envConn.trim() || (await this.vrunner.getIbConnectionValue?.() ?? '');
+		const fallbackCreds = envConn.trim() ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
+		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
+
+		const configuredPath =
+			config.get<string>('test.yaxunit.configPath', '').trim()
+			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim()
+			|| profile.configPath;
+		const baseConfig = configuredPath && workspaceRoot
+			? await this.readBaseConfig({ configPath: configuredPath }, workspaceRoot)
+			: undefined;
+
+		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false) || Boolean(profile.ordinaryApp);
+		const binName = ordinaryApp ? '1cv8' : '1cv8c';
+		const platformBin = resolveDirectPlatformBinary(
+			projectPlatformRoots(workspaceRoot),
+			binName,
+			envMap.get('ONEC_BIN_PATH')
+		);
+		if (!platformBin) {
+			throw new Error(
+				`Не найден исполняемый файл ${binName} для прямого запуска YAxUnit. ` +
+				'Задайте ONEC_BIN_PATH в .env или настройку 1c-agy-tools.platform.path.'
+			);
+		}
+
+		const baseReportPath =
+			typeof baseConfig?.['reportPath'] === 'string' && baseConfig['reportPath'].trim().length > 0
+				? baseConfig['reportPath'].trim()
+				: profile.report;
+		const reportPath = baseReportPath
+			? resolveConfigPath(baseReportPath, workspaceRoot ?? reportDir)
+			: path.join(reportDir, 'yaxunit-junit.xml');
+		await fs.mkdir(path.dirname(reportPath), { recursive: true });
+
+		const logFilePath = path.join(reportDir, 'yaxunit.log');
+		const outLogPath = path.join(reportDir, '1c-out.log');
+		const exitCodePath = profile.exitCodePath
+			? resolveConfigPath(profile.exitCodePath, workspaceRoot ?? reportDir)
+			: path.join(reportDir, 'yaxunit-exitcode.txt');
+
+		const directConfig = buildYaxunitDirectConfig({
+			baseConfig,
+			filter,
+			reportPath,
+			logFilePath,
+			exitCodePath,
+			projectPath: workspaceRoot,
+		});
+		const configPath = path.join(reportDir, 'yaxunit-config.json');
+		await fs.writeFile(configPath, JSON.stringify(directConfig, null, 2), 'utf8');
+
+		const program = buildYaxunitDirectProgramCall({
+			platformBin,
+			connectionString: ibConnection,
+			ibUser,
+			ibPassword,
+			configPath,
+			ordinaryApp,
+			outLogPath,
+			additionalArgs: profile.additional,
+			useXvfb: needsXvfbWrapper(),
+			forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
+			protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
+		});
+
+		const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
+		return {
+			tool: 'direct',
+			program,
+			args: [],
+			timeoutMs: timeoutSeconds * 1000,
+			diagnosticLogPaths: [logFilePath, outLogPath],
+			reportTarget: { format: 'junit', path: reportPath },
 			noReportHint: NO_REPORT_HINT,
 		};
 	}

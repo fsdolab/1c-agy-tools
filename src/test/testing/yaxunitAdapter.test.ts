@@ -45,6 +45,17 @@ function locate(adapter: YaxunitAdapter, workspaceRoot: string, ...segments: str
 	return adapter.describeFileLocation(vscode.Uri.file(path.join(workspaceRoot, ...segments)), workspaceRoot);
 }
 
+async function withYaxunitRunner<T>(mode: 'direct' | 'vrunner', fn: () => Promise<T>): Promise<T> {
+	const cfg = vscode.workspace.getConfiguration('1c-agy-tools');
+	const prev = cfg.get<string>('test.yaxunit.runner');
+	await cfg.update('test.yaxunit.runner', mode, vscode.ConfigurationTarget.Global);
+	try {
+		return await fn();
+	} finally {
+		await cfg.update('test.yaxunit.runner', prev, vscode.ConfigurationTarget.Global);
+	}
+}
+
 suite('yaxunitAdapter', () => {
 	test('isTestFile: служебный модуль фреймворка (без зарегистрированных тестов) отсекается', async () => {
 		const adapter = new YaxunitAdapter(VRunnerManager.getInstance());
@@ -86,7 +97,38 @@ suite('yaxunitAdapter', () => {
 		);
 	});
 
-	test('без конфига в профиле свой файл и свой отчёт не создаются', async () => {
+	test('по умолчанию (direct): использует нативный запуск 1cv8c/1cv8 без vrunner и передаёт diagnosticLogPaths', async () => {
+		const tmpWs = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-direct-ws-'));
+		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-direct-rep-'));
+		const fakeBinName = process.platform === 'win32' ? '1cv8c.exe' : '1cv8c';
+		const fakeBin = path.join(tmpWs, fakeBinName);
+		const fileUri = vscode.Uri.file(path.join(tmpWs, 'tests', 'cfe', 'MyTests', 'CommonModules', 'ОМ_ПрямойТест', 'Module.bsl'));
+		try {
+			await fs.writeFile(fakeBin, 'dummy', 'utf8');
+			await fs.writeFile(
+				path.join(tmpWs, '.env'),
+				`DEV_IB_CONNECTION=Srvr="127.0.0.1";Ref="DemoDev";\nONEC_BIN_PATH=${tmpWs}\n`,
+				'utf8'
+			);
+			const adapter = new YaxunitAdapter(vrunnerAt(tmpWs));
+			assert.strictEqual(adapter.usesVanessaRunner, false);
+			const plan = await adapter.buildRunPlan({ fileUri, caseNames: ['ТестОдин'] }, reportDir);
+			assert.strictEqual(plan.tool, 'direct');
+			assert.ok(plan.program, 'program must be defined in direct mode');
+			assert.ok(plan.program.args.some((a) => a.startsWith('RunUnitTests=')));
+			assert.ok(plan.diagnosticLogPaths && plan.diagnosticLogPaths.length >= 1);
+			assert.ok(plan.reportTarget?.path);
+
+			const genConfig = JSON.parse(await fs.readFile(path.join(reportDir, 'yaxunit-config.json'), 'utf8'));
+			assert.deepStrictEqual(genConfig.filter.tests, ['ОМ_ПрямойТест.ТестОдин']);
+			assert.strictEqual(genConfig.closeAfterTests, true);
+		} finally {
+			await fs.rm(tmpWs, { recursive: true, force: true });
+			await fs.rm(reportDir, { recursive: true, force: true });
+		}
+	});
+
+	test('режим vrunner: без конфига в профиле свой файл и свой отчёт не создаются', async () => {
 		invalidateProjectLayout();
 		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-report-'));
 		const fileUri = vscode.Uri.file(
@@ -107,30 +149,32 @@ suite('yaxunitAdapter', () => {
 			},
 		];
 		try {
-			for (const item of cases) {
-				let intent: { configPath?: string; report?: string; filter?: { modules?: string[] } } | undefined;
-				const vrunner = {
-					getWorkspaceRoot: () => DESIGNER_WORKSPACE,
-					readActiveSettings: async () => ({ settings: item.settings, schema: item.schema }),
-					planIntent: async (value: { configPath?: string; report?: string; filter?: { modules?: string[] } }) => {
-						intent = value;
-						return [['test', 'yaxunit']];
-					},
-					runnerPath: async (hostPath: string) => hostPath,
-				} as unknown as VRunnerManager;
-				const plan = await new YaxunitAdapter(vrunner).buildRunPlan({ fileUri }, reportDir);
-				assert.strictEqual(intent?.configPath, undefined, item.schema);
-				assert.strictEqual(intent?.report, undefined, item.schema);
-				assert.deepStrictEqual(intent?.filter?.modules, ['ОМ_Тест'], item.schema);
-				assert.strictEqual(plan.reportTarget?.path, item.report, item.schema);
-			}
-			await assert.rejects(fs.access(path.join(reportDir, 'yaxunit-config.json')));
+			await withYaxunitRunner('vrunner', async () => {
+				for (const item of cases) {
+					let intent: { configPath?: string; report?: string; filter?: { modules?: string[] } } | undefined;
+					const vrunner = {
+						getWorkspaceRoot: () => DESIGNER_WORKSPACE,
+						readActiveSettings: async () => ({ settings: item.settings, schema: item.schema }),
+						planIntent: async (value: { configPath?: string; report?: string; filter?: { modules?: string[] } }) => {
+							intent = value;
+							return [['test', 'yaxunit']];
+						},
+						runnerPath: async (hostPath: string) => hostPath,
+					} as unknown as VRunnerManager;
+					const plan = await new YaxunitAdapter(vrunner).buildRunPlan({ fileUri }, reportDir);
+					assert.strictEqual(intent?.configPath, undefined, item.schema);
+					assert.strictEqual(intent?.report, undefined, item.schema);
+					assert.deepStrictEqual(intent?.filter?.modules, ['ОМ_Тест'], item.schema);
+					assert.strictEqual(plan.reportTarget?.path, item.report, item.schema);
+				}
+				await assert.rejects(fs.access(path.join(reportDir, 'yaxunit-config.json')));
+			});
 		} finally {
 			await fs.rm(reportDir, { recursive: true, force: true });
 		}
 	});
 
-	test('buildRunPlan: весь модуль — filter.modules, подмножество — filter.tests', async () => {
+	test('buildRunPlan (vrunner): весь модуль — filter.modules, подмножество — filter.tests', async () => {
 		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-test-'));
 		const fileUri = vscode.Uri.file('C:\\proj\\src\\cfe\\T\\CommonModules\\ОМ_Тесты\\Module.bsl');
 		const intents: Array<{ filter?: { modules?: string[]; tests?: string[] } }> = [];
@@ -146,21 +190,22 @@ suite('yaxunitAdapter', () => {
 		const adapter = new YaxunitAdapter(vrunner);
 
 		try {
-			const fullPlan = await adapter.buildRunPlan({ fileUri }, reportDir);
-			assert.strictEqual(fullPlan.tool, 'vrunner');
-			assert.deepStrictEqual(intents[0]?.filter?.modules, ['ОМ_Тесты']);
-			assert.strictEqual(fullPlan.reportTarget, undefined);
+			await withYaxunitRunner('vrunner', async () => {
+				const fullPlan = await adapter.buildRunPlan({ fileUri }, reportDir);
+				assert.strictEqual(fullPlan.tool, 'vrunner');
+				assert.deepStrictEqual(intents[0]?.filter?.modules, ['ОМ_Тесты']);
+				assert.strictEqual(fullPlan.reportTarget, undefined);
 
-			await adapter.buildRunPlan({ fileUri, caseNames: ['ПроверитьЗапись'] }, reportDir);
-			assert.deepStrictEqual(intents[1]?.filter?.tests, ['ОМ_Тесты.ПроверитьЗапись']);
-			assert.strictEqual(intents[1]?.filter?.modules, undefined);
+				await adapter.buildRunPlan({ fileUri, caseNames: ['ПроверитьЗапись'] }, reportDir);
+				assert.deepStrictEqual(intents[1]?.filter?.tests, ['ОМ_Тесты.ПроверитьЗапись']);
+				assert.strictEqual(intents[1]?.filter?.modules, undefined);
+			});
 		} finally {
 			await fs.rm(reportDir, { recursive: true, force: true });
 		}
 	});
 
-
-	test('buildRunPlan: фильтр по имени расширения из раскладки, а не по списку из конфига проекта', async () => {
+	test('buildRunPlan (vrunner): фильтр по имени расширения из раскладки, а не по списку из конфига проекта', async () => {
 		invalidateProjectLayout();
 		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-ext-'));
 		const configPath = await writeBaseConfig(reportDir);
@@ -170,22 +215,24 @@ suite('yaxunitAdapter', () => {
 		);
 
 		try {
-			for (const schema of ['v2', 'v3'] as const) {
-				const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE, configPath, schema));
-				const plan = await adapter.buildRunPlan({ fileUri }, reportDir);
-				const config = JSON.parse(await fs.readFile(path.join(reportDir, 'yaxunit-config.json'), 'utf8'));
-				// фильтр копии берёт расширение из метаданных, а не список из конфига профиля
-				assert.deepStrictEqual(config.filter.extensions, ['Тесты'], schema);
-				assert.deepStrictEqual(config.filter.modules, ['ОМ_Тест'], schema);
-				assert.strictEqual(config.reportPath, 'build/from-config.xml', schema);
-				assert.strictEqual(plan.reportTarget?.path, path.join(DESIGNER_WORKSPACE, 'build', 'from-config.xml'), schema);
-			}
+			await withYaxunitRunner('vrunner', async () => {
+				for (const schema of ['v2', 'v3'] as const) {
+					const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE, configPath, schema));
+					const plan = await adapter.buildRunPlan({ fileUri }, reportDir);
+					const config = JSON.parse(await fs.readFile(path.join(reportDir, 'yaxunit-config.json'), 'utf8'));
+					// фильтр копии берёт расширение из метаданных, а не список из конфига профиля
+					assert.deepStrictEqual(config.filter.extensions, ['Тесты'], schema);
+					assert.deepStrictEqual(config.filter.modules, ['ОМ_Тест'], schema);
+					assert.strictEqual(config.reportPath, 'build/from-config.xml', schema);
+					assert.strictEqual(plan.reportTarget?.path, path.join(DESIGNER_WORKSPACE, 'build', 'from-config.xml'), schema);
+				}
+			});
 		} finally {
 			await fs.rm(reportDir, { recursive: true, force: true });
 		}
 	});
 
-	test('buildRunPlan: у проекта EDT имя расширения берётся из проекта, а не из каталога src', async () => {
+	test('buildRunPlan (vrunner): у проекта EDT имя расширения берётся из проекта, а не из каталога src', async () => {
 		invalidateProjectLayout();
 		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-edt-'));
 		const configPath = await writeBaseConfig(reportDir);
@@ -194,10 +241,12 @@ suite('yaxunitAdapter', () => {
 		);
 
 		try {
-			const adapter = new YaxunitAdapter(vrunnerAt(EDT_WORKSPACE, configPath, 'v3'));
-			await adapter.buildRunPlan({ fileUri }, reportDir);
-			const config = JSON.parse(await fs.readFile(path.join(reportDir, 'yaxunit-config.json'), 'utf8'));
-			assert.deepStrictEqual(config.filter.extensions, ['Тесты']);
+			await withYaxunitRunner('vrunner', async () => {
+				const adapter = new YaxunitAdapter(vrunnerAt(EDT_WORKSPACE, configPath, 'v3'));
+				await adapter.buildRunPlan({ fileUri }, reportDir);
+				const config = JSON.parse(await fs.readFile(path.join(reportDir, 'yaxunit-config.json'), 'utf8'));
+				assert.deepStrictEqual(config.filter.extensions, ['Тесты']);
+			});
 		} finally {
 			await fs.rm(reportDir, { recursive: true, force: true });
 		}

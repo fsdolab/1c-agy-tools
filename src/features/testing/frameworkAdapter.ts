@@ -1,4 +1,5 @@
 import * as vscode from 'vscode';
+import type { ProgramCall } from '../../shared/cancellableProcess';
 import { DiscoveredFile } from './parsers/parserTypes';
 import { JUnitCase } from './parsers/junitParser';
 import { ReportTarget } from './projectTestConfig';
@@ -49,10 +50,16 @@ export interface AdapterRunStep {
 }
 
 export interface AdapterRunPlan {
-	/** Исполнитель: vrunner (через VRunnerManager) или произвольная команда оболочки */
-	tool: 'vrunner' | 'shell';
+	/** Исполнитель: vrunner (через VRunnerManager), произвольная команда оболочки или прямой запуск без shell */
+	tool: 'vrunner' | 'shell' | 'direct';
 	/** Аргументы vrunner (для tool: 'vrunner') либо полная команда (для tool: 'shell' — args[0]) */
 	args: string[];
+	/** Прямой вызов исполняемого файла без оболочки (для tool: 'direct') */
+	program?: ProgramCall;
+	/** Таймаут выполнения прогона (мс) для tool: 'direct' */
+	timeoutMs?: number;
+	/** Пути диагностических журналов (yaxunit.log, /Out) для вывода при отсутствии отчёта */
+	diagnosticLogPaths?: readonly string[];
 	/** Подготовительные шаги перед запуском (выполняются последовательно) */
 	prepare?: AdapterRunStep[];
 	/** Дополнительные переменные окружения */

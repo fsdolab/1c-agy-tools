@@ -470,6 +470,7 @@ suite('настройки, которые задают программу или
 		'modules.techlogCh.enabled': 'режим доступности опционального модуля',
 		'modules.dataConnector.enabled': 'режим доступности опционального модуля',
 		'modules.repoSync.enabled': 'режим доступности опционального модуля',
+		'modules.runtime.enabled': 'режим доступности опционального модуля',
 		'server.port': 'порт публикации своего сервера',
 		'server.directRegPort': 'порт публикации своего сервера',
 		'server.debugPort': 'порт отладки своего сервера',

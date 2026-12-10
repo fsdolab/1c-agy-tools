@@ -6,7 +6,7 @@
  * @module incrementalSync
  */
 
-import { spawn } from 'node:child_process';
+import { exec, spawn } from 'node:child_process';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
@@ -20,12 +20,29 @@ import { platformBinaryFileName, resolvePlatformBinaryInRoots } from '../../shar
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
+import { runnerPath } from '../../shared/projectPaths';
 import { currentRoot, projectOf } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, isWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { maskSecrets } from '../repoSync/repoSyncCore';
+import { runEdtExports } from '../edt/edtBridgeRunner';
+import { edtProjectName, resolveEdt } from '../edt/edtRunner';
+import { edtBaseProjectOf } from '../edt/edtSourceBridge';
+import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
+import { TaskOutputChain } from '../tasks/vrunnerTask';
+import {
+	acquireExclusiveLock,
+	buildGetGenerationIdDesignerArgs,
+	canonicalIbLockKey,
+	generationTargetKey,
+	parseConfigGenerationId,
+	readIbGenerationState,
+	resolveIbLockPath,
+	writeIbGenerationState,
+} from './ibExecutionGuard';
 import {
 	assertSafeDevIbConnection,
 	buildIncrementalLoadDesignerArgs,
+	buildUpdateDbCfgDesignerArgs,
+	encodeListFileUtf8Bom,
 	formatLoadConfigFilesList,
 	formatRelativePathFor1cv8,
 	groupChangedFilesBy1CSource,
@@ -34,10 +51,13 @@ import {
 	parseChangedFilesListText,
 	parseGitDiffNameStatus,
 	parseGitPorcelainStatus,
+	parseProtectedIbPatterns,
+	planXmlPartialLoad,
 	type GitChangedFileEntry,
 	type IncrementalFileGroup,
 	type IncrementalSourceRoot,
 	type IncrementalTargetKind,
+	type PartialLoadInputEntry,
 } from './incrementalSyncCore';
 import { decideUpdateDb } from './updateDbDecision';
 
@@ -69,6 +89,21 @@ interface ExecOutputResult {
 /** Последовательная очередь записи в `.1cpt/changed-files.txt` для защиты от гонок при сохранении. */
 let saveQueue: Promise<void> = Promise.resolve();
 
+function killSpawnTree(pid: number | undefined): void {
+	if (pid === undefined || pid <= 0) {
+		return;
+	}
+	if (process.platform === 'win32') {
+		exec(`taskkill /pid ${pid} /t /f`, () => undefined);
+	} else {
+		try {
+			process.kill(-pid, 'SIGTERM');
+		} catch {
+			// Процесс уже завершён
+		}
+	}
+}
+
 function runSpawnWithTimeout(
 	command: string,
 	args: readonly string[],
@@ -87,16 +122,17 @@ function runSpawnWithTimeout(
 			cwd,
 			stdio: ['ignore', 'pipe', 'pipe'],
 			windowsHide: true,
+			detached: process.platform !== 'win32',
 		});
 
 		const timer = setTimeout(() => {
 			timedOut = true;
-			child.kill();
+			killSpawnTree(child.pid);
 		}, timeoutMs);
 
 		const cancelDisposable = token?.onCancellationRequested(() => {
 			cancelled = true;
-			child.kill();
+			killSpawnTree(child.pid);
 		});
 
 		const finish = (exitCode: number): void => {
@@ -461,86 +497,268 @@ function mapEdtFilesToExistingXmlFiles(
 	return matched;
 }
 
+async function readOutLogSafely(outLogPath: string, ibPassword?: string): Promise<string> {
+	if (!fssync.existsSync(outLogPath)) {
+		return '';
+	}
+	try {
+		const rawBytes = await fs.readFile(outLogPath);
+		return maskSecrets(decodeProcessOutput(rawBytes), [ibPassword]).trim();
+	} catch (err) {
+		log.warn(`Не удалось прочитать лог конфигуратора ${outLogPath}: ${(err as Error).message}`);
+		return '';
+	}
+}
+
+async function runDesignerStep(options: {
+	stepTitle: string;
+	onecBin: string;
+	args: readonly string[];
+	cwd: string;
+	outLogPath: string;
+	ibPassword?: string;
+	token?: vscode.CancellationToken;
+}): Promise<{ ok: boolean; logText: string; errorMessage?: string }> {
+	const maskedCmd = maskDesignerArgsForLog(options.args, [options.ibPassword])
+		.map((part) => (/\s/.test(part) ? `"${part}"` : part))
+		.join(' ');
+	log.info(`${options.stepTitle}: "${options.onecBin}" ${maskedCmd}`);
+
+	const result = await runSpawnWithTimeout(
+		options.onecBin,
+		options.args,
+		options.cwd,
+		DESIGNER_TIMEOUT_MS,
+		options.token
+	);
+
+	const logText = await readOutLogSafely(options.outLogPath, options.ibPassword);
+	if (logText) {
+		log.info(`Вывод конфигуратора (/Out):\n${logText}`);
+	}
+	if (result.stdout.trim()) {
+		log.info(`stdout:\n${maskSecrets(result.stdout.trim(), [options.ibPassword])}`);
+	}
+	if (result.stderr.trim()) {
+		log.warn(`stderr:\n${maskSecrets(result.stderr.trim(), [options.ibPassword])}`);
+	}
+
+	if (result.cancelled) {
+		return { ok: false, logText, errorMessage: 'Операция отменена пользователем.' };
+	}
+	if (result.timedOut) {
+		return { ok: false, logText, errorMessage: 'Превышен таймаут выполнения 1cv8 DESIGNER.' };
+	}
+	if (result.exitCode !== 0) {
+		const tail = logText ? `: ${logText.split(/\r?\n/).slice(-3).join(' | ')}` : '';
+		return { ok: false, logText, errorMessage: `1cv8 DESIGNER завершился с кодом ${result.exitCode}${tail}` };
+	}
+
+	return { ok: true, logText };
+}
+
+async function queryConfigGenerationId(options: {
+	onecBin: string;
+	projectRoot: string;
+	connectionString: string;
+	ibUser?: string;
+	ibPassword?: string;
+	extensionName?: string;
+	token?: vscode.CancellationToken;
+}): Promise<string | undefined> {
+	const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-genid-'));
+	const outLogPath = path.join(tmpDir, 'genid.log');
+	try {
+		const args = buildGetGenerationIdDesignerArgs({
+			connectionString: options.connectionString,
+			ibUser: options.ibUser,
+			ibPassword: options.ibPassword,
+			extensionName: options.extensionName,
+			outLogPath,
+		});
+		const step = await runDesignerStep({
+			stepTitle: 'Чтение GetConfigGenerationID',
+			onecBin: options.onecBin,
+			args,
+			cwd: options.projectRoot,
+			outLogPath,
+			ibPassword: options.ibPassword,
+			token: options.token,
+		});
+		if (!step.ok) {
+			return undefined;
+		}
+		return parseConfigGenerationId(step.logText);
+	} finally {
+		await fs.rm(tmpDir, { recursive: true, force: true }).catch(() => undefined);
+	}
+}
+
 /**
- * Выполняет загрузку одной XML-группы через `1cv8 DESIGNER /LoadConfigFromFiles ... -files ...`.
+ * Автоматически экспортирует EDT-проект во временный staging-каталог `.1cpt/incremental-xml/`.
+ */
+async function autoExportEdtGroupToStaging(
+	group: IncrementalFileGroup,
+	projectRoot: string
+): Promise<string | undefined> {
+	if (!resolveEdt()) {
+		return undefined;
+	}
+	const layout = await resolveProjectLayout(projectRoot);
+	const configurations = [...(layout.configuration ? [layout.configuration] : []), ...layout.others]
+		.filter((sr) => sr.format === 'edt')
+		.map((sr) => sr.dir);
+	const baseProjectDirAbs =
+		group.targetKind === 'edt-cfe'
+			? edtBaseProjectOf(group.sourceRoot, {
+					configurations,
+					projectName: edtProjectName,
+					active: layout.configuration?.format === 'edt' ? layout.configuration.dir : undefined,
+				})
+			: undefined;
+
+	const safeTargetName = group.extensionName
+		? `ext-${group.extensionName.replace(/[^A-Za-zА-Яа-яЁё0-9._-]/g, '_')}`
+		: 'cfg';
+	const relTarget = path.posix.join('.1cpt', 'incremental-xml', safeTargetName);
+	const absTarget = path.resolve(projectRoot, relTarget);
+	const projectRel = runnerPath(projectRoot, group.sourceRoot);
+	const baseRel = baseProjectDirAbs ? runnerPath(projectRoot, baseProjectDirAbs) : undefined;
+
+	log.info(`Автоматический экспорт EDT -> XML в ${absTarget}...`);
+	const res = await runEdtExports(
+		[
+			{
+				projectDir: projectRel,
+				target: relTarget,
+				...(baseRel ? { baseProjectDir: baseRel } : {}),
+			},
+		],
+		{
+			workspaceRoot: projectRoot,
+			buildDir: '.1cpt/incremental-xml',
+			output: new TaskOutputChain(true),
+		}
+	);
+	if (res.exitCode !== 0) {
+		log.warn(`Автоэкспорт EDT завершился с кодом ${res.exitCode}: ${res.error ?? 'неизвестная ошибка'}`);
+		return undefined;
+	}
+	return fssync.existsSync(path.join(absTarget, 'Configuration.xml')) ? absTarget : undefined;
+}
+
+/**
+ * Выполняет частичную загрузку одной XML-группы через `1cv8 DESIGNER /LoadConfigFromFiles -partial -listFile`
+ * и при необходимости отдельным процессом запускает `/UpdateDBCfg -Dynamic-`.
  */
 async function executeXmlGroupLoad(options: {
 	onecBin: string;
 	projectRoot: string;
 	xmlDir: string;
-	relativeFiles: readonly string[];
+	loadEntries: readonly PartialLoadInputEntry[];
 	extensionName?: string;
 	connectionString: string;
 	ibUser?: string;
 	ibPassword?: string;
 	updateDbCfg: boolean;
+	updateConfigDumpInfo: boolean;
+	checkGenerationId: boolean;
 	token?: vscode.CancellationToken;
 }): Promise<{ ok: boolean; message: string }> {
+	const plan = planXmlPartialLoad(options.loadEntries, options.xmlDir);
+	if (plan.loadFiles.length === 0) {
+		return { ok: true, message: 'Нет файлов для частичной загрузки.' };
+	}
+
 	const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-inc-'));
 	const filesListPath = path.join(tmpDir, 'files.txt');
-	const outLogPath = path.join(tmpDir, 'designer.log');
+	const loadLogPath = path.join(tmpDir, 'designer-load.log');
+	const updateLogPath = path.join(tmpDir, 'designer-updatedb.log');
 
 	try {
-		const formattedFiles = options.relativeFiles.map((rel) => formatRelativePathFor1cv8(rel, process.platform));
+		const formattedFiles = plan.loadFiles.map((rel) => formatRelativePathFor1cv8(rel, process.platform));
 		const filesContent = formatLoadConfigFilesList(formattedFiles, {
 			pathSeparator: process.platform === 'win32' ? '\\' : '/',
 		});
-		await fs.writeFile(filesListPath, filesContent, 'utf8');
+		await fs.writeFile(filesListPath, encodeListFileUtf8Bom(filesContent));
 
-		const args = buildIncrementalLoadDesignerArgs({
+		if (plan.addedDescriptors.length > 0) {
+			log.info(`Автоматически добавлены XML-дескрипторы (${plan.addedDescriptors.length}): ${plan.addedDescriptors.join(', ')}`);
+		}
+		log.info(`Список -listFile (${formattedFiles.length} шт.):\n${filesContent}`);
+
+		const loadArgs = buildIncrementalLoadDesignerArgs({
 			connectionString: options.connectionString,
 			ibUser: options.ibUser,
 			ibPassword: options.ibPassword,
 			xmlDir: options.xmlDir,
 			filesListPath,
 			extensionName: options.extensionName,
-			updateDbCfg: options.updateDbCfg,
-			outLogPath,
+			updateConfigDumpInfo: options.updateConfigDumpInfo,
+			outLogPath: loadLogPath,
 		});
 
-		const maskedCmd = maskDesignerArgsForLog(args, [options.ibPassword])
-			.map((part) => (/\s/.test(part) ? `"${part}"` : part))
-			.join(' ');
-		log.info(`Запуск инкрементальной загрузки: "${options.onecBin}" ${maskedCmd}`);
-		log.info(`Список -files (${formattedFiles.length} шт.):\n${filesContent}`);
+		const loadRes = await runDesignerStep({
+			stepTitle: 'Шаг 1/2: Частичная загрузка XML (-partial -listFile)',
+			onecBin: options.onecBin,
+			args: loadArgs,
+			cwd: options.projectRoot,
+			outLogPath: loadLogPath,
+			ibPassword: options.ibPassword,
+			token: options.token,
+		});
+		if (!loadRes.ok) {
+			return { ok: false, message: loadRes.errorMessage ?? 'Ошибка загрузки XML.' };
+		}
 
-		const result = await runSpawnWithTimeout(
-			options.onecBin,
-			args,
-			options.projectRoot,
-			DESIGNER_TIMEOUT_MS,
-			options.token
-		);
-
-		let logText = '';
-		if (fssync.existsSync(outLogPath)) {
-			try {
-				const rawBytes = await fs.readFile(outLogPath);
-				logText = maskSecrets(decodeProcessOutput(rawBytes), [options.ibPassword]).trim();
-			} catch (err) {
-				log.warn(`Не удалось прочитать лог конфигуратора ${outLogPath}: ${(err as Error).message}`);
+		if (options.updateDbCfg) {
+			const connFlag = parseIbConnectionArgs(options.connectionString)[0];
+			const updateArgs = buildUpdateDbCfgDesignerArgs({
+				connectionString: options.connectionString,
+				ibUser: options.ibUser,
+				ibPassword: options.ibPassword,
+				extensionName: options.extensionName,
+				allowDynamic: false,
+				serverSide: !options.extensionName && connFlag === '/S',
+				outLogPath: updateLogPath,
+			});
+			const updateRes = await runDesignerStep({
+				stepTitle: 'Шаг 2/2: Обновление конфигурации БД (/UpdateDBCfg -Dynamic-)',
+				onecBin: options.onecBin,
+				args: updateArgs,
+				cwd: options.projectRoot,
+				outLogPath: updateLogPath,
+				ibPassword: options.ibPassword,
+				token: options.token,
+			});
+			if (!updateRes.ok) {
+				return {
+					ok: false,
+					message: `Файлы загружены, но /UpdateDBCfg не завершился: ${updateRes.errorMessage ?? 'ошибка'}`,
+				};
 			}
 		}
 
-		if (logText) {
-			log.info(`Вывод конфигуратора (/Out):\n${logText}`);
-		}
-		if (result.stdout.trim()) {
-			log.info(`stdout:\n${maskSecrets(result.stdout.trim(), [options.ibPassword])}`);
-		}
-		if (result.stderr.trim()) {
-			log.warn(`stderr:\n${maskSecrets(result.stderr.trim(), [options.ibPassword])}`);
-		}
-
-		if (result.cancelled) {
-			return { ok: false, message: 'Загрузка отменена пользователем.' };
-		}
-		if (result.timedOut) {
-			return { ok: false, message: 'Превышен таймаут выполнения 1cv8 DESIGNER.' };
-		}
-		if (result.exitCode !== 0) {
-			const tail = logText ? `: ${logText.split(/\r?\n/).slice(-3).join(' | ')}` : '';
-			return { ok: false, message: `1cv8 DESIGNER завершился с кодом ${result.exitCode}${tail}` };
+		if (options.checkGenerationId) {
+			const newGenId = await queryConfigGenerationId({
+				onecBin: options.onecBin,
+				projectRoot: options.projectRoot,
+				connectionString: options.connectionString,
+				ibUser: options.ibUser,
+				ibPassword: options.ibPassword,
+				extensionName: options.extensionName,
+				token: options.token,
+			});
+			if (newGenId) {
+				const ibKey = canonicalIbLockKey(options.connectionString);
+				const targetKey = generationTargetKey(options.extensionName);
+				await writeIbGenerationState(options.projectRoot, ibKey, targetKey, {
+					generationId: newGenId,
+					updatedAt: new Date().toISOString(),
+					source: 'ide',
+					filesCount: formattedFiles.length,
+				});
+			}
 		}
 
 		return {
@@ -840,16 +1058,38 @@ async function loadChangedFilesCommand(): Promise<void> {
 	const envMap = await readProjectDotEnv(root);
 	const devConnection = envMap.get('DEV_IB_CONNECTION') ?? '';
 	const syncConnection = envMap.get('SYNC_IB_CONNECTION');
+	const protectedPatterns = parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS'));
 	const ibUser = envMap.get('DEV_IB_USER');
 	const ibPassword = envMap.get('DEV_IB_PASSWORD');
+
+	// Жёсткая защита до любых операций экспорта и подключения
+	try {
+		assertSafeDevIbConnection(devConnection, syncConnection, protectedPatterns);
+	} catch (error) {
+		const message = (error as Error).message;
+		log.error(message);
+		void vscode.window.showErrorMessage(message);
+		return;
+	}
+
+	const incConfig = vscode.workspace.getConfiguration('1c-agy-tools', vscode.Uri.file(root));
+	const updateConfigDumpInfo = incConfig.get<boolean>('incrementalSync.updateConfigDumpInfo', false);
+	const checkGenerationId = incConfig.get<boolean>('incrementalSync.checkGenerationId', true);
+	const autoExportEdt = incConfig.get<boolean>('incrementalSync.autoExportEdt', true);
+
+	const statusByAbsPath = new Map<string, string | undefined>();
+	for (const item of existingFiles.values()) {
+		const k = process.platform === 'win32' ? item.absolutePath.toLowerCase() : item.absolutePath;
+		statusByAbsPath.set(k, item.status);
+	}
 
 	const xmlGroups = groups.filter((g) => g.targetKind === 'xml-cfg' || g.targetKind === 'xml-cfe');
 	const edtGroups = groups.filter((g) => g.targetKind === 'edt-cfg' || g.targetKind === 'edt-cfe');
 
-	// Подготовим список XML-задач (из XML-групп напрямую и, при наличии XML-выгрузки, из EDT-групп)
+	// Подготовим список XML-задач (из XML-групп напрямую и, через автоэкспорт EDT / XML-выгрузку, из EDT-групп)
 	const xmlTasks: Array<{
 		xmlDir: string;
-		relativeFiles: string[];
+		loadEntries: PartialLoadInputEntry[];
 		extensionName?: string;
 		label: string;
 	}> = [];
@@ -857,13 +1097,27 @@ async function loadChangedFilesCommand(): Promise<void> {
 	for (const group of xmlGroups) {
 		xmlTasks.push({
 			xmlDir: group.sourceRoot,
-			relativeFiles: group.files.map((f) => f.relativeToSourceRoot),
+			loadEntries: group.files.map((f) => {
+				const k = process.platform === 'win32' ? f.absolutePath.toLowerCase() : f.absolutePath;
+				return { relativePath: f.relativeToSourceRoot, status: statusByAbsPath.get(k) };
+			}),
 			extensionName: group.extensionName,
 			label: group.extensionName ? `XML расширение ${group.extensionName}` : 'XML конфигурация',
 		});
 	}
 
 	logger.show();
+
+	if (deletedFiles.length > 0) {
+		const confirmDel = await vscode.window.showWarningMessage(
+			`Обнаружены удалённые файлы (${deletedFiles.length}). Частичная загрузка 1С не удаляет объекты из базы автоматически. Продолжить загрузку изменённых файлов?`,
+			{ modal: true },
+			'Продолжить'
+		);
+		if (confirmDel !== 'Продолжить') {
+			return;
+		}
+	}
 
 	for (const group of edtGroups) {
 		const objectsSummary = summarizeEdtObjects(group.files);
@@ -875,6 +1129,16 @@ async function loadChangedFilesCommand(): Promise<void> {
 		);
 
 		let xmlDir = findConfiguredXmlDirForEdtGroup(group, envMap, root);
+		if (!xmlDir && autoExportEdt) {
+			xmlDir = await vscode.window.withProgress(
+				{
+					location: vscode.ProgressLocation.Notification,
+					title: `1С:EDT экспорт (${title})`,
+					cancellable: false,
+				},
+				() => autoExportEdtGroupToStaging(group, root)
+			);
+		}
 		if (!xmlDir) {
 			const action = await vscode.window.showInformationMessage(
 				`${title}: найдено ${group.files.length} изменённых файлов EDT (${objectsSummary.length} объектов). Сводка выведена в журнал «1C-AGY Tools».`,
@@ -907,7 +1171,7 @@ async function loadChangedFilesCommand(): Promise<void> {
 			if (matchedXmlFiles.length > 0) {
 				xmlTasks.push({
 					xmlDir,
-					relativeFiles: matchedXmlFiles,
+					loadEntries: matchedXmlFiles.map((rel) => ({ relativePath: rel })),
 					extensionName: group.extensionName,
 					label: `${title} -> XML (${path.basename(xmlDir)})`,
 				});
@@ -929,16 +1193,6 @@ async function loadChangedFilesCommand(): Promise<void> {
 		return;
 	}
 
-	// Жёсткая защита перед любым запуском 1cv8: запрещаем *-STR и SYNC_IB_CONNECTION
-	try {
-		assertSafeDevIbConnection(devConnection, syncConnection);
-	} catch (error) {
-		const message = (error as Error).message;
-		log.error(message);
-		void vscode.window.showErrorMessage(message);
-		return;
-	}
-
 	const onecBin = resolve1cv8Executable(root, envMap.get('ONEC_BIN_PATH'));
 	if (!onecBin) {
 		const msg = 'Не найден исполняемый файл 1cv8 / 1cv8.exe. Задайте ONEC_BIN_PATH в .env или настройку 1c-agy-tools.platform.path.';
@@ -952,43 +1206,92 @@ async function loadChangedFilesCommand(): Promise<void> {
 		return;
 	}
 
-	const results: Array<{ label: string; ok: boolean; message: string }> = [];
-	await vscode.window.withProgress(
-		{
-			location: vscode.ProgressLocation.Notification,
-			title: 'Инкрементальная загрузка 1С',
-			cancellable: true,
-		},
-		async (progress, token) => {
-			for (let i = 0; i < xmlTasks.length; i++) {
-				if (token.isCancellationRequested) {
-					break;
-				}
-				const task = xmlTasks[i];
-				progress.report({
-					message: `${task.label} (${i + 1}/${xmlTasks.length})`,
-					increment: Math.floor(100 / xmlTasks.length),
-				});
+	let lockHandle;
+	try {
+		lockHandle = await acquireExclusiveLock(resolveIbLockPath(root, devConnection), {
+			operation: 'incrementalSync.loadChangedFiles',
+			targetLabel: xmlTasks.map((t) => t.extensionName ?? 'cfg').join(', '),
+		});
+	} catch (error) {
+		const msg = (error as Error).message;
+		log.error(msg);
+		void vscode.window.showErrorMessage(msg);
+		return;
+	}
 
-				const res = await executeXmlGroupLoad({
+	const results: Array<{ label: string; ok: boolean; message: string }> = [];
+	try {
+		if (checkGenerationId) {
+			const ibKey = canonicalIbLockKey(devConnection);
+			const savedState = await readIbGenerationState(root, ibKey);
+			for (const task of xmlTasks) {
+				const targetKey = generationTargetKey(task.extensionName);
+				const recorded = savedState.targets[targetKey]?.generationId;
+				if (!recorded) {
+					continue;
+				}
+				const liveGenId = await queryConfigGenerationId({
 					onecBin,
 					projectRoot: root,
-					xmlDir: task.xmlDir,
-					relativeFiles: task.relativeFiles,
-					extensionName: task.extensionName,
 					connectionString: devConnection,
 					ibUser,
 					ibPassword,
-					updateDbCfg,
-					token,
+					extensionName: task.extensionName,
 				});
-				results.push({ label: task.label, ...res });
-				if (!res.ok) {
-					break;
+				if (liveGenId && liveGenId !== recorded) {
+					const choice = await vscode.window.showWarningMessage(
+						`Идентификатор поколения ИБ (${task.label}) изменился снаружи (запомнено: ${recorded.slice(0, 8)}…, в базе: ${liveGenId.slice(0, 8)}…). Продолжить загрузку?`,
+						{ modal: true },
+						'Продолжить загрузку'
+					);
+					if (choice !== 'Продолжить загрузку') {
+						return;
+					}
 				}
 			}
 		}
-	);
+
+		await vscode.window.withProgress(
+			{
+				location: vscode.ProgressLocation.Notification,
+				title: 'Инкрементальная загрузка 1С',
+				cancellable: true,
+			},
+			async (progress, token) => {
+				for (let i = 0; i < xmlTasks.length; i++) {
+					if (token.isCancellationRequested) {
+						break;
+					}
+					const task = xmlTasks[i];
+					progress.report({
+						message: `${task.label} (${i + 1}/${xmlTasks.length})`,
+						increment: Math.floor(100 / xmlTasks.length),
+					});
+
+					const res = await executeXmlGroupLoad({
+						onecBin,
+						projectRoot: root,
+						xmlDir: task.xmlDir,
+						loadEntries: task.loadEntries,
+						extensionName: task.extensionName,
+						connectionString: devConnection,
+						ibUser,
+						ibPassword,
+						updateDbCfg,
+						updateConfigDumpInfo,
+						checkGenerationId,
+						token,
+					});
+					results.push({ label: task.label, ...res });
+					if (!res.ok) {
+						break;
+					}
+				}
+			}
+		);
+	} finally {
+		await lockHandle.release();
+	}
 
 	const failed = results.find((r) => !r.ok);
 	if (failed) {

@@ -217,6 +217,10 @@
 			<div class="label">Модуль ТЖ ClickHouse (techlog_ch)</div>
 			<div class="value" id="st-mod-techlog">—</div>
 		</div>
+		<div class="status-card">
+			<div class="label">Модуль 1С:Рантайм (runtime_1c)</div>
+			<div class="value" id="st-mod-runtime">—</div>
+		</div>
 	</div>
 
 	<div class="tabs">
@@ -473,6 +477,50 @@
 				<button class="secondary" id="btn-test-techlog-ch">Проверить связь (ClickHouse)</button>
 			</div>
 		</div>
+		<div class="card">
+			<h2>Исполнение, синтаксис, тесты и сборка 1С (MCP <code>runtime_1c</code>)</h2>
+			<p class="hint">MIT Clean-Room MCP-сервер для валидации EDT, инкрементальной загрузки XML, синтаксического контроля, прямого запуска YAxUnit / Vanessa Automation, сборки <code>.cf/.cfe</code> и чтения снимка отладки (с блокировками <code>.1cpt/locks/</code> и защитой <code>*-STR</code> / <code>PROTECTED_IB_PATTERNS</code>).</p>
+			<div class="form-grid">
+				<label for="s-moduleRuntime">Режим модуля 1С:Рантайм (runtime_1c)</label>
+				<select id="s-moduleRuntime">
+					<option value="auto">auto (подключать при заданном DEV_IB_CONNECTION / ONEC_BIN_PATH / EDT_CLI_PATH)</option>
+					<option value="enabled">enabled (всегда регистрировать MCP)</option>
+					<option value="disabled">disabled (отключить модуль)</option>
+				</select>
+				<span></span>
+
+				<label for="f-DEV_IB_CONNECTION">ИБ разработки (DEV_IB_CONNECTION)</label>
+				<input id="f-DEV_IB_CONNECTION" type="text" placeholder='Srvr="127.0.0.1";Ref="DEMO_DEV";'>
+				<span></span>
+
+				<label for="f-DEV_IB_USER">Пользователь ИБ (DEV_IB_USER)</label>
+				<input id="f-DEV_IB_USER" type="text" placeholder="Администратор">
+				<span></span>
+
+				<label for="f-DEV_IB_PASSWORD">Пароль ИБ (DEV_IB_PASSWORD)</label>
+				<input id="f-DEV_IB_PASSWORD" type="password" placeholder="Пароль ИБ разработки">
+				<span></span>
+
+				<label for="f-ONEC_BIN_PATH">Каталог платформы / 1cv8 (ONEC_BIN_PATH)</label>
+				<input id="f-ONEC_BIN_PATH" type="text" placeholder="C:\Program Files\1cv8\8.3.27.1936\bin">
+				<button class="secondary pick-folder" data-target="ONEC_BIN_PATH">Обзор…</button>
+
+				<label for="f-EDT_CLI_PATH">Путь к 1cedtcli (EDT_CLI_PATH)</label>
+				<input id="f-EDT_CLI_PATH" type="text" placeholder="C:\Program Files\1C\1CEdt\...\1cedtcli.exe">
+				<button class="secondary pick-file" data-target="EDT_CLI_PATH">Обзор…</button>
+
+				<label for="f-PROTECTED_IB_PATTERNS">Защищённые ИБ (PROTECTED_IB_PATTERNS)</label>
+				<input id="f-PROTECTED_IB_PATTERNS" type="text" placeholder="*-STR,*_PROD,*_TEST">
+				<span></span>
+
+				<label for="f-YAXUNIT_CONFIG_PATH">Конфиг YAxUnit (YAXUNIT_CONFIG_PATH)</label>
+				<input id="f-YAXUNIT_CONFIG_PATH" type="text" placeholder="./tests/yaxunit.json">
+				<button class="secondary pick-file" data-target="YAXUNIT_CONFIG_PATH">Обзор…</button>
+			</div>
+			<div class="btn-row">
+				<button class="primary" id="btn-save-runtime-env">Сохранить настройки runtime_1c</button>
+			</div>
+		</div>
 	</div>
 
 	<div class="tab-panel" id="tab-reposync">
@@ -617,6 +665,13 @@
 				'TECHLOG_CH_PROCESS_NAME',
 				'TECHLOG_REPORTS_DIR',
 				'TECHLOG_ALL_REPORTS_DIR',
+				'DEV_IB_CONNECTION',
+				'DEV_IB_USER',
+				'DEV_IB_PASSWORD',
+				'ONEC_BIN_PATH',
+				'EDT_CLI_PATH',
+				'PROTECTED_IB_PATTERNS',
+				'YAXUNIT_CONFIG_PATH',
 			];
 
 			function collectEnv() {
@@ -657,6 +712,7 @@
 					moduleTechlogCh: document.getElementById('s-moduleTechlogCh').value,
 					moduleDataConnector: document.getElementById('s-moduleDataConnector').value,
 					moduleRepoSync: document.getElementById('s-moduleRepoSync').value,
+					moduleRuntime: document.getElementById('s-moduleRuntime').value,
 					agyPluginPath: document.getElementById('s-agyPluginPath').value,
 				};
 			}
@@ -760,6 +816,9 @@
 			document.getElementById('btn-test-techlog-ch').addEventListener('click', () => {
 				vscode.postMessage({ type: 'testTechlogCh', env: collectEnv() });
 			});
+			document.getElementById('btn-save-runtime-env').addEventListener('click', () => {
+				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
 			function collectRepoSyncPayload() {
 				return {
 					repoSync: {
@@ -835,6 +894,7 @@
 					document.getElementById('s-moduleTechlogCh').value = st.settings.moduleTechlogCh || 'auto';
 					document.getElementById('s-moduleDataConnector').value = st.settings.moduleDataConnector || 'auto';
 					document.getElementById('s-moduleRepoSync').value = st.settings.moduleRepoSync || 'auto';
+					document.getElementById('s-moduleRuntime').value = st.settings.moduleRuntime || 'auto';
 					document.getElementById('s-agyPluginPath').value = st.settings.agyPluginPath || '';
 
 					setBadge('st-env', (st.envExists ? 'Найден: ' : 'Новый: ') + st.projectRoot, st.envExists);
@@ -852,6 +912,9 @@
 						setBadge('st-mod-rag', fmtMod(st.modules.rag), st.modules.rag.status === 'active');
 						setBadge('st-mod-data', fmtMod(st.modules.dataConnector), st.modules.dataConnector.status === 'active');
 						setBadge('st-mod-techlog', fmtMod(st.modules.techlogCh), st.modules.techlogCh.status === 'active');
+						if (st.modules.runtime) {
+							setBadge('st-mod-runtime', fmtMod(st.modules.runtime), st.modules.runtime.status === 'active');
+						}
 					}
 					if (st.repoSync) {
 						const rs = st.repoSync;
