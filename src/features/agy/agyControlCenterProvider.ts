@@ -19,6 +19,7 @@ import { bundledSbslScriptPath, resolveProjectElementExecutor, runElementScript 
 import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
 import { projectConfiguration } from '../../shared/projectConfiguration';
+import { resolveAgyVenvDir, resolveConfiguredFileOrDir } from '../../shared/sharedStorageCore';
 import {
 	cachedVanessaAutomationPath,
 	cachedVanessaAutomationTag,
@@ -275,7 +276,10 @@ export class AgyControlCenterProvider {
 	}
 
 	private getVenvDir(): string {
-		return path.join(this.context.globalStorageUri.fsPath, 'agy-venv');
+		const isRealIde =
+			this.context.extensionMode === vscode.ExtensionMode.Production ||
+			this.context.extensionMode === vscode.ExtensionMode.Development;
+		return resolveAgyVenvDir(this.context.globalStorageUri.fsPath, { isTestMode: !isRealIde });
 	}
 
 	private getPreferredPython(): { command: string; isVenv: boolean } {
@@ -444,11 +448,18 @@ export class AgyControlCenterProvider {
 		const pluginDir = resolveAntigravityPluginDir();
 		const pluginInstalled = fssync.existsSync(path.join(pluginDir, 'plugin.json'));
 		const executorPath = resolveProjectElementExecutor(root) ?? '';
-		const vaCached = Boolean(await cachedVanessaAutomationPath(this.context));
-		const vaTag = (await cachedVanessaAutomationTag(this.context)) ?? PINNED_VANESSA_TAG;
-		const extCached = Boolean(await cachedVanessaExtPath(this.context));
-
 		const config = projectConfiguration(root);
+		const vaConfigured =
+			resolveConfiguredFileOrDir(config.get<string>('components.path.vanessaAutomation', ''), root) ??
+			resolveConfiguredFileOrDir(envData.values.VANESSA_AUTOMATION_EPF, root);
+		const extConfigured =
+			resolveConfiguredFileOrDir(config.get<string>('components.path.vanessaExt', ''), root) ??
+			resolveConfiguredFileOrDir(envData.values.VANESSA_EXT_PATH, root);
+
+		const vaCached = Boolean(await cachedVanessaAutomationPath(this.context)) || Boolean(vaConfigured);
+		const vaTag = (await cachedVanessaAutomationTag(this.context)) ?? PINNED_VANESSA_TAG;
+		const extCached = Boolean(await cachedVanessaExtPath(this.context)) || Boolean(extConfigured);
+
 		const sppr = readSpprSettings(root);
 		const repoSyncService = new RepoSyncService(this.context);
 		const repoSync = await repoSyncService.readSettings(root);

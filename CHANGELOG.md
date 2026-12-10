@@ -5,6 +5,15 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.68] - 2026-12-10
+
+### Улучшения
+- **межредакторное хранилище / Antigravity IDE (`sharedStorageCore.ts`, `githubReleaseLoader.ts`, `mdSparrowBootstrap.ts`, `agyControlCenterProvider.ts`):**
+  - Введён единый каталог компонентов `~/.1c-agy-tools` (`~/.1c-agy-tools/components` и `~/.1c-agy-tools/agy-venv`) для совместного использования между VS Code, Antigravity IDE, Cursor и другими форками (с изоляцией в `ExtensionMode.Test`).
+  - Добавлен автоподхват уже созданного Python `.venv` и кэша компонентов (`Vanessa Automation`, `VanessaExt`, `Portable JRE`, `md-sparrow`, `onec-debug-adapter`, `ovm`, `allure`) из соседних IDE (`Code`, `Antigravity`, `Antigravity IDE`, `Cursor`, `VSCodium`) на месте, без повторного скачивания.
+  - В карточке статуса `Vanessa / VanessaExt` в AGY Control Center учитываются также пути из `.env` (`VANESSA_AUTOMATION_EPF`, `VANESSA_EXT_PATH`) и настроек `1c-agy-tools.components.path.*`.
+  - Добавлены модульные тесты `sharedStorageCore.node.ts`.
+
 ## [0.9.67] - 2026-12-10
 
 ### Исправления

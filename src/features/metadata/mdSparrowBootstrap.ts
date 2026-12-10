@@ -17,6 +17,7 @@ import {
 	cachedReleaseTag,
 	checkReleaseUpdateInBackground,
 	clearReleaseCache,
+	componentReadDirs,
 	ensureReleaseComponent,
 	extractArchive,
 	fetchGitlabLatestRelease,
@@ -139,13 +140,16 @@ async function ensurePortableJre(
 		return trimmed;
 	}
 
-	const jreRoot = jreRootOf(baseDir, javaVersion);
-	const cached = cachedJava(jreRoot);
-	if (cached !== undefined) {
-		log.debug(`JRE из кэша: ${cached}`);
-		tidyJreCache(jreRoot);
-		return cached;
+	for (const dir of componentReadDirs(baseDir)) {
+		const candidateRoot = jreRootOf(dir, javaVersion);
+		const cached = cachedJava(candidateRoot);
+		if (cached !== undefined) {
+			log.debug(`JRE из кэша: ${cached}`);
+			tidyJreCache(candidateRoot);
+			return cached;
+		}
 	}
+	const jreRoot = jreRootOf(baseDir, javaVersion);
 	if (!download) {
 		// автозагрузка выключена намеренно: работаем на java из PATH
 		return 'java';
@@ -337,8 +341,14 @@ async function cachedJreRoot(context: vscode.ExtensionContext): Promise<string |
 	if (jarPath === undefined) {
 		return undefined;
 	}
-	const root = jreRootOf(installBaseDir(context), await readJarJavaVersion(jarPath));
-	return cachedJava(root) === undefined ? undefined : root;
+	const javaVersion = await readJarJavaVersion(jarPath);
+	for (const dir of componentReadDirs(installBaseDir(context))) {
+		const root = jreRootOf(dir, javaVersion);
+		if (cachedJava(root) !== undefined) {
+			return root;
+		}
+	}
+	return undefined;
 }
 
 /**

@@ -18,6 +18,11 @@ import { extractZip } from './zipExtract';
 import { logger } from './logger';
 import { githubSessionSettled, githubTokenFromSession, githubTokenFromStore } from './githubToken';
 import {
+	isSharedComponentsBaseDir,
+	listComponentSearchDirs,
+	resolveSharedComponentsDir,
+} from './sharedStorageCore';
+import {
 	type ComponentId,
 	gitlabHeaders,
 	gitlabReleasesUrl,
@@ -158,11 +163,32 @@ export function githubHeaders(token: string): Record<string, string> {
 	return h;
 }
 
+let lastIdeGlobalStorageDir: string | undefined;
+
+function isRealIdeContext(context: vscode.ExtensionContext): boolean {
+	return (
+		context.extensionMode === vscode.ExtensionMode.Production ||
+		context.extensionMode === vscode.ExtensionMode.Development
+	);
+}
+
 /**
- * Базовый каталог установки внешних компонентов (общий для md-sparrow, DAP и др.).
+ * Базовый каталог установки внешних компонентов (общий для всех IDE: ~/.1c-agy-tools/components).
+ * В тестовом режиме (ExtensionMode.Test) изолирован в context.globalStorageUri.fsPath.
  */
 export function installBaseDir(context: vscode.ExtensionContext): string {
-	return context.globalStorageUri.fsPath;
+	if (!isRealIdeContext(context)) {
+		return context.globalStorageUri.fsPath;
+	}
+	lastIdeGlobalStorageDir = context.globalStorageUri.fsPath;
+	return resolveSharedComponentsDir();
+}
+
+/**
+ * Список каталогов поиска уже установленного компонента (общий кэш -> текущая IDE -> соседние IDE).
+ */
+export function componentReadDirs(baseDir: string): string[] {
+	return listComponentSearchDirs(baseDir, { currentGlobalStorageDir: lastIdeGlobalStorageDir });
 }
 
 /**
@@ -527,16 +553,37 @@ function usableCachedComponent(
 	return { tag: cached.tag, assetPath: cachedPath };
 }
 
+interface FoundCachedComponent {
+	dir: string;
+	stamp: StampInfo;
+	component: EnsuredComponent;
+}
+
+async function readCachedStampWithFallback(
+	baseDir: string,
+	spec: ReleaseComponentSpec
+): Promise<FoundCachedComponent | undefined> {
+	for (const dir of componentReadDirs(baseDir)) {
+		const stamp = await readStamp(dir, spec);
+		const component = usableCachedComponent(stamp, spec);
+		if (stamp && component) {
+			return { dir, stamp, component };
+		}
+	}
+	return undefined;
+}
+
 export async function ensureReleaseComponent(
 	baseDir: string,
 	spec: ReleaseComponentSpec,
 	token: string
 ): Promise<EnsuredComponent> {
-	const cached = await readStamp(baseDir, spec);
-	const inCache = usableCachedComponent(cached, spec);
-	if (inCache && !updateCheckDue(cached?.lastCheckMs)) {
+	const found = await readCachedStampWithFallback(baseDir, spec);
+	const cached = found?.stamp;
+	const inCache = found?.component;
+	if (found && inCache && !updateCheckDue(cached?.lastCheckMs)) {
 		log.debug(`${spec.label} из кэша: ${inCache.assetPath} (${inCache.tag})`);
-		tidyReleaseCache(baseDir, spec);
+		tidyReleaseCache(found.dir, spec);
 		return inCache;
 	}
 
@@ -564,26 +611,26 @@ export async function ensureReleaseComponent(
 					: await fetchLatestStableRelease(owner, repo, headers);
 			}
 		} catch (e) {
-			if (!inCache) {
+			if (!found || !inCache) {
 				throw new Error(`${spec.label}: ${e instanceof Error ? e.message : String(e)} ${OFFLINE_HINT}`);
 			}
 			// Без сети работаем на том, что уже загружено.
 			log.warn(`${spec.label}: не удалось проверить обновление: ${e instanceof Error ? e.message : String(e)}`);
-			tidyReleaseCache(baseDir, spec);
+			tidyReleaseCache(found.dir, spec);
 			return inCache;
 		}
 		const alreadyActual = spec.pinnedTag
 			? inCache && inCache.tag === rel.tag_name
 			: inCache && !isNewerTag(rel.tag_name, inCache.tag);
-		if (alreadyActual && inCache) {
-			await writeStamp(baseDir, spec, {
+		if (alreadyActual && found && inCache) {
+			await writeStamp(found.dir, spec, {
 				tag: inCache.tag,
 				assetPath: inCache.assetPath,
 				assetName: cached?.assetName,
 				lastCheckMs: Date.now(),
 			});
 			log.debug(`${spec.label} актуален: ${inCache.tag}`);
-			tidyReleaseCache(baseDir, spec);
+			tidyReleaseCache(found.dir, spec);
 			return inCache;
 		}
 		log.info(
@@ -627,14 +674,20 @@ export async function ensureReleaseComponent(
  */
 export async function clearReleaseCache(baseDir: string, spec: ReleaseComponentSpec): Promise<void> {
 	await spec.beforeReplace?.();
-	const root = path.join(baseDir, spec.cacheSubdir);
-	const current = versionDirOf(root, await readStamp(baseDir, spec));
-	if (current !== undefined && !(await removeUnlessBusy(current))) {
-		throw new ComponentBusyError(spec.label);
+	const dirs = [baseDir];
+	if (isSharedComponentsBaseDir(baseDir) && lastIdeGlobalStorageDir) {
+		dirs.push(lastIdeGlobalStorageDir);
 	}
-	await fs.rm(stampPathOf(baseDir, spec), { force: true });
-	await dropOtherVersions(baseDir, spec, undefined);
-	await fs.rmdir(root).catch(() => undefined);
+	for (const dir of [...new Set(dirs)]) {
+		const root = path.join(dir, spec.cacheSubdir);
+		const current = versionDirOf(root, await readStamp(dir, spec));
+		if (current !== undefined && !(await removeUnlessBusy(current))) {
+			throw new ComponentBusyError(spec.label);
+		}
+		await fs.rm(stampPathOf(dir, spec), { force: true });
+		await dropOtherVersions(dir, spec, undefined);
+		await fs.rmdir(root).catch(() => undefined);
+	}
 }
 
 /** Тег релиза в кэше компонента; undefined — кэш пуст или повреждён. */
@@ -645,7 +698,7 @@ export async function cachedReleaseTag(baseDir: string, spec: ReleaseComponentSp
 /**
  * Тег и путь компонента из кэша, без загрузки.
  *
- * @param baseDir - Каталог globalStorage расширения
+ * @param baseDir - Каталог кэша компонентов
  * @param spec - Описание компонента
  * @returns Кэш или undefined, если его нет или он непригоден
  */
@@ -653,7 +706,7 @@ export async function cachedReleaseComponent(
 	baseDir: string,
 	spec: ReleaseComponentSpec
 ): Promise<EnsuredComponent | undefined> {
-	return usableCachedComponent(await readStamp(baseDir, spec), spec);
+	return (await readCachedStampWithFallback(baseDir, spec))?.component;
 }
 
 /**
