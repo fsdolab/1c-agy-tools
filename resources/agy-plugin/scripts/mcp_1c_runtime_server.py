@@ -19,6 +19,7 @@ import fnmatch
 import functools
 import glob
 import hashlib
+import inspect
 import json
 import os
 import platform
@@ -1736,6 +1737,8 @@ def _safe_runtime_tool(op_name: str) -> Callable[[Callable[..., dict[str, Any]]]
                 _append_audit_log(root, op_name, "error", duration_ms, {"error": msg}, secrets)
                 return json.dumps(payload, ensure_ascii=False, indent=2)
 
+        wrapper.__annotations__ = {**getattr(fn, "__annotations__", {}), "return": str}
+        wrapper.__signature__ = inspect.signature(fn, eval_str=True).replace(return_annotation=str)  # type: ignore[attr-defined]
         return wrapper
 
     return decorator

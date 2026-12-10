@@ -46,6 +46,32 @@ export interface EnabledMcpServersOption {
 	runtime_1c?: boolean;
 }
 
+/** Диапазон официального MCP Python SDK (v1 FastMCP / v2 MCPServer, защита от ломающего v3). */
+export const MCP_PYTHON_PACKAGE_SPEC = 'mcp>=1.2,<3';
+
+export interface PythonVenvPackagesOptions {
+	rag?: boolean;
+	dataConnector?: boolean;
+	dataAnonymizeNer?: boolean;
+	techlogCh?: boolean;
+	runtime?: boolean;
+}
+
+/**
+ * Формирует список pip-пакетов для изолированного `.venv` в зависимости от активных MCP-модулей.
+ * `techlogCh` и `runtime` работают на stdlib + `mcp>=1.2,<3` без тяжёлых ML/БД-зависимостей.
+ */
+export function resolvePythonVenvPackages(options?: PythonVenvPackagesOptions): string[] {
+	const packages: string[] = [MCP_PYTHON_PACKAGE_SPEC];
+	if (options?.rag) {
+		packages.push('psycopg2-binary', 'sentence-transformers');
+	}
+	if (options?.dataConnector && options?.dataAnonymizeNer) {
+		packages.push('natasha');
+	}
+	return packages;
+}
+
 export interface InstallAgyPluginOptions {
 	/** Абсолютный путь к Python внутри .venv (если настроен). */
 	venvPythonPath?: string;

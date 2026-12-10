@@ -5,6 +5,17 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.66] - 2026-12-10
+
+### Исправления
+- **mcp / `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - В декораторе `_safe_runtime_tool` исправлены `wrapper.__annotations__["return"] = str` и `wrapper.__signature__` (сброс `return_annotation=str` поверх `__wrapped__`), что устраняет `pydantic_core.ValidationError` в `MCPServer` SDK v2 при вызове любого из 9 инструментов `runtime_1c`.
+
+### Улучшения
+- **agy / установщик Python `.venv` (`agyCore.ts`, `agyControlCenterProvider.ts`, `INSTRUCTIONS.md`):**
+  - Введена модульная установка Python-зависимостей через `resolvePythonVenvPackages()`: базово устанавливается официальный MCP SDK с фиксацией мажорной версии `mcp>=1.2,<3`, пакеты `psycopg2-binary` и `sentence-transformers` ставятся только при включённом модуле `rag_1c` (или явной настройке RAG), а `natasha` — только при включённых `data_1c` и `DATA_IB_ANONYMIZE_NER`.
+  - В `resources/agy-plugin/INSTRUCTIONS.md` убрано ошибочное упоминание стороннего `fastmcp` и документирована модульная установка зависимостей.
+
 ## [0.9.65] - 2026-12-10
 
 ### Исправления

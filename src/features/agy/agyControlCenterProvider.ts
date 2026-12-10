@@ -38,6 +38,7 @@ import {
 	installBundledAgyPlugin,
 	parseAndMergeDotEnv,
 	resolveAntigravityPluginDir,
+	resolvePythonVenvPackages,
 } from './agyCore';
 import {
 	evaluateOptionalModules,
@@ -613,7 +614,7 @@ export class AgyControlCenterProvider {
 			}
 
 			case 'setupPythonEnv':
-				await this.setupPythonVenv();
+				await this.setupPythonVenv({ includeRag: true });
 				await this.postState();
 				break;
 
@@ -741,7 +742,22 @@ export class AgyControlCenterProvider {
 		}
 	}
 
-	public async setupPythonVenv(): Promise<string | undefined> {
+	public async setupPythonVenv(options?: { includeRag?: boolean; includeNatasha?: boolean }): Promise<string | undefined> {
+		const root = getWorkspaceRootFallback();
+		const moduleModes = this.readModuleModes(root);
+		const envData = root ? await this.readProjectEnv(root) : { exists: false, values: {} as Record<string, string> };
+		const modulesState = evaluateOptionalModules(moduleModes, envData.values);
+		const nerEnabled = ['1', 'true', 'yes', 'on'].includes(
+			(envData.values.DATA_IB_ANONYMIZE_NER ?? '').trim().toLowerCase()
+		);
+		const packages = resolvePythonVenvPackages({
+			rag: modulesState.rag.mode !== 'disabled' && (Boolean(options?.includeRag) || modulesState.rag.registerMcp),
+			dataConnector: modulesState.dataConnector.registerMcp,
+			dataAnonymizeNer: Boolean(options?.includeNatasha) || nerEnabled,
+			techlogCh: modulesState.techlogCh.registerMcp,
+			runtime: modulesState.runtime.registerMcp,
+		});
+
 		const venvDir = this.getVenvDir();
 		const venvPy = getVenvPythonPath(venvDir);
 		await fs.mkdir(path.dirname(venvDir), { recursive: true });
@@ -749,7 +765,7 @@ export class AgyControlCenterProvider {
 		return vscode.window.withProgress(
 			{
 				location: vscode.ProgressLocation.Notification,
-				title: 'Настройка изолированного Python .venv для AGY RAG',
+				title: 'Настройка изолированного Python .venv для AGY MCP',
 				cancellable: false,
 			},
 			async (progress) => {
@@ -781,9 +797,10 @@ export class AgyControlCenterProvider {
 					}
 				}
 
-				progress.report({ message: 'Установка пакетов psycopg2-binary, mcp, sentence-transformers, natasha…' });
-				const pipArgs = ['-m', 'pip', 'install', '--upgrade', 'pip', 'psycopg2-binary', 'mcp', 'sentence-transformers', 'natasha'];
-				this.postLog(`Установка зависимостей в ${venvPy}…`);
+				const pkgSummary = packages.join(', ');
+				progress.report({ message: `Установка пакетов ${pkgSummary}…` });
+				const pipArgs = ['-m', 'pip', 'install', '--upgrade', 'pip', ...packages];
+				this.postLog(`Установка зависимостей (${pkgSummary}) в ${venvPy}…`);
 				const pipRes = await runChildProcess(venvPy, pipArgs, {
 					onOutput: (chunk) => this.postLog(chunk),
 				});
@@ -933,7 +950,7 @@ export class AgyControlCenterProvider {
 		}
 		let pythonCmd = this.getPreferredPython();
 		if (!pythonCmd.isVenv) {
-			const installed = await this.setupPythonVenv();
+			const installed = await this.setupPythonVenv({ includeRag: true });
 			if (!installed) {
 				return;
 			}
@@ -990,7 +1007,7 @@ export class AgyControlCenterProvider {
 		const scriptPath = path.join(this.context.extensionPath, 'resources', 'agy-plugin', 'scripts', 'load_knowledge_base_pgvector.py');
 		let pythonCmd = this.getPreferredPython();
 		if (!pythonCmd.isVenv) {
-			const installed = await this.setupPythonVenv();
+			const installed = await this.setupPythonVenv({ includeRag: true });
 			if (!installed) {
 				return;
 			}

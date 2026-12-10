@@ -5,11 +5,13 @@ import * as path from 'node:path';
 import { test } from 'node:test';
 import {
 	AGY_ENV_KEYS,
+	MCP_PYTHON_PACKAGE_SPEC,
 	generateIgnoreFileContent,
 	getVenvPythonPath,
 	installBundledAgyPlugin,
 	parseAndMergeDotEnv,
 	resolveAntigravityPluginDir,
+	resolvePythonVenvPackages,
 } from '../../features/agy/agyCore';
 
 test('parseAndMergeDotEnv: сохраняет комментарии, обновляет ключи с цифрой в начале и экранирует пробелы', () => {
@@ -111,4 +113,33 @@ test('installBundledAgyPlugin: копирует файлы плагина и о�
 	} finally {
 		await fs.rm(tmp, { recursive: true, force: true });
 	}
+});
+
+test('resolvePythonVenvPackages: модульный состав пакетов и фиксация mcp>=1.2,<3', () => {
+	assert.strictEqual(MCP_PYTHON_PACKAGE_SPEC, 'mcp>=1.2,<3');
+	assert.deepStrictEqual(resolvePythonVenvPackages(), ['mcp>=1.2,<3']);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ techlogCh: true, runtime: true }),
+		['mcp>=1.2,<3']
+	);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ dataConnector: true, dataAnonymizeNer: false }),
+		['mcp>=1.2,<3']
+	);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ dataConnector: true, dataAnonymizeNer: true }),
+		['mcp>=1.2,<3', 'natasha']
+	);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ dataConnector: false, dataAnonymizeNer: true }),
+		['mcp>=1.2,<3']
+	);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ rag: true }),
+		['mcp>=1.2,<3', 'psycopg2-binary', 'sentence-transformers']
+	);
+	assert.deepStrictEqual(
+		resolvePythonVenvPackages({ rag: true, dataConnector: true, dataAnonymizeNer: true, techlogCh: true, runtime: true }),
+		['mcp>=1.2,<3', 'psycopg2-binary', 'sentence-transformers', 'natasha']
+	);
 });

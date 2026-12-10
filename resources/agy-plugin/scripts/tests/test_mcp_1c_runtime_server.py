@@ -1,3 +1,5 @@
+import asyncio
+import inspect
 import json
 import os
 import shutil
@@ -504,6 +506,32 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
             spec.loader.exec_module(mod)
             self.assertIsInstance(mod.mcp, FakeMCPServer)
             self.assertEqual(created_instances, ["runtime_1c"])
+
+    def test_all_runtime_tools_have_str_return_signature_for_mcp_v2(self) -> None:
+        tool_names = (
+            "runtime_1c_status",
+            "runtime_1c_check_connection",
+            "runtime_1c_validate_edt",
+            "runtime_1c_check_syntax",
+            "runtime_1c_load_changes",
+            "runtime_1c_run_yaxunit",
+            "runtime_1c_run_vanessa",
+            "runtime_1c_build_artifact",
+            "runtime_1c_read_debug_snapshot",
+        )
+        for name in tool_names:
+            fn = getattr(srv, name)
+            sig = inspect.signature(fn, eval_str=True)
+            self.assertIs(sig.return_annotation, str, msg=f"{name} must expose return_annotation=str")
+
+        if hasattr(srv.mcp, "call_tool"):
+            with tempfile.TemporaryDirectory() as tmp:
+                res = asyncio.run(srv.mcp.call_tool("runtime_1c_status", {"workspace_root": tmp}))
+                content = getattr(res, "content", res)
+                first = content[0] if isinstance(content, (list, tuple)) else content
+                payload = json.loads(first.text)
+                self.assertEqual(payload.get("operation"), "runtime_1c_status")
+                self.assertTrue(payload.get("ok"))
 
 
 if __name__ == "__main__":

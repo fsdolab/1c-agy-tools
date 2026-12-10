@@ -68,10 +68,17 @@ docker exec -i pg-rag-18 psql -U postgres -d rag_1c_db < "scripts/init_rag_1c_db
 
 ## 3. Шаг 2: Установка зависимостей Python
 
-Для работы локального MCP-сервера и скриптов наполнения базы знаний требуются Python-пакеты:
+Состав пакетов зависит от используемых MCP-модулей (`runtime_1c` и `techlog_ch` работают на стандартной библиотеке Python и официальном MCP SDK):
 
 ```powershell
-pip install psycopg2-binary sentence-transformers mcp fastmcp
+# Базовая установка (обязательна для всех MCP-серверов: runtime_1c, techlog_ch, data_1c):
+pip install "mcp>=1.2,<3"
+
+# Дополнительно для модуля RAG pgvector (rag_1c):
+pip install psycopg2-binary sentence-transformers
+
+# Дополнительно для NER-анонимизации свободных текстов в data_1c:
+pip install natasha
 ```
 
 > **Примечание по моделям эмбеддингов:** По умолчанию используется мультиязычная модель `intfloat/multilingual-e5-large`. При первом запуске скрипта векторизации веса модели загрузятся автоматически (~1.5 ГБ). При отсутствии подключения к HuggingFace скрипты переключаются на детерминированный резервный хэш-вектор.
