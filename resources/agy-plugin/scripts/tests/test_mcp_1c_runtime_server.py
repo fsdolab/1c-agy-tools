@@ -5,7 +5,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath, PureWindowsPath
 from unittest.mock import patch
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -360,6 +360,8 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
 
     def test_validate_edt_quote_and_no_false_positive_ok(self) -> None:
         self.assertEqual(srv._quote_edt_arg(r"C:\My Path\edt"), '"C:/My Path/edt"')
+        self.assertEqual(srv._quote_edt_arg(PureWindowsPath(r"C:\NoSpace\edt")), '"C:/NoSpace/edt"')
+        self.assertEqual(srv._quote_edt_arg(PurePosixPath("/tmp/NoSpace/edt")), '"/tmp/NoSpace/edt"')
         self.assertEqual(srv._quote_edt_arg(Path(r"C:\NoSpace\edt")), '"C:/NoSpace/edt"')
         self.assertEqual(srv._quote_edt_arg("DemoCfg"), "DemoCfg")
         self.assertIsNone(srv._detect_edt_cli_error("Ошибок не обнаружено"))

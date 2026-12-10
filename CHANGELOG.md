@@ -5,6 +5,12 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.64] - 2026-12-10
+
+### Исправления
+- **mcp / `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - В `_quote_edt_arg()` добавлена принудительная нормализация `\` → `/` для объектов `Path` / `PurePath` и на POSIX/Linux (`ubuntu-latest`), устранена несовместимость `PosixPath.as_posix()` при проверке Windows-путей в `test_mcp_1c_runtime_server.py`.
+
 ## [0.9.63] - 2026-12-10
 
 ### Исправления

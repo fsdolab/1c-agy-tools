@@ -35,7 +35,7 @@ import time
 import uuid
 import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, Callable, Iterable
 
 try:
@@ -1120,16 +1120,16 @@ class EdtSessionManager:
 _EDT_MANAGER = EdtSessionManager()
 
 
-def _quote_edt_arg(value: str | Path) -> str:
+def _quote_edt_arg(value: str | PurePath) -> str:
     # 1cedtcli interactive JLine parser unescapes backslashes on Windows; forward slashes work cleanly on Win & Linux.
-    if isinstance(value, Path):
-        s = value.as_posix()
+    if isinstance(value, PurePath):
+        s = value.as_posix().replace("\\", "/")
     else:
         s = str(value)
         if re.match(r"^(?:[A-Za-z]:\\|\\\\)", s) or "\\" in s:
             s = s.replace("\\", "/")
     s = s.replace('"', '\\"')
-    return f'"{s}"' if (isinstance(value, Path) or any(ch.isspace() for ch in s) or "/" in s) else s
+    return f'"{s}"' if (isinstance(value, PurePath) or any(ch.isspace() for ch in s) or "/" in s) else s
 
 
 def _ensure_edt_projects_imported(
