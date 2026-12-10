@@ -2,7 +2,6 @@
  * Node-тесты: парсер, lossless `.mdo` мутатор, `Ext/Predefined.xml` и валидатор предопределённых элементов.
  */
 import * as assert from 'node:assert/strict';
-import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import {
@@ -48,24 +47,55 @@ test('predefinedSpec: поддерживаемые виды и разрешен�
 	});
 });
 
-test('predefinedSpec: парсинг и lossless round-trip мутация на реальном ВидыЦен.mdo из DEMOAI27', () => {
-	const realPath = path.resolve(
-		__dirname,
-		'..',
-		'..',
-		'..',
-		'..',
-		'DEMOAI27',
-		'cfg',
-		'DEMOAI27',
-		'src',
-		'Catalogs',
-		'ВидыЦен',
-		'ВидыЦен.mdo'
-	);
-	assert.ok(fssync.existsSync(realPath), `Ожидается файл ${realPath}`);
+const SAMPLE_PRICE_TYPES_MDO = [
+	'<?xml version="1.0" encoding="UTF-8"?>',
+	'<mdclass:Catalog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:core="http://g5.1c.ru/v8/dt/mcore" xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="94979b38-b72c-4927-b64b-af157f59fd16">',
+	'  <producedTypes>',
+	'    <objectType typeId="e0dc9abc-ecb0-4a98-9499-735261f00f43" valueTypeId="3b1d088f-7302-4f5e-811a-1e0cdb5e0f67"/>',
+	'    <refType typeId="1ca9ad83-1396-40df-8506-85f29e42ab1f" valueTypeId="d474d065-9257-402d-adcb-9c5b5e8ad675"/>',
+	'  </producedTypes>',
+	'  <name>ВидыЦен</name>',
+	'  <synonym>',
+	'    <key>ru</key>',
+	'    <value>Виды цен</value>',
+	'  </synonym>',
+	'  <standardAttributes>',
+	'    <dataHistory>Use</dataHistory>',
+	'    <name>PredefinedDataName</name>',
+	'    <fillValue xsi:type="core:UndefinedValue"/>',
+	'  </standardAttributes>',
+	'  <standardAttributes>',
+	'    <dataHistory>Use</dataHistory>',
+	'    <name>Predefined</name>',
+	'    <fillValue xsi:type="core:UndefinedValue"/>',
+	'  </standardAttributes>',
+	'  <levelCount>2</levelCount>',
+	'  <foldersOnTop>true</foldersOnTop>',
+	'  <codeLength>9</codeLength>',
+	'  <descriptionLength>25</descriptionLength>',
+	'  <codeType>String</codeType>',
+	'  <codeAllowedLength>Variable</codeAllowedLength>',
+	'  <checkUnique>true</checkUnique>',
+	'  <autonumbering>true</autonumbering>',
+	'  <defaultPresentation>AsDescription</defaultPresentation>',
+	'  <predefined>',
+	'    <items id="0152d17f-1c8f-4164-9740-eb35cec7a9b1">',
+	'      <name>Закупочная</name>',
+	'      <description>Закупочная</description>',
+	'      <code xsi:type="core:StringValue">',
+	'        <value>000000010</value>',
+	'      </code>',
+	'    </items>',
+	'  </predefined>',
+	'  <editType>InDialog</editType>',
+	'  <quickChoice>true</quickChoice>',
+	'  <choiceMode>BothWays</choiceMode>',
+	'</mdclass:Catalog>',
+	'',
+].join('\r\n');
 
-	const originalMdo = fssync.readFileSync(realPath, 'utf8');
+test('predefinedSpec: парсинг и lossless round-trip мутация на фикстуре Catalog ВидыЦен.mdo', () => {
+	const originalMdo = SAMPLE_PRICE_TYPES_MDO;
 	const parsed = parseEdtMdoPredefined(originalMdo, 'Catalog', 'ВидыЦен');
 
 	assert.equal(parsed.meta.kind, 'Catalog');

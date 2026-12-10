@@ -66,7 +66,7 @@ project/
 | `test.vanessa.runner` | `direct` | Способ запуска Vanessa Automation: `direct`, `element` или `vrunner` (legacy) |
 | `test.vanessa.useVanessaExt` | `true` | Подключать внешнюю компоненту VanessaExt (скриншоты и ускоренный парсер Gherkin) |
 | `test.yaxunit.runner` | `direct` | Способ запуска YAxUnit: `direct` (нативный `1cv8c`/`1cv8` без `vrunner`) или `vrunner` (legacy) |
-| `test.yaxunit.configPath` | `""` | Опциональный базовый JSON-конфиг YAxUnit |
+| `test.path.yaxunitConfig` | `""` | Опциональный базовый JSON-конфиг YAxUnit |
 | `test.yaxunit.ordinaryApp` | `false` | Запуск YAxUnit в режиме обычного приложения (`/RunModeOrdinaryApplication`) |
 | `test.yaxunit.timeoutSeconds` | `300` | Таймаут прогона YAxUnit с принудительным завершением дерева процессов |
 | `test.path.features` | `features` | Сценарии Gherkin |

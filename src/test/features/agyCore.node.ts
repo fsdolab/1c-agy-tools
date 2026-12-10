@@ -4,6 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import {
+	AGY_ENV_KEYS,
 	generateIgnoreFileContent,
 	getVenvPythonPath,
 	installBundledAgyPlugin,
@@ -12,6 +13,10 @@ import {
 } from '../../features/agy/agyCore';
 
 test('parseAndMergeDotEnv: сохраняет комментарии, обновляет ключи с цифрой в начале и экранирует пробелы', () => {
+	assert.ok(AGY_ENV_KEYS.includes('DEV_IB_CONNECTION'));
+	assert.ok(AGY_ENV_KEYS.includes('RUNTIME_1C_ALLOWED_DBS'));
+	assert.ok(AGY_ENV_KEYS.includes('RUNTIME_1C_EDT_PERSISTENT'));
+
 	const existing = [
 		'# Комментарий',
 		'PROJECT_PREFIX=старый',

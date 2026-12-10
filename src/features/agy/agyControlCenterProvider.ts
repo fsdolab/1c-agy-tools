@@ -99,9 +99,10 @@ type WebviewIncomingMessage =
 	| { type: 'initRagDb'; env?: Record<string, string> }
 	| { type: 'loadRagKb'; env?: Record<string, string> }
 	| { type: 'queryRag'; query: string }
-	| { type: 'installPlugin'; env?: Record<string, string> }
+	| { type: 'installPlugin'; env?: Record<string, string>; settings?: Partial<ControlCenterState['settings']> }
 	| { type: 'testDataIb'; env?: Record<string, string> }
 	| { type: 'testTechlogCh'; env?: Record<string, string> }
+	| { type: 'testRuntime1c'; env?: Record<string, string>; settings?: Partial<ControlCenterState['settings']> }
 	| { type: 'buildDataConnectorCfe' }
 	| { type: 'downloadVanessa' }
 	| { type: 'spprImport' }
@@ -117,7 +118,7 @@ type WebviewIncomingMessage =
 function runChildProcess(
 	command: string,
 	args: readonly string[],
-	options: { cwd?: string; env?: NodeJS.ProcessEnv; onOutput?: (chunk: string) => void } = {}
+	options: { cwd?: string; env?: NodeJS.ProcessEnv; onOutput?: (chunk: string) => void; timeoutMs?: number } = {}
 ): Promise<ProcessRunOutput> {
 	return new Promise((resolve, reject) => {
 		const isCmd = process.platform === 'win32' && /\.(cmd|bat)$/i.test(command);
@@ -130,6 +131,15 @@ function runChildProcess(
 
 		let stdout = '';
 		let stderr = '';
+		const timer = options.timeoutMs
+			? setTimeout(() => {
+				try {
+					child.kill();
+				} catch {
+					// ignore
+				}
+			}, options.timeoutMs)
+			: undefined;
 		child.stdout?.on('data', (chunk: Buffer) => {
 			const text = chunk.toString('utf8');
 			stdout += text;
@@ -140,8 +150,16 @@ function runChildProcess(
 			stderr += text;
 			options.onOutput?.(text);
 		});
-		child.on('error', (err) => reject(err));
+		child.on('error', (err) => {
+			if (timer) {
+				clearTimeout(timer);
+			}
+			reject(err);
+		});
 		child.on('close', (code) => {
+			if (timer) {
+				clearTimeout(timer);
+			}
 			resolve({ exitCode: code ?? 1, stdout, stderr });
 		});
 	});
@@ -328,6 +346,15 @@ export class AgyControlCenterProvider {
 				TECHLOG_CH_PROCESS_NAME: raw.get('TECHLOG_CH_PROCESS_NAME') ?? '',
 				TECHLOG_REPORTS_DIR: raw.get('TECHLOG_REPORTS_DIR') ?? './reports/techlog',
 				TECHLOG_ALL_REPORTS_DIR: raw.get('TECHLOG_ALL_REPORTS_DIR') ?? '',
+				DEV_IB_CONNECTION: raw.get('DEV_IB_CONNECTION') ?? '',
+				DEV_IB_USER: raw.get('DEV_IB_USER') ?? '',
+				DEV_IB_PASSWORD: raw.get('DEV_IB_PASSWORD') ?? '',
+				ONEC_BIN_PATH: raw.get('ONEC_BIN_PATH') ?? '',
+				EDT_CLI_PATH: raw.get('EDT_CLI_PATH') ?? '',
+				PROTECTED_IB_PATTERNS: raw.get('PROTECTED_IB_PATTERNS') ?? '',
+				RUNTIME_1C_ALLOWED_DBS: raw.get('RUNTIME_1C_ALLOWED_DBS') ?? '',
+				RUNTIME_1C_EDT_PERSISTENT: raw.get('RUNTIME_1C_EDT_PERSISTENT') ?? 'true',
+				YAXUNIT_CONFIG_PATH: raw.get('YAXUNIT_CONFIG_PATH') ?? '',
 			},
 		};
 	}
@@ -622,6 +649,9 @@ export class AgyControlCenterProvider {
 				if (root && msg.env) {
 					await this.saveProjectEnv(root, msg.env);
 				}
+				if (msg.settings) {
+					await this.saveExtensionSettings(root, msg.settings);
+				}
 				await this.installPluginToAntigravity();
 				await this.postState();
 				break;
@@ -638,6 +668,17 @@ export class AgyControlCenterProvider {
 					await this.saveProjectEnv(root, msg.env);
 				}
 				await this.testTechlogChConnection(msg.env);
+				break;
+
+			case 'testRuntime1c':
+				if (root && msg.env) {
+					await this.saveProjectEnv(root, msg.env);
+				}
+				if (msg.settings) {
+					await this.saveExtensionSettings(root, msg.settings);
+				}
+				await this.testRuntime1cConnection();
+				await this.postState();
 				break;
 
 			case 'buildDataConnectorCfe':
@@ -1199,6 +1240,115 @@ export class AgyControlCenterProvider {
 			void vscode.window.showErrorMessage(errMsg);
 		} finally {
 			clearTimeout(timer);
+		}
+	}
+
+	private async testRuntime1cConnection(): Promise<void> {
+		const root = getWorkspaceRootFallback();
+		const moduleModes = this.readModuleModes(root);
+		if (moduleModes.runtime === 'disabled') {
+			const msg = 'Модуль runtime_1c отключён в настройках (1c-agy-tools.modules.runtime.enabled = disabled).';
+			this.postLog(msg);
+			void vscode.window.showWarningMessage(msg);
+			return;
+		}
+		const customPluginDir = moduleModes.agyPluginPath
+			? (path.isAbsolute(moduleModes.agyPluginPath) || !root
+				? moduleModes.agyPluginPath
+				: path.resolve(root, moduleModes.agyPluginPath))
+			: '';
+		const customScript = customPluginDir
+			? path.join(customPluginDir, 'scripts', 'mcp_1c_runtime_server.py')
+			: '';
+		const scriptsDir = customScript && fssync.existsSync(customScript)
+			? path.dirname(customScript)
+			: path.join(this.context.extensionPath, 'resources', 'agy-plugin', 'scripts');
+
+		const { command: pythonCmd } = this.getPreferredPython();
+		const pySnippet = [
+			'import json, sys',
+			'sys.path.insert(0, sys.argv[1])',
+			'import mcp_1c_runtime_server as srv',
+			'ws = sys.argv[2] or None',
+			'st = json.loads(srv.runtime_1c_status(workspace_root=ws))',
+			'conn_res = None',
+			'if st.get("ib", {}).get("configured") and st.get("ib", {}).get("safe") and st.get("binaries", {}).get("1cv8"):',
+			'    conn_res = json.loads(srv.runtime_1c_check_connection(timeout_sec=45, workspace_root=ws))',
+			'print(json.dumps({"status": st, "connection": conn_res}, ensure_ascii=False))',
+		].join('\n');
+
+		this.postLog('Проверка runtime_1c (статус инструментов и подключение к ИБ разработки)…');
+		const procRes = await runChildProcess(
+			pythonCmd,
+			['-c', pySnippet, scriptsDir, root ?? ''],
+			{
+				cwd: root,
+				env: this.buildPythonEnv(root),
+				timeoutMs: 65_000,
+			}
+		);
+		if (procRes.exitCode !== 0 && !procRes.stdout.trim()) {
+			const errMsg = `Ошибка проверки runtime_1c (код ${procRes.exitCode}): ${procRes.stderr || 'нет вывода'}`;
+			this.postLog(errMsg, 'error');
+			void vscode.window.showErrorMessage(errMsg);
+			return;
+		}
+		let parsed: {
+			status?: {
+				ok?: boolean;
+				status?: string;
+				env_file?: string | null;
+				resolved_vanessa_epf?: string | null;
+				binaries?: Record<string, string | null>;
+				ib?: { configured?: boolean; safe?: boolean; target?: string | null; safety_note?: string };
+			};
+			connection?: {
+				ok?: boolean;
+				status?: string;
+				generation_id?: string | null;
+				message?: string;
+				output_tail?: string;
+			} | null;
+		};
+		try {
+			const lastLine = procRes.stdout.trim().split(/\r?\n/).pop() ?? '{}';
+			parsed = JSON.parse(lastLine) as typeof parsed;
+		} catch (err) {
+			const errMsg = `Не удалось разобрать ответ runtime_1c: ${err instanceof Error ? err.message : String(err)}`;
+			this.postLog(`${errMsg}\n${procRes.stdout}`, 'error');
+			void vscode.window.showErrorMessage(errMsg);
+			return;
+		}
+
+		const st = parsed.status;
+		const bins = st?.binaries ?? {};
+		const foundBins = Object.entries(bins)
+			.filter(([, v]) => Boolean(v))
+			.map(([k]) => k)
+			.join(', ') || 'не найдены';
+		this.postLog(
+			`runtime_1c статус: ${st?.status ?? '?'} | env=${st?.env_file ?? 'не найден'} | бинарники: ${foundBins} | ` +
+			`ИБ: ${st?.ib?.target ?? 'не задана'} (guard=${st?.ib?.safety_note ?? '?'})` +
+			(st?.resolved_vanessa_epf ? ` | Vanessa EPF: ${st.resolved_vanessa_epf}` : '')
+		);
+
+		const conn = parsed.connection;
+		if (conn) {
+			if (conn.ok) {
+				const okMsg = `runtime_1c: связь с ${st?.ib?.target ?? 'ИБ'} установлена (ConfigGenerationID=${conn.generation_id ?? 'н/д'}).`;
+				this.postLog(okMsg);
+				notifyQuiet('runtime_1c: подключение к ИБ разработки подтверждено');
+				void vscode.window.showInformationMessage(okMsg);
+			} else {
+				const warnMsg = `runtime_1c: проверка ИБ завершилась со статусом ${conn.status ?? 'failed'}: ${conn.message ?? conn.output_tail ?? ''}`;
+				this.postLog(warnMsg, 'warn');
+				void vscode.window.showWarningMessage(warnMsg);
+			}
+		} else {
+			const infoMsg = st?.ib?.configured && !st?.ib?.safe
+				? `runtime_1c: подключение к ${st.ib.target} заблокировано защитой (${st.ib.safety_note}).`
+				: `runtime_1c: статус проверен (бинарники: ${foundBins}).`;
+			void vscode.window.showInformationMessage(infoMsg);
 		}
 	}
 

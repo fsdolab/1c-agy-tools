@@ -133,7 +133,7 @@ export class TestCommands extends BaseCommand {
 		}
 		if (framework === 'yaxunit') {
 			const config = projectConfiguration(workspaceRoot);
-			const configOverride = config.get<string>('test.yaxunit.configPath', '').trim();
+			const configOverride = config.get<string>('test.path.yaxunitConfig', '').trim();
 			const { profile, configPath: profileConfigPath } = await this.yaxunitRunConfig(opts).catch(() => ({
 				profile: {} as YaxunitProfileSection,
 				configPath: undefined,
@@ -644,7 +644,7 @@ export class TestCommands extends BaseCommand {
 		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
 
 		const configuredPath =
-			config.get<string>('test.yaxunit.configPath', '').trim()
+			config.get<string>('test.path.yaxunitConfig', '').trim()
 			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim()
 			|| profile.configPath;
 		const baseConfig = configuredPath

@@ -5,6 +5,23 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.62] - 2026-12-10
+
+### Исправления
+- **mcp / `runtime_1c` (`mcp_1c_runtime_server.py`):**
+  - Исправлено чтение `.env` через `AGY_PROJECT_ENV` / `ENV_FILE` / `ENV_PATH` в `resolve_project_root()` и динамической загрузке `load_local_dotenv(root)` (убрано залипание глобального `_DOTENV_CACHE` при смене `.env` или `workspace_root`, параметр `root` передаётся во все 9 инструментов).
+  - В `_parse_dotenv_file()` добавлено чтение `utf-8-sig` (срез BOM), однопроходное разэкранирование `\\`, `\"`, `\n`, `\r`, `\t` для строк подключения 1С и Windows-путей в двойных кавычках, а также отсечение inline `#`-комментариев.
+  - В `runtime_1c_run_vanessa()` исправлен `NameError` (`ordinary_app`, `thin` → `client_bin`) и добавлен `_resolve_vanessa_epf()` для автопоиска `vanessa-automation*.epf` / `*.epf`, когда в `VANESSA_AUTOMATION_EPF` указан каталог кэша.
+  - В `runtime_1c_status()` добавлены диагностические поля `env_file` и `resolved_vanessa_epf`.
+- **agy / AGY Control Center и `.env` (`agyCore.ts`, `agyControlCenterProvider.ts`, `agy-control-center.html`):**
+  - Исправлен критичный баг в `readProjectEnv()`: теперь читаются все 9 ключей `runtime_1c` (`DEV_IB_CONNECTION`, `DEV_IB_USER`, `DEV_IB_PASSWORD`, `ONEC_BIN_PATH`, `EDT_CLI_PATH`, `PROTECTED_IB_PATTERNS`, `RUNTIME_1C_ALLOWED_DBS`, `RUNTIME_1C_EDT_PERSISTENT`, `YAXUNIT_CONFIG_PATH`), что исключает их затирание при сохранении или установке плагина и корректно активирует `runtime_1c` в режиме `auto`.
+  - Убрана гонка при нажатии «Установить / обновить `1c-agy-plugin` в 1 клик»: настройки `.env`, параметры VS Code/Antigravity (`settings`) и установка плагина выполняются последовательно в одном сообщении.
+  - Добавлены поля `RUNTIME_1C_ALLOWED_DBS`, `RUNTIME_1C_EDT_PERSISTENT` и кнопка **«Проверить runtime_1c (статус и ИБ)»** на вкладку плагина.
+- **ci / Исправление инвариантов манифеста и кроссплатформенных тестов:**
+  - Настройка `1c-agy-tools.test.yaxunit.configPath` приведена к единому стандарту именования путей `1c-agy-tools.test.path.yaxunitConfig` (`package.json`, `testCommands.ts`, `yaxunitAdapter.ts`, `docs/testing.md`).
+  - Настройка `1c-agy-tools.incrementalSync.autoExportEdt` добавлена в `capabilities.untrustedWorkspaces.restrictedConfigurations`; у команды `1c-agy-tools.debug.copyAgentSnapshot` убран повтор слова категории в заголовке (`«Скопировать стек для агента»`).
+  - В `identifiers.test.ts` добавлен домен `configuration`, в `metadataTreeView.test.ts` обновлены ожидаемые токены `mdHasPredefined` и `mdRoleRights`, `cfeAdoptCore.node.ts` переведён на кроссплатформенный путь `os.tmpdir()`, а `predefinedSpec.node.ts` отвязан от внешнего каталога `DEMOAI27`.
+
 ## [0.9.61] - 2026-12-10
 
 ### Новые возможности и надёжность промышленного уровня

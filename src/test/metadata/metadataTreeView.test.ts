@@ -413,7 +413,7 @@ suite('metadataTreeView object modules', () => {
 	test('contextValue получает токены модулей по типу', () => {
 		assert.strictEqual(
 			leaf('Catalog', 'Контрагенты', 'src/cf/Catalogs/Контрагенты.xml').contextValue,
-			'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdDesigner'
+			'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdHasPredefined mdDesigner'
 		);
 		assert.strictEqual(
 			leaf('InformationRegister', 'Курсы', 'src/cf/InformationRegisters/Курсы.xml').contextValue,
@@ -441,7 +441,7 @@ suite('metadataTreeView object modules', () => {
 	test('типы без модулей не получают токенов модулей', () => {
 		assert.strictEqual(
 			leaf('Role', 'Администратор', 'src/cf/Roles/Администратор.xml').contextValue,
-			'metadataObjectProperties mdMainSource mdDesigner'
+			'metadataObjectProperties mdMainSource mdRoleRights mdDesigner'
 		);
 		assert.strictEqual(objectModuleKindsForType('Role').length, 0);
 	});

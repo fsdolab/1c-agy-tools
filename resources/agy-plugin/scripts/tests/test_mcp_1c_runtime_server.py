@@ -201,6 +201,109 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
                 os.environ.update(old_env)
                 srv._DOTENV_CACHE = None
 
+    def test_dotenv_unescape_and_dynamic_agy_project_env(self) -> None:
+        with tempfile.TemporaryDirectory() as proj_tmp, tempfile.TemporaryDirectory() as cwd_tmp:
+            proj_dir = Path(proj_tmp)
+            env_path = proj_dir / ".env"
+            env_path.write_text(
+                '\ufeffDEV_IB_CONNECTION="Srvr=\\"127.0.0.1\\";Ref=\\"DEMOAI27\\";"\n'
+                'ONEC_BIN_PATH="c:\\\\Program Files\\\\1cv8\\\\8.3.27\\\\bin"\n'
+                "PROTECTED_IB_PATTERNS=*-STR,*_PROD # inline comment\n"
+                "SINGLE_QUOTED='value\\\\kept'\n",
+                encoding="utf-8",
+            )
+            parsed = srv._parse_dotenv_file(env_path)
+            self.assertEqual(parsed["DEV_IB_CONNECTION"], 'Srvr="127.0.0.1";Ref="DEMOAI27";')
+            self.assertEqual(parsed["ONEC_BIN_PATH"], r"c:\Program Files\1cv8\8.3.27\bin")
+            self.assertEqual(parsed["PROTECTED_IB_PATTERNS"], "*-STR,*_PROD")
+            self.assertEqual(parsed["SINGLE_QUOTED"], r"value\\kept")
+            self.assertEqual(srv.parse_ib_connection_args(parsed["DEV_IB_CONNECTION"]), ["/S", r"127.0.0.1\DEMOAI27"])
+
+            old_env = os.environ.copy()
+            old_cwd = os.getcwd()
+            try:
+                for key in ("WORKSPACE_ROOT", "PROJECT_ROOT", "AGY_PROJECT_ENV", "ENV_FILE", "ENV_PATH", "DEV_IB_CONNECTION"):
+                    os.environ.pop(key, None)
+                os.environ["AGY_PROJECT_ENV"] = str(env_path)
+                os.chdir(cwd_tmp)
+
+                self.assertEqual(srv.resolve_project_root(), proj_dir.resolve())
+                loaded1 = srv.load_local_dotenv()
+                self.assertEqual(loaded1["DEV_IB_CONNECTION"], 'Srvr="127.0.0.1";Ref="DEMOAI27";')
+
+                # Modify .env and verify immediate pickup without restart
+                env_path.write_text('DEV_IB_CONNECTION="Srvr=\\"127.0.0.1\\";Ref=\\"DEMO2\\";"\n', encoding="utf-8")
+                loaded2 = srv.load_local_dotenv()
+                self.assertEqual(loaded2["DEV_IB_CONNECTION"], 'Srvr="127.0.0.1";Ref="DEMO2";')
+            finally:
+                os.chdir(old_cwd)
+                os.environ.clear()
+                os.environ.update(old_env)
+                srv._DOTENV_CACHE = None
+
+    def test_resolve_vanessa_epf_dir_and_run_vanessa_client_bin(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            (bin_dir / ("1cv8c.exe" if os.name == "nt" else "1cv8c")).write_text("dummy", encoding="utf-8")
+            (bin_dir / ("1cv8.exe" if os.name == "nt" else "1cv8")).write_text("dummy", encoding="utf-8")
+
+            va_dir = root / "vanessa-cache" / "1.2.043.1"
+            va_dir.mkdir(parents=True)
+            epf_file = va_dir / "vanessa-automation.epf"
+            epf_file.write_text("epf", encoding="utf-8")
+
+            resolved = srv._resolve_vanessa_epf(str(va_dir), root)
+            self.assertEqual(resolved, epf_file)
+
+            va_parent = root / "vanessa-parent"
+            (va_parent / "sub").mkdir(parents=True)
+            nested_epf = va_parent / "sub" / "vanessa-automation-single.epf"
+            nested_epf.write_text("epf", encoding="utf-8")
+            self.assertEqual(srv._resolve_vanessa_epf(str(va_parent), root), nested_epf)
+
+            captured_cmds: list[list[str]] = []
+
+            def fake_run_process_tree(cmd: list[str], **_: object) -> dict[str, object]:
+                captured_cmds.append(cmd)
+                # Write a passing JUnit XML into the requested directory from VAParams.json
+                for part in cmd:
+                    if part.startswith("StartFeaturePlayer;VAParams="):
+                        params_path = Path(part.split("=", 1)[1])
+                        params = json.loads(params_path.read_text(encoding="utf-8"))
+                        junit_dir = Path(params["КаталогВыгрузкиJUnit"])
+                        (junit_dir / "va.xml").write_text(
+                            '<testsuite tests="1" failures="0" errors="0"><testcase name="ok"/></testsuite>',
+                            encoding="utf-8",
+                        )
+                return {"exit_code": 0, "timed_out": False, "stdout": "", "stderr": ""}
+
+            old_env = os.environ.copy()
+            try:
+                os.environ["DEV_IB_CONNECTION"] = 'Srvr="127.0.0.1";Ref="DemoDev";'
+                os.environ["ONEC_BIN_PATH"] = str(bin_dir)
+                os.environ["VANESSA_AUTOMATION_EPF"] = str(va_dir)
+                os.environ["RUNTIME_1C_ENABLED"] = "true"
+                srv._DOTENV_CACHE = None
+
+                with patch.object(srv, "run_process_tree", side_effect=fake_run_process_tree):
+                    res_thin = json.loads(srv.runtime_1c_run_vanessa(workspace_root=tmp))
+                    self.assertTrue(res_thin["ok"])
+                    self.assertIn("1cv8c", Path(captured_cmds[0][0]).name)
+                    self.assertNotIn("/RunModeOrdinaryApplication", captured_cmds[0])
+
+                    res_thick = json.loads(srv.runtime_1c_run_vanessa(ordinary_app=True, workspace_root=tmp))
+                    self.assertTrue(res_thick["ok"])
+                    self.assertIn("1cv8", Path(captured_cmds[1][0]).name)
+                    self.assertIn("/RunModeOrdinaryApplication", captured_cmds[1])
+            finally:
+                os.environ.clear()
+                os.environ.update(old_env)
+                srv._DOTENV_CACHE = None
+
 
 if __name__ == "__main__":
     unittest.main()

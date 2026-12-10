@@ -513,12 +513,21 @@
 				<input id="f-PROTECTED_IB_PATTERNS" type="text" placeholder="*-STR,*_PROD,*_TEST">
 				<span></span>
 
+				<label for="f-RUNTIME_1C_ALLOWED_DBS">Разрешённые ИБ (RUNTIME_1C_ALLOWED_DBS)</label>
+				<input id="f-RUNTIME_1C_ALLOWED_DBS" type="text" placeholder="127.0.0.1\DEMO_DEV">
+				<span></span>
+
 				<label for="f-YAXUNIT_CONFIG_PATH">Конфиг YAxUnit (YAXUNIT_CONFIG_PATH)</label>
 				<input id="f-YAXUNIT_CONFIG_PATH" type="text" placeholder="./tests/yaxunit.json">
 				<button class="secondary pick-file" data-target="YAXUNIT_CONFIG_PATH">Обзор…</button>
 			</div>
+			<div class="checkbox-row" style="margin-top: 10px;">
+				<input id="f-RUNTIME_1C_EDT_PERSISTENT_chk" type="checkbox" checked>
+				<label for="f-RUNTIME_1C_EDT_PERSISTENT_chk">Постоянный сеанс <code>1cedtcli</code> (<code>RUNTIME_1C_EDT_PERSISTENT</code>, ускорение 3–10×)</label>
+			</div>
 			<div class="btn-row">
 				<button class="primary" id="btn-save-runtime-env">Сохранить настройки runtime_1c</button>
+				<button class="secondary" id="btn-test-runtime-1c">Проверить runtime_1c (статус и ИБ)</button>
 			</div>
 		</div>
 	</div>
@@ -671,6 +680,7 @@
 				'ONEC_BIN_PATH',
 				'EDT_CLI_PATH',
 				'PROTECTED_IB_PATTERNS',
+				'RUNTIME_1C_ALLOWED_DBS',
 				'YAXUNIT_CONFIG_PATH',
 			];
 
@@ -689,6 +699,10 @@
 				const anonNerEl = document.getElementById('f-DATA_IB_ANONYMIZE_NER_chk');
 				if (anonNerEl) {
 					out.DATA_IB_ANONYMIZE_NER = anonNerEl.checked ? 'true' : 'false';
+				}
+				const edtPersEl = document.getElementById('f-RUNTIME_1C_EDT_PERSISTENT_chk');
+				if (edtPersEl) {
+					out.RUNTIME_1C_EDT_PERSISTENT = edtPersEl.checked ? 'true' : 'false';
 				}
 				const spprDir = document.getElementById('f-SPPR_EXCHANGE_DIR')?.value;
 				const elPath = document.getElementById('s-elementPath')?.value;
@@ -798,8 +812,7 @@
 				vscode.postMessage({ type: 'spprSyncAll' });
 			});
 			document.getElementById('btn-install-plugin').addEventListener('click', () => {
-				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
-				vscode.postMessage({ type: 'installPlugin', env: collectEnv() });
+				vscode.postMessage({ type: 'installPlugin', env: collectEnv(), settings: collectSettings() });
 			});
 			document.getElementById('btn-save-data-env').addEventListener('click', () => {
 				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
@@ -818,6 +831,9 @@
 			});
 			document.getElementById('btn-save-runtime-env').addEventListener('click', () => {
 				vscode.postMessage({ type: 'saveEnv', env: collectEnv(), settings: collectSettings() });
+			});
+			document.getElementById('btn-test-runtime-1c').addEventListener('click', () => {
+				vscode.postMessage({ type: 'testRuntime1c', env: collectEnv(), settings: collectSettings() });
 			});
 			function collectRepoSyncPayload() {
 				return {
@@ -882,6 +898,10 @@
 					const anonNerChk = document.getElementById('f-DATA_IB_ANONYMIZE_NER_chk');
 					if (anonNerChk) {
 						anonNerChk.checked = /^(1|true|yes|on)$/i.test(String(st.env.DATA_IB_ANONYMIZE_NER || ''));
+					}
+					const edtPersChk = document.getElementById('f-RUNTIME_1C_EDT_PERSISTENT_chk');
+					if (edtPersChk) {
+						edtPersChk.checked = !/^(0|false|no|off)$/i.test(String(st.env.RUNTIME_1C_EDT_PERSISTENT ?? 'true'));
 					}
 					document.getElementById('s-vanessaRunner').value = st.settings.vanessaRunner || 'direct';
 					document.getElementById('s-useVanessaExt').checked = Boolean(st.settings.useVanessaExt);

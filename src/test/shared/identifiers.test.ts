@@ -25,6 +25,7 @@ const DOMAINS = new Set([
 	'cfe',
 	'clusters',
 	'components',
+	'configuration',
 	'debug',
 	'dependencies',
 	'editors',

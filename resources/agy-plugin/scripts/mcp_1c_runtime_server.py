@@ -97,17 +97,31 @@ class RuntimeGuardError(Exception):
         self.hints = hints or []
 
 
+def _env_file_candidates_from_environ() -> list[Path]:
+    out: list[Path] = []
+    for var in ("AGY_PROJECT_ENV", "ENV_FILE", "ENV_PATH"):
+        raw = (os.environ.get(var) or "").strip()
+        if raw:
+            p = Path(raw).expanduser()
+            try:
+                out.append(p.resolve())
+            except OSError:
+                out.append(p)
+    return out
+
+
 def resolve_project_root(explicit_root: str | None = None) -> Path:
     """Resolve workspace project root safely."""
     candidates = [
         explicit_root,
         os.environ.get("WORKSPACE_ROOT"),
         os.environ.get("PROJECT_ROOT"),
-        os.getcwd(),
     ]
     for candidate in candidates:
         if candidate and candidate.strip():
             return Path(candidate.strip()).resolve()
+    for env_file in _env_file_candidates_from_environ():
+        return env_file.parent
     return Path.cwd().resolve()
 
 
@@ -116,9 +130,10 @@ def _parse_dotenv_file(path: Path) -> dict[str, str]:
     if not path.is_file():
         return values
     try:
-        text = path.read_text(encoding="utf-8", errors="replace")
+        text = path.read_text(encoding="utf-8-sig", errors="replace")
     except OSError:
         return values
+    escape_map = {'"': '"', "\\": "\\", "n": "\n", "r": "\r", "t": "\t"}
     for raw_line in text.splitlines():
         line = raw_line.strip()
         if not line or line.startswith("#") or "=" not in line:
@@ -128,22 +143,48 @@ def _parse_dotenv_file(path: Path) -> dict[str, str]:
         key, val = line.split("=", 1)
         key = key.strip()
         val = val.strip()
-        if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+        if len(val) >= 2 and val[0] == '"' and val[-1] == '"':
+            val = re.sub(r'\\(["\\nrt])', lambda m: escape_map[m.group(1)], val[1:-1])
+        elif len(val) >= 2 and val[0] == "'" and val[-1] == "'":
             val = val[1:-1]
+        else:
+            inline_comment = re.search(r"\s+#", val)
+            if inline_comment:
+                val = val[:inline_comment.start()].rstrip()
         if key:
             values[key] = val
     return values
 
 
-def load_local_dotenv(project_root: Path | None = None, force: bool = False) -> dict[str, str]:
-    """Read `.env` files in project root without mutating real OS secrets unnecessarily."""
-    global _DOTENV_CACHE
-    if _DOTENV_CACHE is not None and not force and project_root is None:
-        return dict(_DOTENV_CACHE)
-
+def _resolve_dotenv_paths(project_root: Path | None = None) -> list[Path]:
     root = project_root or resolve_project_root()
+    candidates: list[Path] = []
+    if project_root is not None:
+        candidates.extend([root / ".env", root / "env-agy" / ".env"])
+        candidates.extend(_env_file_candidates_from_environ())
+    else:
+        candidates.extend(_env_file_candidates_from_environ())
+        candidates.extend([root / ".env", root / "env-agy" / ".env"])
+    candidates.append(Path(__file__).resolve().parents[1] / "env-agy" / ".env")
+    seen: set[Path] = set()
+    unique: list[Path] = []
+    for p in candidates:
+        try:
+            rp = p.resolve()
+        except OSError:
+            rp = p
+        if rp not in seen:
+            seen.add(rp)
+            unique.append(p)
+    return unique
+
+
+def load_local_dotenv(project_root: Path | None = None, force: bool = False) -> dict[str, str]:
+    """Read `.env` files dynamically without mutating real OS secrets unnecessarily."""
+    global _DOTENV_CACHE
+    _ = force
     merged: dict[str, str] = {}
-    for candidate in [root / ".env", root / "env-agy" / ".env", Path(__file__).resolve().parents[1] / "env-agy" / ".env"]:
+    for candidate in _resolve_dotenv_paths(project_root):
         for k, v in _parse_dotenv_file(candidate).items():
             merged.setdefault(k, v)
     merged.update(os.environ)
@@ -1295,7 +1336,7 @@ def _safe_runtime_tool(op_name: str) -> Callable[[Callable[..., dict[str, Any]]]
         def wrapper(*args: Any, **kwargs: Any) -> str:
             started = time.monotonic()
             root = resolve_project_root(kwargs.get("workspace_root") if isinstance(kwargs.get("workspace_root"), str) else None)
-            env = load_local_dotenv()
+            env = load_local_dotenv(root)
             secrets = [v for k, v in env.items() if "PASSWORD" in k or "SECRET" in k or "TOKEN" in k]
             if not _env_flag_enabled(env, "RUNTIME_1C_ENABLED", default=True):
                 payload = {
@@ -1362,7 +1403,9 @@ mcp = FastMCP("runtime_1c")
 def runtime_1c_status(workspace_root: str | None = None) -> dict[str, Any]:
     """Вернуть сводку готовности 1С-инструментов (`1cv8`, `1cv8c`, `ibcmd`, `1cedtcli`), ИБ и активных блокировок."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
+    env_files = [str(p) for p in _resolve_dotenv_paths(root) if p.is_file()]
+    resolved_va_epf = _resolve_vanessa_epf(env.get("VANESSA_AUTOMATION_EPF") or "", root)
     thick = resolve_platform_bin(env, "thick")
     thin = resolve_platform_bin(env, "thin")
     ibcmd = resolve_platform_bin(env, "ibcmd")
@@ -1392,6 +1435,8 @@ def runtime_1c_status(workspace_root: str | None = None) -> dict[str, Any]:
         "ok": True,
         "status": "ok" if (thick or edt_cli or conn) else "not_configured",
         "workspace_root": str(root),
+        "env_file": env_files[0] if env_files else None,
+        "resolved_vanessa_epf": str(resolved_va_epf) if resolved_va_epf else None,
         "platform": platform.platform(),
         "binaries": {
             "1cv8": thick,
@@ -1425,7 +1470,7 @@ def runtime_1c_check_connection(
 ) -> dict[str, Any]:
     """Проверить подключение к ИБ разработки (без модификации данных) и получить `ConfigGenerationID`."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     conn, user, password = _resolve_ib_credentials(env, ib_connection, ib_user, ib_password)
     assert_safe_dev_ib(conn, env)
     thick = resolve_platform_bin(env, "thick")
@@ -1465,7 +1510,7 @@ def runtime_1c_validate_edt(
 ) -> dict[str, Any]:
     """Выполнить валидацию проекта 1C:EDT через `1cedtcli validate` (persistent или one-shot) и вернуть ошибки в JSON."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     edt_cli = resolve_edt_cli(env)
     if not edt_cli:
         raise RuntimeGuardError(
@@ -1536,7 +1581,7 @@ def runtime_1c_check_syntax(
 ) -> dict[str, Any]:
     """Запустить синтаксический контроль конфигурации/расширения (`/CheckConfig`) с официальными флагами 8.3.27."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     conn, user, password = _resolve_ib_credentials(env, ib_connection, ib_user, ib_password)
     assert_safe_dev_ib(conn, env)
     thick = resolve_platform_bin(env, "thick")
@@ -1634,7 +1679,7 @@ def runtime_1c_load_changes(
 ) -> dict[str, Any]:
     """Инкрементально загрузить изменения в ИБ (`-partial -listFile -Format Hierarchical`) и отдельно выполнить `/UpdateDBCfg`."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     conn, user, password = _resolve_ib_credentials(env, ib_connection, ib_user, ib_password)
     assert_safe_dev_ib(conn, env)
     thick = resolve_platform_bin(env, "thick")
@@ -1887,7 +1932,7 @@ def runtime_1c_run_yaxunit(
 ) -> dict[str, Any]:
     """Запустить тесты YAxUnit напрямую через `1cv8c` (без vrunner/OneScript) с отчётом JUnit XML."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     conn, user, password = _resolve_ib_credentials(env, ib_connection, ib_user, ib_password)
     assert_safe_dev_ib(conn, env)
     client_bin = (
@@ -1989,12 +2034,50 @@ def runtime_1c_run_yaxunit(
     }
 
 
+def _resolve_vanessa_epf(raw_value: str, root: Path) -> Path | None:
+    """Resolve Vanessa Automation `.epf` path from either a direct file path or a directory."""
+    cleaned = (raw_value or "").strip()
+    if not cleaned:
+        return None
+    p = Path(cleaned)
+    if not p.is_absolute():
+        p = (root / p).resolve()
+    if p.is_file():
+        return p
+    if p.is_dir():
+        direct_files = sorted(item for item in p.iterdir() if item.is_file())
+        for item in direct_files:
+            if item.name.lower() == "vanessa-automation.epf":
+                return item
+        for item in direct_files:
+            if item.suffix.lower() == ".epf" and "vanessa-automation" in item.name.lower():
+                return item
+        subdirs = sorted(item for item in p.iterdir() if item.is_dir())
+        for sub in subdirs:
+            sub_files = sorted(item for item in sub.iterdir() if item.is_file())
+            for sub_item in sub_files:
+                if sub_item.name.lower() == "vanessa-automation.epf":
+                    return sub_item
+            for sub_item in sub_files:
+                if sub_item.suffix.lower() == ".epf" and "vanessa-automation" in sub_item.name.lower():
+                    return sub_item
+        for item in direct_files:
+            if item.suffix.lower() == ".epf":
+                return item
+        for sub in subdirs:
+            for sub_item in sorted(item for item in sub.iterdir() if item.is_file()):
+                if sub_item.suffix.lower() == ".epf":
+                    return sub_item
+    return None
+
+
 @mcp.tool()
 @_safe_runtime_tool("runtime_1c_run_vanessa")
 def runtime_1c_run_vanessa(
     feature_path: str | None = None,
     tags: list[str] | None = None,
     vanessa_epf_path: str | None = None,
+    ordinary_app: bool = False,
     ib_connection: str | None = None,
     ib_user: str | None = None,
     ib_password: str | None = None,
@@ -2003,7 +2086,7 @@ def runtime_1c_run_vanessa(
 ) -> dict[str, Any]:
     """Запустить BDD-сценарии Vanessa Automation напрямую через `1cv8c` с отчётом JUnit XML."""
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     conn, user, password = _resolve_ib_credentials(env, ib_connection, ib_user, ib_password)
     assert_safe_dev_ib(conn, env)
     client_bin = (
@@ -2021,11 +2104,9 @@ def runtime_1c_run_vanessa(
             "Не задан путь к обработке Vanessa Automation (VANESSA_AUTOMATION_EPF).",
             ["Укажите VANESSA_AUTOMATION_EPF в .env или передайте vanessa_epf_path."],
         )
-    epf_path = Path(epf_raw)
-    if not epf_path.is_absolute():
-        epf_path = (root / epf_path).resolve()
-    if not epf_path.is_file():
-        raise RuntimeGuardError("not_configured", f"Файл Vanessa Automation EPF не найден: {epf_path}")
+    epf_path = _resolve_vanessa_epf(epf_raw, root)
+    if not epf_path:
+        raise RuntimeGuardError("not_configured", f"Файл Vanessa Automation EPF не найден: {epf_raw}")
 
     eff_timeout = _clamp_timeout(timeout_sec, env, default_sec=600)
     run_id = uuid.uuid4().hex[:8]
@@ -2061,19 +2142,23 @@ def runtime_1c_run_vanessa(
 
     with FileLock(root, conn, "runtime_1c_run_vanessa", wait_timeout_sec=30):
         cmd = [
-            thin,
+            client_bin,
             "ENTERPRISE",
             *parse_ib_connection_args(conn),
             *_build_auth_args(user, password),
             "/DisableStartupDialogs",
             "/DisableStartupMessages",
+        ]
+        if ordinary_app:
+            cmd.append("/RunModeOrdinaryApplication")
+        cmd.extend([
             "/Execute",
             str(epf_path),
             "/C",
             f"StartFeaturePlayer;VAParams={va_params_path}",
             "/Out",
             str(out_log_path),
-        ]
+        ])
         res = run_process_tree(
             cmd,
             cwd=root,
@@ -2123,7 +2208,7 @@ def runtime_1c_build_artifact(
         raise RuntimeGuardError("invalid_argument", "Для сборки '.cfe' необходимо указать extension_name.")
 
     root = resolve_project_root(workspace_root)
-    env = load_local_dotenv()
+    env = load_local_dotenv(root)
     thick = resolve_platform_bin(env, "thick")
     if not thick:
         raise RuntimeGuardError("not_configured", "Не найден 1cv8 для сборки артефакта.", ["Задайте ONEC_BIN_PATH в .env."])

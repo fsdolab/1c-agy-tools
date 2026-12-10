@@ -72,7 +72,7 @@ test('parseExtensionConfigurationMdo и discoverEdtExtensionsInRoots распо�
 });
 
 test('resolveBslLocationInEdt корректно определяет модули объектов, форм и общих форм', () => {
-	const src = path.join('D:', 'proj', 'src');
+	const src = path.resolve(os.tmpdir(), 'cfe-adopt-unit', 'proj', 'src');
 
 	const docObj = resolveBslLocationInEdt(path.join(src, 'Documents', 'РасходТовара', 'ObjectModule.bsl'));
 	assert.deepEqual(docObj, {

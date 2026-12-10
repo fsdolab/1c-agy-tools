@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.61",
+  "version": "0.9.62",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -39,7 +39,8 @@
         "1c-agy-tools.test.path.onebdd",
         "1c-agy-tools.test.vanessa.runner",
         "1c-agy-tools.test.yaxunit.runner",
-        "1c-agy-tools.test.yaxunit.configPath",
+        "1c-agy-tools.test.path.yaxunitConfig",
+        "1c-agy-tools.incrementalSync.autoExportEdt",
         "1c-agy-tools.platform.path",
         "1c-agy-tools.edt.path",
         "1c-agy-tools.edt.java",
@@ -1315,8 +1316,8 @@
       },
       {
         "command": "1c-agy-tools.debug.copyAgentSnapshot",
-        "title": "Скопировать стек отладки для агента",
-        "shortTitle": "Стек отладки для агента",
+        "title": "Скопировать стек для агента",
+        "shortTitle": "Стек для агента",
         "icon": "$(copy)",
         "category": "1С: Отладка"
       },
@@ -5580,7 +5581,7 @@
             "scope": "resource",
             "description": "Способ запуска тестов YAxUnit."
           },
-          "1c-agy-tools.test.yaxunit.configPath": {
+          "1c-agy-tools.test.path.yaxunitConfig": {
             "type": "string",
             "default": "",
             "scope": "resource",
