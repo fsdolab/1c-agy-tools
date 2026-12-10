@@ -5,6 +5,13 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.67] - 2026-12-10
+
+### Исправления
+- **совместимость / Antigravity IDE (`package.json`, `package-lock.json`):**
+  - Минимальная версия движка `engines.vscode` понижена с `^1.125.0` до `^1.107.0`, а `@types/vscode` синхронно зафиксирован на `1.107.0` — устранена ошибка установки `.vsix` в Antigravity IDE (`VS Code 1.107.0`).
+  - Добавлен регрессионный тест `manifestCompat.node.ts`, проверяющий совместимость `engines.vscode` с Antigravity IDE (`1.107.0`) и соответствие `@types/vscode <= engines.vscode`.
+
 ## [0.9.66] - 2026-12-10
 
 ### Исправления

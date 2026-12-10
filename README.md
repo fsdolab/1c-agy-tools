@@ -137,6 +137,6 @@ flowchart TB
 ## Совместимость и лицензия
 
 - **ОС:** Windows 11, Ubuntu 24.04+ (headless-тесты автоматически используют `xvfb-run -a`).
-- **Редакторы:** Visual Studio Code (`^1.125.0`), Antigravity IDE.
+- **Редакторы:** Visual Studio Code (`^1.107.0`), Antigravity IDE (`1.107.0+`).
 - **Платформа 1С:** 8.3.24+ / 8.3.27+, 1C:EDT 2024–2026.
 - **Лицензия:** **MIT** — см. [LICENSE](LICENSE).

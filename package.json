@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.66",
+  "version": "0.9.67",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -73,7 +73,7 @@
     "theme": "dark"
   },
   "engines": {
-    "vscode": "^1.125.0",
+    "vscode": "^1.107.0",
     "node": ">=20.0.0"
   },
   "categories": [
@@ -5993,7 +5993,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js",
+    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js out/test/shared/manifestCompat.node.js",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "publish:github": "node scripts/publish-github.mjs",
     "release:github": "node scripts/publish-github-release.mjs",
@@ -6026,7 +6026,7 @@
     "@types/cytoscape": "^3.31.0",
     "@types/minimatch": "^6.0.0",
     "@types/node": "26.x",
-    "@types/vscode": "^1.125.0",
+    "@types/vscode": "1.107.0",
     "@types/yauzl": "^3.4.0",
     "@types/yazl": "^3.3.1",
     "@vscode/test-cli": "^0.0.15",
