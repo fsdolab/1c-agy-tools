@@ -3,6 +3,9 @@
   "excludePaths": [
     "AGY_COMMANDS_REFERENCE.md",
     "resources/agy-bot-service",
+    "resources/private",
+    "src/private",
+    "docs/private",
     ".gemini",
     ".agents",
     ".secretlintrc.json",

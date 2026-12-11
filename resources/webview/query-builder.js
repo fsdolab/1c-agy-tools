@@ -12,9 +12,11 @@
 		const showModal = deps.showModal || function () {};
 		const hideModal = deps.hideModal || function () {};
 		const isStandalone = Boolean(deps.isStandalone);
+		const isModalFrame = Boolean(deps.isModalFrame);
 
 		const modal = document.getElementById('queryBuilderModal');
 		const closeBtn = document.getElementById('qbCloseBtn');
+		const openInTabBtn = document.getElementById('qbOpenInTabBtn');
 		const cancelBtn = document.getElementById('qbCancelBtn');
 		const okBtn = document.getElementById('qbOkBtn');
 		const previewToggleBtn = document.getElementById('qbPreviewToggleBtn');
@@ -25,7 +27,9 @@
 		const resultKindSelect = document.getElementById('qbResultKind');
 		const queryVarInput = document.getElementById('qbQueryVarName');
 		const tabsWrap = document.getElementById('qbTabs');
-		const qlFunctions = Array.isArray(deps.qlFunctions) ? deps.qlFunctions : [];
+		let qlFunctions = Array.isArray(deps.qlFunctions) ? deps.qlFunctions : [];
+		let isDcsMode = Boolean(deps.isDcsMode);
+		let showOpenInTab = deps.showOpenInTab !== undefined ? Boolean(deps.showOpenInTab) : (!isStandalone || isModalFrame);
 		const tabPanels = {
 			tables: document.getElementById('qbTabTables'),
 			links: document.getElementById('qbTabLinks'),
@@ -36,9 +40,19 @@
 			unions: document.getElementById('qbTabUnions'),
 			indexes: document.getElementById('qbTabIndexes'),
 			totals: document.getElementById('qbTabTotals'),
+			dcs: document.getElementById('qbTabDcs'),
+			characteristics: document.getElementById('qbTabCharacteristics'),
 			batch: document.getElementById('qbTabBatch'),
 			query: document.getElementById('qbTabQuery'),
 		};
+
+		const dcsAdditiveUnion = document.getElementById('qbDcsAdditiveUnion');
+		const dcsGroupingSetsInput = document.getElementById('qbDcsGroupingSetsInput');
+		const dcsIndexSetsInput = document.getElementById('qbDcsIndexSetsInput');
+		const dcsClauseAddBtn = document.getElementById('qbDcsClauseAddBtn');
+		const dcsClausesBody = document.getElementById('qbDcsClausesBody');
+		const charAddBtn = document.getElementById('qbCharAddBtn');
+		const charsList = document.getElementById('qbCharsList');
 
 		const activeBatchSelect = document.getElementById('qbActiveBatchSelect');
 		const barAddBatchBtn = document.getElementById('qbBarAddBatchBtn');
@@ -75,7 +89,7 @@
 		const queryParamsList = document.getElementById('qbQueryParamsList');
 		const funcSearch = document.getElementById('qbFuncSearch');
 		const queryFunctionsList = document.getElementById('qbQueryFunctionsList');
-		const supportsBatches = isStandalone && Boolean(activeBatchSelect || batchListBody);
+		const supportsBatches = deps.supportsBatches !== false && Boolean(activeBatchSelect || batchListBody);
 
 		const dbSearch = document.getElementById('qbDbSearch');
 		const dbTreeHost = document.getElementById('qbDbTree');
@@ -118,13 +132,18 @@
 		const expandedSelTables = new Set();
 
 		let activeTab = 'tables';
+		let currentMode = 'literal';
 		let selectedDbItem = null; // { kind: 'table' | 'field', queryTable, fieldName, defaultAlias }
 		let selectedSelTableIdx = -1;
 		let selectedSelTableField = null; // { tableAlias, fieldName }
 		let selectedOutFieldIdx = -1;
 		let onApplyCallback = null;
+		let onOpenInTabCallback = typeof deps.onOpenInTab === 'function' ? deps.onOpenInTab : null;
 		let pendingApplyClose = false;
+		let pendingTransferToTab = false;
 		let textEditedManually = false;
+		let manualTextSource = null; // 'full' | 'preview' | null
+		let lastSyncedManualText = null;
 		let lastActiveEditor = fullQueryText || previewText || null;
 
 		const createEmptyModel = () => ({
@@ -140,6 +159,13 @@
 			indexByFields: [],
 			totals: { aggregates: [], byFields: [], overall: false },
 			unions: [],
+			isDcsMode: isDcsMode,
+			dcsClauses: [],
+			dcsCharacteristics: [],
+			groupingSets: [],
+			indexSets: [],
+			isAdditiveUnion: false,
+			tempTableMode: undefined,
 		});
 
 		const normalizeModel = (parsed) => {
@@ -166,7 +192,28 @@
 					byFields: Array.isArray(rawTotals.byFields) ? [...rawTotals.byFields] : [],
 					overall: Boolean(rawTotals.overall),
 				},
-				unions: Array.isArray(parsed && parsed.unions) ? parsed.unions.map((u) => Object.assign({}, u)) : [],
+				unions: Array.isArray(parsed && parsed.unions)
+					? parsed.unions.map((u) => {
+							const copy = Object.assign({}, u);
+							if (u && u.isAdditive !== undefined) {
+								copy.isAdditive = Boolean(u.isAdditive);
+							}
+							return copy;
+						})
+					: [],
+				isDcsMode: Boolean((parsed && parsed.isDcsMode) || isDcsMode),
+				dcsClauses: Array.isArray(parsed && parsed.dcsClauses) ? parsed.dcsClauses.map((c) => Object.assign({}, c)) : [],
+				dcsCharacteristics: Array.isArray(parsed && parsed.dcsCharacteristics)
+					? parsed.dcsCharacteristics.map((ch) => Object.assign({}, ch))
+					: [],
+				groupingSets: Array.isArray(parsed && parsed.groupingSets)
+					? parsed.groupingSets.map((g) => (Array.isArray(g) ? [...g] : []))
+					: [],
+				indexSets: Array.isArray(parsed && parsed.indexSets)
+					? parsed.indexSets.map((s) => (Array.isArray(s) ? [...s] : []))
+					: [],
+				isAdditiveUnion: Boolean(parsed && parsed.isAdditiveUnion),
+				tempTableMode: parsed && parsed.tempTableMode ? parsed.tempTableMode : undefined,
 			};
 		};
 
@@ -262,15 +309,29 @@
 				editor.setSelectionRange(nextPos, nextPos);
 			}
 			textEditedManually = true;
+			if (editor === fullQueryText) {
+				manualTextSource = 'full';
+				if (previewText) { previewText.value = editor.value; }
+			} else if (editor === previewText) {
+				manualTextSource = 'preview';
+				if (fullQueryText) { fullQueryText.value = editor.value; }
+			}
+			lastSyncedManualText = null;
 			renderQueryParams(extractParamsFromTextLocal(editor.value));
 		};
 
-		const close = () => {
+		const hideModalSilently = () => {
 			if (!isStandalone && modal) {
 				hideModal(modal);
 			}
 			onApplyCallback = null;
+			onOpenInTabCallback = typeof deps.onOpenInTab === 'function' ? deps.onOpenInTab : null;
 			pendingApplyClose = false;
+			pendingTransferToTab = false;
+		};
+
+		const close = () => {
+			hideModalSilently();
 			if (isStandalone) {
 				vscode.postMessage({ type: 'cancelQueryBuilder' });
 			}
@@ -920,6 +981,19 @@
 				});
 				chkLbl.append(chk, element('span', null, 'ОБЪЕДИНИТЬ ВСЕ'));
 				left.append(chkLbl);
+				if (isDcsMode || u.isAdditive !== undefined) {
+					const addLbl = element('label', 'te-check-label');
+					const addChk = document.createElement('input');
+					addChk.type = 'checkbox';
+					addChk.checked = u.isAdditive !== undefined ? Boolean(u.isAdditive) : Boolean(model.isAdditiveUnion);
+					addChk.addEventListener('change', () => {
+						textEditedManually = false;
+						manualTextSource = null;
+						u.isAdditive = addChk.checked;
+					});
+					addLbl.append(addChk, element('span', null, 'ДОБАВИТЬ'));
+					left.append(addLbl);
+				}
 
 				const actions = element('div', 'dl-mini-actions');
 				const tplBtn = element('button', 'data-tool-btn', 'Шаблон ВЫБРАТЬ');
@@ -1332,8 +1406,147 @@
 			renderQueryFunctions();
 		};
 
-		const requestBuildQuery = (forApply) => {
+		const formatSetsToText = (sets) =>
+			Array.isArray(sets) ? sets.map((s) => (Array.isArray(s) ? s.join(', ') : '')).join('\n') : '';
+
+		const parseSetsFromText = (text) =>
+			String(text || '')
+				.split(/\r?\n/)
+				.map((line) => line.trim())
+				.filter(Boolean)
+				.map((line) => line.split(',').map((s) => s.trim()).filter(Boolean))
+				.filter((arr) => arr.length > 0);
+
+		const stripCharClauses = () => {
+			if (!Array.isArray(model.dcsClauses)) { return; }
+			model.dcsClauses = model.dcsClauses.filter((c) => c.kind !== 'CHARACTERISTICS');
+		};
+
+		const renderDcsTab = () => {
+			if (dcsAdditiveUnion) {
+				dcsAdditiveUnion.checked = Boolean(model.isAdditiveUnion);
+			}
+			if (dcsGroupingSetsInput) {
+				dcsGroupingSetsInput.value = formatSetsToText(model.groupingSets);
+			}
+			if (dcsIndexSetsInput) {
+				dcsIndexSetsInput.value = formatSetsToText(model.indexSets);
+			}
+			if (!dcsClausesBody) { return; }
+			dcsClausesBody.textContent = '';
+			if (!Array.isArray(model.dcsClauses)) { model.dcsClauses = []; }
+			model.dcsClauses.forEach((cl, idx) => {
+				if (cl.kind === 'CHARACTERISTICS') { return; }
+				const tr = document.createElement('tr');
+				const tdKind = document.createElement('td');
+				const sel = document.createElement('select');
+				for (const pair of [
+					['SELECT', 'ВЫБРАТЬ'],
+					['WHERE', 'ГДЕ'],
+					['JOIN', 'СОЕДИНЕНИЕ'],
+					['ORDER', 'УПОРЯДОЧИТЬ'],
+					['TOTALS', 'ИТОГИ'],
+					['OTHER', 'ДРУГОЕ'],
+				]) {
+					const opt = document.createElement('option');
+					opt.value = pair[0];
+					opt.textContent = pair[1];
+					if (cl.kind === pair[0]) { opt.selected = true; }
+					sel.append(opt);
+				}
+				sel.addEventListener('change', () => {
+					cl.kind = sel.value;
+					textEditedManually = false;
+				});
+				tdKind.append(sel);
+
+				const tdText = document.createElement('td');
+				const ta = document.createElement('textarea');
+				ta.className = 'dl-query-textarea qb-dcs-clause-ta';
+				ta.spellcheck = false;
+				ta.value = cl.rawText || '';
+				ta.placeholder = 'ГДЕ Ссылка = &Ссылка';
+				ta.addEventListener('input', () => {
+					cl.rawText = ta.value;
+					textEditedManually = false;
+				});
+				tdText.append(ta);
+
+				const tdDel = document.createElement('td');
+				const delBtn = element('button', 'data-tool-btn', '×');
+				delBtn.type = 'button';
+				delBtn.addEventListener('click', () => {
+					model.dcsClauses.splice(idx, 1);
+					textEditedManually = false;
+					renderDcsTab();
+				});
+				tdDel.append(delBtn);
+
+				tr.append(tdKind, tdText, tdDel);
+				dcsClausesBody.append(tr);
+			});
+		};
+
+		const renderCharacteristicsTab = () => {
+			if (!charsList) { return; }
+			charsList.textContent = '';
+			if (!Array.isArray(model.dcsCharacteristics)) { model.dcsCharacteristics = []; }
+			if (model.dcsCharacteristics.length === 0) {
+				charsList.append(element('div', 'empty-note', 'Характеристики не настроены. Нажмите «+ Добавить характеристику».'));
+				return;
+			}
+			model.dcsCharacteristics.forEach((ch, idx) => {
+				const card = element('div', 'qb-union-card');
+				const head = element('div', 'qb-union-head');
+				head.append(element('span', 'dl-section-title', `Характеристика #${idx + 1}`));
+				const delBtn = element('button', 'data-tool-btn', '×');
+				delBtn.type = 'button';
+				delBtn.addEventListener('click', () => {
+					model.dcsCharacteristics.splice(idx, 1);
+					stripCharClauses();
+					textEditedManually = false;
+					renderCharacteristicsTab();
+				});
+				head.append(delBtn);
+				card.append(head);
+
+				const grid = element('div', 'qb-char-grid');
+				const addInput = (labelText, prop, placeholder) => {
+					const lbl = element('label', 'dl-field-row');
+					lbl.append(element('span', 'dl-field-label', labelText));
+					const inp = document.createElement('input');
+					inp.type = 'text';
+					inp.value = ch[prop] || '';
+					inp.placeholder = placeholder || '';
+					inp.addEventListener('input', () => {
+						ch[prop] = inp.value;
+						stripCharClauses();
+						textEditedManually = false;
+					});
+					lbl.append(inp);
+					grid.append(lbl);
+				};
+				addInput('Вид характеристик (ТИП)', 'typeName', 'ПланВидовХарактеристик.ДополнительныеРеквизиты');
+				addInput('Список видов (ВИДЫХАРАКТЕРИСТИК)', 'valuesQuery', 'Справочник.НаборСвойств');
+				addInput('Поле ключа (ПОЛЕКЛЮЧА)', 'idField', 'Ссылка');
+				addInput('Поле имени (ПОЛЕИМЕНИ)', 'nameField', 'Наименование');
+				addInput('Поле типа значения (ПОЛЕТИПАЗНАЧЕНИЯ)', 'valueTypeField', 'ТипЗначения');
+				addInput('Таблица значений (ЗНАЧЕНИЯХАРАКТЕРИСТИК)', 'valuesSource', 'РегистрСведений.ЗначенияСвойств');
+				addInput('Поле объекта (ПОЛЕОБЪЕКТА)', 'objectField', 'Объект');
+				addInput('Поле вида (ПОЛЕВИДА)', 'typeField', 'Свойство');
+				addInput('Поле значения (ПОЛЕЗНАЧЕНИЯ)', 'valueField', 'Значение');
+				card.append(grid);
+				charsList.append(card);
+			});
+		};
+
+		const requestBuildQuery = (forApply, forTransfer) => {
 			pendingApplyClose = Boolean(forApply);
+			pendingTransferToTab = Boolean(forTransfer);
+			model.isDcsMode = isDcsMode;
+			for (const b of batches) {
+				b.isDcsMode = isDcsMode;
+			}
 			if (supportsBatches) {
 				vscode.postMessage({ type: 'buildQueryBatchesFromAst', batches });
 			} else {
@@ -1354,11 +1567,45 @@
 			renderUnions();
 			renderIndexes();
 			renderTotals();
+			renderDcsTab();
+			renderCharacteristicsTab();
 			renderBatchTab();
 			renderQueryTabSidebars();
 		};
 
+		const syncManualTextToAst = (rawText, preserveManualFlag) => {
+			const textStr = String(rawText || '');
+			const trimmed = textStr.trim();
+			if (!preserveManualFlag) {
+				textEditedManually = false;
+				manualTextSource = null;
+				lastSyncedManualText = null;
+			} else if (lastSyncedManualText === textStr) {
+				return;
+			}
+			lastSyncedManualText = textStr;
+			if (!trimmed) {
+				batches = [createEmptyModel()];
+				activeBatchIdx = 0;
+				model = batches[0];
+				selectedSelTableIdx = -1;
+				selectedSelTableField = null;
+				selectedOutFieldIdx = -1;
+				renderAll();
+				return;
+			}
+			vscode.postMessage({
+				type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst',
+				queryText: trimmed,
+				isDcsMode: isDcsMode,
+			});
+		};
+
 		const switchTab = (tabName) => {
+			const prevTab = activeTab;
+			if (prevTab === 'query' && tabName !== 'query' && textEditedManually && fullQueryText) {
+				syncManualTextToAst(fullQueryText.value, true);
+			}
 			activeTab = tabName;
 			if (tabsWrap) {
 				for (const btn of tabsWrap.querySelectorAll('.dl-tab')) {
@@ -1373,8 +1620,35 @@
 				if (!textEditedManually) {
 					requestBuildQuery(false);
 				} else {
+					if (fullQueryText && manualTextSource === 'preview' && previewText) {
+						fullQueryText.value = previewText.value;
+					}
 					renderQueryTabSidebars();
 				}
+			}
+		};
+
+		const syncModeTabs = () => {
+			if (tabsWrap) {
+				for (const btn of tabsWrap.querySelectorAll('.dl-tab')) {
+					const t = btn.dataset.qbTab;
+					if (t === 'totals') {
+						btn.classList.toggle('hidden', isDcsMode);
+					} else if (t === 'dcs' || t === 'characteristics') {
+						btn.classList.toggle('hidden', !isDcsMode);
+					}
+				}
+			}
+			if (isDcsMode && activeTab === 'totals') {
+				switchTab('tables');
+			} else if (!isDcsMode && (activeTab === 'dcs' || activeTab === 'characteristics')) {
+				switchTab('tables');
+			}
+			if (openInTabBtn) {
+				openInTabBtn.classList.toggle('hidden', !showOpenInTab);
+			}
+			if (closeBtn && isStandalone) {
+				closeBtn.classList.toggle('hidden', !isModalFrame);
 			}
 		};
 
@@ -1713,22 +1987,71 @@
 			fullQueryText.addEventListener('focus', () => { lastActiveEditor = fullQueryText; });
 			fullQueryText.addEventListener('input', () => {
 				textEditedManually = true;
+				manualTextSource = 'full';
+				lastSyncedManualText = null;
+				if (previewText) { previewText.value = fullQueryText.value; }
 				renderQueryParams(extractParamsFromTextLocal(fullQueryText.value));
+			});
+			fullQueryText.addEventListener('blur', () => {
+				if (textEditedManually && manualTextSource === 'full') {
+					syncManualTextToAst(fullQueryText.value, true);
+				}
 			});
 		}
 		if (fullRefreshBtn) {
 			fullRefreshBtn.addEventListener('click', () => {
 				textEditedManually = false;
+				manualTextSource = null;
+				lastSyncedManualText = null;
 				requestBuildQuery(false);
 			});
 		}
+		if (dcsAdditiveUnion) {
+			dcsAdditiveUnion.addEventListener('change', () => {
+				model.isAdditiveUnion = dcsAdditiveUnion.checked;
+				textEditedManually = false;
+				manualTextSource = null;
+			});
+		}
+		if (dcsGroupingSetsInput) {
+			dcsGroupingSetsInput.addEventListener('input', () => {
+				model.groupingSets = parseSetsFromText(dcsGroupingSetsInput.value);
+				textEditedManually = false;
+			});
+		}
+		if (dcsIndexSetsInput) {
+			dcsIndexSetsInput.addEventListener('input', () => {
+				model.indexSets = parseSetsFromText(dcsIndexSetsInput.value);
+				textEditedManually = false;
+			});
+		}
+		if (dcsClauseAddBtn) {
+			dcsClauseAddBtn.addEventListener('click', () => {
+				if (!Array.isArray(model.dcsClauses)) { model.dcsClauses = []; }
+				model.dcsClauses.push({ kind: 'WHERE', rawText: 'ГДЕ ' });
+				textEditedManually = false;
+				renderDcsTab();
+			});
+		}
+		if (charAddBtn) {
+			charAddBtn.addEventListener('click', () => {
+				if (!Array.isArray(model.dcsCharacteristics)) { model.dcsCharacteristics = []; }
+				model.dcsCharacteristics.push({
+					typeName: '',
+					valuesQuery: '',
+					idField: '',
+					nameField: '',
+					valueTypeField: '',
+				});
+				stripCharClauses();
+				textEditedManually = false;
+				renderCharacteristicsTab();
+			});
+		}
+
 		if (fullApplyBtn && fullQueryText) {
 			fullApplyBtn.addEventListener('click', () => {
-				const txt = String(fullQueryText.value || '').trim();
-				if (txt) {
-					textEditedManually = false;
-					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: txt });
-				}
+				syncManualTextToAst(fullQueryText.value, false);
 			});
 		}
 
@@ -1736,15 +2059,20 @@
 			previewText.addEventListener('focus', () => { lastActiveEditor = previewText; });
 			previewText.addEventListener('input', () => {
 				textEditedManually = true;
+				manualTextSource = 'preview';
+				lastSyncedManualText = null;
+				if (fullQueryText) { fullQueryText.value = previewText.value; }
+				renderQueryParams(extractParamsFromTextLocal(previewText.value));
+			});
+			previewText.addEventListener('blur', () => {
+				if (textEditedManually && manualTextSource === 'preview') {
+					syncManualTextToAst(previewText.value, true);
+				}
 			});
 		}
 		if (syncFromTextBtn && previewText) {
 			syncFromTextBtn.addEventListener('click', () => {
-				const txt = String(previewText.value || '').trim();
-				if (txt) {
-					textEditedManually = false;
-					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: txt });
-				}
+				syncManualTextToAst(previewText.value, false);
 			});
 		}
 		if (previewToggleBtn && previewWrap) {
@@ -1753,7 +2081,52 @@
 				previewWrap.classList.toggle('hidden', !willShow);
 				if (willShow && !textEditedManually) {
 					requestBuildQuery(false);
+				} else if (willShow && textEditedManually && previewText && manualTextSource === 'full' && fullQueryText) {
+					previewText.value = fullQueryText.value;
 				}
+			});
+		}
+		const getCurrentManualQueryText = () => {
+			if (manualTextSource === 'full' && fullQueryText) {
+				return fullQueryText.value;
+			}
+			if (manualTextSource === 'preview' && previewText) {
+				return previewText.value;
+			}
+			if (activeTab === 'query' && fullQueryText) {
+				return fullQueryText.value;
+			}
+			if (previewText) {
+				return previewText.value;
+			}
+			if (fullQueryText) {
+				return fullQueryText.value;
+			}
+			return '';
+		};
+		const emitOpenInTab = (qText) => {
+			const transferData = {
+				queryText: qText || '',
+				isDcsMode: isDcsMode,
+				mode: currentMode,
+				resultKind: resultKindSelect ? resultKindSelect.value : 'iteration',
+				queryVarName: queryVarInput ? (queryVarInput.value || 'Запрос').trim() : 'Запрос',
+			};
+			const transferCb = onOpenInTabCallback;
+			hideModalSilently();
+			if (transferCb) {
+				transferCb(transferData);
+			} else {
+				vscode.postMessage(Object.assign({ type: 'openQueryBuilderInTab', payload: transferData }, transferData));
+			}
+		};
+		if (openInTabBtn) {
+			openInTabBtn.addEventListener('click', () => {
+				if (textEditedManually) {
+					emitOpenInTab(getCurrentManualQueryText());
+					return;
+				}
+				requestBuildQuery(false, true);
 			});
 		}
 		if (okBtn) {
@@ -1762,12 +2135,9 @@
 					resultKind: resultKindSelect ? resultKindSelect.value : 'iteration',
 					queryVarName: queryVarInput ? (queryVarInput.value || 'Запрос').trim() : 'Запрос',
 				};
-				const activeManualText = (activeTab === 'query' && fullQueryText && fullQueryText.value.trim())
-					? fullQueryText.value
-					: (previewText && previewText.value.trim() ? previewText.value : '');
-				if (textEditedManually && activeManualText) {
+				if (textEditedManually) {
 					const data = {
-						queryText: activeManualText,
+						queryText: getCurrentManualQueryText(),
 						resultKind: resultOpts.resultKind,
 						queryVarName: resultOpts.queryVarName,
 					};
@@ -1778,7 +2148,7 @@
 					if (cb) { cb(data); }
 					return;
 				}
-				requestBuildQuery(true);
+				requestBuildQuery(true, false);
 			});
 		}
 		if (closeBtn) { closeBtn.addEventListener('click', close); }
@@ -1786,13 +2156,68 @@
 		if (!isStandalone && modal) {
 			modal.addEventListener('click', (ev) => { if (ev.target === modal) { close(); } });
 		}
+		const isQbTopmostActive = () => {
+			if (isStandalone) {
+				return true;
+			}
+			if (!modal || modal.classList.contains('hidden')) {
+				return false;
+			}
+			const myZ = Number(modal.style.zIndex || 0);
+			for (const other of document.querySelectorAll('.te-backdrop:not(.hidden)')) {
+				if (other !== modal && Number(other.style.zIndex || 0) > myZ) {
+					return false;
+				}
+			}
+			return true;
+		};
+		document.addEventListener('keydown', (ev) => {
+			if (!isQbTopmostActive()) { return; }
+			if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter') {
+				if (okBtn) {
+					ev.preventDefault();
+					ev.stopPropagation();
+					if (typeof ev.stopImmediatePropagation === 'function') {
+						ev.stopImmediatePropagation();
+					}
+					okBtn.click();
+				}
+				return;
+			}
+			if (ev.key === 'Escape' && (!isStandalone || isModalFrame)) {
+				ev.preventDefault();
+				ev.stopPropagation();
+				if (typeof ev.stopImmediatePropagation === 'function') {
+					ev.stopImmediatePropagation();
+				}
+				close();
+			}
+		}, true);
 
 		return {
 			open: (opts) => {
 				const o = opts || {};
 				onApplyCallback = o.onApply || null;
+				onOpenInTabCallback = typeof o.onOpenInTab === 'function'
+					? o.onOpenInTab
+					: (typeof deps.onOpenInTab === 'function' ? deps.onOpenInTab : null);
+				if (o.isDcsMode !== undefined) {
+					isDcsMode = Boolean(o.isDcsMode);
+				} else {
+					isDcsMode = Boolean(deps.isDcsMode);
+				}
+				if (o.showOpenInTab !== undefined) {
+					showOpenInTab = Boolean(o.showOpenInTab);
+				}
+				if (Array.isArray(o.qlFunctions)) {
+					qlFunctions = o.qlFunctions;
+				}
+				currentMode = o.mode || 'literal';
 				pendingApplyClose = false;
+				pendingTransferToTab = false;
 				textEditedManually = false;
+				manualTextSource = null;
+				lastSyncedManualText = null;
 				if (previewWrap) { previewWrap.classList.toggle('hidden', !o.showPreview); }
 				if (previewText) { previewText.value = o.queryText || ''; }
 				if (fullQueryText) { fullQueryText.value = o.queryText || ''; }
@@ -1805,13 +2230,18 @@
 				if (queryVarInput && o.queryVarName) {
 					queryVarInput.value = o.queryVarName;
 				}
+				syncModeTabs();
 				switchTab('tables');
 				if (dbCatalog.length === 0) {
 					vscode.postMessage({ type: 'loadQueryDbCatalog' });
 				}
 				const initialText = String(o.queryText || '').trim();
 				if (initialText) {
-					vscode.postMessage({ type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst', queryText: initialText });
+					vscode.postMessage({
+						type: supportsBatches ? 'parseQueryBatchesToAst' : 'parseQueryToAst',
+						queryText: initialText,
+						isDcsMode: isDcsMode,
+					});
 				} else {
 					batches = [createEmptyModel()];
 					activeBatchIdx = 0;
@@ -1824,6 +2254,10 @@
 				if (!isStandalone && modal) {
 					showModal(modal);
 				}
+			},
+			setQlFunctions: (fns) => {
+				qlFunctions = Array.isArray(fns) ? fns : [];
+				renderQueryFunctions();
 			},
 			setDbCatalog: (cat) => {
 				dbCatalog = Array.isArray(cat) ? cat : [];
@@ -1870,6 +2304,11 @@
 					renderQueryParams(data.extractedParams);
 				} else {
 					renderQueryParams(extractParamsFromTextLocal(qText));
+				}
+				if (pendingTransferToTab) {
+					pendingTransferToTab = false;
+					emitOpenInTab(qText);
+					return;
 				}
 				if (pendingApplyClose) {
 					const payload = Object.assign({}, data, {

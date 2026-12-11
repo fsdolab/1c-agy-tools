@@ -6,6 +6,7 @@
 
 import {
 	type AddFormItemKind,
+	canAcceptChildItemType,
 	EXT_INFO_XSI_BY_FIELD_TYPE,
 	getDefaultFieldTypeForDataType,
 	getFormItemTypeOption,
@@ -18,12 +19,15 @@ export interface FormItemXmlNode {
 	readonly name: string;
 	readonly xsiType: string;
 	readonly itemType: string;
+	readonly tagName: string;
+	readonly isAuxNode: boolean;
 	readonly start: number;
 	readonly end: number;
 	readonly openTagEnd: number;
 	readonly indent: string;
 	readonly parentName?: string;
 	readonly children: FormItemXmlNode[];
+	readonly auxChildren?: FormItemXmlNode[];
 }
 
 export interface AddFormItemInput {
@@ -34,7 +38,21 @@ export interface AddFormItemInput {
 	readonly afterItemName?: string;
 	readonly dataPath?: string;
 	readonly fieldType?: string;
+	readonly additionType?: 'SearchStringAddition' | 'ViewStatusAddition' | 'SearchControlAddition';
 	readonly isDynamicList?: boolean;
+}
+
+export interface AddButtonForCommandInput {
+	readonly commandName: string;
+	readonly name?: string;
+	readonly title?: string;
+	readonly dataPath?: string;
+	readonly targetContainerName?: string;
+	readonly targetAuxTag?: 'autoCommandBar' | 'contextMenu';
+	readonly ownerItemName?: string;
+	readonly afterItemName?: string;
+	readonly index?: number;
+	readonly onlyInAllActions?: boolean;
 }
 
 export interface ReparentFormItemTarget {
@@ -57,6 +75,15 @@ const AUX_CONTAINER_TAGS = new Set([
 	'viewStatusAddition',
 	'searchControlAddition',
 ]);
+
+const AUX_TAG_META: Readonly<Record<string, { xsiType: string; itemType: string }>> = {
+	autoCommandBar: { xsiType: 'form:AutoCommandBar', itemType: 'AutoCommandBar' },
+	contextMenu: { xsiType: 'form:ContextMenu', itemType: 'ContextMenu' },
+	extendedTooltip: { xsiType: 'form:ExtendedTooltip', itemType: 'ExtendedTooltip' },
+	searchStringAddition: { xsiType: 'form:Addition', itemType: 'SearchStringAddition' },
+	viewStatusAddition: { xsiType: 'form:Addition', itemType: 'ViewStatusAddition' },
+	searchControlAddition: { xsiType: 'form:Addition', itemType: 'SearchControlAddition' },
+};
 
 function escapeXml(value: string): string {
 	return value
@@ -81,31 +108,40 @@ function detectIndent(xml: string, pos: number): string {
 	return match ? match[1] : '  ';
 }
 
-function extractDirectItemType(headerXml: string, xsiType: string): string {
-	const m = /<type>([^<]+)<\/type>/.exec(headerXml);
+function extractDirectItemType(headerXml: string, tailXml: string, xsiType: string, fallbackType?: string): string {
+	const m = /<type>([^<]+)<\/type>/.exec(headerXml) ?? /<type>([^<]+)<\/type>/.exec(tailXml);
 	if (m) {
 		return m[1].trim();
+	}
+	if (fallbackType) {
+		return fallbackType;
 	}
 	return xsiType.replace(/^form:/, '');
 }
 
 /**
- * Сканирует все `<items>` в EDT `Form.form` в сбалансированное дерево,
- * исключая служебные подконтейнеры (`<autoCommandBar>`, `<contextMenu>`, `<extendedTooltip>`,
- * `<searchStringAddition>`, `<viewStatusAddition>`, `<searchControlAddition>`).
+ * Сканирует `<items>` и служебные подконтейнеры (`<autoCommandBar>`, `<contextMenu>`, `<extendedTooltip>`,
+ * `<searchStringAddition>`, `<viewStatusAddition>`, `<searchControlAddition>`) в сбалансированное дерево.
+ * По умолчанию (`includeAux = false`) `children` содержит только `<items>` (для совместимости),
+ * а служебные поддеревья доступны в `auxChildren`; при `includeAux = true` они включаются и в `children`/корень.
  */
-export function scanEdtFormItems(formXml: string): FormItemXmlNode[] {
+export function scanEdtFormItems(formXml: string, options?: { includeAux?: boolean }): FormItemXmlNode[] {
+	const includeAux = Boolean(options?.includeAux);
 	const roots: FormItemXmlNode[] = [];
 	interface StackFrame {
+		tagName: string;
+		isAuxNode: boolean;
 		openStart: number;
 		openTagEnd: number;
 		xsiType: string;
+		fallbackItemType?: string;
 		indent: string;
 		children: FormItemXmlNode[];
+		auxChildren: FormItemXmlNode[];
 		firstChildStart?: number;
+		lastChildEnd?: number;
 	}
-	const itemStack: StackFrame[] = [];
-	let auxDepth = 0;
+	const frameStack: StackFrame[] = [];
 
 	const tagRe =
 		/<\/?(items|autoCommandBar|contextMenu|extendedTooltip|searchStringAddition|viewStatusAddition|searchControlAddition)\b([^>]*)>/g;
@@ -114,24 +150,35 @@ export function scanEdtFormItems(formXml: string): FormItemXmlNode[] {
 	const attachFinishedNode = (frame: StackFrame, endPos: number): void => {
 		const headerEnd = frame.firstChildStart ?? endPos;
 		const headerXml = formXml.slice(frame.openTagEnd, headerEnd);
-		const nameMatch = /<name>([^<]+)<\/name>/.exec(headerXml);
+		const tailXml = frame.lastChildEnd !== undefined ? formXml.slice(frame.lastChildEnd, endPos) : '';
+		const nameMatch = /<name>([^<]+)<\/name>/.exec(headerXml) ?? /<name>([^<]+)<\/name>/.exec(tailXml);
 		const name = nameMatch ? nameMatch[1].trim() : '';
-		const itemType = extractDirectItemType(headerXml, frame.xsiType);
-		const parent = itemStack.length > 0 ? itemStack[itemStack.length - 1] : undefined;
+		const itemType = extractDirectItemType(headerXml, tailXml, frame.xsiType, frame.fallbackItemType);
+		const parent = frameStack.length > 0 ? frameStack[frameStack.length - 1] : undefined;
 		const node: FormItemXmlNode = {
 			name,
 			xsiType: frame.xsiType,
 			itemType,
+			tagName: frame.tagName,
+			isAuxNode: frame.isAuxNode,
 			start: frame.openStart,
 			end: endPos,
 			openTagEnd: frame.openTagEnd,
 			indent: frame.indent,
 			parentName: undefined,
 			children: frame.children,
+			auxChildren: frame.auxChildren,
 		};
 		if (parent) {
-			parent.children.push(node);
-		} else {
+			if (frame.isAuxNode) {
+				parent.auxChildren.push(node);
+				if (includeAux) {
+					parent.children.push(node);
+				}
+			} else {
+				parent.children.push(node);
+			}
+		} else if (!frame.isAuxNode || includeAux) {
 			roots.push(node);
 		}
 	};
@@ -141,60 +188,108 @@ export function scanEdtFormItems(formXml: string): FormItemXmlNode[] {
 		const tagName = match[1];
 		const isClose = full.startsWith('</');
 		const isSelfClosing = !isClose && full.endsWith('/>');
-
-		if (AUX_CONTAINER_TAGS.has(tagName)) {
-			if (!isSelfClosing) {
-				if (isClose) {
-					if (auxDepth > 0) {
-						auxDepth -= 1;
-					}
-				} else {
-					auxDepth += 1;
-				}
-			}
-			continue;
-		}
-
-		if (auxDepth > 0) {
-			continue;
-		}
+		const isAuxNode = AUX_CONTAINER_TAGS.has(tagName);
 
 		if (isClose) {
-			const frame = itemStack.pop();
+			const frame = frameStack.pop();
 			if (frame) {
-				attachFinishedNode(frame, match.index + full.length);
+				const endPos = match.index + full.length;
+				if (frameStack.length > 0) {
+					frameStack[frameStack.length - 1].lastChildEnd = endPos;
+				}
+				attachFinishedNode(frame, endPos);
 			}
 			continue;
 		}
 
 		const attrs = match[2] ?? '';
 		const xsiMatch = /xsi:type="([^"]+)"/.exec(attrs);
-		const xsiType = xsiMatch ? xsiMatch[1] : 'form:FormItem';
+		const auxMeta = isAuxNode ? AUX_TAG_META[tagName] : undefined;
+		const xsiType = xsiMatch ? xsiMatch[1] : auxMeta?.xsiType ?? 'form:FormItem';
 		const frame: StackFrame = {
+			tagName,
+			isAuxNode,
 			openStart: match.index,
 			openTagEnd: match.index + full.length,
 			xsiType,
+			fallbackItemType: auxMeta?.itemType,
 			indent: detectIndent(formXml, match.index),
 			children: [],
+			auxChildren: [],
 		};
-		if (itemStack.length > 0 && itemStack[itemStack.length - 1].firstChildStart === undefined) {
-			itemStack[itemStack.length - 1].firstChildStart = match.index;
+		if (frameStack.length > 0 && frameStack[frameStack.length - 1].firstChildStart === undefined) {
+			frameStack[frameStack.length - 1].firstChildStart = match.index;
 		}
 		if (isSelfClosing) {
-			attachFinishedNode(frame, match.index + full.length);
+			const endPos = match.index + full.length;
+			if (frameStack.length > 0) {
+				frameStack[frameStack.length - 1].lastChildEnd = endPos;
+			}
+			attachFinishedNode(frame, endPos);
 		} else {
-			itemStack.push(frame);
+			frameStack.push(frame);
 		}
 	}
 
 	const assignParents = (list: FormItemXmlNode[], parentName?: string): FormItemXmlNode[] =>
-		list.map((n) => ({
-			...n,
-			parentName,
-			children: assignParents(n.children, n.name || parentName),
-		}));
+		list.map((n) => {
+			const nextParent = n.name || parentName;
+			return {
+				...n,
+				parentName,
+				children: assignParents(n.children, nextParent),
+				auxChildren: assignParents(n.auxChildren ?? [], nextParent),
+			};
+		});
 
 	return assignParents(roots);
+}
+
+/** Проверяет допустимость помещения дочернего элемента `childKind` в родительский контейнер. */
+export function canAcceptChildItem(
+	parentNode: Pick<FormItemXmlNode, 'itemType' | 'tagName' | 'isAuxNode'> | string,
+	childKind: string
+): boolean {
+	if (typeof parentNode === 'string') {
+		const trimmed = parentNode.trim();
+		if (
+			trimmed === 'extendedTooltip' ||
+			trimmed === 'ExtendedTooltip' ||
+			trimmed === 'searchStringAddition' ||
+			trimmed === 'SearchStringAddition' ||
+			trimmed === 'viewStatusAddition' ||
+			trimmed === 'ViewStatusAddition'
+		) {
+			return false;
+		}
+		if (trimmed === 'autoCommandBar') {
+			return canAcceptChildItemType('AutoCommandBar', childKind);
+		}
+		if (trimmed === 'contextMenu') {
+			return canAcceptChildItemType('ContextMenu', childKind);
+		}
+		if (trimmed === 'searchControlAddition') {
+			return canAcceptChildItemType('SearchControlAddition', childKind);
+		}
+		return canAcceptChildItemType(trimmed || 'Form', childKind);
+	}
+	if (
+		parentNode.tagName === 'extendedTooltip' ||
+		parentNode.tagName === 'searchStringAddition' ||
+		parentNode.tagName === 'viewStatusAddition'
+	) {
+		return false;
+	}
+	if (parentNode.tagName === 'autoCommandBar') {
+		return canAcceptChildItemType('AutoCommandBar', childKind);
+	}
+	if (parentNode.tagName === 'contextMenu') {
+		return canAcceptChildItemType('ContextMenu', childKind);
+	}
+	if (parentNode.tagName === 'searchControlAddition') {
+		return canAcceptChildItemType('SearchControlAddition', childKind);
+	}
+	return canAcceptChildItemType(parentNode.itemType || 'Form', childKind);
 }
 
 interface LocatedItem {
@@ -328,7 +423,7 @@ function findEmptyContainerInsertOffset(formXml: string, parentNode: FormItemXml
 			}
 		}
 	}
-	const idMatch = /<id>\d+<\/id>|<name>[^<]+<\/name>/.exec(slice);
+	const idMatch = /<id>-?\d+<\/id>/.exec(slice) ?? /<name>[^<]+<\/name>/.exec(slice);
 	if (idMatch) {
 		const absPos = parentNode.openTagEnd + idMatch.index + idMatch[0].length;
 		const nlPos = formXml.indexOf('\n', absPos);
@@ -339,18 +434,25 @@ function findEmptyContainerInsertOffset(formXml: string, parentNode: FormItemXml
 
 /** Меняет порядок элемента среди его соседей в EDT `Form.form` (`up` / `down`). */
 export function moveEdtFormItem(formXml: string, itemName: string, direction: 'up' | 'down'): string {
-	const roots = scanEdtFormItems(formXml);
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
 	const located = findItemByName(roots, itemName);
 	if (!located) {
 		throw new Error(`Элемент формы «${itemName}» не найден.`);
 	}
-	const { siblings, index } = located;
-	const targetIdx = direction === 'up' ? index - 1 : index + 1;
-	if (targetIdx < 0 || targetIdx >= siblings.length) {
+	if (located.node.isAuxNode) {
+		throw new Error(`Нельзя перемещать служебный контейнер «${itemName}» (<${located.node.tagName}>).`);
+	}
+	const movableSiblings = located.siblings.filter((s) => !s.isAuxNode);
+	const idx = movableSiblings.indexOf(located.node);
+	if (idx === -1) {
 		return formXml;
 	}
-	const first = direction === 'up' ? siblings[targetIdx] : siblings[index];
-	const second = direction === 'up' ? siblings[index] : siblings[targetIdx];
+	const targetIdx = direction === 'up' ? idx - 1 : idx + 1;
+	if (targetIdx < 0 || targetIdx >= movableSiblings.length) {
+		return formXml;
+	}
+	const first = direction === 'up' ? movableSiblings[targetIdx] : movableSiblings[idx];
+	const second = direction === 'up' ? movableSiblings[idx] : movableSiblings[targetIdx];
 	const firstBlock = formXml.slice(first.start, first.end);
 	const between = formXml.slice(first.end, second.start);
 	const secondBlock = formXml.slice(second.start, second.end);
@@ -359,10 +461,13 @@ export function moveEdtFormItem(formXml: string, itemName: string, direction: 'u
 
 /** Перемещает элемент формы (с его вложенными подэлементами) в указанную позицию / группу. */
 export function reparentEdtFormItem(formXml: string, itemName: string, target: ReparentFormItemTarget): string {
-	const roots = scanEdtFormItems(formXml);
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
 	const located = findItemByName(roots, itemName);
 	if (!located) {
 		throw new Error(`Элемент формы «${itemName}» не найден.`);
+	}
+	if (located.node.isAuxNode) {
+		throw new Error(`Нельзя перемещать служебный контейнер «${itemName}» (<${located.node.tagName}>).`);
 	}
 	if (target.beforeItemName === itemName || target.afterItemName === itemName || target.targetParentName === itemName) {
 		return formXml;
@@ -377,12 +482,15 @@ export function reparentEdtFormItem(formXml: string, itemName: string, target: R
 	const { delStart, delEnd } = lineRemovalRange(formXml, located.node);
 	const strippedXml = formXml.slice(0, delStart) + formXml.slice(delEnd);
 
-	const nextRoots = scanEdtFormItems(strippedXml);
+	const nextRoots = scanEdtFormItems(strippedXml, { includeAux: true });
 
 	if (target.beforeItemName) {
 		const beforeLoc = findItemByName(nextRoots, target.beforeItemName);
 		if (!beforeLoc) {
 			throw new Error(`Целевой элемент «${target.beforeItemName}» не найден.`);
+		}
+		if (beforeLoc.node.isAuxNode) {
+			throw new Error(`Нельзя вставить элемент перед служебным контейнером «${target.beforeItemName}».`);
 		}
 		const newIndent = beforeLoc.node.indent;
 		const formatted = `${newIndent}${reIndentBlock(rawBlock, oldIndent, newIndent)}\n`;
@@ -394,6 +502,9 @@ export function reparentEdtFormItem(formXml: string, itemName: string, target: R
 		const afterLoc = findItemByName(nextRoots, target.afterItemName);
 		if (!afterLoc) {
 			throw new Error(`Целевой элемент «${target.afterItemName}» не найден.`);
+		}
+		if (afterLoc.node.isAuxNode) {
+			throw new Error(`Нельзя вставить элемент после служебного контейнера «${target.afterItemName}».`);
 		}
 		const newIndent = afterLoc.node.indent;
 		const formatted = `${newIndent}${reIndentBlock(rawBlock, oldIndent, newIndent)}\n`;
@@ -407,10 +518,14 @@ export function reparentEdtFormItem(formXml: string, itemName: string, target: R
 		if (!parentLoc) {
 			throw new Error(`Целевая группа «${target.targetParentName}» не найден.`);
 		}
+		if (parentLoc.node.isAuxNode && !canAcceptChildItem(parentLoc.node, located.node.itemType)) {
+			throw new Error(`Контейнер «${target.targetParentName}» не может содержать элементы вида «${located.node.itemType}».`);
+		}
 		const newIndent = `${parentLoc.node.indent}  `;
 		const formatted = `${newIndent}${reIndentBlock(rawBlock, oldIndent, newIndent)}\n`;
-		if (parentLoc.node.children.length > 0) {
-			const lastChild = parentLoc.node.children[parentLoc.node.children.length - 1];
+		const regularChildren = parentLoc.node.children.filter((c) => !c.isAuxNode);
+		if (regularChildren.length > 0) {
+			const lastChild = regularChildren[regularChildren.length - 1];
 			const nlPos = strippedXml.indexOf('\n', lastChild.end);
 			const insertAt = nlPos === -1 ? lastChild.end : nlPos + 1;
 			return strippedXml.slice(0, insertAt) + formatted + strippedXml.slice(insertAt);
@@ -423,8 +538,9 @@ export function reparentEdtFormItem(formXml: string, itemName: string, target: R
 
 	const newIndent = '  ';
 	const formatted = `${newIndent}${reIndentBlock(rawBlock, oldIndent, newIndent)}\n`;
-	if (nextRoots.length > 0) {
-		const lastRoot = nextRoots[nextRoots.length - 1];
+	const regularRoots = nextRoots.filter((r) => !r.isAuxNode);
+	if (regularRoots.length > 0) {
+		const lastRoot = regularRoots[regularRoots.length - 1];
 		const nlPos = strippedXml.indexOf('\n', lastRoot.end);
 		const insertAt = nlPos === -1 ? lastRoot.end : nlPos + 1;
 		return strippedXml.slice(0, insertAt) + formatted + strippedXml.slice(insertAt);
@@ -573,9 +689,10 @@ function buildFormItemXmlLines(params: {
 	parentType?: string;
 	dataPath?: string;
 	fieldType?: string;
+	additionType?: 'SearchStringAddition' | 'ViewStatusAddition' | 'SearchControlAddition';
 	isDynamicList?: boolean;
 }): string[] {
-	const { kind, name, title, startId, indent, parentType, dataPath, fieldType, isDynamicList } = params;
+	const { kind, name, title, startId, indent, parentType, dataPath, fieldType, additionType, isDynamicList } = params;
 	const sub = `${indent}  `;
 	let nextId = startId;
 	const allocId = (): number => {
@@ -771,7 +888,8 @@ function buildFormItemXmlLines(params: {
 		}
 		case 'Button': {
 			const tooltipId = allocId();
-			const btnType = isCommandBarContainer(parentType) ? 'CommandBarButton' : 'UsualButton';
+			const isBarBtn = isCommandBarContainer(parentType);
+			const btnType = isBarBtn ? 'CommandBarButton' : 'UsualButton';
 			return [
 				`${indent}<items xsi:type="form:Button">`,
 				`${sub}<name>${escapeXml(name)}</name>`,
@@ -786,7 +904,7 @@ function buildFormItemXmlLines(params: {
 				`${sub}<representation>Auto</representation>`,
 				`${sub}<autoMaxWidth>true</autoMaxWidth>`,
 				`${sub}<autoMaxHeight>true</autoMaxHeight>`,
-				`${sub}<placementArea>UserCmds</placementArea>`,
+				...(isBarBtn ? [`${sub}<placementArea>UserCmds</placementArea>`] : []),
 				`${indent}</items>`,
 			];
 		}
@@ -957,6 +1075,11 @@ function buildFormItemXmlLines(params: {
 		case 'Addition': {
 			const tipId = allocId();
 			const ctxId = allocId();
+			const resolvedAdditionType =
+				additionType ??
+				(fieldType === 'ViewStatusAddition' || fieldType === 'SearchControlAddition' || fieldType === 'SearchStringAddition'
+					? fieldType
+					: 'SearchStringAddition');
 			return [
 				`${indent}<items xsi:type="form:Addition">`,
 				`${sub}<name>${escapeXml(name)}</name>`,
@@ -968,8 +1091,8 @@ function buildFormItemXmlLines(params: {
 				`${sub}</userVisible>`,
 				...buildExtendedTooltipLines(name, tipId, sub),
 				...buildContextMenuLines(name, ctxId, sub),
-				`${sub}<type>SearchStringAddition</type>`,
-				`${sub}<extInfo xsi:type="form:SearchStringAdditionExtInfo">`,
+				`${sub}<type>${resolvedAdditionType}</type>`,
+				`${sub}<extInfo xsi:type="form:${resolvedAdditionType}ExtInfo">`,
 				`${sub}  <autoMaxWidth>true</autoMaxWidth>`,
 				`${sub}</extInfo>`,
 				`${indent}</items>`,
@@ -1006,7 +1129,7 @@ export function addEdtFormItem(formXml: string, input: AddFormItemInput): string
 		throw new Error(`Элемент или объект с именем «${name}» уже существует на форме.`);
 	}
 
-	const roots = scanEdtFormItems(formXml);
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
 	let insertAt = -1;
 	let indent = '  ';
 	let parentType: string | undefined;
@@ -1027,8 +1150,9 @@ export function addEdtFormItem(formXml: string, input: AddFormItemInput): string
 		if (parentLoc) {
 			parentType = parentLoc.node.itemType;
 			indent = `${parentLoc.node.indent}  `;
-			if (parentLoc.node.children.length > 0) {
-				const last = parentLoc.node.children[parentLoc.node.children.length - 1];
+			const regularChildren = parentLoc.node.children.filter((c) => !c.isAuxNode);
+			if (regularChildren.length > 0) {
+				const last = regularChildren[regularChildren.length - 1];
 				const nlPos = formXml.indexOf('\n', last.end);
 				insertAt = nlPos === -1 ? last.end : nlPos + 1;
 			} else {
@@ -1040,8 +1164,9 @@ export function addEdtFormItem(formXml: string, input: AddFormItemInput): string
 		}
 	}
 	if (insertAt === -1) {
-		if (roots.length > 0) {
-			const last = roots[roots.length - 1];
+		const regularRoots = roots.filter((r) => !r.isAuxNode);
+		if (regularRoots.length > 0) {
+			const last = regularRoots[regularRoots.length - 1];
 			indent = last.indent;
 			const nlPos = formXml.indexOf('\n', last.end);
 			insertAt = nlPos === -1 ? last.end : nlPos + 1;
@@ -1070,6 +1195,7 @@ export function addEdtFormItem(formXml: string, input: AddFormItemInput): string
 		parentType,
 		dataPath: input.dataPath,
 		fieldType: input.fieldType,
+		additionType: input.additionType,
 		isDynamicList: input.isDynamicList,
 	});
 
@@ -1079,6 +1205,196 @@ export function addEdtFormItem(formXml: string, input: AddFormItemInput): string
 		updated = ensureXmlNamespace(updated, 'core', 'http://g5.1c.ru/v8/dt/mcore');
 	}
 	return updated;
+}
+
+/**
+ * Добавляет кнопку `<items xsi:type="form:Button">` для указанной команды в целевой контейнер,
+ * служебную панель (`autoCommandBar` / `contextMenu`) или корень формы.
+ */
+export function addEdtButtonForCommand(
+	formXml: string,
+	input: AddButtonForCommandInput
+): { xml: string; buttonName: string } {
+	const rawCmd = input.commandName.trim();
+	if (!rawCmd) {
+		throw new Error('Не указано имя команды для создания кнопки.');
+	}
+	const resolvedCommandName = rawCmd.includes('.') ? rawCmd : `Form.Command.${rawCmd}`;
+	const existingNames = collectAllNames(formXml);
+
+	let buttonName: string;
+	if (input.name?.trim()) {
+		const candidate = input.name.trim();
+		if (!/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(candidate)) {
+			throw new Error(`Недопустимое имя кнопки формы: «${candidate}».`);
+		}
+		if (existingNames.has(candidate.toLowerCase())) {
+			throw new Error(`Элемент или объект с именем «${candidate}» уже существует на форме.`);
+		}
+		buttonName = candidate;
+	} else {
+		const cmdTail = resolvedCommandName.split('.').pop() || 'Кнопка';
+		buttonName = makeUniqueName(existingNames, cmdTail);
+	}
+
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
+	let insertAt = -1;
+	let indent = '  ';
+	let parentType = 'Form';
+
+	if (input.afterItemName) {
+		const afterLoc = findItemByName(roots, input.afterItemName);
+		if (!afterLoc) {
+			throw new Error(`Целевой элемент «${input.afterItemName}» не найден.`);
+		}
+		if (afterLoc.node.isAuxNode) {
+			throw new Error(`Нельзя вставить кнопку после служебного контейнера «${input.afterItemName}».`);
+		}
+		const parentNode = afterLoc.node.parentName ? findItemByName(roots, afterLoc.node.parentName)?.node : undefined;
+		if (parentNode && !canAcceptChildItem(parentNode, 'Button')) {
+			throw new Error(`Контейнер «${parentNode.name}» (${parentNode.itemType}) не принимает кнопки.`);
+		}
+		parentType = parentNode ? parentNode.itemType : 'Form';
+		indent = afterLoc.node.indent;
+		const nlPos = formXml.indexOf('\n', afterLoc.node.end);
+		insertAt = nlPos === -1 ? afterLoc.node.end : nlPos + 1;
+	} else {
+		let targetParent: FormItemXmlNode | undefined;
+		if (input.ownerItemName && input.targetAuxTag) {
+			const ownerLoc = findItemByName(roots, input.ownerItemName);
+			if (!ownerLoc) {
+				throw new Error(`Элемент-владелец «${input.ownerItemName}» не найден.`);
+			}
+			targetParent = ownerLoc.node.auxChildren?.find((a) => a.tagName === input.targetAuxTag);
+			if (!targetParent) {
+				throw new Error(`У элемента «${input.ownerItemName}» не найден контейнер <${input.targetAuxTag}>.`);
+			}
+		} else if (input.targetContainerName) {
+			const targetLoc = findItemByName(roots, input.targetContainerName);
+			if (!targetLoc) {
+				throw new Error(`Целевой контейнер «${input.targetContainerName}» не найден.`);
+			}
+			targetParent = targetLoc.node;
+		} else if (input.targetAuxTag) {
+			targetParent = roots.find((r) => r.isAuxNode && r.tagName === input.targetAuxTag);
+			if (!targetParent) {
+				throw new Error(`На форме не найден корневой контейнер <${input.targetAuxTag}>.`);
+			}
+		}
+
+		if (targetParent) {
+			if (!canAcceptChildItem(targetParent, 'Button')) {
+				throw new Error(`Контейнер «${targetParent.name || targetParent.tagName}» (${targetParent.itemType}) не принимает кнопки.`);
+			}
+			parentType = targetParent.itemType;
+			indent = `${targetParent.indent}  `;
+			const regularChildren = targetParent.children.filter((c) => !c.isAuxNode);
+			if (regularChildren.length > 0) {
+				if (input.index !== undefined && input.index <= 0) {
+					const first = regularChildren[0];
+					const lineStart = formXml.lastIndexOf('\n', first.start);
+					insertAt = lineStart === -1 ? first.start : lineStart + 1;
+				} else if (input.index !== undefined && input.index < regularChildren.length) {
+					const targetChild = regularChildren[input.index];
+					const lineStart = formXml.lastIndexOf('\n', targetChild.start);
+					insertAt = lineStart === -1 ? targetChild.start : lineStart + 1;
+				} else {
+					const last = regularChildren[regularChildren.length - 1];
+					const nlPos = formXml.indexOf('\n', last.end);
+					insertAt = nlPos === -1 ? last.end : nlPos + 1;
+				}
+			} else {
+				const emptyInsert = findEmptyContainerInsertOffset(formXml, targetParent);
+				if (emptyInsert !== undefined) {
+					insertAt = emptyInsert;
+				}
+			}
+		} else {
+			const regularRoots = roots.filter((r) => !r.isAuxNode);
+			if (regularRoots.length > 0) {
+				if (input.index !== undefined && input.index <= 0) {
+					const first = regularRoots[0];
+					const lineStart = formXml.lastIndexOf('\n', first.start);
+					insertAt = lineStart === -1 ? first.start : lineStart + 1;
+				} else if (input.index !== undefined && input.index < regularRoots.length) {
+					const targetRoot = regularRoots[input.index];
+					const lineStart = formXml.lastIndexOf('\n', targetRoot.start);
+					insertAt = lineStart === -1 ? targetRoot.start : lineStart + 1;
+				} else {
+					const last = regularRoots[regularRoots.length - 1];
+					const nlPos = formXml.indexOf('\n', last.end);
+					insertAt = nlPos === -1 ? last.end : nlPos + 1;
+				}
+			} else {
+				for (const anchor of ['<autoCommandBar', '<attributes>', '<formCommands>', '<parameters>', '<commandInterface>', '</form:Form>']) {
+					const idx = formXml.indexOf(anchor);
+					if (idx !== -1) {
+						insertAt = formXml.lastIndexOf('\n', idx) + 1;
+						break;
+					}
+				}
+			}
+		}
+	}
+
+	if (insertAt === -1) {
+		throw new Error('Не найден подходящий узел для вставки кнопки в Form.form.');
+	}
+
+	const id = nextEdtFormItemId(formXml);
+	const tooltipId = id + 1;
+	const sub = `${indent}  `;
+	const isBarBtn = isCommandBarContainer(parentType);
+	const btnType = isBarBtn ? 'CommandBarButton' : 'UsualButton';
+
+	const lines: string[] = [
+		`${indent}<items xsi:type="form:Button">`,
+		`${sub}<name>${escapeXml(buttonName)}</name>`,
+		`${sub}<id>${id}</id>`,
+	];
+	if (input.title?.trim()) {
+		lines.push(
+			`${sub}<title>`,
+			`${sub}  <key>ru</key>`,
+			`${sub}  <value>${escapeXml(input.title.trim())}</value>`,
+			`${sub}</title>`
+		);
+	}
+	lines.push(
+		`${sub}<visible>true</visible>`,
+		`${sub}<enabled>true</enabled>`,
+		`${sub}<userVisible>`,
+		`${sub}  <common>true</common>`,
+		`${sub}</userVisible>`
+	);
+	if (input.dataPath?.trim()) {
+		lines.push(
+			`${sub}<dataPath xsi:type="form:DataPath">`,
+			`${sub}  <segments>${escapeXml(input.dataPath.trim())}</segments>`,
+			`${sub}</dataPath>`
+		);
+	}
+	lines.push(
+		...buildExtendedTooltipLines(buttonName, tooltipId, sub),
+		`${sub}<type>${btnType}</type>`,
+		`${sub}<commandName>${escapeXml(resolvedCommandName)}</commandName>`,
+		`${sub}<representation>Auto</representation>`
+	);
+	if (input.onlyInAllActions !== undefined) {
+		lines.push(`${sub}<onlyInAllActions>${input.onlyInAllActions ? 'true' : 'false'}</onlyInAllActions>`);
+	}
+	lines.push(
+		`${sub}<autoMaxWidth>true</autoMaxWidth>`,
+		`${sub}<autoMaxHeight>true</autoMaxHeight>`,
+		...(isBarBtn ? [`${sub}<placementArea>UserCmds</placementArea>`] : []),
+		`${indent}</items>`
+	);
+
+	const block = `${lines.join('\n')}\n`;
+	return {
+		xml: formXml.slice(0, insertAt) + block + formXml.slice(insertAt),
+		buttonName,
+	};
 }
 
 /**
@@ -1174,12 +1490,15 @@ export function replaceEdtTableColumns(
 	};
 }
 
-/** Удаляет элемент `<items>` (и всё его поддерево) из EDT `Form.form`. */
+/** Удаляет элемент `<items>` (и всё его поддерево) из EDT `Form.form`. Служебные контейнеры защищены от удаления. */
 export function deleteEdtFormItem(formXml: string, itemName: string): string {
-	const roots = scanEdtFormItems(formXml);
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
 	const located = findItemByName(roots, itemName);
 	if (!located) {
 		throw new Error(`Элемент формы «${itemName}» не найден.`);
+	}
+	if (located.node.isAuxNode) {
+		throw new Error(`Нельзя удалить служебный контейнер «${itemName}» (<${located.node.tagName}>).`);
 	}
 	const { delStart, delEnd } = lineRemovalRange(formXml, located.node);
 	return formXml.slice(0, delStart) + formXml.slice(delEnd);

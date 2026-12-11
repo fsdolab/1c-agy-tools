@@ -70,6 +70,9 @@ pnpm-lock.yaml
 # Закрытые/Pro и внутренние ресурсы не включаются в VSIX (всегда в конце файла!)
 resources/agy-bot-service/**
 resources/agy-bot-service/.env.example
+resources/private/**
+src/private/**
+docs/private/**
 AGY_COMMANDS_REFERENCE.md
 .github-exclude.json
 .hygiene-local.json

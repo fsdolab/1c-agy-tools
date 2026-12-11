@@ -85,6 +85,7 @@ import {
 	supportEnabled,
 } from './mdSparrowParams';
 import { openDcsEditorPanel } from './dcsEditorPanel';
+import { resolveDcsTemplatePath } from './edtDcsModel';
 import { openRoleRightsPanel } from './roleRightsPanel';
 import { openPredefinedEditorPanel } from './predefinedEditorPanel';
 import { isPredefinedSupportedKind } from './predefinedSpec';
@@ -2871,70 +2872,73 @@ export function registerMetadataFeature(
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openDcs',
-			async (item?: vscode.TreeItem) => {
-				let templateXml: string | undefined;
-				let descriptorXml: string | undefined;
+			async (item?: vscode.TreeItem | vscode.Uri) => {
+				const selected = item ?? metadataTreeView.selection[0] ?? vscode.window.activeTextEditor?.document.uri;
+				let candidatePath: string | undefined;
 				let title = '';
 				let cwd: string | undefined;
-				let configurationXmlAbs: string | undefined;
-				// Вид макета объекта уже спрошен у библиотеки, описание перечитывать незачем
-				let kindKnown = false;
-				if (item instanceof MetadataObjectNodeTreeItem && item.nodeKind === 'template' && item.owner.resourceUri) {
-					const objectFile = item.owner.resourceUri.fsPath;
-					cwd = item.owner.metadataRootAbs ?? path.dirname(item.owner.resourceUri.fsPath);
-					// Вид макета и файл его содержимого знает md-sparrow: у каждого вида свой файл
-					const structure = await readObjectStructure(objectFile, cwd, item.owner.configurationXmlAbs);
-					const template = structure?.templates?.find((entry) => entry.name === item.name);
-					if (!template) {
-						void vscode.window.showInformationMessage('Состав макетов объекта не прочитан.');
-						return;
+				let edtSrcRoot: string | undefined;
+
+				const detectEdtSrc = (rootAbs: string | undefined): string | undefined => {
+					if (!rootAbs) {
+						return undefined;
 					}
-					if (template.templateType !== 'DATA_COMPOSITION_SCHEMA') {
-						void vscode.window.showInformationMessage('Макет не является схемой компоновки данных.');
-						return;
+					const maybeSrc = path.join(rootAbs, 'src');
+					if (fs.existsSync(path.join(maybeSrc, 'Configuration', 'Configuration.mdo'))) {
+						return maybeSrc;
 					}
-					if (!template.contentFile) {
-						void vscode.window.showInformationMessage(`Рядом с макетом «${item.name}» нет файла содержимого.`);
-						return;
+					if (fs.existsSync(path.join(rootAbs, 'Configuration', 'Configuration.mdo'))) {
+						return rootAbs;
 					}
-					templateXml = path.join(objectDirectoryOf(objectFile), template.contentFile);
-					descriptorXml = templateXml;
-					kindKnown = true;
-					title = `${item.owner.name}.${item.name}`;
-					configurationXmlAbs = item.owner.configurationXmlAbs;
-				} else if (item instanceof MetadataLeafTreeItem && item.resourceUri) {
-					const file = item.resourceUri.fsPath;
-					descriptorXml = file;
-					templateXml = templateContentFileOf(file);
-					title = item.name;
-					cwd = item.metadataRootAbs ?? path.dirname(item.resourceUri.fsPath);
-					configurationXmlAbs = item.configurationXmlAbs;
+					return undefined;
+				};
+
+				if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'template' && selected.owner.resourceUri) {
+					const objectFile = selected.owner.resourceUri.fsPath;
+					cwd = selected.owner.metadataRootAbs ?? path.dirname(objectFile);
+					title = `${selected.owner.name}.${selected.name}`;
+					edtSrcRoot = detectEdtSrc(selected.owner.metadataRootAbs);
+					candidatePath =
+						(await findTemplateContent(objectFile, selected.name))
+						?? templateContentFileOf(objectFile, selected.name);
+				} else if (selected instanceof MetadataLeafTreeItem && selected.resourceUri) {
+					const file = selected.resourceUri.fsPath;
+					cwd = selected.metadataRootAbs ?? path.dirname(file);
+					title = selected.name;
+					edtSrcRoot = detectEdtSrc(selected.metadataRootAbs);
+					candidatePath = (await findTemplateContent(file)) ?? file;
+				} else if (selected instanceof vscode.Uri) {
+					candidatePath = selected.fsPath;
+					cwd = path.dirname(candidatePath);
+				} else if (
+					selected
+					&& typeof selected === 'object'
+					&& 'resourceUri' in selected
+					&& selected.resourceUri instanceof vscode.Uri
+				) {
+					candidatePath = selected.resourceUri.fsPath;
+					cwd = path.dirname(candidatePath);
 				}
-				if (!templateXml || !descriptorXml || !cwd) {
+
+				if (!candidatePath) {
 					void vscode.window.showInformationMessage('Выберите макет в дереве.');
 					return;
 				}
-				try {
-					const descriptor = kindKnown ? '' : await fs.promises.readFile(descriptorXml, 'utf8');
-					if (!kindKnown && !descriptor.includes('DataCompositionSchema')) {
-						void vscode.window.showInformationMessage('Макет не является схемой компоновки данных.');
-						return;
-					}
-				} catch {
-					void vscode.window.showInformationMessage('Описание макета не прочитано.');
+				const resolved = await resolveDcsTemplatePath(candidatePath);
+				if (!resolved) {
+					void vscode.window.showInformationMessage('Макет не является схемой компоновки данных.');
 					return;
 				}
-				const schema = configurationXmlAbs
-					? await mdSparrowSchemaFlagFromConfigurationXml(configurationXmlAbs)
-					: await mainSchemaFlag();
-				if (schema === undefined) {
+				const kind = await classifyTemplateContent(resolved.dcsFsPath);
+				if (kind !== 'dcs') {
+					void vscode.window.showInformationMessage('Макет не является схемой компоновки данных.');
 					return;
 				}
 				await openDcsEditorPanel(context, {
-					templateXmlFsPath: templateXml,
-					title,
-					cwd,
-					schemaFlag: schema,
+					templateXmlFsPath: resolved.dcsFsPath,
+					title: title || resolved.title,
+					cwd: cwd ?? path.dirname(resolved.dcsFsPath),
+					edtSrcRoot,
 				});
 			}
 		),

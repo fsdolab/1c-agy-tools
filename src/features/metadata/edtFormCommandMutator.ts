@@ -5,6 +5,9 @@
  */
 
 import { buildValueTypeXml, parseValueTypeXml, type ParsedValueType, type ValueTypeQualifiers } from './edtFormAttributeMutator';
+import { ensureXmlNamespace, scanEdtFormItems, type FormItemXmlNode } from './edtFormItemMutator';
+
+export { ensureXmlNamespace } from './edtFormItemMutator';
 
 export interface EdtFormCommandDetails {
 	readonly name: string;
@@ -36,6 +39,7 @@ export interface FormCommandInput {
 	readonly currentRowUse?: string;
 	readonly selectedRowsUse?: string;
 	readonly use?: string;
+	readonly functionalOptions?: string | readonly string[];
 	readonly comment?: string;
 }
 
@@ -52,7 +56,7 @@ export interface FormCommandUpdate {
 	readonly currentRowUse?: string;
 	readonly selectedRowsUse?: string;
 	readonly use?: string;
-	readonly functionalOptions?: string;
+	readonly functionalOptions?: string | readonly string[];
 	readonly comment?: string;
 }
 
@@ -91,6 +95,89 @@ function escapeXml(value: string): string {
 
 function escapeRegExp(value: string): string {
 	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function unescapeXml(value: string): string {
+	return value
+		.replaceAll('&lt;', '<')
+		.replaceAll('&gt;', '>')
+		.replaceAll('&quot;', '"')
+		.replaceAll('&apos;', "'")
+		.replaceAll('&amp;', '&');
+}
+
+interface TagBlockRange {
+	readonly start: number;
+	readonly end: number;
+	readonly innerStart: number;
+	readonly innerEnd: number;
+}
+
+function findBalancedTagRange(xml: string, tagName: string, searchFrom = 0): TagBlockRange | undefined {
+	const tagRe = new RegExp(`</?${escapeRegExp(tagName)}\\b[^>]*>`, 'g');
+	tagRe.lastIndex = searchFrom;
+	let depth = 0;
+	let start = -1;
+	let innerStart = -1;
+	let match: RegExpExecArray | null;
+	while ((match = tagRe.exec(xml)) !== null) {
+		const full = match[0];
+		const isClose = full.startsWith('</');
+		const isSelfClosing = !isClose && full.endsWith('/>');
+		if (isClose) {
+			if (depth > 0) {
+				depth -= 1;
+				if (depth === 0) {
+					return {
+						start,
+						end: match.index + full.length,
+						innerStart,
+						innerEnd: match.index,
+					};
+				}
+			}
+		} else if (isSelfClosing) {
+			if (depth === 0) {
+				return {
+					start: match.index,
+					end: match.index + full.length,
+					innerStart: match.index + full.length,
+					innerEnd: match.index + full.length,
+				};
+			}
+		} else {
+			if (depth === 0) {
+				start = match.index;
+				innerStart = match.index + full.length;
+			}
+			depth += 1;
+		}
+	}
+	return undefined;
+}
+
+/** Удаляет первый сбалансированный XML-блок `<tagName>...</tagName>` (с учётом вложенных одноимённых тегов). */
+export function removeTagBlock(block: string, tagName: string): string {
+	const range = findBalancedTagRange(block, tagName);
+	if (!range) {
+		return block;
+	}
+	const before = block.slice(0, range.start);
+	const leadingNlMatch = /\r?\n[ \t]*$/.exec(before);
+	const removeStart = leadingNlMatch ? range.start - leadingNlMatch[0].length : range.start;
+	return block.slice(0, removeStart) + block.slice(range.end);
+}
+
+function normalizeFunctionalOptionsList(input: string | readonly string[]): string[] {
+	const items = Array.isArray(input)
+		? input
+		: String(input)
+				.split(/[,;\r\n]+/)
+				.map((s) => s.trim());
+	return items
+		.map((s) => String(s).trim())
+		.filter(Boolean)
+		.map((s) => (s.includes('.') ? s : `FunctionalOption.${s}`));
 }
 
 function findTopLevelBlocks(
@@ -181,7 +268,13 @@ export function readEdtFormCommands(formXml: string): EdtFormCommandDetails[] {
 	return findTopLevelBlocks(formXml, 'formCommands').map(({ block, id }) => {
 		const actionBlock = /<action\b[^>]*>[\s\S]*?<\/action>/.exec(block)?.[0] ?? '';
 		const actionName = /<handler>\s*<name>([^<]*)<\/name>\s*<\/handler>/.exec(actionBlock)?.[1] ?? '';
-		const picture = /<picture>([^<]*)<\/picture>/.exec(block)?.[1] ?? '';
+		const picRange = findBalancedTagRange(block, 'picture');
+		let picture = '';
+		if (picRange) {
+			const inner = block.slice(picRange.innerStart, picRange.innerEnd);
+			const nestedPic = /<picture>([^<]*)<\/picture>/.exec(inner);
+			picture = nestedPic ? unescapeXml(nestedPic[1]).trim() : unescapeXml(inner).trim();
+		}
 		const useBlock = /<use>([\s\S]*?)<\/use>/.exec(block)?.[1] ?? '';
 		const useCommon = /<common>(true|false)<\/common>/.exec(useBlock)?.[1];
 		const foList = [...block.matchAll(/<functionalOptions>([^<]+)<\/functionalOptions>/g)].map((m) => m[1]);
@@ -231,6 +324,8 @@ export function addEdtFormCommand(formXml: string, input: FormCommandInput): str
 	const nextId = existing.reduce((max, b) => Math.max(max, b.id), 0) + 1;
 	const title = (input.title ?? '').trim() || name;
 	const action = (input.action ?? '').trim();
+	const pic = (input.picture ?? '').trim();
+	const foList = input.functionalOptions !== undefined ? normalizeFunctionalOptionsList(input.functionalOptions) : [];
 	const lines = [
 		'  <formCommands>',
 		`    <name>${escapeXml(name)}</name>`,
@@ -246,6 +341,9 @@ export function addEdtFormCommand(formXml: string, input: FormCommandInput): str
 		`      <common>${input.use === 'false' ? 'false' : 'true'}</common>`,
 		'    </use>',
 		...(input.shortcut?.trim() ? [`    <shortcut>${escapeXml(input.shortcut.trim())}</shortcut>`] : []),
+		...(pic
+			? ['    <picture xsi:type="core:PictureRef">', `      <picture>${escapeXml(pic)}</picture>`, '    </picture>']
+			: []),
 		...(action
 			? [
 					'    <action xsi:type="form:FormCommandHandlerContainer">',
@@ -263,25 +361,32 @@ export function addEdtFormCommand(formXml: string, input: FormCommandInput): str
 		...(input.selectedRowsUse && input.selectedRowsUse !== 'Auto'
 			? [`    <selectedRowsUse>${escapeXml(input.selectedRowsUse)}</selectedRowsUse>`]
 			: []),
+		...foList.map((fo) => `    <functionalOptions>${escapeXml(fo)}</functionalOptions>`),
 		...(input.comment?.trim() ? [`    <comment>${escapeXml(input.comment.trim())}</comment>`] : []),
 		'  </formCommands>',
 	];
 	const block = `${lines.join('\n')}\n`;
 
+	let updatedXml: string | undefined;
 	if (existing.length > 0) {
 		const last = existing[existing.length - 1];
 		const lineEnd = formXml.indexOf('\n', last.end);
 		const insertAt = lineEnd === -1 ? last.end : lineEnd + 1;
-		return formXml.slice(0, insertAt) + block + formXml.slice(insertAt);
-	}
-	for (const anchor of ['<parameters>', '<commandInterface>', '<extInfo', '</form:Form>']) {
-		const idx = formXml.indexOf(anchor);
-		if (idx !== -1) {
-			const lineStart = formXml.lastIndexOf('\n', idx) + 1;
-			return formXml.slice(0, lineStart) + block + formXml.slice(lineStart);
+		updatedXml = formXml.slice(0, insertAt) + block + formXml.slice(insertAt);
+	} else {
+		for (const anchor of ['<parameters>', '<commandInterface>', '<extInfo', '</form:Form>']) {
+			const idx = formXml.indexOf(anchor);
+			if (idx !== -1) {
+				const lineStart = formXml.lastIndexOf('\n', idx) + 1;
+				updatedXml = formXml.slice(0, lineStart) + block + formXml.slice(lineStart);
+				break;
+			}
 		}
 	}
-	throw new Error('Не найден закрывающий тег </form:Form> в Form.form.');
+	if (updatedXml === undefined) {
+		throw new Error('Не найден закрывающий тег </form:Form> в Form.form.');
+	}
+	return pic ? ensureXmlNamespace(updatedXml, 'core', 'http://g5.1c.ru/v8/dt/mcore') : updatedXml;
 }
 
 /** Обновляет свойства команды формы `<formCommands>` в EDT `Form.form`. */
@@ -338,16 +443,25 @@ export function updateEdtFormCommand(formXml: string, currentName: string, updat
 			}
 		}
 	}
+	let needsCoreNs = false;
 	if (updates.picture !== undefined) {
 		const pic = updates.picture.trim();
-		const picRe = /\n?\s*<picture\b[^>]*>[\s\S]*?<\/picture>/;
+		const existingPicRange = findBalancedTagRange(block, 'picture');
 		if (!pic) {
-			block = block.replace(picRe, '');
+			block = removeTagBlock(block, 'picture');
 		} else {
+			needsCoreNs = true;
 			const picXml = `    <picture xsi:type="core:PictureRef">\n      <picture>${escapeXml(pic)}</picture>\n    </picture>`;
-			block = picRe.test(block)
-				? block.replace(picRe, `\n${picXml}`)
-				: block.replace('</formCommands>', `  ${picXml.trimStart()}\n  </formCommands>`);
+			if (existingPicRange) {
+				const before = block.slice(0, existingPicRange.start);
+				const leadingIndent = /[ \t]*$/.exec(before)?.[0] ?? '';
+				block =
+					block.slice(0, existingPicRange.start - leadingIndent.length) +
+					picXml +
+					block.slice(existingPicRange.end);
+			} else {
+				block = block.replace('</formCommands>', `  ${picXml.trimStart()}\n  </formCommands>`);
+			}
 		}
 	}
 	if (updates.shortcut !== undefined) {
@@ -398,11 +512,180 @@ export function updateEdtFormCommand(formXml: string, currentName: string, updat
 			'</formCommands>'
 		);
 	}
+	if (updates.functionalOptions !== undefined) {
+		block = block.replace(/\r?\n?[ \t]*<functionalOptions>[^<]*<\/functionalOptions>/g, '');
+		const foList = normalizeFunctionalOptionsList(updates.functionalOptions);
+		if (foList.length > 0) {
+			const foXml = foList.map((fo) => `    <functionalOptions>${escapeXml(fo)}</functionalOptions>`).join('\n');
+			block = block.replace('</formCommands>', `  ${foXml.trimStart()}\n  </formCommands>`);
+		}
+	}
 	if (updates.comment !== undefined) {
 		block = upsertScalarTag(block, 'comment', updates.comment, '    ', '</formCommands>');
 	}
 
-	return formXml.slice(0, target.start) + block + formXml.slice(target.end);
+	const nextXml = formXml.slice(0, target.start) + block + formXml.slice(target.end);
+	return needsCoreNs ? ensureXmlNamespace(nextXml, 'core', 'http://g5.1c.ru/v8/dt/mcore') : nextXml;
+}
+
+/** Перемещает команду формы `<formCommands>` вверх, вниз или на указанный 0-based индекс. */
+export function moveEdtFormCommand(
+	formXml: string,
+	commandName: string,
+	direction: 'up' | 'down' | number
+): string {
+	const blocks = findTopLevelBlocks(formXml, 'formCommands');
+	const idx = blocks.findIndex((b) => readTopLevelNameTag(b.block) === commandName);
+	if (idx === -1) {
+		throw new Error(`Команда «${commandName}» не найдена в Form.form.`);
+	}
+	const targetIdx =
+		direction === 'up'
+			? idx - 1
+			: direction === 'down'
+				? idx + 1
+				: Math.max(0, Math.min(blocks.length - 1, Math.trunc(direction)));
+	if (targetIdx < 0 || targetIdx >= blocks.length || targetIdx === idx) {
+		return formXml;
+	}
+	if (Math.abs(targetIdx - idx) === 1) {
+		const first = targetIdx < idx ? blocks[targetIdx] : blocks[idx];
+		const second = targetIdx < idx ? blocks[idx] : blocks[targetIdx];
+		return (
+			formXml.slice(0, first.start) +
+			second.block +
+			formXml.slice(first.end, second.start) +
+			first.block +
+			formXml.slice(second.end)
+		);
+	}
+
+	const moving = blocks[idx];
+	const lineStart = formXml.lastIndexOf('\n', moving.start);
+	const removeFrom = lineStart === -1 ? moving.start : lineStart + 1;
+	const nlAfter = formXml.indexOf('\n', moving.end);
+	const removeTo = nlAfter === -1 ? moving.end : nlAfter + 1;
+	const movingLineBlock = formXml.slice(removeFrom, removeTo);
+	const strippedXml = formXml.slice(0, removeFrom) + formXml.slice(removeTo);
+	const nextBlocks = findTopLevelBlocks(strippedXml, 'formCommands');
+	if (targetIdx < idx) {
+		const anchor = nextBlocks[targetIdx];
+		const anchorLineStart = strippedXml.lastIndexOf('\n', anchor.start);
+		const insertAt = anchorLineStart === -1 ? anchor.start : anchorLineStart + 1;
+		return strippedXml.slice(0, insertAt) + movingLineBlock + strippedXml.slice(insertAt);
+	}
+	const anchor = nextBlocks[targetIdx - 1];
+	const anchorNl = strippedXml.indexOf('\n', anchor.end);
+	const insertAt = anchorNl === -1 ? anchor.end : anchorNl + 1;
+	return strippedXml.slice(0, insertAt) + movingLineBlock + strippedXml.slice(insertAt);
+}
+
+/** Обновляет ссылки `<commandName>Form.Command.<Old></commandName>` во всех элементах и служебных панелях формы. */
+export function renameCommandReferencesInForm(
+	formXml: string,
+	oldCommandName: string,
+	newCommandName: string
+): { xml: string; updatedCount: number } {
+	const oldTrimmed = oldCommandName.trim();
+	const newTrimmed = newCommandName.trim();
+	if (!oldTrimmed || !newTrimmed) {
+		return { xml: formXml, updatedCount: 0 };
+	}
+	const oldRef = oldTrimmed.includes('.') ? oldTrimmed : `Form.Command.${oldTrimmed}`;
+	const newRef = newTrimmed.includes('.') ? newTrimmed : `Form.Command.${newTrimmed}`;
+	if (oldRef === newRef) {
+		return { xml: formXml, updatedCount: 0 };
+	}
+	let updatedCount = 0;
+	const xml = formXml.replace(/<commandName>([^<]*)<\/commandName>/g, (full, rawVal: string) => {
+		if (unescapeXml(rawVal).trim() === oldRef) {
+			updatedCount += 1;
+			return `<commandName>${escapeXml(newRef)}</commandName>`;
+		}
+		return full;
+	});
+	return { xml, updatedCount };
+}
+
+/** Находит все кнопки на форме (включая `autoCommandBar` и `contextMenu`), привязанные к указанной команде. */
+export function findButtonsByCommandName(
+	formXml: string,
+	commandName: string
+): { itemName: string; itemId: string; title?: string; parentName?: string; auxTag?: string }[] {
+	const trimmed = commandName.trim();
+	if (!trimmed) {
+		return [];
+	}
+	const targetRef = trimmed.includes('.') ? trimmed : `Form.Command.${trimmed}`;
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
+	const matches: { itemName: string; itemId: string; title?: string; parentName?: string; auxTag?: string }[] = [];
+
+	const maskNestedContainers = (block: string): string => {
+		const chars = block.split('');
+		for (const tag of ['items', 'extendedTooltip', 'contextMenu', 'autoCommandBar']) {
+			const re = new RegExp(`</?${tag}\\b[^>]*>`, 'g');
+			let depth = 0;
+			let startIdx = -1;
+			let m: RegExpExecArray | null;
+			while ((m = re.exec(block)) !== null) {
+				if (m.index === 0) {
+					continue;
+				}
+				const full = m[0];
+				if (full.startsWith(`</${tag}`)) {
+					if (depth > 0) {
+						depth -= 1;
+						if (depth === 0 && startIdx !== -1) {
+							for (let i = startIdx; i < m.index + full.length; i += 1) {
+								chars[i] = ' ';
+							}
+							startIdx = -1;
+						}
+					}
+				} else if (full.endsWith('/>')) {
+					if (depth === 0) {
+						for (let i = m.index; i < m.index + full.length; i += 1) {
+							chars[i] = ' ';
+						}
+					}
+				} else {
+					if (depth === 0) {
+						startIdx = m.index;
+					}
+					depth += 1;
+				}
+			}
+		}
+		return chars.join('');
+	};
+
+	const walk = (nodes: readonly FormItemXmlNode[], currentAuxTag?: string): void => {
+		for (const node of nodes) {
+			const nextAuxTag = node.isAuxNode ? node.tagName : currentAuxTag;
+			if (!node.isAuxNode) {
+				const masked = maskNestedContainers(formXml.slice(node.start, node.end));
+				const cmdMatch = /<commandName>([^<]*)<\/commandName>/.exec(masked);
+				if (cmdMatch && unescapeXml(cmdMatch[1]).trim() === targetRef) {
+					const idMatch = /<id>(-?\d+)<\/id>/.exec(masked);
+					const titleMatch = /<title>[\s\S]*?<value>([^<]*)<\/value>[\s\S]*?<\/title>/.exec(masked);
+					const title = titleMatch ? unescapeXml(titleMatch[1]).trim() : '';
+					matches.push({
+						itemName: node.name,
+						itemId: idMatch ? idMatch[1] : '',
+						...(title ? { title } : {}),
+						...(node.parentName ? { parentName: node.parentName } : {}),
+						...(currentAuxTag ? { auxTag: currentAuxTag } : {}),
+					});
+				}
+			}
+			if (node.children.length > 0) {
+				walk(node.children, nextAuxTag);
+			}
+		}
+	};
+
+	walk(roots, undefined);
+	return matches;
 }
 
 /** Удаляет команду формы `<formCommands>` из EDT `Form.form`. */

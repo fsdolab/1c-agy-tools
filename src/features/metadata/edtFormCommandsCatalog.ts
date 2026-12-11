@@ -28,10 +28,217 @@ export interface EdtSubsystemCommandsGroup {
 export interface EdtGlobalCommandsCatalog {
 	/** Независимые команды: по подсистемам (и группа «Прочие общие команды»). */
 	readonly independentSubsystems: readonly EdtSubsystemCommandsGroup[];
-	/** Параметризуемые команды, подходящие под типы основного реквизита (`Объект`). */
+	/** Параметризуемые команды, подходящие под типы основного реквизита (`Объект`), включая беспараметрические команды объекта-владельца. */
 	readonly parameterizedObject: readonly EdtGlobalCommandItem[];
 	/** Параметризуемые команды, подходящие под типы реквизитов элементов (`Элементы`). */
 	readonly parameterizedItems: readonly EdtGlobalCommandItem[];
+}
+
+export interface EdtStandardCommandEntry {
+	readonly command: string;
+	readonly commandRef: string;
+	readonly label: string;
+	readonly scope: 'Form' | 'Table' | 'DynamicList' | 'FormField' | 'CommandBar';
+	readonly representation?: 'Auto' | 'Picture' | 'Text' | 'PictureAndText';
+	readonly defaultButton?: boolean;
+	readonly atRight?: boolean;
+}
+
+export interface EdtStandardCommandsCatalog {
+	readonly form: readonly EdtStandardCommandEntry[];
+	readonly table: readonly EdtStandardCommandEntry[];
+	readonly dynamicList: readonly EdtStandardCommandEntry[];
+	readonly formField: readonly EdtStandardCommandEntry[];
+	readonly commandBar: readonly EdtStandardCommandEntry[];
+	readonly labels: Readonly<Record<string, string>>;
+	readonly tableLabels: Readonly<Record<string, string>>;
+	readonly atRight: readonly string[];
+	readonly autoCommandBar: Readonly<Record<string, readonly { readonly command?: string; readonly label?: string; readonly defaultButton?: boolean; readonly representation?: string; readonly submenu?: boolean; readonly afterOwnButtons?: boolean }[]>>;
+	readonly tableCommandBar: Readonly<Record<string, readonly { readonly command?: string; readonly label?: string; readonly defaultButton?: boolean; readonly representation?: string }[]>>;
+}
+
+const FORM_STANDARD_COMMANDS: readonly EdtStandardCommandEntry[] = [
+	{ command: 'WriteAndClose', commandRef: 'Form.StandardCommand.WriteAndClose', label: 'Записать и закрыть', scope: 'Form', defaultButton: true, representation: 'Text' },
+	{ command: 'Write', commandRef: 'Form.StandardCommand.Write', label: 'Записать', scope: 'Form', representation: 'Auto' },
+	{ command: 'PostAndClose', commandRef: 'Form.StandardCommand.PostAndClose', label: 'Провести и закрыть', scope: 'Form', defaultButton: true, representation: 'Text' },
+	{ command: 'Post', commandRef: 'Form.StandardCommand.Post', label: 'Провести', scope: 'Form', representation: 'PictureAndText' },
+	{ command: 'UndoPosting', commandRef: 'Form.StandardCommand.UndoPosting', label: 'Отменить проведение', scope: 'Form', representation: 'Auto' },
+	{ command: 'Reread', commandRef: 'Form.StandardCommand.Reread', label: 'Перечитать', scope: 'Form', representation: 'Auto' },
+	{ command: 'Copy', commandRef: 'Form.StandardCommand.Copy', label: 'Скопировать', scope: 'Form', representation: 'Auto' },
+	{ command: 'Delete', commandRef: 'Form.StandardCommand.Delete', label: 'Удалить', scope: 'Form', representation: 'Auto' },
+	{ command: 'SetDeletionMark', commandRef: 'Form.StandardCommand.SetDeletionMark', label: 'Пометить на удаление / Снять пометку', scope: 'Form', representation: 'Auto' },
+	{ command: 'ShowInList', commandRef: 'Form.StandardCommand.ShowInList', label: 'Показать в списке', scope: 'Form', representation: 'Text' },
+	{ command: 'StartAndClose', commandRef: 'Form.StandardCommand.StartAndClose', label: 'Стартовать и закрыть', scope: 'Form', defaultButton: true, representation: 'Text' },
+	{ command: 'Start', commandRef: 'Form.StandardCommand.Start', label: 'Старт', scope: 'Form', representation: 'PictureAndText' },
+	{ command: 'ExecuteAndClose', commandRef: 'Form.StandardCommand.ExecuteAndClose', label: 'Выполнить и закрыть', scope: 'Form', defaultButton: true, representation: 'Text' },
+	{ command: 'Execute', commandRef: 'Form.StandardCommand.Execute', label: 'Выполнить', scope: 'Form', representation: 'PictureAndText' },
+	{ command: 'SaveValues', commandRef: 'Form.StandardCommand.SaveValues', label: 'Сохранить значения...', scope: 'Form', representation: 'Auto' },
+	{ command: 'RestoreValues', commandRef: 'Form.StandardCommand.RestoreValues', label: 'Восстановить значения...', scope: 'Form', representation: 'Auto' },
+	{ command: 'ChangeHistory', commandRef: 'Form.StandardCommand.ChangeHistory', label: 'История изменений', scope: 'Form', representation: 'Auto' },
+	{ command: 'CustomizeForm', commandRef: 'Form.StandardCommand.CustomizeForm', label: 'Изменить форму...', scope: 'Form', representation: 'Auto', atRight: true },
+	{ command: 'Help', commandRef: 'Form.StandardCommand.Help', label: 'Справка', scope: 'Form', representation: 'Picture', atRight: true },
+	{ command: 'Close', commandRef: 'Form.StandardCommand.Close', label: 'Закрыть', scope: 'Form', representation: 'Auto' },
+	{ command: 'OK', commandRef: 'Form.StandardCommand.OK', label: 'ОК', scope: 'Form', representation: 'Auto' },
+	{ command: 'Cancel', commandRef: 'Form.StandardCommand.Cancel', label: 'Отмена', scope: 'Form', representation: 'Auto' },
+	{ command: 'Yes', commandRef: 'Form.StandardCommand.Yes', label: 'Да', scope: 'Form', representation: 'Auto' },
+	{ command: 'No', commandRef: 'Form.StandardCommand.No', label: 'Нет', scope: 'Form', representation: 'Auto' },
+	{ command: 'Retry', commandRef: 'Form.StandardCommand.Retry', label: 'Повторить', scope: 'Form', representation: 'Auto' },
+	{ command: 'Abort', commandRef: 'Form.StandardCommand.Abort', label: 'Прервать', scope: 'Form', representation: 'Auto' },
+	{ command: 'Ignore', commandRef: 'Form.StandardCommand.Ignore', label: 'Пропустить', scope: 'Form', representation: 'Auto' },
+];
+
+const TABLE_STANDARD_COMMANDS: readonly EdtStandardCommandEntry[] = [
+	{ command: 'Add', commandRef: 'Form.Item.<Table>.StandardCommand.Add', label: 'Добавить', scope: 'Table', representation: 'Auto' },
+	{ command: 'Create', commandRef: 'Form.Item.<Table>.StandardCommand.Create', label: 'Создать', scope: 'Table', representation: 'Auto' },
+	{ command: 'CreateByParameter', commandRef: 'Form.Item.<Table>.StandardCommand.CreateByParameter', label: 'Создать по параметру', scope: 'Table', representation: 'Auto' },
+	{ command: 'CreateFolder', commandRef: 'Form.Item.<Table>.StandardCommand.CreateFolder', label: 'Создать группу', scope: 'Table', representation: 'Auto' },
+	{ command: 'Copy', commandRef: 'Form.Item.<Table>.StandardCommand.Copy', label: 'Скопировать', scope: 'Table', representation: 'Auto' },
+	{ command: 'Change', commandRef: 'Form.Item.<Table>.StandardCommand.Change', label: 'Изменить', scope: 'Table', representation: 'Auto' },
+	{ command: 'Delete', commandRef: 'Form.Item.<Table>.StandardCommand.Delete', label: 'Удалить', scope: 'Table', representation: 'Auto' },
+	{ command: 'SetDeletionMark', commandRef: 'Form.Item.<Table>.StandardCommand.SetDeletionMark', label: 'Пометить на удаление / Снять пометку', scope: 'Table', representation: 'Auto' },
+	{ command: 'Find', commandRef: 'Form.Item.<Table>.StandardCommand.Find', label: 'Найти...', scope: 'Table', representation: 'Auto' },
+	{ command: 'FindByCurrentValue', commandRef: 'Form.Item.<Table>.StandardCommand.FindByCurrentValue', label: 'Найти по текущему значению', scope: 'Table', representation: 'Auto' },
+	{ command: 'CancelSearch', commandRef: 'Form.Item.<Table>.StandardCommand.CancelSearch', label: 'Отменить поиск', scope: 'Table', representation: 'Auto' },
+	{ command: 'Refresh', commandRef: 'Form.Item.<Table>.StandardCommand.Refresh', label: 'Обновить', scope: 'Table', representation: 'Auto' },
+	{ command: 'ListSettings', commandRef: 'Form.Item.<Table>.StandardCommand.ListSettings', label: 'Настроить список...', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'LoadDynamicListSettings', commandRef: 'Form.Item.<Table>.StandardCommand.LoadDynamicListSettings', label: 'Загрузить настройки...', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'SaveDynamicListSettings', commandRef: 'Form.Item.<Table>.StandardCommand.SaveDynamicListSettings', label: 'Сохранить настройки...', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'DynamicListStandardSettings', commandRef: 'Form.Item.<Table>.StandardCommand.DynamicListStandardSettings', label: 'Стандартные настройки', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'OutputList', commandRef: 'Form.Item.<Table>.StandardCommand.OutputList', label: 'Вывести список...', scope: 'Table', representation: 'Auto' },
+	{ command: 'MoveUp', commandRef: 'Form.Item.<Table>.StandardCommand.MoveUp', label: 'Переместить вверх', scope: 'Table', representation: 'Auto' },
+	{ command: 'MoveDown', commandRef: 'Form.Item.<Table>.StandardCommand.MoveDown', label: 'Переместить вниз', scope: 'Table', representation: 'Auto' },
+	{ command: 'MoveItem', commandRef: 'Form.Item.<Table>.StandardCommand.MoveItem', label: 'Переместить в группу', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'LevelUp', commandRef: 'Form.Item.<Table>.StandardCommand.LevelUp', label: 'На уровень вверх', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'LevelDown', commandRef: 'Form.Item.<Table>.StandardCommand.LevelDown', label: 'На уровень вниз', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'SortListAsc', commandRef: 'Form.Item.<Table>.StandardCommand.SortListAsc', label: 'Сортировать по возрастанию', scope: 'Table', representation: 'Auto' },
+	{ command: 'SortListDesc', commandRef: 'Form.Item.<Table>.StandardCommand.SortListDesc', label: 'Сортировать по убыванию', scope: 'Table', representation: 'Auto' },
+	{ command: 'Choose', commandRef: 'Form.Item.<Table>.StandardCommand.Choose', label: 'Выбрать', scope: 'Table', representation: 'Auto' },
+	{ command: 'EditList', commandRef: 'Form.Item.<Table>.StandardCommand.EditList', label: 'Редактировать список', scope: 'Table', representation: 'Auto' },
+	{ command: 'HierarchicalList', commandRef: 'Form.Item.<Table>.StandardCommand.HierarchicalList', label: 'Иерархический список', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'List', commandRef: 'Form.Item.<Table>.StandardCommand.List', label: 'Список', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'Tree', commandRef: 'Form.Item.<Table>.StandardCommand.Tree', label: 'Дерево', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'CheckAll', commandRef: 'Form.Item.<Table>.StandardCommand.CheckAll', label: 'Отметить все', scope: 'Table', representation: 'Auto' },
+	{ command: 'UncheckAll', commandRef: 'Form.Item.<Table>.StandardCommand.UncheckAll', label: 'Снять отметки', scope: 'Table', representation: 'Auto' },
+	{ command: 'ShowMultipleSelection', commandRef: 'Form.Item.<Table>.StandardCommand.ShowMultipleSelection', label: 'Выбрать несколько', scope: 'Table', representation: 'Auto' },
+	{ command: 'ShowRowRearrangement', commandRef: 'Form.Item.<Table>.StandardCommand.ShowRowRearrangement', label: 'Переставить строки', scope: 'Table', representation: 'Auto' },
+	{ command: 'Post', commandRef: 'Form.Item.<Table>.StandardCommand.Post', label: 'Провести', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'UndoPosting', commandRef: 'Form.Item.<Table>.StandardCommand.UndoPosting', label: 'Отменить проведение', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'SetDateInterval', commandRef: 'Form.Item.<Table>.StandardCommand.SetDateInterval', label: 'Установить интервал дат...', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'ChangeHistory', commandRef: 'Form.Item.<Table>.StandardCommand.ChangeHistory', label: 'История изменений', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'GetURL', commandRef: 'Form.Item.<Table>.StandardCommand.GetURL', label: 'Получить ссылку', scope: 'DynamicList', representation: 'Auto' },
+	{ command: 'ClearTableMarksAppearance', commandRef: 'Form.Item.<Table>.StandardCommand.ClearTableMarksAppearance', label: 'Сбросить оформление отметок', scope: 'Table', representation: 'Auto' },
+	{ command: 'CopyToClipboard', commandRef: 'Form.Item.<Table>.StandardCommand.CopyToClipboard', label: 'Копировать в буфер обмена', scope: 'Table', representation: 'Auto' },
+];
+
+const FORM_FIELD_STANDARD_COMMANDS: readonly EdtStandardCommandEntry[] = [
+	{ command: 'Find', commandRef: 'Form.Item.<Field>.StandardCommand.Find', label: 'Найти...', scope: 'FormField', representation: 'Auto' },
+	{ command: 'FindNext', commandRef: 'Form.Item.<Field>.StandardCommand.FindNext', label: 'Найти далее', scope: 'FormField', representation: 'Auto' },
+	{ command: 'FindPrevious', commandRef: 'Form.Item.<Field>.StandardCommand.FindPrevious', label: 'Найти ранее', scope: 'FormField', representation: 'Auto' },
+	{ command: 'Print', commandRef: 'Form.Item.<Field>.StandardCommand.Print', label: 'Печать', scope: 'FormField', representation: 'Auto' },
+	{ command: 'Preview', commandRef: 'Form.Item.<Field>.StandardCommand.Preview', label: 'Предварительный просмотр', scope: 'FormField', representation: 'Auto' },
+	{ command: 'PageSetup', commandRef: 'Form.Item.<Field>.StandardCommand.PageSetup', label: 'Параметры страницы...', scope: 'FormField', representation: 'Auto' },
+	{ command: 'Save', commandRef: 'Form.Item.<Field>.StandardCommand.Save', label: 'Сохранить', scope: 'FormField', representation: 'Auto' },
+	{ command: 'SaveAs', commandRef: 'Form.Item.<Field>.StandardCommand.SaveAs', label: 'Сохранить как...', scope: 'FormField', representation: 'Auto' },
+	{ command: 'CopyToClipboard', commandRef: 'Form.Item.<Field>.StandardCommand.CopyToClipboard', label: 'Копировать', scope: 'FormField', representation: 'Auto' },
+	{ command: 'CutToClipboard', commandRef: 'Form.Item.<Field>.StandardCommand.CutToClipboard', label: 'Вырезать', scope: 'FormField', representation: 'Auto' },
+	{ command: 'PasteFromClipboard', commandRef: 'Form.Item.<Field>.StandardCommand.PasteFromClipboard', label: 'Вставить', scope: 'FormField', representation: 'Auto' },
+	{ command: 'Undo', commandRef: 'Form.Item.<Field>.StandardCommand.Undo', label: 'Отменить', scope: 'FormField', representation: 'Auto' },
+	{ command: 'Redo', commandRef: 'Form.Item.<Field>.StandardCommand.Redo', label: 'Повторить', scope: 'FormField', representation: 'Auto' },
+	{ command: 'SelectAll', commandRef: 'Form.Item.<Field>.StandardCommand.SelectAll', label: 'Выделить все', scope: 'FormField', representation: 'Auto' },
+	{ command: 'ClearAll', commandRef: 'Form.Item.<Field>.StandardCommand.ClearAll', label: 'Очистить все', scope: 'FormField', representation: 'Auto' },
+	{ command: 'ClearContent', commandRef: 'Form.Item.<Field>.StandardCommand.ClearContent', label: 'Очистить содержимое', scope: 'FormField', representation: 'Auto' },
+];
+
+const COMMAND_BAR_STANDARD_COMMANDS: readonly EdtStandardCommandEntry[] = [
+	{ command: 'CustomizeForm', commandRef: 'Form.StandardCommand.CustomizeForm', label: 'Изменить форму...', scope: 'CommandBar', representation: 'Auto', atRight: true },
+	{ command: 'Help', commandRef: 'Form.StandardCommand.Help', label: 'Справка', scope: 'CommandBar', representation: 'Picture', atRight: true },
+	{ command: 'Refresh', commandRef: 'Form.StandardCommand.Refresh', label: 'Обновить', scope: 'CommandBar', representation: 'Auto' },
+];
+
+/** Полный встроенный каталог стандартных команд управляемой формы 1C:EDT. */
+export const EDT_STANDARD_COMMANDS: EdtStandardCommandsCatalog = {
+	form: FORM_STANDARD_COMMANDS,
+	table: TABLE_STANDARD_COMMANDS,
+	dynamicList: TABLE_STANDARD_COMMANDS,
+	formField: FORM_FIELD_STANDARD_COMMANDS,
+	commandBar: COMMAND_BAR_STANDARD_COMMANDS,
+	labels: Object.fromEntries(FORM_STANDARD_COMMANDS.map((c) => [c.command, c.label])),
+	tableLabels: Object.fromEntries(TABLE_STANDARD_COMMANDS.map((c) => [c.command, c.label])),
+	atRight: ['CustomizeForm', 'Help'],
+	autoCommandBar: {
+		CatalogObject: [
+			{ command: 'WriteAndClose', defaultButton: true },
+			{ command: 'Write' },
+			{ command: 'Help', representation: 'Picture' },
+		],
+		InformationRegisterRecordManager: [
+			{ command: 'WriteAndClose', defaultButton: true },
+			{ command: 'Write' },
+			{ command: 'Help', representation: 'Picture' },
+		],
+		DocumentObject: [
+			{ command: 'PostAndClose', defaultButton: true },
+			{ command: 'Write' },
+			{ command: 'Post' },
+			{ label: 'Создать на основании', submenu: true, afterOwnButtons: true },
+			{ command: 'Help', representation: 'Picture' },
+		],
+		ChartOfCharacteristicTypesObject: [
+			{ command: 'WriteAndClose', defaultButton: true },
+			{ command: 'Write' },
+			{ command: 'Help', representation: 'Picture' },
+		],
+		DataProcessorObject: [{ command: 'Help', representation: 'Picture' }],
+		ReportObject: [{ command: 'Help', representation: 'Picture' }],
+		TaskObject: [
+			{ command: 'Write' },
+			{ label: 'Создать на основании', submenu: true, afterOwnButtons: true },
+		],
+		BusinessProcessObject: [{ command: 'StartAndClose' }, { command: 'WriteAndClose' }],
+		DynamicList: [{ representation: 'Picture' }, { command: 'Help', representation: 'Picture' }],
+	},
+	tableCommandBar: {
+		ObjectTablePart: [{ command: 'Add' }, { representation: 'Picture' }, { representation: 'Picture' }],
+		DynamicList: [{ representation: 'Picture' }],
+	},
+};
+
+/** Возвращает каталог стандартных команд формы, таблиц, динамических списков, полей и командных панелей. */
+export function getStandardCommandsCatalog(): EdtStandardCommandsCatalog {
+	return EDT_STANDARD_COMMANDS;
+}
+
+/** Строит список стандартных команд для конкретного элемента формы (`Table`, `FormField`, `CommandBar`). */
+export function buildItemStandardCommands(
+	itemName: string,
+	itemType: string,
+	isDynamicList = false
+): EdtStandardCommandEntry[] {
+	const safeName = itemName.trim();
+	if (!safeName) {
+		return [];
+	}
+	if (itemType === 'Table') {
+		return TABLE_STANDARD_COMMANDS
+			.filter((c) => isDynamicList || c.scope === 'Table')
+			.map((c) => ({
+				...c,
+				commandRef: `Form.Item.${safeName}.StandardCommand.${c.command}`,
+			}));
+	}
+	if (itemType === 'CommandBar' || itemType === 'AutoCommandBar') {
+		return COMMAND_BAR_STANDARD_COMMANDS.map((c) => ({
+			...c,
+			commandRef:
+				itemType === 'AutoCommandBar'
+					? `Form.StandardCommand.${c.command}`
+					: `Form.Item.${safeName}.StandardCommand.${c.command}`,
+		}));
+	}
+	return FORM_FIELD_STANDARD_COMMANDS.map((c) => ({
+		...c,
+		commandRef: `Form.Item.${safeName}.StandardCommand.${c.command}`,
+	}));
 }
 
 const OBJECT_FOLDER_TO_MD_TYPE: ReadonlyArray<readonly [string, string, string]> = [
@@ -80,6 +287,23 @@ export async function loadEdtGlobalCommandsCatalog(
 ): Promise<EdtGlobalCommandsCatalog> {
 	const allCommonCommands = new Map<string, EdtGlobalCommandItem>();
 	const allParameterized: EdtGlobalCommandItem[] = [];
+	const ownerNoParamCommands: EdtGlobalCommandItem[] = [];
+
+	const extractOwnerObjectIds = (rawList: readonly string[]): Set<string> => {
+		const out = new Set<string>();
+		for (const raw of rawList) {
+			const cleaned = raw.trim().replace(/^cfg:/, '');
+			if (!cleaned) {
+				continue;
+			}
+			const m = /^([A-Za-z]+?)(?:Object|Ref|Manager|List|Selection|RecordSet|RecordManager|RecordKey)?\.(.+)$/.exec(cleaned);
+			if (m) {
+				out.add(`${m[1]}.${m[2]}`);
+			}
+		}
+		return out;
+	};
+	const ownerMdObjectSet = extractOwnerObjectIds(objectTypes);
 
 	// 1. Общие команды (`CommonCommands/*/*.mdo`)
 	const commonCmdDir = path.join(edtSrcRoot, 'CommonCommands');
@@ -137,7 +361,7 @@ export async function loadEdtGlobalCommandsCatalog(
 							const xml = await fs.readFile(mdoPath, 'utf8');
 							const ownerName = extractTag(xml, 'name') || d.name;
 							const ownerSynonym = extractRuValue(xml, 'synonym') || ownerName;
-							for (const m of xml.matchAll(/<commands>([\s\S]*?)<\/commands>/g)) {
+							for (const m of xml.matchAll(/<commands(?:\s+[^>]*)?>([\s\S]*?)<\/commands>/g)) {
 								const block = m[1];
 								const cmdName = extractTag(block, 'name');
 								if (!cmdName) {
@@ -156,6 +380,8 @@ export async function loadEdtGlobalCommandsCatalog(
 								};
 								if (paramTypes.length > 0) {
 									allParameterized.push(item);
+								} else if (ownerMdObjectSet.has(`${mdKind}.${ownerName}`)) {
+									ownerNoParamCommands.push(item);
 								}
 							}
 						} catch {
@@ -247,9 +473,18 @@ export async function loadEdtGlobalCommandsCatalog(
 	const objTypeSet = normalizeComparableTypes(objectTypes);
 	const itemTypeSet = normalizeComparableTypes(itemTypes);
 
-	const parameterizedObject = allParameterized
-		.filter((c) => c.parameterTypes.some((t) => objTypeSet.has(t)))
-		.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+	const parameterizedObjMap = new Map<string, EdtGlobalCommandItem>();
+	for (const cmd of allParameterized) {
+		if (cmd.parameterTypes.some((t) => objTypeSet.has(t))) {
+			parameterizedObjMap.set(cmd.id, cmd);
+		}
+	}
+	for (const cmd of ownerNoParamCommands) {
+		if (!parameterizedObjMap.has(cmd.id)) {
+			parameterizedObjMap.set(cmd.id, cmd);
+		}
+	}
+	const parameterizedObject = [...parameterizedObjMap.values()].sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 	const parameterizedItems = allParameterized
 		.filter((c) => c.parameterTypes.some((t) => itemTypeSet.has(t)))
 		.sort((a, b) => a.title.localeCompare(b.title, 'ru'));

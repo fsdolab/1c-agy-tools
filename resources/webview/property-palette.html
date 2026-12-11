@@ -137,6 +137,8 @@
 		opacity: 0.8;
 	}
 	.row-value input[type="text"],
+	.row-value input[type="number"],
+	.row-value textarea,
 	.row-value select {
 		width: 100%;
 		box-sizing: border-box;
@@ -148,16 +150,96 @@
 		font-family: inherit;
 		font-size: inherit;
 	}
+	.row-value textarea {
+		resize: vertical;
+		min-height: 48px;
+		line-height: 1.35;
+		border-color: var(--vscode-input-border, var(--vscode-panel-border));
+	}
 	.row-value input[type="text"]:hover,
+	.row-value input[type="number"]:hover,
+	.row-value textarea:hover,
 	.row-value select:hover {
 		border-color: var(--vscode-input-border, var(--vscode-panel-border));
 	}
 	.row-value input[type="text"]:focus,
+	.row-value input[type="number"]:focus,
+	.row-value textarea:focus,
 	.row-value select:focus {
 		background: var(--vscode-input-background);
 		color: var(--vscode-input-foreground);
 		outline: 1px solid var(--vscode-focusBorder);
 		outline-offset: -1px;
+	}
+	.pp-multiline-hint {
+		font-size: 10px;
+		opacity: 0.65;
+		margin-top: 2px;
+	}
+	.pp-color-swatch {
+		flex: none;
+		width: 14px;
+		height: 14px;
+		border-radius: 2px;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+		background: transparent;
+	}
+	.pp-color-picker {
+		flex: none;
+		width: 22px;
+		height: 20px;
+		padding: 0;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+		border-radius: 2px;
+		background: transparent;
+		cursor: pointer;
+	}
+	.pp-font-wrap {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		width: 100%;
+	}
+	.pp-font-popover {
+		display: flex;
+		flex-direction: column;
+		gap: 4px;
+		padding: 6px;
+		border: 1px solid var(--vscode-panel-border);
+		border-radius: 3px;
+		background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+	}
+	.pp-font-popover.hidden {
+		display: none;
+	}
+	.pp-font-grid {
+		display: grid;
+		grid-template-columns: 1fr 56px 56px;
+		gap: 4px;
+	}
+	.pp-font-grid input {
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)) !important;
+		background: var(--vscode-input-background) !important;
+		color: var(--vscode-input-foreground) !important;
+	}
+	.pp-font-flags {
+		display: flex;
+		gap: 8px;
+		flex-wrap: wrap;
+		font-size: 11px;
+	}
+	.pp-font-flags label {
+		display: inline-flex;
+		align-items: center;
+		gap: 3px;
+		cursor: pointer;
+	}
+	.pp-format-select {
+		flex: none;
+		width: 24px !important;
+		padding: 1px 2px !important;
+		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)) !important;
+		cursor: pointer;
 	}
 	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
 	.row-value select:focus,
@@ -359,6 +441,76 @@
 			}
 		}
 
+		function normalizeColorCss(val) {
+			const v = String(val || '').trim();
+			if (/^#[0-9a-fA-F]{6}$/.test(v)) { return v; }
+			const rgb = /^rgb\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)$/i.exec(v);
+			if (rgb) {
+				const hex = [rgb[1], rgb[2], rgb[3]]
+					.map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0'))
+					.join('');
+				return '#' + hex;
+			}
+			return '';
+		}
+
+		function parseFontString(val) {
+			const res = { name: '', height: '', scale: '', bold: false, italic: false, underline: false, strikeout: false };
+			const raw = String(val || '').trim();
+			if (!raw) { return res; }
+			for (const part of raw.split(';').map((s) => s.trim()).filter(Boolean)) {
+				const eq = part.indexOf('=');
+				if (eq === -1) {
+					if (!res.name) { res.name = part; }
+					continue;
+				}
+				const k = part.slice(0, eq).trim().toLowerCase();
+				const v = part.slice(eq + 1).trim();
+				if (k === 'font' || k === 'facename') { res.name = v; }
+				else if (k === 'height') { res.height = v; }
+				else if (k === 'scale') { res.scale = v; }
+				else if (k === 'bold') { res.bold = v === 'true'; }
+				else if (k === 'italic') { res.italic = v === 'true'; }
+				else if (k === 'underline') { res.underline = v === 'true'; }
+				else if (k === 'strikeout') { res.strikeout = v === 'true'; }
+			}
+			return res;
+		}
+
+		function serializeFontObj(f) {
+			const parts = [];
+			if (f.name && f.name.trim()) { parts.push(f.name.trim()); }
+			if (f.height && String(f.height).trim()) { parts.push('height=' + String(f.height).trim()); }
+			if (f.scale && String(f.scale).trim()) { parts.push('scale=' + String(f.scale).trim()); }
+			if (f.bold) { parts.push('bold=true'); }
+			if (f.italic) { parts.push('italic=true'); }
+			if (f.underline) { parts.push('underline=true'); }
+			if (f.strikeout) { parts.push('strikeout=true'); }
+			return parts.join('; ');
+		}
+
+		function formatShortcutEvent(ev) {
+			if (!ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
+				if (ev.key === 'Tab' || ev.key === 'Escape') { return null; }
+			}
+			const mods = [];
+			if (ev.ctrlKey || ev.metaKey) { mods.push('Ctrl'); }
+			if (ev.shiftKey) { mods.push('Shift'); }
+			if (ev.altKey) { mods.push('Alt'); }
+			const rawKey = ev.key;
+			if (rawKey === 'Control' || rawKey === 'Shift' || rawKey === 'Alt' || rawKey === 'Meta') {
+				return undefined;
+			}
+			let keyName = rawKey;
+			if (rawKey === ' ') { keyName = 'Space'; }
+			else if (rawKey === 'ArrowUp') { keyName = 'Up'; }
+			else if (rawKey === 'ArrowDown') { keyName = 'Down'; }
+			else if (rawKey === 'ArrowLeft') { keyName = 'Left'; }
+			else if (rawKey === 'ArrowRight') { keyName = 'Right'; }
+			else if (rawKey.length === 1) { keyName = rawKey.toUpperCase(); }
+			return mods.length > 0 ? mods.join('+') + '+' + keyName : keyName;
+		}
+
 		function editor(row, line) {
 			if (row.kind === 'boolean') {
 				const box = element('input');
@@ -366,6 +518,25 @@
 				box.checked = draftValue(row) === 'true';
 				box.addEventListener('change', () => edit(row, line, box.checked ? 'true' : 'false'));
 				return box;
+			}
+			if (row.kind === 'number') {
+				const field = element('input');
+				field.type = 'number';
+				field.value = draftValue(row);
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				return field;
+			}
+			if (row.kind === 'multiline') {
+				const wrap = element('div');
+				const area = element('textarea');
+				area.rows = 3;
+				area.value = draftValue(row);
+				area.addEventListener('input', () => edit(row, line, area.value));
+				area.addEventListener('change', () => edit(row, line, area.value));
+				wrap.append(area);
+				wrap.append(element('div', 'pp-multiline-hint', 'ru (прочие локали сохраняются)'));
+				return wrap;
 			}
 			if (row.kind === 'select' && row.options && row.options.length > 0) {
 				const box = element('select');
@@ -435,6 +606,312 @@
 					vscode.postMessage({ type: 'pickDataPath', key: row.key, currentValue: draftValue(row) });
 				});
 				wrap.append(btn);
+				if (row.clearable) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'commandName') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Form.Command...';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				const btn = element('button', 'event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Выбрать команду';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'typePickerAction', key: row.key });
+				});
+				wrap.append(btn);
+				const goBtn = element('button', 'event-btn', '🔍');
+				goBtn.type = 'button';
+				goBtn.title = 'Перейти к обработчику команды';
+				goBtn.style.display = draftValue(row).startsWith('Form.Command.') ? '' : 'none';
+				goBtn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'eventAction', key: row.key, handler: draftValue(row) });
+				});
+				field.addEventListener('input', () => {
+					goBtn.style.display = field.value.trim().startsWith('Form.Command.') ? '' : 'none';
+				});
+				wrap.append(goBtn);
+				if (row.clearable) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						goBtn.style.display = 'none';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'picture') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'StdPicture.* / CommonPicture.*';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				const btn = element('button', 'event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Выбрать картинку';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'typePickerAction', key: row.key });
+				});
+				wrap.append(btn);
+				if (row.clearable !== false) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'shortcut') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Нажмите клавишу...';
+				field.addEventListener('keydown', (ev) => {
+					if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 's' || ev.key === 'S' || ev.key === 'ы' || ev.key === 'Ы')) {
+						return;
+					}
+					if (!ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey && (ev.key === 'Backspace' || ev.key === 'Delete')) {
+						ev.preventDefault();
+						field.value = '';
+						edit(row, line, '');
+						return;
+					}
+					const formatted = formatShortcutEvent(ev);
+					if (formatted === null) { return; }
+					ev.preventDefault();
+					if (formatted) {
+						field.value = formatted;
+						edit(row, line, formatted);
+					}
+				});
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				if (row.clearable !== false) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'color') {
+				const wrap = element('div', 'event-editor');
+				const swatch = element('span', 'pp-color-swatch');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Auto / Style.* / #RRGGBB';
+				const syncSwatch = (val) => {
+					const css = normalizeColorCss(val);
+					swatch.style.background = css || 'transparent';
+				};
+				syncSwatch(field.value);
+				const picker = element('input', 'pp-color-picker');
+				picker.type = 'color';
+				picker.title = 'Выбрать цвет RGB';
+				const initHex = normalizeColorCss(field.value);
+				if (initHex) { picker.value = initHex; }
+				picker.addEventListener('input', () => {
+					field.value = picker.value;
+					syncSwatch(picker.value);
+					edit(row, line, picker.value);
+				});
+				field.addEventListener('input', () => {
+					syncSwatch(field.value);
+					edit(row, line, field.value);
+				});
+				field.addEventListener('change', () => {
+					syncSwatch(field.value);
+					edit(row, line, field.value);
+				});
+				wrap.append(swatch, field, picker);
+				if (row.clearable !== false) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						syncSwatch('');
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'font') {
+				const container = element('div', 'pp-font-wrap');
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Style.* или Шрифт; height=...';
+				wrap.append(field);
+				const toggleBtn = element('button', 'event-btn', 'Aa');
+				toggleBtn.type = 'button';
+				toggleBtn.title = 'Параметры шрифта';
+				wrap.append(toggleBtn);
+				const popover = element('div', 'pp-font-popover hidden');
+				const grid = element('div', 'pp-font-grid');
+				const nameIn = element('input');
+				nameIn.type = 'text';
+				nameIn.placeholder = 'Имя / Style.*';
+				const heightIn = element('input');
+				heightIn.type = 'number';
+				heightIn.placeholder = 'Разм.';
+				const scaleIn = element('input');
+				scaleIn.type = 'number';
+				scaleIn.placeholder = '%';
+				grid.append(nameIn, heightIn, scaleIn);
+				const flags = element('div', 'pp-font-flags');
+				const mkFlag = (lbl) => {
+					const l = element('label');
+					const cb = element('input');
+					cb.type = 'checkbox';
+					l.append(cb, document.createTextNode(lbl));
+					flags.append(l);
+					return cb;
+				};
+				const boldCb = mkFlag('Ж');
+				const italicCb = mkFlag('К');
+				const underlineCb = mkFlag('Ч');
+				const strikeCb = mkFlag('З');
+				popover.append(grid, flags);
+				const syncPopoverFromText = () => {
+					const f = parseFontString(field.value);
+					nameIn.value = f.name;
+					heightIn.value = f.height;
+					scaleIn.value = f.scale;
+					boldCb.checked = f.bold;
+					italicCb.checked = f.italic;
+					underlineCb.checked = f.underline;
+					strikeCb.checked = f.strikeout;
+				};
+				const pushPopoverToText = () => {
+					const serialized = serializeFontObj({
+						name: nameIn.value,
+						height: heightIn.value,
+						scale: scaleIn.value,
+						bold: boldCb.checked,
+						italic: italicCb.checked,
+						underline: underlineCb.checked,
+						strikeout: strikeCb.checked,
+					});
+					field.value = serialized;
+					edit(row, line, serialized);
+				};
+				for (const el of [nameIn, heightIn, scaleIn]) {
+					el.addEventListener('input', pushPopoverToText);
+				}
+				for (const cb of [boldCb, italicCb, underlineCb, strikeCb]) {
+					cb.addEventListener('change', pushPopoverToText);
+				}
+				toggleBtn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					syncPopoverFromText();
+					popover.classList.toggle('hidden');
+				});
+				field.addEventListener('input', () => {
+					edit(row, line, field.value);
+					if (!popover.classList.contains('hidden')) { syncPopoverFromText(); }
+				});
+				field.addEventListener('change', () => edit(row, line, field.value));
+				if (row.clearable !== false) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						syncPopoverFromText();
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				container.append(wrap, popover);
+				return container;
+			}
+			if (row.kind === 'format') {
+				const wrap = element('div', 'event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'ДФ=dd.MM.yyyy; ЧДЦ=2';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				const preset = element('select', 'pp-format-select');
+				preset.title = 'Шаблоны формата';
+				const presets = [
+					{ value: '', label: '...' },
+					{ value: 'ЧДЦ=2; ЧРД=,; ЧРГ= ', label: 'Число (0.00)' },
+					{ value: 'ЧДЦ=0; ЧГ=0', label: 'Целое без групп' },
+					{ value: 'ДФ=dd.MM.yyyy', label: 'Дата (дд.мм.гггг)' },
+					{ value: 'ДФ=dd.MM.yyyy HH:mm:ss', label: 'Дата и время' },
+					{ value: 'БЛ=Нет; БИ=Да', label: 'Булево (Да/Нет)' },
+				];
+				for (const p of presets) {
+					const opt = element('option', null, p.label);
+					opt.value = p.value;
+					preset.append(opt);
+				}
+				preset.addEventListener('change', () => {
+					if (preset.value) {
+						field.value = preset.value;
+						edit(row, line, preset.value);
+						preset.value = '';
+					}
+				});
+				wrap.append(preset);
+				if (row.clearable !== false) {
+					const clr = element('button', 'event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
 				return wrap;
 			}
 			if (row.kind === 'type') {
@@ -454,7 +931,7 @@
 				wrap.append(btn);
 				return wrap;
 			}
-			if (row.kind === 'picker') {
+			if (row.kind === 'picker' || (row.kind === 'reference' && row.pickerAction)) {
 				const wrap = element('div', 'event-editor');
 				const field = element('input');
 				field.type = 'text';
@@ -493,6 +970,7 @@
 			const line = element('div', 'row'
 				+ (selectedKey === row.key ? ' is-selected' : '')
 				+ (draft.has(row.key) ? ' is-changed' : ''));
+			line.dataset.rowKey = row.key;
 			const label = element('div', 'row-label', row.label);
 			if (row.state) {
 				const state = element('span', 'row-state' + (row.state.changed ? ' is-extended' : ''), row.state.label);
@@ -503,17 +981,19 @@
 			const value = element('div', 'row-value');
 			if (editable && !row.readonly) {
 				value.append(editor(row, line));
-			} else if (row.kind === 'event' && row.value) {
+			} else if ((row.kind === 'event' || row.kind === 'commandName') && row.value) {
 				const wrap = element('div', 'event-editor');
 				wrap.append(element('span', null, row.value));
-				const btn = element('button', 'event-btn', '🔍');
-				btn.type = 'button';
-				btn.title = 'Открыть обработчик в модуле';
-				btn.addEventListener('click', (ev) => {
-					ev.stopPropagation();
-					vscode.postMessage({ type: 'eventAction', key: row.key, handler: row.value || '' });
-				});
-				wrap.append(btn);
+				if (row.kind === 'event' || row.value.startsWith('Form.Command.')) {
+					const btn = element('button', 'event-btn', '🔍');
+					btn.type = 'button';
+					btn.title = 'Открыть обработчик в модуле';
+					btn.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						vscode.postMessage({ type: 'eventAction', key: row.key, handler: row.value || '' });
+					});
+					wrap.append(btn);
+				}
 				value.append(wrap);
 			} else {
 				value.textContent = displayText(row);
@@ -660,6 +1140,34 @@
 						break;
 					}
 				}
+			} else if (message.type === 'focusPaletteRow' && message.key) {
+				selectedKey = message.key;
+				let foundRow;
+				if (current && current.groups) {
+					for (const g of current.groups) {
+						const hit = (g.rows || []).find((r) => r.key === message.key);
+						if (hit) {
+							foundRow = hit;
+							if (collapsedGroups.has(g.title)) {
+								collapsedGroups.delete(g.title);
+								render();
+							}
+							break;
+						}
+					}
+				}
+				for (const rowEl of list.querySelectorAll('.row')) {
+					const match = rowEl.dataset.rowKey === message.key;
+					rowEl.classList.toggle('is-selected', match);
+					if (match) {
+						rowEl.scrollIntoView({ block: 'nearest' });
+						const inputEl = rowEl.querySelector('input, textarea, select');
+						if (inputEl && typeof inputEl.focus === 'function') {
+							inputEl.focus();
+						}
+					}
+				}
+				if (foundRow) { showHint(foundRow); }
 			} else if (message.type === 'applied') {
 				if (message.ok) {
 					reset(message.state || current, editable);
@@ -668,6 +1176,20 @@
 					saveBtn.disabled = draft.size === 0;
 					saveStatus.classList.add('is-error');
 					saveStatus.textContent = message.error || 'Не удалось записать';
+				}
+			}
+		});
+		window.addEventListener('keydown', (ev) => {
+			if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 's' || ev.key === 'S' || ev.key === 'ы' || ev.key === 'Ы')) {
+				ev.preventDefault();
+				const active = document.activeElement;
+				if (active && active !== saveBtn && typeof active.blur === 'function') {
+					active.blur();
+				}
+				if (!saveBtn.disabled) {
+					saveBtn.click();
+				} else {
+					vscode.postMessage({ type: 'saveShortcut' });
 				}
 			}
 		});

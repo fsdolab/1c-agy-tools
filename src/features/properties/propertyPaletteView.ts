@@ -28,7 +28,13 @@ export type PropertyControlKind =
 	| 'event'
 	| 'type'
 	| 'dataPath'
-	| 'picker';
+	| 'picker'
+	| 'commandName'
+	| 'picture'
+	| 'shortcut'
+	| 'color'
+	| 'font'
+	| 'format';
 
 /** Одно свойство: путь в модели источника, подпись и значение. */
 export interface PropertyRow {
@@ -132,9 +138,11 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _onEventAction: PropertyEventActionHandler | undefined;
 	private _onTypePicker: PropertyTypePickerHandler | undefined;
 	private _onDataPathPicker: PropertyDataPathPickerHandler | undefined;
+	private _onSaveShortcut: (() => void | Promise<void>) | undefined;
 	private readonly _onDidChangeVisibility = new vscode.EventEmitter<void>();
 	/** Фокус в этой панели. */
 	private _inputFocused = false;
+	private _besideFocused = false;
 	private _focusedSave: vscode.Disposable | undefined;
 
 	/** Панель открыта: пока она закрыта, источникам незачем читать свойства. */
@@ -155,7 +163,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._view = view;
 		this._focusedSave?.dispose();
 		this._focusedSave = registerFocusedSave(
-			() => this._inputFocused,
+			() => this._inputFocused || this._besideFocused,
 			() => this.requestSave()
 		);
 		view.onDidChangeVisibility(() => this._onDidChangeVisibility.fire());
@@ -196,15 +204,19 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._besidePanel = panel;
 		panel.webview.html = await this.html();
 		panel.webview.onDidReceiveMessage((message: unknown) => {
-			this.handleMessage(message);
+			this.handleMessage(message, true);
+		});
+		panel.onDidChangeViewState((e) => {
+			this._besideFocused = e.webviewPanel.active;
 		});
 		panel.onDidDispose(() => {
 			this._besidePanel = undefined;
+			this._besideFocused = false;
 		});
 		this.push();
 	}
 
-	private handleMessage(message: unknown): void {
+	private handleMessage(message: unknown, fromBeside = false): void {
 		const msg = message as { type?: string; edits?: PropertyEdits; key?: string; handler?: string; currentValue?: string } | null;
 		if (msg?.type === 'ready') {
 			this.push();
@@ -218,10 +230,20 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			void this.triggerTypePickerAction(msg.key);
 		} else if (msg?.type === 'pickDataPath' && typeof msg.key === 'string') {
 			void this._onDataPathPicker?.(msg.key, msg.currentValue ?? '');
+		} else if (msg?.type === 'saveShortcut') {
+			void this._onSaveShortcut?.();
 		} else if (msg?.type === 'focus') {
-			this.setInputFocused(true);
+			if (fromBeside) {
+				this._besideFocused = true;
+			} else {
+				this.setInputFocused(true);
+			}
 		} else if (msg?.type === 'blur') {
-			this.setInputFocused(false);
+			if (fromBeside) {
+				this._besideFocused = false;
+			} else {
+				this.setInputFocused(false);
+			}
 		}
 	}
 
@@ -239,7 +261,8 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		onPreview?: PropertyPreviewHandler,
 		onEventAction?: PropertyEventActionHandler,
 		onTypePicker?: PropertyTypePickerHandler,
-		onDataPathPicker?: PropertyDataPathPickerHandler
+		onDataPathPicker?: PropertyDataPathPickerHandler,
+		onSaveShortcut?: () => void | Promise<void>
 	): void {
 		this._ownerId = ownerId;
 		this._state = state;
@@ -248,6 +271,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onEventAction = onEventAction;
 		this._onTypePicker = onTypePicker;
 		this._onDataPathPicker = onDataPathPicker;
+		this._onSaveShortcut = onSaveShortcut;
 		this.push();
 		this.syncHeader();
 	}
@@ -255,6 +279,11 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	/** Устанавливает значение в черновик открытой палитры извне (например, после модального выбора пути). */
 	setDraftValue(key: string, value: string): void {
 		this.postToAll({ type: 'setDraftValue', key, value });
+	}
+
+	/** Выделяет и прокручивает строку свойства по её ключу. */
+	focusRow(key: string): void {
+		this.postToAll({ type: 'focusPaletteRow', key });
 	}
 
 	/** Убирает свойства, если панель показывает выделение этого источника. */
@@ -284,6 +313,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onEventAction = undefined;
 		this._onTypePicker = undefined;
 		this._onDataPathPicker = undefined;
+		this._onSaveShortcut = undefined;
 		this.push();
 		this.syncHeader();
 	}

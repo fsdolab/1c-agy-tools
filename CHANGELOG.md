@@ -5,6 +5,24 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.69] - 2026-12-11
+
+### Новые возможности и улучшения
+- **Нативный редактор СКД и `QlDcs` (`edtDcsModel.ts`, `edtQueryBuilder.ts`, `dcsEditorPanel.ts`, `dcs-editor.*`):**
+  - Полный отказ от Java-донора `md-sparrow` в редакторе СКД: нативный TypeScript-парсер, валидатор и точечный XML-мутатор для `Template.dcs` и `Ext/Template.xml` с поддержкой `DataSetQuery`, `DataSetObject`, `DataSetUnion`, CRUD связей наборов, вычисляемых полей, ресурсов и параметров.
+  - Встроенный Конструктор запросов с поддержкой `QlDcs` (`{ВЫБРАТЬ}`, `{ГДЕ}`, `{ХАРАКТЕРИСТИКИ}`, `{ЛЕВОЕ СОЕДИНЕНИЕ}`, параметры ВТ `{...}`, `ДОБАВИТЬ`/`ADD`, `ГРУППИРУЮЩИМ НАБОРАМ`, `ИНДЕКСИРОВАТЬ ПО НАБОРАМ`) и автозаполнением полей из запроса.
+- **Модальный и вкладочный режимы Конструктора запросов (`queryBuilderHost.ts`, `queryBuilderPanel.ts`, `package.json`):**
+  - Добавлена настройка `1c-agy-tools.queryBuilder.openMode` (`"modal"` по умолчанию, `"tab"`, `"beside"`).
+  - Реализованы полноэкранный модальный оверлей в СКД и Динамических списках, сфокусированная модальная вкладка с возвратом фокуса из `.bsl`, кнопка «Открыть во вкладке» и общий фрагмент `query-builder-body.html`.
+- **Команды, кнопки и Drag & Drop в Визуальном редакторе форм (`edtFormItemMutator.ts`, `edtFormCommandMutator.ts`, `edtFormPropertyMutator.ts`, `edtFormCommandsCatalog.ts`, `formViewerPanel.ts`, `form-viewer.*`):**
+  - Исправлен обход `AutoCommandBar` и дочерних кнопок (`AUX_CONTAINER_TAGS`): кнопки и группы внутри командных панелей теперь полноценно редактируются, перемещаются и удаляются.
+  - Добавлены пикеры `CommandName` и `Picture`, захват `Shortcut`, редактирование `FunctionalOptions` на командах, каскадное переименование `Form.Command.*`, фикс вложенного `<picture>`, перенос команды на кнопку и Drag & Drop команд из всех 3 подвкладок на дерево элементов и холст Такси с валидацией контейнеров.
+- **EDT-диалог создания обработчиков команд и событий (`bslRegionInserter.ts`, `edtFormEventMutator.ts`, `formViewerPanel.ts`):**
+  - Быстрый диалог создания обработчиков (`1`/`2`/`3` + `Enter`) с режимами `&НаКлиенте`, `&НаКлиенте` + `&НаСервереБезКонтекста`, `&НаКлиенте` + `&НаСервере`, поддержкой CFE `callType`, умной вставкой в стандартные `#Область ... #КонецОбласти` и исправлением маршрутизации `extInfo`-событий и самозакрывающегося `<extInfo/>`.
+- **Палитра свойств и UX Визуального редактора (`propertyPaletteView.ts`, `property-palette.html`, `edtFormValidator.ts`):**
+  - Обеспечен паритет внешней и встроенной палитр (16 типов контролов, многоязычный `LocalString` без потери других языков, `Color`/`Font`/`Format`/`ChoiceParameters`/`TypeRestriction`, `Ctrl+S`, двусторонняя синхронизация `paletteApplied`).
+  - Добавлены живой валидатор форм (`edtFormValidator.ts`), D&D элементов/реквизитов на холсте Такси, стек Undo/Redo (до 50 шагов), горячие клавиши (`Del`, `F2`, `F12`, `Insert`, `Alt+Up/Down`, `Ctrl+F`) и исправлен преждевременный возврат при `!supportEnabled()`.
+
 ## [0.9.68] - 2026-12-10
 
 ### Улучшения

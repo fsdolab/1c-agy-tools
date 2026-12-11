@@ -30,6 +30,12 @@ export interface FormItemTypeOption {
 	readonly isContainer: boolean;
 }
 
+export const ADDITION_TYPE_OPTIONS: readonly { readonly type: 'SearchStringAddition' | 'ViewStatusAddition' | 'SearchControlAddition'; readonly label: string }[] = [
+	{ type: 'SearchStringAddition', label: 'Строка поиска' },
+	{ type: 'ViewStatusAddition', label: 'Состояние просмотра' },
+	{ type: 'SearchControlAddition', label: 'Управление поиском' },
+];
+
 /** Каталог типов элементов формы в точном порядке диалога 1C:EDT «Тип элемента». */
 export const FORM_ITEM_TYPE_CATALOG: readonly FormItemTypeOption[] = [
 	{ kind: 'UsualGroup', label: 'Группа - Обычная группа', baseName: 'Группа', xsiType: 'form:FormGroup', defaultType: 'UsualGroup', isContainer: true },
@@ -136,6 +142,68 @@ export function getAllowedChildItemKinds(containerType?: string): readonly FormI
 export function getFormItemTypeOption(kind: AddFormItemKind): FormItemTypeOption {
 	const resolved = kind === 'InputField' ? 'Field' : kind;
 	return OPTION_BY_KIND.get(resolved) ?? OPTION_BY_KIND.get('Field')!;
+}
+
+const CHILD_KIND_ALIASES: Readonly<Record<string, FormItemTypeOption['kind']>> = {
+	Button: 'Button',
+	CommandBarButton: 'Button',
+	UsualButton: 'Button',
+	'form:Button': 'Button',
+	Field: 'Field',
+	InputField: 'Field',
+	LabelField: 'Field',
+	CheckBoxField: 'Field',
+	RadioButtonField: 'Field',
+	PictureField: 'Field',
+	CalendarField: 'Field',
+	ProgressBarField: 'Field',
+	TrackBarField: 'Field',
+	TextDocumentField: 'Field',
+	SpreadSheetDocumentField: 'Field',
+	SpreadsheetDocumentField: 'Field',
+	FormattedDocumentField: 'Field',
+	HTMLDocumentField: 'Field',
+	PDFDocumentField: 'Field',
+	ChartField: 'Field',
+	GanttChartField: 'Field',
+	DendrogramField: 'Field',
+	GraphicalSchemaField: 'Field',
+	GeographicalSchemaField: 'Field',
+	PlannerField: 'Field',
+	PeriodField: 'Field',
+	'form:FormField': 'Field',
+	LabelDecoration: 'LabelDecoration',
+	Label: 'LabelDecoration',
+	'form:Decoration': 'LabelDecoration',
+	PictureDecoration: 'PictureDecoration',
+	Picture: 'PictureDecoration',
+	Addition: 'Addition',
+	SearchStringAddition: 'Addition',
+	ViewStatusAddition: 'Addition',
+	SearchControlAddition: 'Addition',
+	'form:Addition': 'Addition',
+	'form:Table': 'Table',
+};
+
+/** Нормализует произвольное имя вида/типа элемента формы к каноническому `AddFormItemKind`. */
+export function normalizeChildItemKind(childKind: string): FormItemTypeOption['kind'] | undefined {
+	const trimmed = childKind.trim();
+	if (!trimmed) {
+		return undefined;
+	}
+	if (OPTION_BY_KIND.has(trimmed)) {
+		return trimmed as FormItemTypeOption['kind'];
+	}
+	return CHILD_KIND_ALIASES[trimmed];
+}
+
+/** Проверяет, допустимо ли размещение дочернего элемента `childKind` внутри контейнера `containerType`. */
+export function canAcceptChildItemType(containerType: string | undefined, childKind: string): boolean {
+	const normalizedChild = normalizeChildItemKind(childKind);
+	if (!normalizedChild) {
+		return false;
+	}
+	return getAllowedChildItemKinds(containerType).some((opt) => opt.kind === normalizedChild);
 }
 
 /** Соответствие типа поля формы (`FormField.type`) типу `xsi:type` его `<extInfo>` в EDT `Form.form`. */

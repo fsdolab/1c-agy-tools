@@ -7,6 +7,7 @@
  * @module formViewerPanel
  */
 
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
@@ -14,6 +15,7 @@ import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { logger } from '../../shared/logger';
+import { loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
 import { ensureBslModuleFile } from './bslModuleFile';
 import type {
 	PropertyApplyHandler,
@@ -23,11 +25,19 @@ import type {
 	PropertyGroup,
 	PropertyPaletteState,
 	PropertyPaletteViewProvider,
+	PropertyPreviewHandler,
 	PropertyRow,
 	PropertyTypePickerHandler,
 } from '../properties/propertyPaletteView';
 import { PROPERTY_GROUP_ORDER, enumValueLabel, propertyGroupName, propertyLabel } from './formItemPropertySpec';
-import { allowedEventsForItemType, defaultEventHandlerName, formEventLabel } from './formEventSpec';
+import { allowedEventsForItemType, defaultEventHandlerName, formEventLabel, getEventSpec } from './formEventSpec';
+import {
+	insertBslHandlerInRegion,
+	selectFormHandlerRegion,
+	type BslCfeCallType,
+	type BslHandlerExecutionMode,
+	type BslRegionKey,
+} from './bslRegionInserter';
 import {
 	ensureBslEventHandler,
 	extractBslProcedureNames,
@@ -41,6 +51,8 @@ import {
 	addEdtFormAttributeColumn,
 	deleteEdtFormAttribute,
 	deleteEdtFormAttributeColumn,
+	moveEdtFormAttribute,
+	moveEdtFormAttributeColumn,
 	readEdtFormAttributeDetails,
 	repairEdtFormAttributeExtInfo,
 	suggestEdtFormAttributeName,
@@ -60,11 +72,12 @@ import {
 import {
 	addEdtFormCommand,
 	addEdtFormParameter,
-	buildCommandHandlerStub,
 	deleteEdtFormCommand,
 	deleteEdtFormParameter,
+	moveEdtFormCommand,
 	readEdtFormCommands,
 	readEdtFormParameters,
+	renameCommandReferencesInForm,
 	suggestEdtFormCommandName,
 	suggestEdtFormParameterName,
 	toggleEdtExcludedCommand,
@@ -78,20 +91,19 @@ import {
 	formatMainTableLabel,
 	listEdtFunctionalOptions,
 	listEdtMainTableCatalog,
-	listEdtQueryDbCatalog,
 	listEdtRoles,
 	readEdtMainTableFields,
-	readEdtQueryTableFields,
 	readRefChildrenByType,
 	resolveExpandableRefType,
 	resolveStandardAttributeDisplay,
 	resolveTableSourceColumns,
 	type EdtFormTypeCatalog,
 	type EdtMainTableGroup,
-	type EdtQueryDbCategory,
+	type EdtNamedMetaEntry,
 	type EdtRefAttributeNode,
 } from './edtFormTypeCatalog';
 import {
+	addEdtButtonForCommand,
 	addEdtFormItem,
 	deleteEdtFormItem,
 	moveEdtFormItem,
@@ -100,14 +112,15 @@ import {
 	suggestEdtFormItemName,
 } from './edtFormItemMutator';
 import {
+	FORM_ITEM_TYPE_CATALOG,
 	getDefaultFieldTypeForDataType,
 	type AddFormItemKind,
+	type FormItemTypeOption,
 } from './edtFormItemSpec';
 import {
+	QUERY_LANGUAGE_FUNCTIONS,
 	extractQueryParameters,
 	extractQuerySourceTables,
-	generateQueryText,
-	parseQueryTextToModel,
 	validateDynamicListQuery,
 	type QueryBuilderModel,
 } from './edtQueryBuilder';
@@ -116,7 +129,20 @@ import {
 	readEdtFormItemOwnProperties,
 	updateEdtFormItemProperties,
 } from './edtFormPropertyMutator';
-import { loadEdtGlobalCommandsCatalog, type EdtGlobalCommandItem, type EdtGlobalCommandsCatalog } from './edtFormCommandsCatalog';
+import {
+	buildItemStandardCommands,
+	getStandardCommandsCatalog,
+	loadEdtGlobalCommandsCatalog,
+	type EdtGlobalCommandItem,
+	type EdtGlobalCommandsCatalog,
+} from './edtFormCommandsCatalog';
+import { validateEdtForm } from './edtFormValidator';
+import {
+	getQueryBuilderOpenMode,
+	openQueryBuilderSession,
+	wireQueryBuilderWebviewMessages,
+	type QueryBuilderOpenMode,
+} from './queryBuilderHost';
 import type { MetadataRefTypeDictionary } from './metadataObjectEditSpec';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
 import { formOwnerFileOf, formatOfFile, helpDirectoryOf } from '../../shared/objectPaths';
@@ -219,6 +245,8 @@ export interface FormContentDto {
 	events?: FormEventDto[];
 }
 
+export type FormCommandDto = NonNullable<FormContentDto['commands']>[number];
+
 /** Параметры открытия просмотра формы. */
 export interface OpenFormViewerParams {
 	/** Файл содержимого формы: элементы, реквизиты, команды. */
@@ -277,6 +305,8 @@ export interface StandardCommandDto {
 	submenu?: boolean;
 	/** Кнопка стоит после записанных кнопок панели, а не перед ними. */
 	afterOwnButtons?: boolean;
+	/** Присутствует ли команда уже на форме собственной кнопкой (`✓ на форме`). */
+	onForm?: boolean;
 }
 
 /** Что платформа знает про стандартные команды формы: подписи, сторона панели и наборы. */
@@ -323,6 +353,167 @@ async function loadStandardCommands(
 		return {};
 	}
 }
+
+const STD_PICTURES: readonly string[] = [
+	'StdPicture.Refresh',
+	'StdPicture.AddListItem',
+	'StdPicture.CreateListItem',
+	'StdPicture.CreateFolder',
+	'StdPicture.Change',
+	'StdPicture.Delete',
+	'StdPicture.CloneListItem',
+	'StdPicture.SetListItemDeletionMark',
+	'StdPicture.Find',
+	'StdPicture.CancelSearch',
+	'StdPicture.FindNext',
+	'StdPicture.FindPrevious',
+	'StdPicture.FindInList',
+	'StdPicture.FilterAndSort',
+	'StdPicture.ClearFilter',
+	'StdPicture.Write',
+	'StdPicture.WriteAndClose',
+	'StdPicture.Post',
+	'StdPicture.UndoPosting',
+	'StdPicture.Print',
+	'StdPicture.PrintImmediately',
+	'StdPicture.Preview',
+	'StdPicture.FormHelp',
+	'StdPicture.CustomizeForm',
+	'StdPicture.CustomizeList',
+	'StdPicture.ChooseValue',
+	'StdPicture.ChooseFromList',
+	'StdPicture.CheckAll',
+	'StdPicture.UncheckAll',
+	'StdPicture.MoveItem',
+	'StdPicture.LevelUp',
+	'StdPicture.LevelDown',
+	'StdPicture.MoveUp',
+	'StdPicture.MoveDown',
+	'StdPicture.OutputList',
+	'StdPicture.SortListAsc',
+	'StdPicture.SortListDesc',
+	'StdPicture.SaveReportSettings',
+	'StdPicture.LoadReportSettings',
+	'StdPicture.ReportSettings',
+	'StdPicture.GenerateReport',
+	'StdPicture.DataCompositionStandardSettings',
+	'StdPicture.SetDateInterval',
+	'StdPicture.DataHistory',
+	'StdPicture.ShowData',
+	'StdPicture.ShowInList',
+	'StdPicture.ActiveUsers',
+	'StdPicture.Today',
+	'StdPicture.Calendar',
+	'StdPicture.ZoomIn',
+	'StdPicture.ZoomOut',
+	'StdPicture.Properties',
+	'StdPicture.Message',
+	'StdPicture.GoBack',
+	'StdPicture.GoForward',
+	'StdPicture.GoToBegin',
+	'StdPicture.GoToEnd',
+	'StdPicture.GoToPage',
+	'StdPicture.NewWindow',
+	'StdPicture.Reread',
+	'StdPicture.SaveValues',
+	'StdPicture.RestoreValues',
+	'StdPicture.Close',
+	'StdPicture.Picture',
+	'StdPicture.Chart',
+	'StdPicture.ExpandAll',
+	'StdPicture.CollapseAll',
+	'StdPicture.ActivateTask',
+	'StdPicture.SwitchActivity',
+	'StdPicture.OpenFromMainServer',
+	'StdPicture.OpenFromStandaloneServer',
+	'StdPicture.ReadChanges',
+	'StdPicture.WriteChanges',
+	'StdPicture.EndEdit',
+	'StdPicture.FixTable',
+	'StdPicture.FormattedString',
+	'StdPicture.Char',
+	'StdPicture.CopyToClipboard',
+	'StdPicture.CutToClipboard',
+	'StdPicture.PasteFromClipboard',
+	'StdPicture.Undo',
+	'StdPicture.Redo',
+	'StdPicture.SelectAll',
+	'StdPicture.DataSearch',
+	'StdPicture.AdvancedSearch',
+	'StdPicture.ShowMultipleSelection',
+	'StdPicture.GetURL',
+	'StdPicture.Hyperlink',
+	'StdPicture.UserDefinedSettings',
+	'StdPicture.SpreadsheetReadOnly',
+	'StdPicture.SpreadsheetShowGrid',
+	'StdPicture.SpreadsheetShowGroups',
+	'StdPicture.SpreadsheetShowHeaders',
+	'StdPicture.SpreadsheetShowComments',
+	'StdPicture.DataCompositionDataParameters',
+	'StdPicture.DataCompositionUserFields',
+	'StdPicture.DataCompositionGroupFields',
+	'StdPicture.DataCompositionSelection',
+	'StdPicture.DataCompositionFilter',
+	'StdPicture.DataCompositionOrder',
+	'StdPicture.DataCompositionConditionalAppearance',
+	'StdPicture.DataCompositionOutputParameters',
+];
+
+async function listEdtCommonPictures(edtSrcRoot: string | undefined): Promise<EdtNamedMetaEntry[]> {
+	if (!edtSrcRoot) {
+		return [];
+	}
+	const dirPath = path.join(edtSrcRoot, 'CommonPictures');
+	let names: string[] = [];
+	try {
+		const dirents = await fs.readdir(dirPath, { withFileTypes: true });
+		names = dirents
+			.filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+			.map((d) => d.name)
+			.sort((a, b) => a.localeCompare(b, 'ru'));
+	} catch {
+		return [];
+	}
+	return Promise.all(
+		names.map(async (name) => {
+			let synonym = name;
+			try {
+				const xml = await fs.readFile(path.join(dirPath, name, `${name}.mdo`), 'utf8');
+				synonym = /<synonym>[\s\S]*?<value>([^<]*)<\/value>[\s\S]*?<\/synonym>/.exec(xml)?.[1]?.trim() || name;
+			} catch {
+				// оставляем имя
+			}
+			return { name, synonym, fullName: `CommonPicture.${name}` };
+		})
+	);
+}
+
+function findEnclosingTableName(
+	items: readonly FormItemDto[],
+	targetItemName: string,
+	enclosingTable?: string
+): string | undefined {
+	for (const item of items) {
+		if (item.name === targetItemName) {
+			return enclosingTable;
+		}
+		const nextTable = item.type === 'Table' && item.name ? item.name : enclosingTable;
+		const found = findEnclosingTableName(item.items ?? [], targetItemName, nextTable);
+		if (found !== undefined) {
+			return found;
+		}
+	}
+	return undefined;
+}
+
+function detectIsCfeForm(formXml: string, item?: FormItemDto): boolean {
+	if (isAdopted(item?.objectBelonging)) {
+		return true;
+	}
+	return /\bobjectBelonging="Adopted"/i.test(formXml) || /<baseForm\b/i.test(formXml);
+}
+
+const MAX_FORM_HISTORY_STEPS = 50;
 
 const ERR_PREVIEW = 400;
 
@@ -381,21 +572,20 @@ export async function openFormViewer(
 	endOpenPanel('form', params.formXmlFsPath);
 
 	// Форма принадлежит объекту: правку запрещает поддержка самого объекта
-	if (!supportEnabled()) {
-		return undefined;
-	}
-	const support = await runMdSparrowParamsRead(
-		runtime,
-		{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
-		{ cwd: params.cwd }
-	);
 	let readonlyReason: string | undefined;
-	if (support.exitCode === 0) {
-		try {
-			const state = JSON.parse(support.stdout.trim()) as { editable?: boolean; reason?: string };
-			readonlyReason = state.editable === false ? state.reason : undefined;
-		} catch {
-			readonlyReason = undefined;
+	if (supportEnabled()) {
+		const support = await runMdSparrowParamsRead(
+			runtime,
+			{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
+			{ cwd: params.cwd }
+		);
+		if (support.exitCode === 0) {
+			try {
+				const state = JSON.parse(support.stdout.trim()) as { editable?: boolean; reason?: string };
+				readonlyReason = state.editable === false ? state.reason : undefined;
+			} catch {
+				readonlyReason = undefined;
+			}
 		}
 	}
 	const paletteOwner = params.formXmlFsPath;
@@ -403,6 +593,21 @@ export async function openFormViewer(
 	const edtSrcRoot = isEdtForm ? await detectEdtSrcRoot(params.formXmlFsPath) : undefined;
 	const baseOwnerAttributeTree = { ...titles.ownerAttributeTree };
 	const mdoRefChildrenCache = new Map<string, EdtRefAttributeNode[]>();
+	const undoStack: string[] = [];
+	const redoStack: string[] = [];
+	const writeFormXmlWithUndo = async (nextXml: string, prevXml?: string): Promise<boolean> => {
+		const currentXml = prevXml ?? (await fs.readFile(params.formXmlFsPath, 'utf8'));
+		if (nextXml === currentXml) {
+			return false;
+		}
+		undoStack.push(currentXml);
+		if (undoStack.length > MAX_FORM_HISTORY_STEPS) {
+			undoStack.shift();
+		}
+		redoStack.length = 0;
+		await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+		return true;
+	};
 	const pushUpdatedContent = async (selectItemName?: string): Promise<void> => {
 		const refTree = isEdtForm ? await buildReferenceAttributesForEdt(edtSrcRoot, content.attributes ?? []) : {};
 		const mergedOwnerTree = { ...refTree, ...baseOwnerAttributeTree };
@@ -411,12 +616,28 @@ export async function openFormViewer(
 		const formAttributes = content.attributes ?? [];
 		const nextDataPaths = dataPathTitles(titles.structure ?? {}, main, formAttributes);
 		const nextTypes = dataPathTypes(titles.structure ?? {}, main, formAttributes);
+		const nextCommandTitles = commandTitles(
+			titles.structure ?? {},
+			content.commands ?? [],
+			titles.standardCommands.labels ?? {},
+			titles.standardCommands.tableLabels ?? {}
+		);
+		const nextAutoCommandBar = autoCommandBarButtons(content, titles.standardCommands, titles.ownerHasHelp);
+		const nextAllStandardCommands = allStandardCommandButtons(content, titles.standardCommands, titles.ownerHasHelp);
+		const nextTableKinds = tableDataKinds(titles.structure ?? {}, main, formAttributes);
 		void panel.webview.postMessage({
 			type: 'content',
 			content,
 			ownerAttributeTree: mergedOwnerTree,
 			dataPathTitles: nextDataPaths,
 			dataPathTypes: nextTypes,
+			commandTitles: nextCommandTitles,
+			autoCommandBar: nextAutoCommandBar,
+			allStandardCommands: nextAllStandardCommands,
+			tableKinds: nextTableKinds,
+			itemTypeCatalog: FORM_ITEM_TYPE_CATALOG,
+			canUndo: undoStack.length > 0,
+			canRedo: redoStack.length > 0,
 			...(selectItemName ? { selectItemName } : {}),
 		});
 	};
@@ -536,22 +757,68 @@ export async function openFormViewer(
 
 	let moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 	let activeApply: PropertyApplyHandler | undefined;
+	let activePreview: PropertyPreviewHandler | undefined;
 	let activeEventAction: PropertyEventActionHandler | undefined;
 	let activeTypePicker: PropertyTypePickerHandler | undefined;
 	let activeDataPathPicker: PropertyDataPathPickerHandler | undefined;
+	let commonPicturesCache: EdtNamedMetaEntry[] | undefined;
+
+	const getCommonPictures = async (): Promise<EdtNamedMetaEntry[]> => {
+		if (!commonPicturesCache) {
+			commonPicturesCache = isEdtForm ? await listEdtCommonPictures(edtSrcRoot) : [];
+		}
+		return commonPicturesCache;
+	};
+
+	const saveFormModuleIfDirty = async (): Promise<void> => {
+		const targetLower = params.moduleFsPath.toLowerCase();
+		const doc = vscode.workspace.textDocuments.find((d) => d.uri.fsPath.toLowerCase() === targetLower);
+		if (doc && doc.isDirty) {
+			await doc.save();
+		}
+	};
+
+	interface PendingHandlerRequest {
+		readonly handlerName: string;
+		readonly eventName: string;
+		readonly params: readonly string[];
+		readonly targetRegion: BslRegionKey;
+		readonly bindKind: 'itemEvent' | 'formEvent' | 'command' | 'none';
+		readonly itemId?: string;
+		readonly itemName?: string;
+		readonly itemType?: string;
+		readonly tableName?: string;
+		readonly commandName?: string;
+		readonly specs?: FormItemPropertySpecDto[];
+		readonly isCommand?: boolean;
+	}
+	const pendingHandlerRequests = new Map<string, PendingHandlerRequest>();
 
 	const pushPalette = (
 		state: PropertyPaletteState,
 		onApply?: PropertyApplyHandler,
+		onPreview?: PropertyPreviewHandler,
 		onEventAction?: PropertyEventActionHandler,
+		onExternalEventAction?: PropertyEventActionHandler,
 		onTypePicker?: PropertyTypePickerHandler,
+		onExternalTypePicker?: PropertyTypePickerHandler,
 		onDataPathPicker?: PropertyDataPathPickerHandler
 	): void => {
 		activeApply = onApply;
+		activePreview = onPreview;
 		activeEventAction = onEventAction;
 		activeTypePicker = onTypePicker;
 		activeDataPathPicker = onDataPathPicker;
-		params.propertyPalette?.show(paletteOwner, state, onApply, undefined, onEventAction, onTypePicker, onDataPathPicker);
+		params.propertyPalette?.show(
+			paletteOwner,
+			state,
+			onApply,
+			onPreview,
+			onExternalEventAction ?? onEventAction,
+			onExternalTypePicker ?? onTypePicker,
+			onDataPathPicker,
+			saveFormModuleIfDirty
+		);
 		void panel.webview.postMessage({
 			type: 'paletteState',
 			state,
@@ -561,12 +828,73 @@ export async function openFormViewer(
 
 	const clearPalette = (): void => {
 		activeApply = undefined;
+		activePreview = undefined;
 		activeEventAction = undefined;
 		activeTypePicker = undefined;
 		activeDataPathPicker = undefined;
 		params.propertyPalette?.clear(paletteOwner);
 		void panel.webview.postMessage({ type: 'paletteState', state: undefined, editable: false });
 	};
+
+	const buildCommandPickerPayload = (key: string, currentValue: string, fromExternalPalette = false) => {
+		const stdCatalog = getStandardCommandsCatalog();
+		const formCommands = (content.commands ?? []).map((c) => ({
+			name: c.name ?? '',
+			title: c.title || c.name || '',
+			commandRef: c.name ? `Form.Command.${c.name}` : '',
+			action: c.action ?? '',
+			picture: c.picture ?? '',
+			toolTip: c.toolTip ?? '',
+		}));
+		const tableOwners: { name: string; isDynamicList: boolean }[] = [];
+		const collectTables = (nodes: readonly FormItemDto[]): void => {
+			for (const node of nodes) {
+				if (node.type === 'Table' && node.name) {
+					tableOwners.push({ name: node.name, isDynamicList: isTableBoundToDynamicList(node) });
+				}
+				if (node.items?.length) {
+					collectTables(node.items);
+				}
+			}
+		};
+		collectTables(content.items ?? []);
+		const standardCommands = [
+			...stdCatalog.form.map((c) => ({ ...c, ownerLabel: 'Форма' })),
+			...tableOwners.flatMap((tbl) =>
+				buildItemStandardCommands(tbl.name, 'Table', tbl.isDynamicList).map((c) => ({
+					...c,
+					ownerName: tbl.name,
+					ownerLabel: tbl.name,
+				}))
+			),
+			...stdCatalog.commandBar.map((c) => ({ ...c, ownerLabel: 'Командная панель' })),
+		];
+		const globalFlat = [
+			...(globalCommands?.independentSubsystems ?? []).flatMap((sub) =>
+				sub.commands.map((gc) => ({ ...gc, category: sub.title }))
+			),
+			...(globalCommands?.parameterizedObject ?? []).map((gc) => ({ ...gc, category: 'Параметризуемые (Объект)' })),
+			...(globalCommands?.parameterizedItems ?? []).map((gc) => ({ ...gc, category: 'Параметризуемые (Элементы)' })),
+		];
+		return {
+			type: 'commandPickerData',
+			key,
+			currentValue,
+			formCommands,
+			standardCommands,
+			globalCommands: globalFlat,
+			...(fromExternalPalette ? { fromExternalPalette: true } : {}),
+		};
+	};
+
+	const buildPicturePickerPayload = async (key: string, currentValue: string, fromExternalPalette = false) => ({
+		type: 'picturePickerData',
+		key,
+		currentValue,
+		stdPictures: [...STD_PICTURES],
+		commonPictures: await getCommonPictures(),
+		...(fromExternalPalette ? { fromExternalPalette: true } : {}),
+	});
 
 	let mainTableCatalogCache: EdtMainTableGroup[] | undefined;
 	const getMainTableCatalog = async (): Promise<EdtMainTableGroup[]> => {
@@ -588,6 +916,314 @@ export async function openFormViewer(
 		return Boolean(targetAttr?.type?.types?.some((t) => normalizeEdtTypeName(t) === 'DynamicList'));
 	};
 
+	const buildCommandPaletteGroups = (
+		targetName: string,
+		details: ReturnType<typeof readEdtFormCommands>[number] | undefined,
+		fallback: FormCommandDto | undefined,
+		handlerOptions: { value: string; label: string }[],
+		canEditCmd: boolean
+	): PropertyGroup[] => {
+		const foText = details?.functionalOptions ?? '';
+		const picText = details?.picture ?? fallback?.picture ?? '';
+		const shortcutText = details?.shortcut ?? fallback?.shortcut ?? '';
+		return [
+			{
+				title: 'Основные',
+				rows: [
+					{ key: 'name', label: 'Имя', kind: 'text', value: details?.name || fallback?.name || targetName, readonly: !canEditCmd },
+					{ key: 'title', label: 'Заголовок', kind: 'text', value: details?.title || fallback?.title || '', readonly: !canEditCmd },
+					{ key: 'id', label: 'Идентификатор', kind: 'text', value: String(details?.id ?? fallback?.id ?? ''), readonly: true },
+					{ key: 'toolTip', label: 'Подсказка', kind: 'text', value: details?.toolTip || fallback?.toolTip || '', readonly: !canEditCmd },
+					{
+						key: 'action',
+						label: 'Действие',
+						kind: 'event',
+						value: details?.action ?? fallback?.action ?? '',
+						readonly: !canEditCmd,
+						hint: 'Процедура-обработчик команды (Команда) в модуле формы',
+						options: handlerOptions,
+					},
+				],
+			},
+			{
+				title: 'Использование',
+				rows: [
+					{ key: 'use', label: 'Использование', kind: 'boolean', value: (details?.use ?? fallback?.use ?? 'true') !== 'false' ? 'true' : 'false', readonly: !canEditCmd },
+					{
+						key: 'actionPurpose',
+						label: 'Назначение действия',
+						kind: 'select',
+						value: details?.actionPurpose ?? 'Perform',
+						options: [
+							{ value: 'Perform', label: 'Выполнить' },
+							{ value: 'View', label: 'Открыть' },
+						],
+						readonly: !canEditCmd,
+					},
+					{
+						key: 'shortcut',
+						label: 'Сочетание клавиш',
+						kind: 'shortcut',
+						value: shortcutText,
+						clearable: Boolean(shortcutText),
+						readonly: !canEditCmd,
+					},
+					{ key: 'modifiesStoredData', label: 'Изменяет сохраняемые данные', kind: 'boolean', value: (details?.modifiesStoredData ?? fallback?.modifiesStoredData) ? 'true' : 'false', readonly: !canEditCmd },
+					{
+						key: 'currentRowUse',
+						label: 'Использование текущей строки',
+						kind: 'select',
+						value: details?.currentRowUse ?? fallback?.currentRowUse ?? 'Auto',
+						options: [
+							{ value: 'Auto', label: 'Авто' },
+							{ value: 'Use', label: 'Использовать' },
+							{ value: 'DontUse', label: 'Не использовать' },
+						],
+						readonly: !canEditCmd,
+					},
+					{
+						key: 'selectedRowsUse',
+						label: 'Использование выделенных строк',
+						kind: 'select',
+						value: details?.selectedRowsUse ?? fallback?.selectedRowsUse ?? 'Auto',
+						options: [
+							{ value: 'Auto', label: 'Авто' },
+							{ value: 'Use', label: 'Использовать' },
+							{ value: 'DontUse', label: 'Не использовать' },
+						],
+						readonly: !canEditCmd,
+					},
+					{
+						key: 'functionalOptions',
+						label: 'Функциональные опции',
+						kind: 'picker',
+						value: foText,
+						buttonLabel: '...',
+						pickerAction: 'functionalOptions',
+						clearable: Boolean(foText.trim()),
+						readonly: !canEditCmd,
+					},
+					{ key: 'comment', label: 'Комментарий', kind: 'text', value: details?.comment ?? fallback?.comment ?? '', readonly: !canEditCmd },
+				],
+			},
+			{
+				title: 'Оформление',
+				rows: [
+					{
+						key: 'representation',
+						label: 'Отображение',
+						kind: 'select',
+						value: details?.representation ?? fallback?.representation ?? 'Auto',
+						options: [
+							{ value: 'Auto', label: 'Авто' },
+							{ value: 'Picture', label: 'Картинка' },
+							{ value: 'Text', label: 'Текст' },
+							{ value: 'PictureAndText', label: 'Картинка и текст' },
+						],
+						readonly: !canEditCmd,
+					},
+					{
+						key: 'picture',
+						label: 'Картинка',
+						kind: 'picture',
+						value: picText,
+						clearable: Boolean(picText.trim()),
+						readonly: !canEditCmd,
+					},
+				],
+			},
+		];
+	};
+
+	const refreshPaletteAfterHandler = async (req: PendingHandlerRequest): Promise<PropertyPaletteState | undefined> => {
+		let nextState: PropertyPaletteState | undefined;
+		if (req.bindKind === 'formEvent') {
+			nextState = await buildFormRootPalette();
+		} else if (req.bindKind === 'command' && req.commandName) {
+			const formXml = isEdtForm ? await fs.readFile(params.formXmlFsPath, 'utf8') : '';
+			const details = formXml ? readEdtFormCommands(formXml).find((c) => c.name === req.commandName) : undefined;
+			const fallback = content.commands?.find((c) => c.name === req.commandName);
+			const handlerOptions = moduleHandlers.map((h) => ({ value: h, label: h }));
+			const canEditCmd = Boolean(isEdtForm && readonlyReason === undefined);
+			nextState = {
+				title: details?.name || fallback?.name || req.commandName,
+				subtitle: 'Команда формы',
+				groups: buildCommandPaletteGroups(req.commandName, details, fallback, handlerOptions, canEditCmd),
+			};
+		} else if (req.bindKind === 'itemEvent') {
+			const currentItem =
+				(req.itemId ? findItemById(content.items ?? [], req.itemId) : undefined) ??
+				(req.itemName ? findItemByName(content.items ?? [], req.itemName) : undefined);
+			if (currentItem) {
+				nextState = formItemProperties(currentItem, dictionary, {
+					showAllEvents: true,
+					moduleHandlers,
+					isEdtForm,
+					isDynamicListTable: isTableBoundToDynamicList(currentItem),
+				});
+			}
+		}
+		if (nextState) {
+			params.propertyPalette?.show(
+				paletteOwner,
+				nextState,
+				activeApply,
+				activePreview,
+				activeEventAction,
+				activeTypePicker,
+				activeDataPathPicker,
+				saveFormModuleIfDirty
+			);
+			void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+		}
+		return nextState;
+	};
+
+	const executeCreateHandler = async (
+		req: PendingHandlerRequest,
+		executionMode: BslHandlerExecutionMode,
+		cfeCallType: BslCfeCallType | undefined,
+		openBeside: boolean
+	): Promise<PropertyPaletteState | undefined> => {
+		if (readonlyReason === undefined && isEdtForm) {
+			const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+			let nextXml = formXml;
+			if (req.bindKind === 'itemEvent' && req.itemName) {
+				nextXml = upsertEdtFormItemEvent(formXml, req.itemName, req.eventName, req.handlerName);
+			} else if (req.bindKind === 'formEvent') {
+				nextXml = upsertEdtFormRootEvent(formXml, req.eventName, req.handlerName);
+			} else if (req.bindKind === 'command' && req.commandName) {
+				nextXml = updateEdtFormCommand(formXml, req.commandName, { action: req.handlerName });
+			}
+			if (nextXml !== formXml) {
+				await writeFormXmlWithUndo(nextXml, formXml);
+			}
+		}
+
+		let todoRange: { line: number; startColumn: number; endColumn: number } | undefined;
+		if (await ensureBslModuleFile(params.moduleFsPath) !== 'binary') {
+			const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
+			const ins = insertBslHandlerInRegion(moduleText, {
+				handlerName: req.handlerName,
+				params: req.params,
+				executionMode,
+				targetRegion: req.targetRegion,
+				cfeCallType,
+				baseHandlerName: cfeCallType ? req.handlerName : undefined,
+			});
+			if (ins.created || ins.serverHelperCreated) {
+				await fs.writeFile(params.moduleFsPath, ins.updated, 'utf8');
+				moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+			}
+			todoRange = {
+				line: ins.todoLine,
+				startColumn: ins.todoStartColumn,
+				endColumn: ins.todoEndColumn,
+			};
+		}
+
+		content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+		await pushUpdatedContent();
+		const updatedState = await refreshPaletteAfterHandler(req);
+		const targetColumn = openBeside ? vscode.ViewColumn.Beside : panel.viewColumn;
+		await openFormModuleAt(params.moduleFsPath, req.handlerName, targetColumn, todoRange);
+		return updatedState;
+	};
+
+	const beginHandlerOpenOrCreate = async (
+		req: PendingHandlerRequest,
+		fromExternalPalette: boolean
+	): Promise<PropertyPaletteState | undefined> => {
+		const modKind = await ensureBslModuleFile(params.moduleFsPath);
+		if (modKind === 'binary') {
+			void vscode.window.showInformationMessage(
+				`Модуль формы защищён паролем и хранится двоичным: ${path.basename(params.moduleFsPath, '.bsl')}.bin`
+			);
+			return undefined;
+		}
+		const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
+		const alreadyExists = findHandlerLine(moduleText, req.handlerName) >= 0;
+		const spec = req.isCommand ? undefined : getEventSpec(req.eventName, req.itemType);
+		const serverOnly =
+			Boolean(spec?.server) || /AtServer$/i.test(req.eventName) || /НаСервере$/i.test(req.handlerName);
+
+		if (alreadyExists) {
+			if (readonlyReason === undefined && isEdtForm && req.bindKind !== 'none') {
+				const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+				let nextXml = formXml;
+				if (req.bindKind === 'itemEvent' && req.itemName) {
+					nextXml = upsertEdtFormItemEvent(formXml, req.itemName, req.eventName, req.handlerName);
+				} else if (req.bindKind === 'formEvent') {
+					nextXml = upsertEdtFormRootEvent(formXml, req.eventName, req.handlerName);
+				} else if (req.bindKind === 'command' && req.commandName) {
+					nextXml = updateEdtFormCommand(formXml, req.commandName, { action: req.handlerName });
+				}
+				if (nextXml !== formXml) {
+					await writeFormXmlWithUndo(nextXml, formXml);
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent();
+				}
+			}
+			const updatedState = await refreshPaletteAfterHandler(req);
+			await openFormModuleAt(params.moduleFsPath, req.handlerName, vscode.ViewColumn.Beside);
+			return updatedState;
+		}
+
+		if (serverOnly) {
+			const serverMode: BslHandlerExecutionMode = /БезКонтекста$|NoContext$/i.test(req.handlerName)
+				? 'atServerNoContext'
+				: 'atServer';
+			return executeCreateHandler(req, serverMode, undefined, true);
+		}
+
+		if (fromExternalPalette) {
+			const picked = await vscode.window.showQuickPick(
+				[
+					{ label: '1. На клиенте', description: '&НаКлиенте', mode: 'atClient' as BslHandlerExecutionMode },
+					{
+						label: '2. На клиенте и на сервере без контекста',
+						description: '&НаКлиенте + &НаСервереБезКонтекста',
+						mode: 'atClientAndServerNoContext' as BslHandlerExecutionMode,
+					},
+					{
+						label: '3. На клиенте и на сервере',
+						description: '&НаКлиенте + &НаСервере',
+						mode: 'atClientAndServer' as BslHandlerExecutionMode,
+					},
+				],
+				{
+					placeHolder: `Создать обработчик «${req.handlerName}» в модуле формы`,
+					title: 'Создание обработчика',
+				}
+			);
+			if (!picked) {
+				return undefined;
+			}
+			return executeCreateHandler(req, picked.mode, undefined, true);
+		}
+
+		const formXml = isEdtForm ? await fs.readFile(params.formXmlFsPath, 'utf8') : '';
+		const currentItem = req.itemName ? findItemByName(content.items ?? [], req.itemName) : undefined;
+		const isCfe = detectIsCfeForm(formXml, currentItem);
+		const requestId = randomBytes(8).toString('hex');
+		pendingHandlerRequests.set(requestId, req);
+		void panel.webview.postMessage({
+			type: 'promptCreateHandler',
+			requestId,
+			handlerName: req.handlerName,
+			eventName: req.eventName,
+			label: req.isCommand ? `Команда «${req.commandName || req.handlerName}»` : formEventLabel(req.eventName),
+			serverOnly: false,
+			isCfe,
+			defaultOpenBeside: true,
+			...(req.itemName ? { itemName: req.itemName } : {}),
+			...(req.itemType ? { itemType: req.itemType } : {}),
+			...(req.tableName ? { tableName: req.tableName } : {}),
+			...(req.isCommand ? { isCommand: true } : {}),
+		});
+		return undefined;
+	};
+
 	const showProperties = (item: FormItemDto): void => {
 		const specs = dictionary?.[item.type ?? ''] ?? [];
 		const itemId = item.id;
@@ -602,8 +1238,119 @@ export async function openFormViewer(
 		const onApply: PropertyApplyHandler | undefined = canEdit
 			? (edits) => applyEdits(itemId, itemName, specs, edits)
 			: undefined;
-		const onEvent: PropertyEventActionHandler = (eventKey, handlerName) =>
-			handleEventAction(itemId, itemName, item.type, specs, eventKey, handlerName);
+		const onPreview: PropertyPreviewHandler | undefined = canEdit
+			? async (edits) => {
+					const previewProps = { ...(item.properties ?? {}) };
+					for (const [k, v] of Object.entries(edits)) {
+						if (!k.startsWith('event.')) {
+							previewProps[k] = v;
+						}
+					}
+					const previewItem: FormItemDto = {
+						...item,
+						...(edits.name !== undefined ? { name: edits.name } : {}),
+						...(edits.DataPath !== undefined ? { dataPath: edits.DataPath } : {}),
+						properties: previewProps,
+					};
+					return formItemProperties(previewItem, dictionary, {
+						showAllEvents: true,
+						moduleHandlers,
+						isEdtForm,
+						isDynamicListTable: isTableBoundToDynamicList(previewItem),
+					});
+				}
+			: undefined;
+		const makeItemEventAction = (fromExternalPalette: boolean): PropertyEventActionHandler =>
+			(eventKey, handlerName) => {
+				if (eventKey === 'CommandName') {
+					const ref = handlerName.trim();
+					const cmdName = ref.startsWith('Form.Command.') ? ref.slice('Form.Command.'.length) : ref;
+					if (!cmdName) {
+						return Promise.resolve(undefined);
+					}
+					const cmd = content.commands?.find((c) => c.name === cmdName);
+					const targetHandler = cmd?.action?.trim() || cmdName;
+					return beginHandlerOpenOrCreate(
+						{
+							handlerName: targetHandler,
+							eventName: 'Command',
+							params: ['Команда'],
+							targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+							bindKind: cmd ? 'command' : 'none',
+							commandName: cmdName,
+							isCommand: true,
+						},
+						fromExternalPalette
+					);
+				}
+				return handleEventAction(itemId, itemName, item.type, specs, eventKey, handlerName, fromExternalPalette);
+			};
+		const makeItemTypePicker = (fromExternalPalette: boolean): PropertyTypePickerHandler | undefined =>
+			canEdit
+				? async (pickerKey) => {
+						const curItem =
+							(itemId ? findItemById(content.items ?? [], itemId) : undefined) ??
+							(itemName ? findItemByName(content.items ?? [], itemName) : undefined) ??
+							item;
+						const curName = curItem.name ?? itemName;
+						if (pickerKey === 'FunctionalOptions:clear') {
+							return applyEdits(itemId, curName, specs, { FunctionalOptions: '' });
+						}
+						if (fromExternalPalette) {
+							panel.reveal(panel.viewColumn, false);
+						}
+						if (pickerKey === 'FunctionalOptions') {
+							const options = isEdtForm ? await listEdtFunctionalOptions(edtSrcRoot) : [];
+							const selected = (curItem.properties?.FunctionalOptions ?? '')
+								.split(/[,;\r\n]+/)
+								.map((s) => s.trim())
+								.filter(Boolean);
+							void panel.webview.postMessage({
+								type: 'openFunctionalOptionsModal',
+								payload: { itemName: curName, selected, options },
+							});
+							return undefined;
+						}
+						if (pickerKey === 'CommandName') {
+							void panel.webview.postMessage(
+								buildCommandPickerPayload(pickerKey, curItem.properties?.CommandName ?? '', fromExternalPalette)
+							);
+							return undefined;
+						}
+						if (
+							pickerKey === 'Picture' ||
+							pickerKey === 'HeaderPicture' ||
+							pickerKey === 'FooterPicture' ||
+							pickerKey === 'RowsPicture' ||
+							pickerKey === 'BackPicture' ||
+							pickerKey === 'ChoiceButtonPicture' ||
+							pickerKey === 'MultipleValuesPicture'
+						) {
+							void panel.webview.postMessage(
+								await buildPicturePickerPayload(pickerKey, curItem.properties?.[pickerKey] ?? '', fromExternalPalette)
+							);
+							return undefined;
+						}
+						if (pickerKey === 'AvailableTypes' || pickerKey === 'TypeRestriction') {
+							const rawTypes = (curItem.properties?.[pickerKey] ?? '')
+								.split(/[,;\r\n]+/)
+								.map((s) => s.trim())
+								.filter(Boolean);
+							void panel.webview.postMessage({
+								type: 'openTypeEditor',
+								payload: {
+									targetKind: 'itemProperty',
+									itemName: curName,
+									key: pickerKey,
+									types: rawTypes,
+									qualifiers: {},
+								},
+							});
+							return undefined;
+						}
+						return undefined;
+					}
+				: undefined;
 		const onDataPathPicker: PropertyDataPathPickerHandler | undefined = canEdit
 			? async (key, currentValue) => {
 					panel.reveal(panel.viewColumn, false);
@@ -613,7 +1360,16 @@ export async function openFormViewer(
 					});
 				}
 			: undefined;
-		pushPalette(state, onApply, onEvent, undefined, onDataPathPicker);
+		pushPalette(
+			state,
+			onApply,
+			onPreview,
+			makeItemEventAction(false),
+			makeItemEventAction(true),
+			makeItemTypePicker(false),
+			makeItemTypePicker(true),
+			onDataPathPicker
+		);
 	};
 
 	/** Записывает правки палитры (свойства + события) и отдаёт свойства элемента из перечитанной формы. */
@@ -644,7 +1400,7 @@ export async function openFormViewer(
 				const res = updateEdtFormItemProperties(formXml, { itemId, itemName: currentName }, propEdits, specs);
 				currentName = res.itemName;
 				if (res.updatedXml !== formXml) {
-					await fs.writeFile(params.formXmlFsPath, res.updatedXml, 'utf8');
+					await writeFormXmlWithUndo(res.updatedXml, formXml);
 				}
 				const leftover = Object.entries(res.unhandledEdits);
 				if (leftover.length > 0 && itemId) {
@@ -693,11 +1449,12 @@ export async function openFormViewer(
 			if (!isEdtForm || !currentName) {
 				throw new Error('Редактирование событий в палитре поддерживается для элементов 1C:EDT (.form).');
 			}
-			let formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+			const origXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+			let formXml = origXml;
 			for (const [eventName, handlerName] of eventEntries) {
 				formXml = upsertEdtFormItemEvent(formXml, currentName, eventName, handlerName);
 			}
-			await fs.writeFile(params.formXmlFsPath, formXml, 'utf8');
+			await writeFormXmlWithUndo(formXml, origXml);
 
 			if (await ensureBslModuleFile(params.moduleFsPath) !== 'binary') {
 				let moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
@@ -764,38 +1521,39 @@ export async function openFormViewer(
 		itemType: string | undefined,
 		specs: FormItemPropertySpecDto[],
 		eventKey: string,
-		rawHandlerName: string
+		rawHandlerName: string,
+		fromExternalPalette = false
 	): Promise<PropertyPaletteState | undefined> => {
 		const eventName = eventKey.startsWith('event.') ? eventKey.slice('event.'.length) : eventKey;
-		const currentItem = (itemId ? findItemById(content.items ?? [], itemId) : undefined) ??
+		const currentItem =
+			(itemId ? findItemById(content.items ?? [], itemId) : undefined) ??
 			(itemName ? findItemByName(content.items ?? [], itemName) : undefined);
 		const resolvedName = currentItem?.name ?? itemName;
+		const resolvedType = currentItem?.type ?? itemType;
 		const trimmed = rawHandlerName.trim();
 		const targetHandler = trimmed || defaultEventHandlerName(resolvedName, eventName);
-		const existing = currentItem?.events?.find((ev) => ev.name === eventName)?.handler;
-
-		let updatedState: PropertyPaletteState | undefined;
-		if (readonlyReason === undefined && isEdtForm && resolvedName && targetHandler !== existing) {
-			updatedState = await applyEdits(itemId, resolvedName, specs, { [eventKey]: targetHandler });
-		} else if (await ensureBslModuleFile(params.moduleFsPath) !== 'binary') {
-			const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
-			const ensured = ensureBslEventHandler(moduleText, eventName, targetHandler);
-			if (ensured.created) {
-				await fs.writeFile(params.moduleFsPath, ensured.updated, 'utf8');
-				moduleHandlers = await readModuleHandlers(params.moduleFsPath);
-			}
-		}
-		await openFormModuleAt(params.moduleFsPath, targetHandler, panel.viewColumn);
-		if (!updatedState && currentItem) {
-			updatedState = formItemProperties(currentItem, dictionary, {
-				showAllEvents: true,
-				moduleHandlers,
-				isEdtForm,
-				isDynamicListTable: isTableBoundToDynamicList(currentItem),
-			});
-		}
-		void itemType;
-		return updatedState;
+		const spec = getEventSpec(eventName, resolvedType);
+		const tableName = resolvedName ? findEnclosingTableName(content.items ?? [], resolvedName) : undefined;
+		const targetRegion = selectFormHandlerRegion({
+			kind: 'itemEvent',
+			itemType: resolvedType,
+			tableName,
+		});
+		return beginHandlerOpenOrCreate(
+			{
+				handlerName: targetHandler,
+				eventName,
+				params: spec?.params ?? ['Элемент'],
+				targetRegion,
+				bindKind: readonlyReason === undefined && isEdtForm && resolvedName ? 'itemEvent' : 'none',
+				itemId,
+				itemName: resolvedName,
+				itemType: resolvedType,
+				tableName,
+				specs,
+			},
+			fromExternalPalette
+		);
 	};
 
 	const buildQualifierRows = (
@@ -831,6 +1589,7 @@ export async function openFormViewer(
 					key: 'q.stringUnlimited',
 					label: 'Неограниченная длина',
 					kind: 'boolean',
+					rebuilds: true,
 					value: unlimited ? 'true' : 'false',
 					readonly: !editable,
 				}
@@ -962,8 +1721,31 @@ export async function openFormViewer(
 							],
 							readonly: !canEditRoot,
 						},
+						{
+							key: 'enterKeyBehavior',
+							label: 'Поведение клавиши Enter',
+							kind: 'select',
+							value: rootProps?.enterKeyBehavior ?? 'ControlNavigation',
+							options: [
+								{ value: 'ControlNavigation', label: 'Переход к следующему элементу' },
+								{ value: 'DefaultButton', label: 'Нажатие кнопки по умолчанию' },
+							],
+							readonly: !canEditRoot,
+						},
 						{ key: 'width', label: 'Ширина', kind: 'number', value: rootProps?.width ?? '0', readonly: !canEditRoot },
 						{ key: 'height', label: 'Высота', kind: 'number', value: rootProps?.height ?? '0', readonly: !canEditRoot },
+						{
+							key: 'scalingMode',
+							label: 'Режим масштабирования',
+							kind: 'select',
+							value: rootProps?.scalingMode ?? 'Auto',
+							options: [
+								{ value: 'Auto', label: 'Авто' },
+								{ value: 'Normal', label: 'Обычный' },
+								{ value: 'Compact', label: 'Компактный' },
+							],
+							readonly: !canEditRoot,
+						},
 					],
 				},
 				{
@@ -978,6 +1760,20 @@ export async function openFormViewer(
 								{ value: 'Vertical', label: 'Вертикальная' },
 								{ value: 'Horizontal', label: 'Горизонтальная' },
 								{ value: 'AlwaysHorizontal', label: 'Горизонтальная всегда' },
+							],
+							readonly: !canEditRoot,
+						},
+						{
+							key: 'childrenAlign',
+							label: 'Выравнивание подчиненных',
+							kind: 'select',
+							value: rootProps?.childrenAlign ?? 'ItemsLeftTitlesLeft',
+							options: [
+								{ value: 'Auto', label: 'Авто' },
+								{ value: 'ItemsLeftTitlesLeft', label: 'Элементы слева, заголовки слева' },
+								{ value: 'ItemsLeftTitlesRight', label: 'Элементы слева, заголовки справа' },
+								{ value: 'ItemsRightTitlesLeft', label: 'Элементы справа, заголовки слева' },
+								{ value: 'ItemsRightTitlesRight', label: 'Элементы справа, заголовки справа' },
 							],
 							readonly: !canEditRoot,
 						},
@@ -1006,6 +1802,8 @@ export async function openFormViewer(
 							],
 							readonly: !canEditRoot,
 						},
+						{ key: 'showTitle', label: 'Показывать заголовок', kind: 'boolean', value: (rootProps?.showTitle ?? true) ? 'true' : 'false', readonly: !canEditRoot },
+						{ key: 'showCloseButton', label: 'Показывать кнопку закрытия', kind: 'boolean', value: (rootProps?.showCloseButton ?? true) ? 'true' : 'false', readonly: !canEditRoot },
 					],
 				},
 				{
@@ -1019,6 +1817,17 @@ export async function openFormViewer(
 							options: [
 								{ value: 'DontUse', label: 'Не использовать' },
 								{ value: 'UseList', label: 'Использовать список' },
+							],
+							readonly: !canEditRoot,
+						},
+						{
+							key: 'autoSaveDataInSettings',
+							label: 'Автоматическое сохранение данных в настройках',
+							kind: 'select',
+							value: rootProps?.autoSaveDataInSettings ?? 'DontUse',
+							options: [
+								{ value: 'DontUse', label: 'Не использовать' },
+								{ value: 'Use', label: 'Использовать' },
 							],
 							readonly: !canEditRoot,
 						},
@@ -1038,7 +1847,8 @@ export async function openFormViewer(
 		const canEditRoot = Boolean(isEdtForm && readonlyReason === undefined);
 		const onApply: PropertyApplyHandler | undefined = canEditRoot
 			? async (edits) => {
-					let formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const prevXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					let formXml = prevXml;
 					const propEdits: Record<string, string> = {};
 					const eventEdits: [string, string][] = [];
 					for (const [k, v] of Object.entries(edits)) {
@@ -1054,7 +1864,7 @@ export async function openFormViewer(
 					for (const [evName, hName] of eventEdits) {
 						formXml = upsertEdtFormRootEvent(formXml, evName, hName);
 					}
-					await fs.writeFile(params.formXmlFsPath, formXml, 'utf8');
+					await writeFormXmlWithUndo(formXml, prevXml);
 					if (eventEdits.length > 0 && (await ensureBslModuleFile(params.moduleFsPath)) !== 'binary') {
 						let moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
 						let changed = false;
@@ -1074,35 +1884,31 @@ export async function openFormViewer(
 						moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 					}
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
-					return buildFormRootPalette();
+					await pushUpdatedContent();
+					const nextState = await buildFormRootPalette();
+					void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+					return nextState;
 				}
 			: undefined;
-		const onEvent: PropertyEventActionHandler | undefined = canEditRoot
-			? async (eventKey, handlerName) => {
-					const evName = eventKey.startsWith('event.') ? eventKey.slice('event.'.length) : eventKey;
-					const targetHandler = handlerName.trim() || defaultEventHandlerName('', evName);
-					let formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
-					const existing = content.events?.find((ev) => ev.name === evName)?.handler;
-					if (targetHandler !== existing) {
-						formXml = upsertEdtFormRootEvent(formXml, evName, targetHandler);
-						await fs.writeFile(params.formXmlFsPath, formXml, 'utf8');
+		const makeRootEventAction = (fromExternalPalette: boolean): PropertyEventActionHandler | undefined =>
+			canEditRoot
+				? async (eventKey, handlerName) => {
+						const evName = eventKey.startsWith('event.') ? eventKey.slice('event.'.length) : eventKey;
+						const targetHandler = handlerName.trim() || defaultEventHandlerName('', evName);
+						const spec = getEventSpec(evName);
+						return beginHandlerOpenOrCreate(
+							{
+								handlerName: targetHandler,
+								eventName: evName,
+								params: spec?.params ?? [],
+								targetRegion: selectFormHandlerRegion({ kind: 'formEvent' }),
+								bindKind: 'formEvent',
+							},
+							fromExternalPalette
+						);
 					}
-					if ((await ensureBslModuleFile(params.moduleFsPath)) !== 'binary') {
-						const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
-						const ensured = ensureBslEventHandler(moduleText, evName, targetHandler);
-						if (ensured.created) {
-							await fs.writeFile(params.moduleFsPath, ensured.updated, 'utf8');
-							moduleHandlers = await readModuleHandlers(params.moduleFsPath);
-						}
-					}
-					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
-					await openFormModuleAt(params.moduleFsPath, targetHandler, panel.viewColumn);
-					return buildFormRootPalette();
-				}
-			: undefined;
-		pushPalette(state, onApply, onEvent);
+				: undefined;
+		pushPalette(state, onApply, undefined, makeRootEventAction(false), makeRootEventAction(true));
 	};
 
 	const formatAdjustableBooleanSummary = (dto: AdjustableBooleanDto | undefined): string => {
@@ -1152,7 +1958,7 @@ export async function openFormViewer(
 			paramName?: string;
 			excluded?: boolean;
 			eventName?: string;
-			typePayload?: { targetKind?: 'attribute' | 'column' | 'parameter' | 'valueListItemType'; attrName?: string; colName?: string; types?: string[]; qualifiers?: ValueTypeQualifiers };
+			typePayload?: { targetKind?: 'attribute' | 'column' | 'parameter' | 'valueListItemType' | 'itemProperty'; attrName?: string; colName?: string; itemName?: string; key?: string; types?: string[]; qualifiers?: ValueTypeQualifiers };
 			edits?: Record<string, string>;
 			key?: string;
 			nodeKey?: string;
@@ -1174,14 +1980,115 @@ export async function openFormViewer(
 			queryText?: string;
 			queryModel?: QueryBuilderModel;
 			value?: string;
+			currentValue?: string;
+			index?: number;
 			mainTable?: string;
 			dynamicList?: DynamicListExtInfoDto;
 			accessField?: 'view' | 'edit';
 			accessValue?: AdjustableBooleanDto;
 			functionalOptions?: string[];
+			title?: string;
+			targetContainerName?: string;
+			targetAuxTag?: 'autoCommandBar' | 'contextMenu';
+			ownerItemName?: string;
+			requestId?: string;
+			handlerName?: string;
+			executionMode?: BslHandlerExecutionMode;
+			cfeCallType?: BslCfeCallType;
+			openBeside?: boolean;
+			itemType?: string;
+			isCommand?: boolean;
+			additionType?: 'SearchStringAddition' | 'ViewStatusAddition' | 'SearchControlAddition';
+			fromExternalPalette?: boolean;
+			payload?: { queryText?: string; attrName?: string; isDcsMode?: boolean };
 		}) => {
 			if (message?.type === 'openHandler' || message?.type === 'openModule') {
-				await openFormModuleAt(params.moduleFsPath, message.handler, panel.viewColumn);
+				const rawHandler = message.handler?.trim() ?? '';
+				if (message.type === 'openModule' && !rawHandler) {
+					await openFormModuleAt(params.moduleFsPath, undefined, panel.viewColumn);
+					return;
+				}
+				if (rawHandler.startsWith('Form.Command.')) {
+					const cmdName = rawHandler.slice('Form.Command.'.length);
+					const cmd = content.commands?.find((c) => c.name === cmdName);
+					const targetHandler = cmd?.action?.trim() || cmdName;
+					await beginHandlerOpenOrCreate(
+						{
+							handlerName: targetHandler,
+							eventName: 'Command',
+							params: ['Команда'],
+							targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+							bindKind: cmd ? 'command' : 'none',
+							commandName: cmdName,
+							isCommand: true,
+						},
+						false
+					);
+					return;
+				}
+				if (message.eventName || message.itemName) {
+					const item = message.itemName ? findItemByName(content.items ?? [], message.itemName) : undefined;
+					const evName = message.eventName ?? '';
+					const targetHandler = rawHandler || defaultEventHandlerName(message.itemName, evName);
+					const spec = getEventSpec(evName, item?.type);
+					const tableName = message.itemName ? findEnclosingTableName(content.items ?? [], message.itemName) : undefined;
+					await beginHandlerOpenOrCreate(
+						{
+							handlerName: targetHandler,
+							eventName: evName,
+							params: spec?.params ?? (item ? ['Элемент'] : []),
+							targetRegion: selectFormHandlerRegion({
+								kind: item ? 'itemEvent' : 'formEvent',
+								itemType: item?.type,
+								tableName,
+							}),
+							bindKind: item ? 'itemEvent' : 'formEvent',
+							itemId: item?.id,
+							itemName: item?.name ?? message.itemName,
+							itemType: item?.type,
+							tableName,
+						},
+						false
+					);
+					return;
+				}
+				if (rawHandler) {
+					const matchingCmd = content.commands?.find((c) => (c.action?.trim() || c.name) === rawHandler);
+					if (matchingCmd) {
+						await beginHandlerOpenOrCreate(
+							{
+								handlerName: rawHandler,
+								eventName: 'Command',
+								params: ['Команда'],
+								targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+								bindKind: 'command',
+								commandName: matchingCmd.name,
+								isCommand: true,
+							},
+							false
+						);
+						return;
+					}
+					const modKind = await ensureBslModuleFile(params.moduleFsPath);
+					if (modKind !== 'binary') {
+						const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
+						if (findHandlerLine(moduleText, rawHandler) < 0) {
+							await beginHandlerOpenOrCreate(
+								{
+									handlerName: rawHandler,
+									eventName: 'Command',
+									params: ['Команда'],
+									targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+									bindKind: 'none',
+									isCommand: true,
+								},
+								false
+							);
+							return;
+						}
+					}
+				}
+				await openFormModuleAt(params.moduleFsPath, rawHandler || undefined, panel.viewColumn);
 				return;
 			}
 			if (message?.type === 'selectFormRoot') {
@@ -1211,90 +2118,7 @@ export async function openFormViewer(
 					return {
 						title: details?.name || fallback?.name || targetName,
 						subtitle: 'Команда формы',
-						groups: [
-							{
-								title: 'Основные',
-								rows: [
-									{ key: 'name', label: 'Имя', kind: 'text', value: details?.name || fallback?.name || targetName, readonly: !canEditCmd },
-									{ key: 'title', label: 'Заголовок', kind: 'text', value: details?.title || fallback?.title || '', readonly: !canEditCmd },
-									{ key: 'id', label: 'Идентификатор', kind: 'text', value: String(details?.id ?? fallback?.id ?? ''), readonly: true },
-									{ key: 'toolTip', label: 'Подсказка', kind: 'text', value: details?.toolTip || fallback?.toolTip || '', readonly: !canEditCmd },
-									{
-										key: 'action',
-										label: 'Действие',
-										kind: 'event',
-										value: details?.action ?? fallback?.action ?? '',
-										readonly: !canEditCmd,
-										hint: 'Процедура-обработчик команды (Команда) в модуле формы',
-										options: handlerOptions,
-									},
-								],
-							},
-							{
-								title: 'Использование',
-								rows: [
-									{ key: 'use', label: 'Использование', kind: 'boolean', value: (details?.use ?? fallback?.use ?? 'true') !== 'false' ? 'true' : 'false', readonly: !canEditCmd },
-									{
-										key: 'actionPurpose',
-										label: 'Назначение действия',
-										kind: 'select',
-										value: details?.actionPurpose ?? 'Perform',
-										options: [
-											{ value: 'Perform', label: 'Выполнить' },
-											{ value: 'View', label: 'Открыть' },
-										],
-										readonly: !canEditCmd,
-									},
-									{ key: 'shortcut', label: 'Сочетание клавиш', kind: 'text', value: details?.shortcut ?? fallback?.shortcut ?? '', readonly: !canEditCmd },
-									{ key: 'modifiesStoredData', label: 'Изменяет сохраняемые данные', kind: 'boolean', value: (details?.modifiesStoredData ?? fallback?.modifiesStoredData) ? 'true' : 'false', readonly: !canEditCmd },
-									{
-										key: 'currentRowUse',
-										label: 'Использование текущей строки',
-										kind: 'select',
-										value: details?.currentRowUse ?? fallback?.currentRowUse ?? 'Auto',
-										options: [
-											{ value: 'Auto', label: 'Авто' },
-											{ value: 'Use', label: 'Использовать' },
-											{ value: 'DontUse', label: 'Не использовать' },
-										],
-										readonly: !canEditCmd,
-									},
-									{
-										key: 'selectedRowsUse',
-										label: 'Использование выделенных строк',
-										kind: 'select',
-										value: details?.selectedRowsUse ?? fallback?.selectedRowsUse ?? 'Auto',
-										options: [
-											{ value: 'Auto', label: 'Авто' },
-											{ value: 'Use', label: 'Использовать' },
-											{ value: 'DontUse', label: 'Не использовать' },
-										],
-										readonly: !canEditCmd,
-									},
-									{ key: 'functionalOptions', label: 'Функциональные опции', kind: 'text', value: details?.functionalOptions ?? '', readonly: true },
-									{ key: 'comment', label: 'Комментарий', kind: 'text', value: details?.comment ?? fallback?.comment ?? '', readonly: !canEditCmd },
-								],
-							},
-							{
-								title: 'Оформление',
-								rows: [
-									{
-										key: 'representation',
-										label: 'Отображение',
-										kind: 'select',
-										value: details?.representation ?? fallback?.representation ?? 'Auto',
-										options: [
-											{ value: 'Auto', label: 'Авто' },
-											{ value: 'Picture', label: 'Картинка' },
-											{ value: 'Text', label: 'Текст' },
-											{ value: 'PictureAndText', label: 'Картинка и текст' },
-										],
-										readonly: !canEditCmd,
-									},
-									{ key: 'picture', label: 'Картинка', kind: 'text', value: details?.picture ?? fallback?.picture ?? '', readonly: !canEditCmd },
-								],
-							},
-						],
+						groups: buildCommandPaletteGroups(targetName, details, fallback, handlerOptions, canEditCmd),
 					};
 				};
 
@@ -1302,7 +2126,7 @@ export async function openFormViewer(
 				const onCmdApply: PropertyApplyHandler | undefined = canEditCmd
 					? async (edits) => {
 							const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
-							const nextXml = updateEdtFormCommand(formXml, currentCmdName, {
+							let nextXml = updateEdtFormCommand(formXml, currentCmdName, {
 								...(edits.name !== undefined ? { name: edits.name } : {}),
 								...(edits.title !== undefined ? { title: edits.title } : {}),
 								...(edits.toolTip !== undefined ? { toolTip: edits.toolTip } : {}),
@@ -1317,45 +2141,112 @@ export async function openFormViewer(
 								...(edits.picture !== undefined ? { picture: edits.picture } : {}),
 								...(edits.comment !== undefined ? { comment: edits.comment } : {}),
 							});
-							await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+							const renamed = edits.name?.trim();
+							if (renamed && renamed !== currentCmdName) {
+								nextXml = renameCommandReferencesInForm(nextXml, currentCmdName, renamed).xml;
+							}
+							await writeFormXmlWithUndo(nextXml, formXml);
 							if (edits.action?.trim() && (await ensureBslModuleFile(params.moduleFsPath)) !== 'binary') {
 								const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
 								const proc = edits.action.trim();
 								if (!moduleText.split(/\r?\n/).some((line) => declaresMethod(line, proc))) {
-									const sep = moduleText.endsWith('\n') || moduleText === '' ? '' : '\n';
-									await fs.writeFile(params.moduleFsPath, `${moduleText}${sep}${buildCommandHandlerStub(proc)}`, 'utf8');
-									moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+									const ins = insertBslHandlerInRegion(moduleText, {
+										handlerName: proc,
+										params: ['Команда'],
+										executionMode: 'atClient',
+										targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+									});
+									if (ins.created) {
+										await fs.writeFile(params.moduleFsPath, ins.updated, 'utf8');
+										moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+									}
 								}
 							}
-							if (edits.name?.trim()) {
-								currentCmdName = edits.name.trim();
+							if (renamed) {
+								currentCmdName = renamed;
 							}
 							content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-							void panel.webview.postMessage({ type: 'content', content });
-							return buildCmdPalette(currentCmdName);
+							await pushUpdatedContent();
+							const nextState = await buildCmdPalette(currentCmdName);
+							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+							return nextState;
 						}
 					: undefined;
-				const onCmdEvent: PropertyEventActionHandler | undefined = canEditCmd
-					? async (_eventKey, handlerName) => {
-							const procName = handlerName.trim() || currentCmdName;
-							const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
-							const nextXml = updateEdtFormCommand(formXml, currentCmdName, { action: procName });
-							await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
-							if ((await ensureBslModuleFile(params.moduleFsPath)) !== 'binary') {
-								const moduleText = await fs.readFile(params.moduleFsPath, 'utf8');
-								if (!moduleText.split(/\r?\n/).some((line) => declaresMethod(line, procName))) {
-									const sep = moduleText.endsWith('\n') || moduleText === '' ? '' : '\n';
-									await fs.writeFile(params.moduleFsPath, `${moduleText}${sep}${buildCommandHandlerStub(procName)}`, 'utf8');
-									moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+				const makeCmdEvent = (fromExternalPalette: boolean): PropertyEventActionHandler | undefined =>
+					canEditCmd
+						? async (_eventKey, handlerName) => {
+								const procName = handlerName.trim() || currentCmdName;
+								return beginHandlerOpenOrCreate(
+									{
+										handlerName: procName,
+										eventName: 'Command',
+										params: ['Команда'],
+										targetRegion: selectFormHandlerRegion({ kind: 'command' }),
+										bindKind: 'command',
+										commandName: currentCmdName,
+										isCommand: true,
+									},
+									fromExternalPalette
+								);
+							}
+						: undefined;
+				const makeCmdTypePicker = (fromExternalPalette: boolean): PropertyTypePickerHandler | undefined =>
+					canEditCmd
+						? async (pickerKey) => {
+								const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+								const cur = readEdtFormCommands(formXml).find((c) => c.name === currentCmdName);
+								if (pickerKey === 'functionalOptions:clear') {
+									const nextXml = updateEdtFormCommand(formXml, currentCmdName, { functionalOptions: [] });
+									await writeFormXmlWithUndo(nextXml, formXml);
+									content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+									await pushUpdatedContent();
+									const nextState = await buildCmdPalette(currentCmdName);
+									void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+									return nextState;
 								}
+								if (pickerKey === 'functionalOptions') {
+									const options = isEdtForm ? await listEdtFunctionalOptions(edtSrcRoot) : [];
+									const selected = (cur?.functionalOptions ?? '')
+										.split(/[,;\r\n]+/)
+										.map((s) => s.trim())
+										.filter(Boolean);
+									panel.reveal(panel.viewColumn, false);
+									void panel.webview.postMessage({
+										type: 'openFunctionalOptionsModal',
+										payload: {
+											commandName: currentCmdName,
+											selected,
+											options,
+										},
+									});
+									return undefined;
+								}
+								if (pickerKey === 'picture:clear') {
+									const nextXml = updateEdtFormCommand(formXml, currentCmdName, { picture: '' });
+									await writeFormXmlWithUndo(nextXml, formXml);
+									content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+									await pushUpdatedContent();
+									const nextState = await buildCmdPalette(currentCmdName);
+									void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+									return nextState;
+								}
+								if (pickerKey === 'picture') {
+									panel.reveal(panel.viewColumn, false);
+									void panel.webview.postMessage(await buildPicturePickerPayload('picture', cur?.picture ?? '', fromExternalPalette));
+									return undefined;
+								}
+								return undefined;
 							}
-							content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-							void panel.webview.postMessage({ type: 'content', content });
-							await openFormModuleAt(params.moduleFsPath, procName, panel.viewColumn);
-							return buildCmdPalette(currentCmdName);
-						}
-					: undefined;
-				pushPalette(await buildCmdPalette(currentCmdName), onCmdApply, onCmdEvent);
+						: undefined;
+				pushPalette(
+					await buildCmdPalette(currentCmdName),
+					onCmdApply,
+					undefined,
+					makeCmdEvent(false),
+					makeCmdEvent(true),
+					makeCmdTypePicker(false),
+					makeCmdTypePicker(true)
+				);
 				return;
 			}
 			if (message?.type === 'addFormCommand') {
@@ -1366,9 +2257,9 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const cmdName = suggestEdtFormCommandName(formXml);
 					const updatedXml = addEdtFormCommand(formXml, { name: cmdName, title: cmdName });
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
+					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'command', name: cmdName });
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -1390,9 +2281,9 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormCommand(formXml, message.commandName);
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
+					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -1406,9 +2297,9 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = toggleEdtExcludedCommand(formXml, message.command.command, Boolean(message.excluded));
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
+					await pushUpdatedContent();
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
 				}
@@ -1522,13 +2413,15 @@ export async function openFormViewer(
 								...(edits.keyParameter !== undefined ? { keyParameter: edits.keyParameter === 'true' } : {}),
 								...(edits.comment !== undefined ? { comment: edits.comment } : {}),
 							});
-							await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+							await writeFormXmlWithUndo(nextXml, formXml);
 							if (edits.name?.trim()) {
 								currentParamName = edits.name.trim();
 							}
 							content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-							void panel.webview.postMessage({ type: 'content', content });
-							return buildParamPalette(currentParamName);
+							await pushUpdatedContent();
+							const nextState = await buildParamPalette(currentParamName);
+							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+							return nextState;
 						}
 					: undefined;
 				const onParamTypePicker: PropertyTypePickerHandler | undefined = canEditParam
@@ -1548,7 +2441,7 @@ export async function openFormViewer(
 							return undefined;
 						}
 					: undefined;
-				pushPalette(await buildParamPalette(currentParamName), onParamApply, undefined, onParamTypePicker);
+				pushPalette(await buildParamPalette(currentParamName), onParamApply, undefined, undefined, undefined, onParamTypePicker);
 				return;
 			}
 			if (message?.type === 'addFormParameter') {
@@ -1559,9 +2452,9 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const paramName = suggestEdtFormParameterName(formXml);
 					const updatedXml = addEdtFormParameter(formXml, { name: paramName, type: 'String' });
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
+					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'parameter', name: paramName });
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -1583,9 +2476,9 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormParameter(formXml, message.paramName);
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
-					void panel.webview.postMessage({ type: 'content', content });
+					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -1598,7 +2491,11 @@ export async function openFormViewer(
 				let currentAttrName = attr.isFormColumn ? (attr.parentAttrName || '') : (attr.name || '');
 				let currentColName = attr.isFormColumn ? (attr.name || '') : undefined;
 
-				const buildAttrPalette = async (targetAttr: string, targetCol?: string): Promise<PropertyPaletteState> => {
+				const buildAttrPalette = async (
+					targetAttr: string,
+					targetCol?: string,
+					previewEdits?: Record<string, string>
+				): Promise<PropertyPaletteState> => {
 					const found = content.attributes?.find((a) => a.name === targetAttr);
 					const foundCol = targetCol ? found?.columns?.find((c) => c.name === targetCol) : undefined;
 					const details =
@@ -1606,13 +2503,25 @@ export async function openFormViewer(
 							? readEdtFormAttributeDetails(await fs.readFile(params.formXmlFsPath, 'utf8'), targetAttr, targetCol)
 							: undefined;
 					const types = details?.valueType.types ?? (targetCol ? foundCol?.type?.types : found?.type?.types) ?? (attr.type ? [attr.type] : []);
-					const qualifiers = details?.valueType.qualifiers ?? {};
-					const isMainAttr = Boolean(!targetCol && (details?.main ?? found?.main ?? attr.main));
+					const baseQualifiers = details?.valueType.qualifiers ?? {};
+					const qualifiers = previewEdits ? parseQualifierEdits(previewEdits, baseQualifiers) ?? baseQualifiers : baseQualifiers;
+					const isMainAttr = previewEdits?.main !== undefined
+						? previewEdits.main === 'true'
+						: Boolean(!targetCol && (details?.main ?? found?.main ?? attr.main));
 					const canChangeType = isEditableEntity && !isMainAttr;
 					const profile = getFormAttributeTypeProfile(types, Boolean(targetCol));
 					const isDynamicList = profile.objectSectionKind === 'dynamicList';
 					const isValueList = profile.objectSectionKind === 'valueList';
-					const dyn = details?.dynamicList ?? (isDynamicList ? { mainTable: found?.mainTable || '', hasXmlExtInfo: false } : undefined);
+					const baseDyn = details?.dynamicList ?? (isDynamicList ? { mainTable: found?.mainTable || '', hasXmlExtInfo: false } : undefined);
+					const dyn = baseDyn
+						? {
+								...baseDyn,
+								...(previewEdits?.['dl.customQuery'] !== undefined
+									? { customQuery: previewEdits['dl.customQuery'] === 'true' }
+									: {}),
+								...(previewEdits?.['dl.mainTable'] !== undefined ? { mainTable: previewEdits['dl.mainTable'] } : {}),
+							}
+						: undefined;
 					const dlWarnings = isDynamicList && isEdtForm && (attr.isFormAttribute || found)
 						? validateDynamicListConfig(dyn)
 						: [];
@@ -1676,6 +2585,7 @@ export async function openFormViewer(
 													key: 'main',
 													label: 'Основной реквизит',
 													kind: 'boolean' as const,
+													rebuilds: true,
 													value: isMainAttr ? 'true' : 'false',
 													readonly: !isEditableEntity || (!profile.canBeMain && !isMainAttr),
 												},
@@ -1772,6 +2682,7 @@ export async function openFormViewer(
 													key: 'dl.customQuery',
 													label: 'Произвольный запрос',
 													kind: 'boolean' as const,
+													rebuilds: true,
 													value: (dyn?.customQuery ?? false) ? 'true' : 'false',
 													readonly: !isEditableEntity,
 												},
@@ -1903,7 +2814,7 @@ export async function openFormViewer(
 							const nextXml = currentColName
 								? updateEdtFormAttributeColumn(formXml, currentAttrName, currentColName, updates)
 								: updateEdtFormAttribute(formXml, currentAttrName, updates);
-							await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+							await writeFormXmlWithUndo(nextXml, formXml);
 							if (edits.name?.trim()) {
 								if (currentColName) {
 									currentColName = edits.name.trim();
@@ -1913,8 +2824,13 @@ export async function openFormViewer(
 							}
 							content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 							await pushUpdatedContent();
-							return buildAttrPalette(currentAttrName, currentColName);
+							const nextState = await buildAttrPalette(currentAttrName, currentColName);
+							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
+							return nextState;
 						}
+					: undefined;
+				const onAttrPreview: PropertyPreviewHandler | undefined = isEditableEntity
+					? (edits) => buildAttrPalette(currentAttrName, currentColName, edits)
 					: undefined;
 				const onAttrTypePicker: PropertyTypePickerHandler | undefined = isEditableEntity
 					? async (pickerKey) => {
@@ -1922,7 +2838,7 @@ export async function openFormViewer(
 							const curDetails = readEdtFormAttributeDetails(formXml, currentAttrName, currentColName);
 							if (pickerKey === 'repairExtInfo') {
 								const nextXml = repairEdtFormAttributeExtInfo(formXml, currentAttrName);
-								await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+								await writeFormXmlWithUndo(nextXml, formXml);
 								await notifyAttributeUpdated(currentAttrName, currentColName);
 								return buildAttrPalette(currentAttrName, currentColName);
 							}
@@ -1930,7 +2846,7 @@ export async function openFormViewer(
 								const nextXml = updateEdtFormAttribute(formXml, currentAttrName, {
 									dynamicList: { mainTable: '' },
 								});
-								await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+								await writeFormXmlWithUndo(nextXml, formXml);
 								await notifyAttributeUpdated(currentAttrName, currentColName);
 								return buildAttrPalette(currentAttrName, currentColName);
 							}
@@ -1938,7 +2854,7 @@ export async function openFormViewer(
 								const nextXml = currentColName
 									? updateEdtFormAttributeColumn(formXml, currentAttrName, currentColName, { functionalOptions: [] })
 									: updateEdtFormAttribute(formXml, currentAttrName, { functionalOptions: [] });
-								await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+								await writeFormXmlWithUndo(nextXml, formXml);
 								await notifyAttributeUpdated(currentAttrName, currentColName);
 								return buildAttrPalette(currentAttrName, currentColName);
 							}
@@ -1946,7 +2862,7 @@ export async function openFormViewer(
 								const nextXml = updateEdtFormAttribute(formXml, currentAttrName, {
 									valueList: { itemValueType: { types: [], qualifiers: {} } },
 								});
-								await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+								await writeFormXmlWithUndo(nextXml, formXml);
 								await notifyAttributeUpdated(currentAttrName, currentColName);
 								return buildAttrPalette(currentAttrName, currentColName);
 							}
@@ -2030,7 +2946,7 @@ export async function openFormViewer(
 							return undefined;
 						}
 					: undefined;
-				pushPalette(await buildAttrPalette(currentAttrName, currentColName), onAttrApply, undefined, onAttrTypePicker);
+				pushPalette(await buildAttrPalette(currentAttrName, currentColName), onAttrApply, onAttrPreview, undefined, undefined, onAttrTypePicker);
 				return;
 			}
 			if (message?.type === 'applyAttributeType' && message.typePayload) {
@@ -2038,6 +2954,25 @@ export async function openFormViewer(
 					return;
 				}
 				const p = message.typePayload;
+				if (p.targetKind === 'itemProperty' && p.itemName && p.key) {
+					try {
+						const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+						const types = p.types ?? [];
+						const nextXml = updateEdtFormItemProperties(formXml, { itemName: p.itemName }, {
+							[p.key]: types.length > 0 ? JSON.stringify({ types }) : '',
+						}).updatedXml;
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent(p.itemName);
+						const refreshedItem = findItemByName(content.items ?? [], p.itemName);
+						if (refreshedItem) {
+							showProperties(refreshedItem);
+						}
+					} catch (e) {
+						void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+					}
+					return;
+				}
 				const attrName = p.attrName || '';
 				if (!attrName) {
 					return;
@@ -2058,7 +2993,7 @@ export async function openFormViewer(
 					} else {
 						nextXml = updateEdtFormAttribute(formXml, attrName, { types, qualifiers });
 					}
-					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+					await writeFormXmlWithUndo(nextXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					// Переоткрываем палитру свойств, чтобы сразу подтянулся новый тип и квалификаторы
@@ -2079,7 +3014,16 @@ export async function openFormViewer(
 					try {
 						const nextState = await activeTypePicker(message.key);
 						if (nextState) {
-							params.propertyPalette?.show(paletteOwner, nextState, activeApply, undefined, activeEventAction, activeTypePicker, activeDataPathPicker);
+							params.propertyPalette?.show(
+								paletteOwner,
+								nextState,
+								activeApply,
+								activePreview,
+								activeEventAction,
+								activeTypePicker,
+								activeDataPathPicker,
+								saveFormModuleIfDirty
+							);
 							void panel.webview.postMessage({ type: 'paletteState', state: nextState, editable: activeApply !== undefined });
 						}
 					} catch (e) {
@@ -2093,42 +3037,65 @@ export async function openFormViewer(
 				void panel.webview.postMessage({ type: 'mainTableCatalogLoaded', catalog });
 				return;
 			}
-			if (message?.type === 'loadQueryDbCatalog') {
-				const catalog: EdtQueryDbCategory[] = isEdtForm ? await listEdtQueryDbCatalog(edtSrcRoot) : [];
-				void panel.webview.postMessage({ type: 'queryDbCatalogLoaded', catalog });
+			if (await wireQueryBuilderWebviewMessages(panel.webview, edtSrcRoot, message)) {
 				return;
 			}
-			if (message?.type === 'queryDbExpandTable' && message.queryTable) {
-				const fields = isEdtForm ? await readEdtQueryTableFields(edtSrcRoot, message.queryTable) : [];
-				void panel.webview.postMessage({
-					type: 'queryDbTableFieldsLoaded',
-					queryTable: message.queryTable,
-					fields,
-				});
-				return;
-			}
-			if (message?.type === 'buildQueryFromAst' && message.queryModel) {
-				const queryText = generateQueryText(message.queryModel);
-				const sourceTables = extractQuerySourceTables(queryText);
-				const extractedParams = extractQueryParameters(queryText);
-				void panel.webview.postMessage({
-					type: 'queryTextBuiltFromAst',
+			if (message?.type === 'openQueryBuilderForDynamicList') {
+				const attrName = message.attrName ?? message.payload?.attrName ?? '';
+				const queryText = message.queryText ?? message.payload?.queryText ?? '';
+				const session = await openQueryBuilderSession(context, {
+					sourceKind: 'dynamicList',
+					title: attrName ? `Конструктор запроса · ${attrName}` : 'Конструктор запроса',
+					subtitle: 'Динамический список',
 					queryText,
-					sourceTables,
-					extractedParams,
+					edtSrcRoot,
+					isDcsMode: false,
+					supportsBatches: true,
+					ownerKey: attrName ? `form:${params.formXmlFsPath}:${attrName}` : undefined,
+					sourceColumn: panel.viewColumn,
+					onApply: (res) => {
+						void panel.webview.postMessage({
+							type: 'qbApplyToDynamicList',
+							attrName,
+							queryText: res.queryText,
+							sourceTables: res.sourceTables,
+							extractedParams: res.extractedParams,
+						});
+					},
 				});
+				if (session.handledInHostModal) {
+					void panel.webview.postMessage({
+						type: 'openQueryBuilderModal',
+						attrName,
+						queryText,
+						qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
+					});
+				}
 				return;
 			}
-			if (message?.type === 'parseQueryToAst') {
-				const queryText = message.queryText ?? '';
-				const queryModel = parseQueryTextToModel(queryText);
-				const sourceTables = extractQuerySourceTables(queryText);
-				const extractedParams = extractQueryParameters(queryText);
-				void panel.webview.postMessage({
-					type: 'queryAstParsed',
-					queryModel,
-					sourceTables,
-					extractedParams,
+			if (message?.type === 'openQueryBuilderInTab') {
+				const attrName = message.attrName ?? message.payload?.attrName ?? '';
+				const queryText = message.queryText ?? message.payload?.queryText ?? '';
+				const isDcsMode = Boolean(message.payload?.isDcsMode);
+				await openQueryBuilderSession(context, {
+					sourceKind: isDcsMode ? 'dcs' : 'dynamicList',
+					title: attrName ? `Конструктор запроса · ${attrName}` : 'Конструктор запроса',
+					subtitle: 'Динамический список',
+					queryText,
+					edtSrcRoot,
+					isDcsMode,
+					supportsBatches: true,
+					forceMode: 'tab',
+					sourceColumn: panel.viewColumn,
+					onApply: (res) => {
+						void panel.webview.postMessage({
+							type: 'qbApplyToDynamicList',
+							attrName,
+							queryText: res.queryText,
+							sourceTables: res.sourceTables,
+							extractedParams: res.extractedParams,
+						});
+					},
 				});
 				return;
 			}
@@ -2153,7 +3120,7 @@ export async function openFormViewer(
 					const nextXml = updateEdtFormAttribute(formXml, message.attrName, {
 						dynamicList: { mainTable: (message.mainTable ?? '').trim() },
 					});
-					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+					await writeFormXmlWithUndo(nextXml, formXml);
 					await notifyAttributeUpdated(message.attrName);
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -2179,7 +3146,7 @@ export async function openFormViewer(
 					const nextXml = updateEdtFormAttribute(formXml, message.attrName, {
 						dynamicList: message.dynamicList,
 					});
-					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+					await writeFormXmlWithUndo(nextXml, formXml);
 					await notifyAttributeUpdated(message.attrName);
 					void panel.webview.postMessage({
 						type: 'dynamicListSaveResult',
@@ -2207,25 +3174,46 @@ export async function openFormViewer(
 					const nextXml = message.colName
 						? updateEdtFormAttributeColumn(formXml, message.attrName, message.colName, upd)
 						: updateEdtFormAttribute(formXml, message.attrName, upd);
-					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+					await writeFormXmlWithUndo(nextXml, formXml);
 					await notifyAttributeUpdated(message.attrName, message.colName);
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
 				}
 				return;
 			}
-			if (message?.type === 'applyFunctionalOptions' && message.attrName && Array.isArray(message.functionalOptions)) {
+			if (message?.type === 'applyFunctionalOptions' && Array.isArray(message.functionalOptions)) {
 				if (!isEdtForm || readonlyReason !== undefined) {
 					return;
 				}
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
-					const upd = { functionalOptions: message.functionalOptions };
-					const nextXml = message.colName
-						? updateEdtFormAttributeColumn(formXml, message.attrName, message.colName, upd)
-						: updateEdtFormAttribute(formXml, message.attrName, upd);
-					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
-					await notifyAttributeUpdated(message.attrName, message.colName);
+					if (message.commandName) {
+						const nextXml = updateEdtFormCommand(formXml, message.commandName, {
+							functionalOptions: message.functionalOptions,
+						});
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+						void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'command', name: message.commandName });
+					} else if (message.itemName) {
+						const nextXml = updateEdtFormItemProperties(formXml, { itemName: message.itemName }, {
+							FunctionalOptions: message.functionalOptions.join(', '),
+						}).updatedXml;
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent(message.itemName);
+						const refreshedItem = findItemByName(content.items ?? [], message.itemName);
+						if (refreshedItem) {
+							showProperties(refreshedItem);
+						}
+					} else if (message.attrName) {
+						const upd = { functionalOptions: message.functionalOptions };
+						const nextXml = message.colName
+							? updateEdtFormAttributeColumn(formXml, message.attrName, message.colName, upd)
+							: updateEdtFormAttribute(formXml, message.attrName, upd);
+						await writeFormXmlWithUndo(nextXml, formXml);
+						await notifyAttributeUpdated(message.attrName, message.colName);
+					}
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
 				}
@@ -2239,7 +3227,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const name = suggestEdtFormAttributeName(formXml);
 					const updatedXml = addEdtFormAttribute(formXml, { name, type: 'String' });
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'attribute', name });
@@ -2268,7 +3256,7 @@ export async function openFormViewer(
 						name: colName,
 						type: 'String',
 					});
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					void panel.webview.postMessage({
@@ -2297,7 +3285,7 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormAttribute(formXml, message.attrName);
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					clearPalette();
@@ -2321,7 +3309,7 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormAttributeColumn(formXml, message.parentAttrName, message.colName);
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					clearPalette();
@@ -2353,7 +3341,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = moveEdtFormItem(formXml, message.itemName, message.direction);
 					if (updatedXml !== formXml) {
-						await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+						await writeFormXmlWithUndo(updatedXml, formXml);
 						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 						await pushUpdatedContent(message.itemName);
 					}
@@ -2370,7 +3358,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = reparentEdtFormItem(formXml, message.itemName, message.target);
 					if (updatedXml !== formXml) {
-						await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+						await writeFormXmlWithUndo(updatedXml, formXml);
 						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 						await pushUpdatedContent(message.itemName);
 					}
@@ -2393,9 +3381,10 @@ export async function openFormViewer(
 						afterItemName: message.afterItemName,
 						dataPath: message.dataPath,
 						fieldType: message.fieldType,
+						additionType: message.additionType,
 						isDynamicList: message.isDynamicList,
 					});
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent(itemName);
 					if (message.kind === 'Table' && message.dataPath) {
@@ -2442,7 +3431,7 @@ export async function openFormViewer(
 						fieldType,
 						isDynamicList: tableCheck.sourceKind === 'DynamicList',
 					});
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent(itemName);
 					if (isTabularSource && tableCheck.columns.length > 0) {
@@ -2518,7 +3507,7 @@ export async function openFormViewer(
 						}
 					);
 					if (colRes.xml !== formXml) {
-						await fs.writeFile(params.formXmlFsPath, colRes.xml, 'utf8');
+						await writeFormXmlWithUndo(colRes.xml, formXml);
 						content = await enrichContentFromEdt(
 							await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd)
 						);
@@ -2544,7 +3533,7 @@ export async function openFormViewer(
 				try {
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormItem(formXml, message.itemName);
-					await fs.writeFile(params.formXmlFsPath, updatedXml, 'utf8');
+					await writeFormXmlWithUndo(updatedXml, formXml);
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					clearPalette();
@@ -2553,8 +3542,290 @@ export async function openFormViewer(
 				}
 				return;
 			}
-			if (message?.type === 'dataPathSelected' && message.key) {
+			if (message?.type === 'moveFormCommand' && message.commandName && (message.direction === 'up' || message.direction === 'down')) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const updatedXml = moveEdtFormCommand(formXml, message.commandName, message.direction);
+					if (updatedXml !== formXml) {
+						await writeFormXmlWithUndo(updatedXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'addButtonForCommand' && message.commandName) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const res = addEdtButtonForCommand(formXml, {
+						commandName: message.commandName,
+						title: message.title,
+						dataPath: message.dataPath,
+						targetContainerName: message.targetContainerName,
+						targetAuxTag: message.targetAuxTag,
+						ownerItemName: message.ownerItemName,
+						afterItemName: message.afterItemName,
+						index: typeof message.index === 'number' ? message.index : undefined,
+					});
+					await writeFormXmlWithUndo(res.xml, formXml);
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent(res.buttonName);
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'moveFormAttribute' && message.attrName && (message.direction === 'up' || message.direction === 'down')) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const updatedXml = moveEdtFormAttribute(formXml, message.attrName, message.direction);
+					if (updatedXml !== formXml) {
+						await writeFormXmlWithUndo(updatedXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (
+				message?.type === 'moveFormAttributeColumn' &&
+				message.parentAttrName &&
+				message.colName &&
+				(message.direction === 'up' || message.direction === 'down')
+			) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const updatedXml = moveEdtFormAttributeColumn(formXml, message.parentAttrName, message.colName, message.direction);
+					if (updatedXml !== formXml) {
+						await writeFormXmlWithUndo(updatedXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'validateForm') {
+				if (!isEdtForm) {
+					void panel.webview.postMessage({ type: 'formValidationResult', ok: true, issues: [] });
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					let moduleBslText: string | undefined;
+					try {
+						moduleBslText = await fs.readFile(params.moduleFsPath, 'utf8');
+					} catch {
+						moduleBslText = undefined;
+					}
+					const knownObjectAttributes: string[] = [];
+					const struct = titles.structure;
+					if (struct) {
+						for (const a of struct.attributes ?? []) {
+							if (a.name) {
+								knownObjectAttributes.push(a.name);
+							}
+						}
+						for (const name of Object.keys(struct.childSynonyms ?? {})) {
+							knownObjectAttributes.push(name);
+						}
+						for (const name of Object.keys(struct.standardAttributeSynonyms ?? {})) {
+							knownObjectAttributes.push(name);
+						}
+						for (const ts of struct.tabularSections ?? []) {
+							if (!ts.name) {
+								continue;
+							}
+							knownObjectAttributes.push(ts.name);
+							for (const col of ts.attributes ?? []) {
+								if (col.name) {
+									knownObjectAttributes.push(`${ts.name}.${col.name}`);
+								}
+							}
+							for (const std of Object.keys(ts.standardAttributeSynonyms ?? {})) {
+								knownObjectAttributes.push(`${ts.name}.${std}`);
+							}
+						}
+					}
+					const result = validateEdtForm(formXml, {
+						moduleBslText,
+						knownObjectAttributes: knownObjectAttributes.length > 0 ? knownObjectAttributes : undefined,
+					});
+					void panel.webview.postMessage({
+						type: 'formValidationResult',
+						ok: result.ok,
+						issues: result.issues,
+					});
+				} catch (e) {
+					void panel.webview.postMessage({
+						type: 'formValidationResult',
+						ok: false,
+						issues: [
+							{
+								code: 'invalid-hierarchy',
+								severity: 'error',
+								message: e instanceof Error ? e.message : String(e),
+								targetKind: 'form',
+							},
+						],
+					});
+				}
+				return;
+			}
+			if (message?.type === 'undoFormEdit') {
+				if (!isEdtForm || readonlyReason !== undefined || undoStack.length === 0) {
+					return;
+				}
+				try {
+					const prevXml = undoStack.pop()!;
+					const currentXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					redoStack.push(currentXml);
+					if (redoStack.length > MAX_FORM_HISTORY_STEPS) {
+						redoStack.shift();
+					}
+					await fs.writeFile(params.formXmlFsPath, prevXml, 'utf8');
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent();
+					clearPalette();
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'redoFormEdit') {
+				if (!isEdtForm || readonlyReason !== undefined || redoStack.length === 0) {
+					return;
+				}
+				try {
+					const nextXml = redoStack.pop()!;
+					const currentXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					undoStack.push(currentXml);
+					if (undoStack.length > MAX_FORM_HISTORY_STEPS) {
+						undoStack.shift();
+					}
+					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent();
+					clearPalette();
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'saveFormModule') {
+				await saveFormModuleIfDirty();
+				return;
+			}
+			if (message?.type === 'confirmCreateHandler') {
+				const stored = message.requestId ? pendingHandlerRequests.get(message.requestId) : undefined;
+				if (message.requestId) {
+					pendingHandlerRequests.delete(message.requestId);
+				}
+				const handlerName = (message.handlerName ?? stored?.handlerName ?? '').trim();
+				if (!handlerName) {
+					return;
+				}
+				const evName = (message.eventName ?? stored?.eventName ?? 'Command').trim();
+				const item = message.itemName ? findItemByName(content.items ?? [], message.itemName) : undefined;
+				const spec = message.isCommand || stored?.isCommand ? undefined : getEventSpec(evName, item?.type ?? message.itemType ?? stored?.itemType);
+				const effectiveReq: PendingHandlerRequest = stored
+					? {
+							...stored,
+							handlerName,
+							eventName: evName,
+						}
+					: {
+							handlerName,
+							eventName: evName,
+							params: spec?.params ?? (message.isCommand ? ['Команда'] : message.itemName ? ['Элемент'] : []),
+							targetRegion: selectFormHandlerRegion({
+								kind: message.isCommand ? 'command' : message.itemName ? 'itemEvent' : 'formEvent',
+								itemType: message.itemType ?? item?.type,
+								tableName: message.tableName,
+							}),
+							bindKind: 'none',
+							itemId: item?.id,
+							itemName: message.itemName ?? item?.name,
+							itemType: message.itemType ?? item?.type,
+							tableName: message.tableName,
+							isCommand: message.isCommand,
+						};
+				await executeCreateHandler(
+					effectiveReq,
+					message.executionMode ?? 'atClient',
+					message.cfeCallType,
+					message.openBeside !== false
+				);
+				return;
+			}
+			if (message?.type === 'openCommandPicker') {
+				void panel.webview.postMessage(
+					buildCommandPickerPayload(
+						message.key ?? 'CommandName',
+						message.currentValue ?? message.value ?? '',
+						Boolean(message.fromExternalPalette)
+					)
+				);
+				return;
+			}
+			if (message?.type === 'openPicturePicker') {
+				void panel.webview.postMessage(
+					await buildPicturePickerPayload(
+						message.key ?? 'Picture',
+						message.currentValue ?? message.value ?? '',
+						Boolean(message.fromExternalPalette)
+					)
+				);
+				return;
+			}
+			if (
+				(message?.type === 'dataPathSelected' ||
+					message?.type === 'paletteValueSelected' ||
+					message?.type === 'commandPicked' ||
+					message?.type === 'picturePicked') &&
+				message.key
+			) {
 				params.propertyPalette?.setDraftValue(message.key, message.value ?? '');
+				return;
+			}
+			if (message?.type === 'palettePreview' && message.edits) {
+				if (activePreview) {
+					try {
+						const nextState = await activePreview(message.edits);
+						if (nextState) {
+							params.propertyPalette?.show(
+								paletteOwner,
+								nextState,
+								activeApply,
+								activePreview,
+								activeEventAction,
+								activeTypePicker,
+								activeDataPathPicker,
+								saveFormModuleIfDirty
+							);
+							void panel.webview.postMessage({ type: 'paletteRebuilt', state: nextState, edits: message.edits });
+						}
+					} catch {
+						// ignore transient preview failures
+					}
+				}
 				return;
 			}
 			if (message?.type === 'applyPaletteEdits' && message.edits) {
@@ -2564,7 +3835,16 @@ export async function openFormViewer(
 				}
 				try {
 					const nextState = await activeApply(message.edits);
-					params.propertyPalette?.show(paletteOwner, nextState ?? { title: '', groups: [] }, activeApply, undefined, activeEventAction, activeTypePicker, activeDataPathPicker);
+					params.propertyPalette?.show(
+						paletteOwner,
+						nextState ?? { title: '', groups: [] },
+						activeApply,
+						activePreview,
+						activeEventAction,
+						activeTypePicker,
+						activeDataPathPicker,
+						saveFormModuleIfDirty
+					);
 					void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
 				} catch (e) {
 					void panel.webview.postMessage({
@@ -2580,7 +3860,16 @@ export async function openFormViewer(
 					try {
 						const nextState = await activeEventAction(message.key, message.handler ?? '');
 						if (nextState) {
-							params.propertyPalette?.show(paletteOwner, nextState, activeApply, undefined, activeEventAction, activeTypePicker, activeDataPathPicker);
+							params.propertyPalette?.show(
+								paletteOwner,
+								nextState,
+								activeApply,
+								activePreview,
+								activeEventAction,
+								activeTypePicker,
+								activeDataPathPicker,
+								saveFormModuleIfDirty
+							);
 							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
 						}
 					} catch (e) {
@@ -2623,6 +3912,7 @@ export async function openFormViewer(
 			commandTitles: titles.commands,
 			commandsAtRight: titles.commandsAtRight,
 			autoCommandBar: titles.autoCommandBar,
+			allStandardCommands: titles.allStandardCommands,
 			tableCommandBar: titles.tableCommandBar,
 			tableKinds: titles.tableKinds,
 			autoCommandBarKnown: titles.autoCommandBarKnown,
@@ -2630,6 +3920,11 @@ export async function openFormViewer(
 			typeCatalog,
 			globalCommands,
 			formEventsSpec: allowedEventsForItemType('Form'),
+			itemTypeCatalog: FORM_ITEM_TYPE_CATALOG,
+			canUndo: undoStack.length > 0,
+			canRedo: redoStack.length > 0,
+			qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
+			qbOpenMode: getQueryBuilderOpenMode(),
 			readonlyReason,
 		});
 	} catch (e) {
@@ -2723,6 +4018,25 @@ export function autoCommandBarButtons(
 	return set
 		.filter((button) => !button.command || !placed.has(button.command))
 		.filter((button) => button.command !== 'Help' || ownerHasHelp !== false || kind === 'DynamicList');
+}
+
+/**
+ * Полный список стандартных команд формы с флагом `onForm` (для бейджа «✓ на форме» в дереве).
+ */
+export function allStandardCommandButtons(
+	content: FormContentDto,
+	standardCommands: StandardCommandsDto = {},
+	ownerHasHelp: boolean | undefined = undefined
+): StandardCommandDto[] {
+	const kind = mainAttributeKind(content);
+	const set = standardCommands.autoCommandBar?.[kind] ?? [];
+	const placed = placedStandardCommands(content.items ?? []);
+	return set
+		.filter((button) => button.command !== 'Help' || ownerHasHelp !== false || kind === 'DynamicList')
+		.map((button) => ({
+			...button,
+			onForm: Boolean(button.command && placed.has(button.command)),
+		}));
 }
 
 /**
@@ -2934,6 +4248,9 @@ async function loadTitles(
 	commands: Record<string, string>;
 	commandsAtRight: string[];
 	autoCommandBar: StandardCommandDto[];
+	allStandardCommands: StandardCommandDto[];
+	standardCommands: StandardCommandsDto;
+	ownerHasHelp?: boolean;
 	tableCommandBar: Record<string, StandardCommandDto[]>;
 	tableKinds: Record<string, string>;
 	autoCommandBarKnown: boolean;
@@ -2962,6 +4279,7 @@ async function loadTitles(
 		}
 	}
 	const standardCommands = await loadStandardCommands(runtime, params.cwd);
+	const hasHelp = await ownerHasHelp(objectXml);
 	return {
 		dataPaths: dataPathTitles(structure, main, formAttributes),
 		types: dataPathTypes(structure, main, formAttributes),
@@ -2973,7 +4291,10 @@ async function loadTitles(
 			standardCommands.tableLabels ?? {}
 		),
 		commandsAtRight: commandsAtRight(standardCommands),
-		autoCommandBar: autoCommandBarButtons(content, standardCommands, await ownerHasHelp(objectXml)),
+		autoCommandBar: autoCommandBarButtons(content, standardCommands, hasHelp),
+		allStandardCommands: allStandardCommandButtons(content, standardCommands, hasHelp),
+		standardCommands,
+		ownerHasHelp: hasHelp,
 		tableCommandBar: standardCommands.tableCommandBar ?? {},
 		tableKinds: tableDataKinds(structure, main, formAttributes),
 		autoCommandBarKnown: knowsAutoCommandBar(content, standardCommands),
@@ -3180,6 +4501,80 @@ const COLLAPSIBLE_ONLY_GROUP_PROPS = new Set([
 	'ShowLeftMargin',
 ]);
 
+const COLOR_PROPERTY_KEYS = new Set([
+	'TextColor',
+	'BackColor',
+	'BorderColor',
+	'TitleTextColor',
+	'TitleBackColor',
+	'FooterTextColor',
+	'FooterBackColor',
+	'MultipleValuesBackColor',
+	'MultipleValuesTextColor',
+	'HiddenStateTitleBackColor',
+	'ButtonColor',
+	'PictureColor',
+]);
+
+const FONT_PROPERTY_KEYS = new Set([
+	'Font',
+	'TitleFont',
+	'FooterFont',
+	'MultipleValuesFont',
+]);
+
+const PICTURE_PROPERTY_KEYS = new Set([
+	'Picture',
+	'HeaderPicture',
+	'FooterPicture',
+	'RowsPicture',
+	'BackPicture',
+	'ChoiceButtonPicture',
+	'MultipleValuesPicture',
+]);
+
+const FORMAT_PROPERTY_KEYS = new Set(['Format', 'EditFormat', 'HeaderFormat']);
+
+const UNSUPPORTED_COMPLEX_ITEM_PROPS = new Set([
+	'Border',
+	'TypeLink',
+	'RowFilter',
+	'Parameter',
+	'ExtendedTooltip',
+	'ContextMenu',
+	'AutoCommandBar',
+	'SearchStringAddition',
+	'ViewStatusAddition',
+	'SearchControlAddition',
+]);
+
+function parseInlineTypesList(raw: string | undefined): string[] {
+	if (!raw) {
+		return [];
+	}
+	const trimmed = raw.trim();
+	if (!trimmed) {
+		return [];
+	}
+	if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
+		try {
+			const parsed = JSON.parse(trimmed) as unknown;
+			if (Array.isArray(parsed)) {
+				return parsed.map((x) => String(x).trim()).filter(Boolean);
+			}
+			if (parsed && typeof parsed === 'object' && Array.isArray((parsed as { types?: unknown }).types)) {
+				return (parsed as { types: unknown[] }).types.map((x) => String(x).trim()).filter(Boolean);
+			}
+		} catch {
+			// fallback below
+		}
+	}
+	return trimmed
+		.split(/[,;\r\n]+/)
+		.map((s) => s.trim())
+		.filter(Boolean);
+}
+
 export function formItemProperties(
 	item: FormItemDto,
 	dictionary?: FormItemPropertyDictionary,
@@ -3212,15 +4607,76 @@ export function formItemProperties(
 		const value = written[spec.name] ?? spec.defaultValue;
 		const lockedByAdoption = adopted && spec.name === 'name';
 		const isDataPath = DATA_PATH_PROPERTY_KEYS.has(spec.name);
-		const isEditableRow = options?.isEdtForm
-			? spec.name !== 'id' && spec.kind !== 'complex' && !lockedByAdoption
+		const isEdtMode = Boolean(options?.isEdtForm);
+		const isEditableRow = isEdtMode
+			? spec.name !== 'id' && !lockedByAdoption && !(spec.kind === 'complex' && UNSUPPORTED_COMPLEX_ITEM_PROPS.has(spec.name))
 			: editableSpec(spec) && !lockedByAdoption;
+		let rowKind: PropertyControlKind = isDataPath ? 'dataPath' : controlKind(spec.kind);
+		let clearable: boolean | undefined;
+		let buttonLabel: string | undefined;
+		let pickerAction: string | undefined;
+		let typePayload: unknown;
+		if (isDataPath) {
+			clearable = Boolean(value);
+		} else if (isEdtMode) {
+			if (spec.name === 'CommandName') {
+				rowKind = 'commandName';
+				clearable = Boolean(value);
+			} else if (PICTURE_PROPERTY_KEYS.has(spec.name)) {
+				rowKind = 'picture';
+				clearable = Boolean(value);
+			} else if (spec.name === 'Shortcut') {
+				rowKind = 'shortcut';
+				clearable = Boolean(value);
+			} else if (COLOR_PROPERTY_KEYS.has(spec.name)) {
+				rowKind = 'color';
+				clearable = Boolean(value);
+			} else if (FONT_PROPERTY_KEYS.has(spec.name)) {
+				rowKind = 'font';
+				clearable = Boolean(value);
+			} else if (FORMAT_PROPERTY_KEYS.has(spec.name)) {
+				rowKind = 'format';
+				clearable = Boolean(value);
+			} else if (spec.name === 'FunctionalOptions') {
+				rowKind = 'picker';
+				buttonLabel = '...';
+				pickerAction = 'functionalOptions';
+				clearable = Boolean(value);
+			} else if (spec.name === 'AvailableTypes' || spec.name === 'TypeRestriction') {
+				rowKind = 'type';
+				typePayload = {
+					targetKind: 'itemProperty',
+					itemName: item.name,
+					key: spec.name,
+					types: parseInlineTypesList(value),
+				};
+			}
+		}
+		const rebuilds =
+			(item.type === 'UsualGroup' && (spec.name === 'Behavior' || spec.name === 'Representation')) ||
+			(item.type === 'Table' && spec.name === 'DataPath')
+				? true
+				: undefined;
 		const row: PropertyRow = {
 			key: spec.name,
 			label: propertyLabel(spec.name),
-			kind: isDataPath ? 'dataPath' : controlKind(spec.kind),
+			kind: rowKind,
 			value: value === '' ? undefined : value,
 			readonly: !isEditableRow,
+			...(rebuilds ? { rebuilds } : {}),
+			...(clearable ? { clearable } : {}),
+			...(buttonLabel ? { buttonLabel } : {}),
+			...(pickerAction ? { pickerAction } : {}),
+			...(typePayload !== undefined ? { typePayload } : {}),
+			...(adopted
+				? {
+						state: {
+							label: written[spec.name] !== undefined ? 'Изменено' : 'Заимствовано',
+							hint: written[spec.name] !== undefined ? 'Свойство изменено в расширении' : 'Свойство заимствовано из основной конфигурации',
+							changed: written[spec.name] !== undefined,
+						},
+					}
+				: {}),
 			hint: lockedByAdoption
 				? `${spec.name}, заимствован из расширяемой конфигурации`
 				: written[spec.name] === undefined
@@ -3307,7 +4763,8 @@ export function formItemProperties(
 async function openFormModuleAt(
 	moduleFsPath: string,
 	handler?: string,
-	column?: vscode.ViewColumn
+	column?: vscode.ViewColumn,
+	selectionRange?: { line: number; startColumn: number; endColumn: number }
 ): Promise<void> {
 	try {
 		if (await ensureBslModuleFile(moduleFsPath) === 'binary') {
@@ -3318,6 +4775,13 @@ async function openFormModuleAt(
 		}
 		const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(moduleFsPath));
 		const editor = await vscode.window.showTextDocument(doc, { preview: false, viewColumn: column });
+		if (selectionRange && selectionRange.line >= 0) {
+			const start = new vscode.Position(selectionRange.line, Math.max(0, selectionRange.startColumn));
+			const end = new vscode.Position(selectionRange.line, Math.max(selectionRange.startColumn, selectionRange.endColumn));
+			editor.selection = new vscode.Selection(start, end);
+			editor.revealRange(new vscode.Range(start, end), vscode.TextEditorRevealType.InCenter);
+			return;
+		}
 		if (!handler) {
 			return;
 		}
@@ -3356,6 +4820,8 @@ interface FormViewerViewModel {
 	commandsAtRight: string[];
 	/** Кнопки, которыми платформа наполнит командную панель самой формы. */
 	autoCommandBar: StandardCommandDto[];
+	/** Полный список стандартных команд (с `onForm`) для дерева и панели команд. */
+	allStandardCommands?: StandardCommandDto[];
 	/** Вид данных таблицы -> кнопки, которыми платформа наполнит панель самой таблицы. */
 	tableCommandBar: Record<string, StandardCommandDto[]>;
 	/** Путь к данным таблицы -> вид её данных: по нему берётся набор панели. */
@@ -3370,6 +4836,16 @@ interface FormViewerViewModel {
 	globalCommands?: EdtGlobalCommandsCatalog;
 	/** Спецификация всех событий формы `Form`. */
 	formEventsSpec?: readonly { readonly name: string; readonly label: string; readonly params: readonly string[] }[];
+	/** Каталог доступных видов элементов формы при добавлении. */
+	itemTypeCatalog?: readonly FormItemTypeOption[];
+	/** Доступен ли откат (`Ctrl+Z`). */
+	canUndo?: boolean;
+	/** Доступен ли повтор (`Ctrl+Y`). */
+	canRedo?: boolean;
+	/** Справочник функций языка запросов для встроенного конструктора. */
+	qlFunctions?: unknown;
+	/** Режим открытия конструктора запросов (`modal` | `tab` | `beside`). */
+	qbOpenMode?: QueryBuilderOpenMode;
 	/** Причина, по которой форма открыта только на просмотр; пусто - правка доступна. */
 	readonlyReason?: string;
 }
@@ -3596,9 +5072,9 @@ async function loadFormViewerHtml(
 	extensionUri: vscode.Uri,
 	viewModel: FormViewerViewModel
 ): Promise<string> {
-	const templatePath = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.html');
-	const template = await fs.readFile(templatePath.fsPath, 'utf8');
+	const template = await loadWebviewTemplateWithFragments(extensionUri, 'form-viewer.html');
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.css'));
+	const qbCssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.css'));
 	const qbJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.js'));
 	const nonce = createNonce();
@@ -3607,6 +5083,7 @@ async function loadFormViewerHtml(
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
+		.replaceAll('{{QB_CSS_URI}}', () => qbCssUri.toString())
 		.replaceAll('{{QB_JS_URI}}', () => qbJsUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)

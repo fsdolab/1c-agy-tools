@@ -1,45 +1,418 @@
-/* Редактор схемы компоновки: структура списками, запрос текстом */
-.dcs-section {
-	margin-bottom: 18px;
+/* Нативный редактор схемы компоновки данных (СКД / DCS) */
+
+html,
+body {
+	height: auto;
+	min-height: 100%;
 }
+
+.dcs-page {
+	padding-bottom: 64px;
+}
+
+.dcs-header-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+
+.dcs-error-bar {
+	margin: 0 0 10px 0;
+	padding: 8px 12px;
+	border-radius: 6px;
+	border: 1px solid var(--vscode-panel-border);
+	font-size: 12px;
+	line-height: 1.4;
+}
+
+.dcs-error-bar.is-error {
+	border-color: var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground));
+	background: var(--vscode-inputValidation-errorBackground, rgba(244, 71, 71, 0.14));
+}
+
+.dcs-error-bar.is-warning {
+	border-color: var(--vscode-inputValidation-warningBorder, var(--vscode-editorWarning-foreground));
+	background: var(--vscode-inputValidation-warningBackground, rgba(204, 167, 0, 0.14));
+}
+
+.dcs-error-bar.is-ok {
+	border-color: var(--vscode-testing-iconPassed, #3fb950);
+	background: rgba(63, 185, 80, 0.12);
+}
+
+.dcs-error-list {
+	margin: 4px 0 0 18px;
+	padding: 0;
+}
+
+.dcs-content {
+	min-height: 460px;
+}
+
+/* Split-view для наборов данных */
+.dcs-split {
+	display: grid;
+	grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+	gap: 14px;
+	align-items: start;
+}
+
+@media (max-width: 880px) {
+	.dcs-split {
+		grid-template-columns: 1fr;
+	}
+}
+
+.dcs-pane {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 6px;
+	background: var(--vscode-editor-background);
+	overflow: hidden;
+}
+
+.dcs-pane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+	padding: 7px 10px;
+	font-size: 12px;
+	font-weight: 600;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.1));
+}
+
+.dcs-tree-actions {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.dcs-tree {
+	padding: 4px;
+	max-height: 520px;
+	overflow: auto;
+}
+
+.dcs-tree-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 8px;
+	border-radius: 4px;
+	cursor: pointer;
+	user-select: none;
+	font-size: 12px;
+}
+
+.dcs-tree-row:hover {
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+}
+
+.dcs-tree-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.32));
+	color: var(--vscode-list-activeSelectionForeground, inherit);
+}
+
+.dcs-tree-name {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.dcs-tree-badge {
+	flex: 0 0 auto;
+	font-size: 10px;
+	padding: 1px 6px;
+	border-radius: 999px;
+	background: var(--vscode-badge-background);
+	color: var(--vscode-badge-foreground);
+	opacity: 0.9;
+}
+
+.dcs-sources-box {
+	padding: 8px 10px;
+	border-top: 1px solid var(--vscode-panel-border);
+	background: color-mix(in srgb, var(--vscode-input-background) 60%, transparent);
+}
+
+.dcs-detail {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	min-width: 0;
+}
+
+.dcs-meta-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+	gap: 8px 12px;
+	padding: 10px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 6px;
+	background: var(--vscode-input-background);
+}
+
+.dcs-field-col {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+.dcs-field-col label {
+	font-size: 11px;
+	color: var(--vscode-descriptionForeground);
+}
+
+.dcs-input,
+.dcs-select {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 4px 7px;
+	border-radius: 3px;
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.dcs-input:focus,
+.dcs-select:focus {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.dcs-section-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 6px;
+}
+
+.dcs-section-bar .section-title {
+	margin: 0;
+}
+
+.dcs-query-toolbar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+	margin-bottom: 6px;
+}
+
+.dcs-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	cursor: pointer;
+	user-select: none;
+}
+
 .dcs-query {
 	width: 100%;
-	min-height: 220px;
+	min-height: 240px;
 	resize: vertical;
 	background: var(--vscode-input-background);
 	color: var(--vscode-input-foreground);
 	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-	border-radius: 2px;
+	border-radius: 4px;
 	padding: 8px;
 	font-family: var(--vscode-editor-font-family, monospace);
 	font-size: var(--vscode-editor-font-size, 13px);
+	line-height: 1.45;
 	box-sizing: border-box;
 }
+
 .dcs-query:focus {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
+
+.dcs-table-wrap {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	overflow: auto;
+	background: var(--vscode-editor-background);
+}
+
+.dcs-crud-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.dcs-crud-table th {
+	text-align: left;
+	padding: 5px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	border-bottom: 1px solid var(--vscode-panel-border);
+	border-right: 1px solid var(--vscode-panel-border);
+	white-space: nowrap;
+}
+
+.dcs-crud-table td {
+	padding: 4px 6px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	border-right: 1px solid var(--vscode-panel-border);
+	vertical-align: middle;
+}
+
+.dcs-crud-table td:last-child,
+.dcs-crud-table th:last-child {
+	border-right: none;
+}
+
+.dcs-restr-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	white-space: nowrap;
+}
+
+.dcs-restr-group label {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.dcs-add-card {
+	margin-top: 12px;
+	padding: 10px 12px;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 6px;
+	background: var(--vscode-input-background);
+}
+
+.dcs-add-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+	gap: 8px 12px;
+	align-items: end;
+}
+
 .dcs-actions {
-	margin-top: 8px;
+	margin-top: 10px;
 	display: flex;
 	gap: 8px;
 	align-items: center;
+	flex-wrap: wrap;
 }
-.dcs-add-grid {
-	display: grid;
-	grid-template-columns: 160px 1fr;
-	gap: 6px 10px;
-	align-items: center;
-	max-width: 720px;
+
+.dcs-viewer-list {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
 }
-.dcs-add-grid input {
+
+.dcs-viewer-card {
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 6px;
+	padding: 10px 12px;
 	background: var(--vscode-input-background);
-	color: var(--vscode-input-foreground);
-	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
-	border-radius: 2px;
-	padding: 4px 8px;
 }
-.dcs-add-grid input:focus {
-	outline: 1px solid var(--vscode-focusBorder);
-	outline-offset: -1px;
+
+.dcs-viewer-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	margin-bottom: 6px;
+	font-weight: 600;
+}
+
+.dcs-viewer-xml {
+	max-height: 280px;
+	margin-top: 6px;
+}
+
+/* Модальное окно Конструктора запроса поверх редактора СКД */
+.te-backdrop {
+	position: fixed;
+	inset: 0;
+	background: rgba(0, 0, 0, 0.5);
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 200;
+}
+
+.te-backdrop.hidden {
+	display: none !important;
+}
+
+.te-dialog {
+	width: min(460px, 92vw);
+	max-height: 88vh;
+	display: flex;
+	flex-direction: column;
+	background: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 4px;
+	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+}
+
+.te-dialog-xxl {
+	width: min(1060px, 96vw);
+	height: min(720px, 92vh);
+}
+
+.te-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	font-weight: 600;
+	font-size: 13px;
+	flex-shrink: 0;
+}
+
+.te-title {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.te-modal-body {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	overflow: auto;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.te-footer {
+	display: flex;
+	justify-content: flex-end;
+	gap: 8px;
+	padding: 8px 12px;
+	border-top: 1px solid var(--vscode-panel-border);
+	flex-shrink: 0;
+}
+
+.te-footer.qb-footer {
+	justify-content: space-between;
+}
+
+.save-status-dirty {
+	color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-charts-blue));
 }

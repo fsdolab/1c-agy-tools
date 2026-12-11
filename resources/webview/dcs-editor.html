@@ -6,25 +6,53 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Схема компоновки данных</title>
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
+	<link rel="stylesheet" href="{{QB_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
 <body>
-	<div class="page">
+	<div class="page dcs-page">
 		<header class="page-header">
 			<div class="header-main">
 				<div class="kind-badge">Схема компоновки данных</div>
-				<h1 class="title">{{TITLE}}</h1>
+				<h1 class="title" id="dcsPageTitle">{{TITLE}}</h1>
+			</div>
+			<div class="dcs-header-actions">
+				<button type="button" id="dcsValidateBtn" class="ghost-btn" title="Проверить схему компоновки данных">Проверить</button>
+				<button type="button" id="dcsSaveBtn" class="primary-btn" title="Сохранить изменения (Ctrl+S)">Сохранить</button>
 			</div>
 		</header>
+		<div id="dcsErrorBar" class="dcs-error-bar hidden" role="status"></div>
 		<nav id="tabs" class="tabs"></nav>
-		<section class="content" id="content"></section>
+		<section class="content dcs-content" id="content"></section>
 		<footer class="save-bar" id="saveBar">
 			<span id="status" class="save-status"></span>
 		</footer>
 	</div>
+
+	<div id="queryBuilderModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="qbTitle">
+		<div class="te-dialog te-dialog-xxl">
+			<div class="te-header">
+				<span id="qbTitle" class="te-title">Конструктор запроса</span>
+				<div class="qb-header-actions">
+					<button type="button" id="qbOpenInTabBtn" class="te-btn" title="Перенести черновик в отдельную вкладку">Открыть во вкладке</button>
+					<button type="button" id="qbCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+				</div>
+			</div>
+			{{QB_BODY_FRAGMENT}}
+			<div class="te-footer qb-footer">
+				<button type="button" id="qbPreviewToggleBtn" class="te-btn">Запрос</button>
+				<div class="qb-footer-right">
+					<button type="button" id="qbOkBtn" class="te-btn te-btn-primary">ОК</button>
+					<button type="button" id="qbCancelBtn" class="te-btn">Отмена</button>
+				</div>
+			</div>
+		</div>
+	</div>
+
 	<script nonce="{{NONCE}}">
 		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
 	</script>
+	<script nonce="{{NONCE}}" src="{{QB_JS_URI}}"></script>
 	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

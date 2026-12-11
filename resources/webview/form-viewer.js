@@ -29,14 +29,20 @@
 	const globalCommands = data.globalCommands || { independentSubsystems: [], parameterizedObject: [], parameterizedItems: [] };
 	const formEventsSpec = data.formEventsSpec || [];
 	// Кнопку без заголовка платформа подписывает синонимом команды, на которую та ссылается.
-	const commandTitles = data.commandTitles || {};
+	let commandTitles = data.commandTitles || {};
 	// Кнопки этих команд платформа держит у правого края панели: своего выравнивания у них нет.
 	const commandsAtRight = new Set(data.commandsAtRight || []);
 	// Чем платформа наполнит командную панель самой формы: в файле формы этого набора нет.
-	const autoCommandBar = data.autoCommandBar || [];
+	let autoCommandBar = data.autoCommandBar || [];
+	// Полный список стандартных команд (с признаком onForm) для подвкладки «Стандартные команды».
+	let allStandardCommands = Array.isArray(data.allStandardCommands) ? data.allStandardCommands : [];
 	// То же для панели таблицы: набор идёт по виду её данных, а не по главному реквизиту формы.
 	const tableCommandBar = data.tableCommandBar || {};
-	const tableKinds = data.tableKinds || {};
+	let tableKinds = data.tableKinds || {};
+	let canUndo = Boolean(data.canUndo);
+	let canRedo = Boolean(data.canRedo);
+	let lastSelectionScope = 'items';
+	let formSearchQuery = '';
 	// Набор бывает пустым и у снятого вида: пометку ставим только там, где он не снят вовсе.
 	const autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
 	// Панели самой формы: набор платформы достаётся им, а не панелям таблиц внутри формы.
@@ -245,6 +251,7 @@
 	let draggingItemName = null;
 	let draggingNodeKey = null;
 	let draggingDataAttr = null;
+	let draggingCommand = null;
 	let modalZCounter = 220;
 	const openModalStack = [];
 
@@ -266,7 +273,7 @@
 		if (idx >= 0) { openModalStack.splice(idx, 1); }
 	}
 
-	const FORM_ITEM_TYPE_CATALOG = [
+	const DEFAULT_FORM_ITEM_TYPE_CATALOG = [
 		{ kind: 'UsualGroup', label: 'Группа - Обычная группа' },
 		{ kind: 'UsualGroupNotVisual', label: 'Группа - Обычная группа без отображения' },
 		{ kind: 'Pages', label: 'Группа - Страницы' },
@@ -282,6 +289,52 @@
 		{ kind: 'PictureDecoration', label: 'Декорация - Картинка' },
 		{ kind: 'Addition', label: 'Дополнение элемента формы' },
 	];
+	let formItemTypeCatalog = Array.isArray(data.itemTypeCatalog) && data.itemTypeCatalog.length > 0
+		? data.itemTypeCatalog
+		: DEFAULT_FORM_ITEM_TYPE_CATALOG;
+
+	const CHILD_KIND_ALIASES = {
+		Button: 'Button',
+		CommandBarButton: 'Button',
+		UsualButton: 'Button',
+		Field: 'Field',
+		InputField: 'Field',
+		LabelField: 'Field',
+		CheckBoxField: 'Field',
+		RadioButtonField: 'Field',
+		PictureField: 'Field',
+		CalendarField: 'Field',
+		ProgressBarField: 'Field',
+		TrackBarField: 'Field',
+		TextDocumentField: 'Field',
+		SpreadSheetDocumentField: 'Field',
+		SpreadsheetDocumentField: 'Field',
+		FormattedDocumentField: 'Field',
+		HTMLDocumentField: 'Field',
+		PDFDocumentField: 'Field',
+		ChartField: 'Field',
+		GanttChartField: 'Field',
+		DendrogramField: 'Field',
+		GraphicalSchemaField: 'Field',
+		GeographicalSchemaField: 'Field',
+		PlannerField: 'Field',
+		PeriodField: 'Field',
+		LabelDecoration: 'LabelDecoration',
+		Label: 'LabelDecoration',
+		PictureDecoration: 'PictureDecoration',
+		Picture: 'PictureDecoration',
+		Addition: 'Addition',
+		SearchStringAddition: 'Addition',
+		ViewStatusAddition: 'Addition',
+		SearchControlAddition: 'Addition',
+	};
+
+	function normalizeChildKind(childKind) {
+		const raw = String(childKind || '').trim();
+		if (!raw) { return ''; }
+		if (formItemTypeCatalog.some((o) => o.kind === raw)) { return raw; }
+		return CHILD_KIND_ALIASES[raw] || raw;
+	}
 
 	function getAllowedChildKinds(containerType) {
 		let allowed;
@@ -298,7 +351,7 @@
 			containerType === 'SearchControlAddition'
 		) {
 			allowed = new Set(['Popup', 'ButtonGroup', 'Button', 'Addition']);
-		} else {
+		} else if (!containerType || containerType === 'Form' || containerType === 'UsualGroup' || containerType === 'Page') {
 			allowed = new Set([
 				'UsualGroup',
 				'UsualGroupNotVisual',
@@ -311,8 +364,16 @@
 				'PictureDecoration',
 				'Addition',
 			]);
+		} else {
+			return [];
 		}
-		return FORM_ITEM_TYPE_CATALOG.filter((o) => allowed.has(o.kind));
+		return formItemTypeCatalog.filter((o) => allowed.has(o.kind));
+	}
+
+	function canAcceptChildItemType(containerType, childKind) {
+		const normalized = normalizeChildKind(childKind);
+		if (!normalized) { return false; }
+		return getAllowedChildKinds(containerType).some((o) => o.kind === normalized);
 	}
 
 	/** Плоский список элементов с ключами пути: ключ переживает перерисовку. */
@@ -472,6 +533,7 @@
 	}
 
 	function select(key) {
+		lastSelectionScope = 'items';
 		state.selected = key;
 		if (key === '__form__') {
 			renderTree();
@@ -625,9 +687,162 @@
 	}
 
 	function clearDropIndicators(host) {
-		for (const el of host.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-into')) {
-			el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-into');
+		for (const el of host.querySelectorAll('.is-drop-before, .is-drop-after, .is-drop-into, .pv-drop-before, .pv-drop-after, .pv-drop-into')) {
+			el.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-into', 'pv-drop-before', 'pv-drop-after', 'pv-drop-into');
 		}
+	}
+
+	function parentContextOfNode(node) {
+		if (!node || !node.key) {
+			return { parentNode: null, containerType: 'Form' };
+		}
+		const lastSlash = node.key.lastIndexOf('/');
+		const parentKey = lastSlash > 0 ? node.key.slice(0, lastSlash) : '';
+		const parentNode = parentKey ? findNode(tree, parentKey) : null;
+		return {
+			parentNode: parentNode,
+			containerType: parentNode && parentNode.item ? (parentNode.item.type || 'Form') : 'Form',
+		};
+	}
+
+	const AUX_ITEM_TYPES = new Set([
+		'AutoCommandBar',
+		'ContextMenu',
+		'ExtendedTooltip',
+		'SearchStringAddition',
+		'ViewStatusAddition',
+		'SearchControlAddition',
+	]);
+
+	function isAuxNode(node) {
+		return Boolean(node && node.item && AUX_ITEM_TYPES.has(node.item.type));
+	}
+
+	function buildButtonContainerArgs(containerNode) {
+		if (!containerNode || !containerNode.item) {
+			return {};
+		}
+		if (containerNode.item.type === 'AutoCommandBar') {
+			const ctx = parentContextOfNode(containerNode);
+			if (ctx.parentNode && ctx.parentNode.item && ctx.parentNode.item.type === 'Table' && ctx.parentNode.item.name) {
+				return { ownerItemName: ctx.parentNode.item.name, targetAuxTag: 'autoCommandBar' };
+			}
+			return { targetAuxTag: 'autoCommandBar' };
+		}
+		if (containerNode.item.type === 'ContextMenu') {
+			const ctx = parentContextOfNode(containerNode);
+			if (ctx.parentNode && ctx.parentNode.item && ctx.parentNode.item.name) {
+				return { ownerItemName: ctx.parentNode.item.name, targetAuxTag: 'contextMenu' };
+			}
+			return { targetAuxTag: 'contextMenu' };
+		}
+		return containerNode.item.name ? { targetContainerName: containerNode.item.name } : {};
+	}
+
+	function canAcceptDraggedPayload(targetContainerType, draggingItemType) {
+		if (draggingCommand) {
+			return canAcceptChildItemType(targetContainerType, 'Button');
+		}
+		if (draggingDataAttr) {
+			const attrKind = draggingDataAttr.isTabular ? 'Table' : 'Field';
+			return canAcceptChildItemType(targetContainerType, attrKind);
+		}
+		if (draggingItemName) {
+			if (!draggingItemType) { return true; }
+			return canAcceptChildItemType(targetContainerType, draggingItemType);
+		}
+		return false;
+	}
+
+	function findDraggingItemType() {
+		if (!draggingItemName) { return ''; }
+		const found = findNodeByItemName(tree, draggingItemName);
+		return found && found.item ? (found.item.type || '') : '';
+	}
+
+	function executeDropOnTarget(targetNode, mode) {
+		if (draggingCommand) {
+			const cmd = draggingCommand;
+			draggingCommand = null;
+			const payload = {
+				type: 'addButtonForCommand',
+				commandName: cmd.commandName,
+				title: cmd.title,
+				dataPath: cmd.dataPath || undefined,
+			};
+			if (!targetNode) {
+				vscode.postMessage(payload);
+				return;
+			}
+			if (mode === 'into') {
+				Object.assign(payload, buildButtonContainerArgs(targetNode));
+				vscode.postMessage(payload);
+				return;
+			}
+			if (mode === 'before') {
+				const loc = findNodeWithSiblings(tree, targetNode.key);
+				const vis = loc ? visibleNodes(loc.siblings) : [];
+				const vIdx = loc ? vis.indexOf(loc.node) : -1;
+				if (vIdx > 0 && vis[vIdx - 1].item && vis[vIdx - 1].item.name) {
+					payload.afterItemName = vis[vIdx - 1].item.name;
+				} else {
+					const ctx = parentContextOfNode(targetNode);
+					Object.assign(payload, buildButtonContainerArgs(ctx.parentNode), { index: 0 });
+				}
+				vscode.postMessage(payload);
+				return;
+			}
+			if (targetNode.item && targetNode.item.name) {
+				payload.afterItemName = targetNode.item.name;
+			}
+			vscode.postMessage(payload);
+			return;
+		}
+		if (draggingDataAttr) {
+			const dropped = draggingDataAttr;
+			draggingDataAttr = null;
+			const payload = {
+				type: 'dropAttributeToFormItems',
+				attrName: dropped.attrName,
+				dataPath: dropped.dataPath,
+				attrTypes: dropped.attrTypes || [],
+			};
+			if (targetNode && mode === 'into' && CONTAINER_ITEM_TYPES.has(targetNode.item.type) && targetNode.item.name) {
+				payload.parentName = targetNode.item.name;
+			} else if (targetNode && targetNode.item && targetNode.item.name) {
+				payload.afterItemName = targetNode.item.name;
+			}
+			vscode.postMessage(payload);
+			return;
+		}
+		if (draggingItemName) {
+			const moving = draggingItemName;
+			draggingItemName = null;
+			draggingNodeKey = null;
+			if (!targetNode) {
+				vscode.postMessage({ type: 'reparentFormItem', itemName: moving, target: {} });
+				return;
+			}
+			const target = mode === 'into'
+				? { targetParentName: targetNode.item.name }
+				: mode === 'before'
+					? { beforeItemName: targetNode.item.name }
+					: { afterItemName: targetNode.item.name };
+			vscode.postMessage({ type: 'reparentFormItem', itemName: moving, target: target });
+		}
+	}
+
+	function nodeMatchesSearch(node, q) {
+		if (!q) { return false; }
+		const item = node.item || {};
+		const text = [item.name || '', item.title || '', item.dataPath || '', typeLabel(item.type)].join(' ').toLowerCase();
+		return text.includes(q);
+	}
+
+	function subtreeMatchesSearch(node, q) {
+		if (!q) { return true; }
+		if (nodeMatchesSearch(node, q)) { return true; }
+		return visibleNodes(node.children || []).some((ch) => subtreeMatchesSearch(ch, q));
 	}
 
 	function renderTree() {
@@ -635,9 +850,10 @@
 		const host = document.getElementById('elementsTree');
 		host.textContent = '';
 		const nodes = visibleNodes(tree);
+		const q = (formSearchQuery || '').trim().toLowerCase();
 		const formRow = element('div', 'tree-row' + (state.selected === '__form__' ? ' is-selected' : ''));
 		formRow.style.paddingLeft = '4px';
-		const formTwisty = element('span', 'tree-twisty', nodes.length > 0 ? (state.collapsed.has('__form__') ? '▸' : '▾') : '');
+		const formTwisty = element('span', 'tree-twisty', nodes.length > 0 ? (state.collapsed.has('__form__') && !q ? '▸' : '▾') : '');
 		if (nodes.length > 0) {
 			formTwisty.addEventListener('click', (event) => {
 				event.stopPropagation();
@@ -656,30 +872,16 @@
 		formRow.addEventListener('click', () => select('__form__'));
 		if (canEditAttributes) {
 			formRow.addEventListener('dragover', (event) => {
-				if (!draggingItemName && !draggingDataAttr) { return; }
+				if (!canAcceptDraggedPayload('Form', findDraggingItemType())) { return; }
 				event.preventDefault();
 				clearDropIndicators(host);
 				formRow.classList.add('is-drop-into');
 			});
 			formRow.addEventListener('drop', (event) => {
-				if (!draggingItemName && !draggingDataAttr) { return; }
+				if (!canAcceptDraggedPayload('Form', findDraggingItemType())) { return; }
 				event.preventDefault();
 				clearDropIndicators(host);
-				if (draggingDataAttr) {
-					const dropped = draggingDataAttr;
-					draggingDataAttr = null;
-					vscode.postMessage({
-						type: 'dropAttributeToFormItems',
-						attrName: dropped.attrName,
-						dataPath: dropped.dataPath,
-						attrTypes: dropped.attrTypes || [],
-					});
-					return;
-				}
-				const moving = draggingItemName;
-				draggingItemName = null;
-				draggingNodeKey = null;
-				vscode.postMessage({ type: 'reparentFormItem', itemName: moving, target: {} });
+				executeDropOnTarget(null, 'into');
 			});
 		}
 		host.append(formRow);
@@ -687,18 +889,26 @@
 			host.append(element('div', 'empty-note', 'Элементов нет'));
 			return;
 		}
-		const childrenWrap = treeLevel(nodes, 1, host);
-		childrenWrap.className = 'tree-children' + (state.collapsed.has('__form__') ? ' is-collapsed' : '');
+		const childrenWrap = treeLevel(nodes, 1, host, q);
+		childrenWrap.className = 'tree-children' + (state.collapsed.has('__form__') && !q ? ' is-collapsed' : '');
 		host.append(childrenWrap);
 	}
 
-	function treeLevel(nodes, depth, host) {
+	function treeLevel(nodes, depth, host, q) {
 		const box = document.createElement('div');
 		for (const node of nodes) {
+			if (q && !subtreeMatchesSearch(node, q)) {
+				continue;
+			}
 			const children = visibleNodes(node.children);
-			const row = element('div', 'tree-row' + (state.selected === node.key ? ' is-selected' : ''));
+			const isMatch = q && nodeMatchesSearch(node, q);
+			const isCollapsed = !q && state.collapsed.has(node.key);
+			const row = element(
+				'div',
+				'tree-row' + (state.selected === node.key ? ' is-selected' : '') + (isMatch ? ' is-search-match' : '')
+			);
 			row.style.paddingLeft = 4 + depth * 12 + 'px';
-			const twisty = element('span', 'tree-twisty', children.length > 0 ? (state.collapsed.has(node.key) ? '▸' : '▾') : '');
+			const twisty = element('span', 'tree-twisty', children.length > 0 ? (isCollapsed ? '▸' : '▾') : '');
 			if (children.length > 0) {
 				twisty.addEventListener('click', (event) => {
 					event.stopPropagation();
@@ -716,28 +926,29 @@
 			row.append(element('span', 'tree-type', typeLabel(node.item.type)));
 			row.addEventListener('click', () => select(node.key));
 			row.addEventListener('contextmenu', (event) => showContextMenu(event, node));
-			if (canEditAttributes && node.item && node.item.name) {
-				row.draggable = true;
-				row.addEventListener('dragstart', (event) => {
-					draggingItemName = node.item.name;
-					draggingNodeKey = node.key;
-					row.classList.add('is-dragging');
-					if (event.dataTransfer) {
-						event.dataTransfer.effectAllowed = 'move';
-						event.dataTransfer.setData('text/plain', node.item.name);
-					}
-				});
-				row.addEventListener('dragend', () => {
-					draggingItemName = null;
-					draggingNodeKey = null;
-					row.classList.remove('is-dragging');
-					if (host) { clearDropIndicators(host); }
-				});
+			if (canEditAttributes && node.item && (node.item.name || node.item.type === 'AutoCommandBar')) {
+				if (node.item.name && !isAuxNode(node)) {
+					row.draggable = true;
+					row.addEventListener('dragstart', (event) => {
+						draggingItemName = node.item.name;
+						draggingNodeKey = node.key;
+						row.classList.add('is-dragging');
+						if (event.dataTransfer) {
+							event.dataTransfer.effectAllowed = 'move';
+							event.dataTransfer.setData('text/plain', node.item.name);
+						}
+					});
+					row.addEventListener('dragend', () => {
+						draggingItemName = null;
+						draggingNodeKey = null;
+						row.classList.remove('is-dragging');
+						if (host) { clearDropIndicators(host); }
+					});
+				}
 				row.addEventListener('dragover', (event) => {
-					if (!draggingItemName && !draggingDataAttr) { return; }
+					if (!draggingItemName && !draggingDataAttr && !draggingCommand) { return; }
 					if (draggingItemName && draggingItemName === node.item.name) { return; }
 					if (draggingNodeKey && node.key.startsWith(draggingNodeKey + '/')) { return; }
-					event.preventDefault();
 					const rect = row.getBoundingClientRect();
 					const relY = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
 					const isContainer = CONTAINER_ITEM_TYPES.has(node.item.type);
@@ -747,6 +958,13 @@
 					} else {
 						mode = relY < 0.5 ? 'before' : 'after';
 					}
+					const targetContainerType = mode === 'into'
+						? (node.item.type || 'Form')
+						: parentContextOfNode(node).containerType;
+					if (!canAcceptDraggedPayload(targetContainerType, findDraggingItemType())) {
+						return;
+					}
+					event.preventDefault();
 					if (host) { clearDropIndicators(host); }
 					row.classList.add('is-drop-' + mode);
 					row.dataset.dropMode = mode;
@@ -755,44 +973,25 @@
 					row.classList.remove('is-drop-before', 'is-drop-after', 'is-drop-into');
 				});
 				row.addEventListener('drop', (event) => {
-					if (!draggingItemName && !draggingDataAttr) { return; }
+					if (!draggingItemName && !draggingDataAttr && !draggingCommand) { return; }
 					if (draggingItemName && draggingItemName === node.item.name) { return; }
 					if (draggingNodeKey && node.key.startsWith(draggingNodeKey + '/')) { return; }
-					event.preventDefault();
 					const mode = row.dataset.dropMode || 'after';
-					if (host) { clearDropIndicators(host); }
-					if (draggingDataAttr) {
-						const dropped = draggingDataAttr;
-						draggingDataAttr = null;
-						const payload = {
-							type: 'dropAttributeToFormItems',
-							attrName: dropped.attrName,
-							dataPath: dropped.dataPath,
-							attrTypes: dropped.attrTypes || [],
-						};
-						if (mode === 'into' && CONTAINER_ITEM_TYPES.has(node.item.type)) {
-							payload.parentName = node.item.name;
-						} else {
-							payload.afterItemName = node.item.name;
-						}
-						vscode.postMessage(payload);
+					const targetContainerType = mode === 'into'
+						? (node.item.type || 'Form')
+						: parentContextOfNode(node).containerType;
+					if (!canAcceptDraggedPayload(targetContainerType, findDraggingItemType())) {
 						return;
 					}
-					const moving = draggingItemName;
-					draggingItemName = null;
-					draggingNodeKey = null;
-					const target = mode === 'into'
-						? { targetParentName: node.item.name }
-						: mode === 'before'
-							? { beforeItemName: node.item.name }
-							: { afterItemName: node.item.name };
-					vscode.postMessage({ type: 'reparentFormItem', itemName: moving, target: target });
+					event.preventDefault();
+					if (host) { clearDropIndicators(host); }
+					executeDropOnTarget(node, mode);
 				});
 			}
 			box.append(row);
 			if (children.length > 0) {
-				const childBox = treeLevel(children, depth + 1, host);
-				childBox.className = 'tree-children' + (state.collapsed.has(node.key) ? ' is-collapsed' : '');
+				const childBox = treeLevel(children, depth + 1, host, q);
+				childBox.className = 'tree-children' + (isCollapsed ? ' is-collapsed' : '');
 				box.append(childBox);
 			}
 		}
@@ -908,6 +1107,25 @@
 		const frame = element('div', 'pv-viewport-frame');
 		frame.append(form);
 		outer.append(frame);
+		if (canEditAttributes) {
+			form.addEventListener('dragover', (event) => {
+				if (!canAcceptDraggedPayload('Form', findDraggingItemType())) { return; }
+				event.preventDefault();
+				clearDropIndicators(host);
+				form.classList.add('pv-drop-into');
+			});
+			form.addEventListener('dragleave', (event) => {
+				if (event.target === form) {
+					form.classList.remove('pv-drop-into');
+				}
+			});
+			form.addEventListener('drop', (event) => {
+				if (!canAcceptDraggedPayload('Form', findDraggingItemType())) { return; }
+				event.preventDefault();
+				clearDropIndicators(host);
+				executeDropOnTarget(null, 'into');
+			});
+		}
 		host.append(outer);
 		syncPreviewViewportLayout(host);
 	}
@@ -1316,6 +1534,15 @@
 		} else {
 			box = element('div', 'pv-unknown', item.name);
 		}
+		box.dataset.nodeKey = node.key;
+		if (item.name) {
+			box.dataset.itemName = item.name;
+		}
+		if (type === 'Button' || type === 'Popup') {
+			box.classList.add('pv-btn');
+		} else if (!box.classList.contains('pv-group') && !box.classList.contains('pv-table')) {
+			box.classList.add('pv-item');
+		}
 		// Ширину поля берёт на себя его управляющая часть: заголовок платформа считает отдельно.
 		if (item.width && !box.classList.contains('pv-field')) {
 			if (item.horizontalStretch === 'true') {
@@ -1336,6 +1563,78 @@
 			select(node.key);
 		});
 		box.addEventListener('contextmenu', (event) => showContextMenu(event, node));
+		if (canEditAttributes && !SERVICE_TYPES.has(type)) {
+			if (item.name && !isAuxNode(node)) {
+				box.draggable = true;
+				box.addEventListener('dragstart', (event) => {
+					event.stopPropagation();
+					draggingItemName = item.name;
+					draggingNodeKey = node.key;
+					box.classList.add('pv-dragging');
+					if (event.dataTransfer) {
+						event.dataTransfer.effectAllowed = 'move';
+						event.dataTransfer.setData('text/plain', item.name);
+					}
+				});
+				box.addEventListener('dragend', (event) => {
+					event.stopPropagation();
+					draggingItemName = null;
+					draggingNodeKey = null;
+					box.classList.remove('pv-dragging');
+					const pvHost = document.getElementById('preview');
+					if (pvHost) { clearDropIndicators(pvHost); }
+				});
+			}
+			box.addEventListener('dragover', (event) => {
+				if (!draggingItemName && !draggingDataAttr && !draggingCommand) { return; }
+				if (draggingItemName && draggingItemName === item.name) { return; }
+				if (draggingNodeKey && node.key.startsWith(draggingNodeKey + '/')) { return; }
+				const rect = box.getBoundingClientRect();
+				const relY = rect.height > 0 ? (event.clientY - rect.top) / rect.height : 0.5;
+				const isContainer = CONTAINER_ITEM_TYPES.has(type);
+				let mode = 'after';
+				if (isContainer) {
+					mode = (type === 'AutoCommandBar' || type === 'CommandBar' || type === 'ButtonGroup')
+						? 'into'
+						: (relY < 0.25 ? 'before' : relY > 0.75 ? 'after' : 'into');
+				} else {
+					mode = relY < 0.5 ? 'before' : 'after';
+				}
+				const targetContainerType = mode === 'into'
+					? (type || 'Form')
+					: parentContextOfNode(node).containerType;
+				if (!canAcceptDraggedPayload(targetContainerType, findDraggingItemType())) {
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				const pvHost = document.getElementById('preview');
+				if (pvHost) { clearDropIndicators(pvHost); }
+				box.classList.add('pv-drop-' + mode);
+				box.dataset.pvDropMode = mode;
+			});
+			box.addEventListener('dragleave', (event) => {
+				event.stopPropagation();
+				box.classList.remove('pv-drop-before', 'pv-drop-after', 'pv-drop-into');
+			});
+			box.addEventListener('drop', (event) => {
+				if (!draggingItemName && !draggingDataAttr && !draggingCommand) { return; }
+				if (draggingItemName && draggingItemName === item.name) { return; }
+				if (draggingNodeKey && node.key.startsWith(draggingNodeKey + '/')) { return; }
+				const mode = box.dataset.pvDropMode || (CONTAINER_ITEM_TYPES.has(type) ? 'into' : 'after');
+				const targetContainerType = mode === 'into'
+					? (type || 'Form')
+					: parentContextOfNode(node).containerType;
+				if (!canAcceptDraggedPayload(targetContainerType, findDraggingItemType())) {
+					return;
+				}
+				event.preventDefault();
+				event.stopPropagation();
+				const pvHost = document.getElementById('preview');
+				if (pvHost) { clearDropIndicators(pvHost); }
+				executeDropOnTarget(node, mode);
+			});
+		}
 		return box;
 	}
 
@@ -2309,8 +2608,12 @@
 		const subtabs = document.getElementById('commandSubtabs');
 		const addAttrBtn = document.getElementById('addAttrBtn');
 		const addColBtn = document.getElementById('addAttrColBtn');
+		const moveAttrUpBtn = document.getElementById('moveAttrUpBtn');
+		const moveAttrDownBtn = document.getElementById('moveAttrDownBtn');
 		const delBtn = document.getElementById('delAttrBtn');
 		const addCmdBtn = document.getElementById('addCmdBtn');
+		const moveCmdUpBtn = document.getElementById('moveCmdUpBtn');
+		const moveCmdDownBtn = document.getElementById('moveCmdDownBtn');
 		const delCmdBtn = document.getElementById('delCmdBtn');
 		const addParamBtn = document.getElementById('addParamBtn');
 		const delParamBtn = document.getElementById('delParamBtn');
@@ -2332,6 +2635,32 @@
 			const supportsCols = Boolean((sel && isTableAttrType(sel.type)) || (colSel && colSel.parentAttrName));
 			addColBtn.disabled = !supportsCols;
 		}
+		if (moveAttrUpBtn || moveAttrDownBtn) {
+			let canMoveUp = false;
+			let canMoveDown = false;
+			if (showAttrBtns) {
+				const attrs = content.attributes || [];
+				if (state.selectedFormCol) {
+					const parent = attrs.find((a) => a.name === state.selectedFormCol.parentAttrName);
+					const cols = (parent && parent.columns) || [];
+					const cIdx = cols.findIndex((c) => c.name === state.selectedFormCol.name);
+					canMoveUp = cIdx > 0;
+					canMoveDown = cIdx >= 0 && cIdx + 1 < cols.length;
+				} else if (state.selectedFormAttr) {
+					const aIdx = attrs.findIndex((a) => a.name === state.selectedFormAttr.name);
+					canMoveUp = aIdx > 0;
+					canMoveDown = aIdx >= 0 && aIdx + 1 < attrs.length;
+				}
+			}
+			if (moveAttrUpBtn) {
+				moveAttrUpBtn.classList.toggle('hidden', !showAttrBtns);
+				moveAttrUpBtn.disabled = !canMoveUp;
+			}
+			if (moveAttrDownBtn) {
+				moveAttrDownBtn.classList.toggle('hidden', !showAttrBtns);
+				moveAttrDownBtn.disabled = !canMoveDown;
+			}
+		}
 		if (delBtn) {
 			delBtn.classList.toggle('hidden', !showAttrBtns);
 			const sel = state.selectedFormAttr;
@@ -2339,6 +2668,18 @@
 			delBtn.disabled = !(Boolean(sel && !sel.main) || Boolean(colSel));
 		}
 		if (addCmdBtn) { addCmdBtn.classList.toggle('hidden', !showCmdBtns); }
+		if (moveCmdUpBtn || moveCmdDownBtn) {
+			const cmds = content.commands || [];
+			const cmdIdx = state.selectedCommand ? cmds.findIndex((c) => c.name === state.selectedCommand) : -1;
+			if (moveCmdUpBtn) {
+				moveCmdUpBtn.classList.toggle('hidden', !showCmdBtns);
+				moveCmdUpBtn.disabled = !(showCmdBtns && cmdIdx > 0);
+			}
+			if (moveCmdDownBtn) {
+				moveCmdDownBtn.classList.toggle('hidden', !showCmdBtns);
+				moveCmdDownBtn.disabled = !(showCmdBtns && cmdIdx >= 0 && cmdIdx + 1 < cmds.length);
+			}
+		}
 		if (delCmdBtn) {
 			delCmdBtn.classList.toggle('hidden', !showCmdBtns);
 			delCmdBtn.disabled = !state.selectedCommand;
@@ -2348,6 +2689,14 @@
 			delParamBtn.classList.toggle('hidden', !showParamBtns);
 			delParamBtn.disabled = !state.selectedParam;
 		}
+	}
+
+	function resolveGlobalCommandDataPath(gc) {
+		if (!gc || !Array.isArray(gc.parameterTypes) || gc.parameterTypes.length === 0) {
+			return '';
+		}
+		const mainAttr = (content.attributes || []).find((a) => a.main);
+		return mainAttr && mainAttr.name ? mainAttr.name : '';
 	}
 
 	function renderData() {
@@ -2412,7 +2761,12 @@
 						const rawTypes = (node.type && Array.isArray(node.type.types))
 							? node.type.types
 							: (node.kind === 'tabularSection' ? ['TabularSection'] : []);
-						draggingDataAttr = { attrName: node.name || displayName, dataPath: pathStr, attrTypes: rawTypes };
+						draggingDataAttr = {
+							attrName: node.name || displayName,
+							dataPath: pathStr,
+							attrTypes: rawTypes,
+							isTabular: node.kind === 'tabularSection',
+						};
 						if (ev.dataTransfer) {
 							ev.dataTransfer.effectAllowed = 'copy';
 							ev.dataTransfer.setData('text/plain', pathStr);
@@ -2421,6 +2775,7 @@
 					row.addEventListener('dragend', () => { draggingDataAttr = null; });
 				}
 				row.addEventListener('click', () => {
+					lastSelectionScope = 'data';
 					state.selectedAttr = nodeKey;
 					state.selectedFormAttr = null;
 					state.selectedFormCol = null;
@@ -2472,7 +2827,9 @@
 					row.draggable = true;
 					row.addEventListener('dragstart', (ev) => {
 						const rawTypes = (attribute.type && Array.isArray(attribute.type.types)) ? attribute.type.types : [];
-						draggingDataAttr = { attrName: attrName, dataPath: attrName, attrTypes: rawTypes };
+						const firstTok = normalizeTypeToken(rawTypes[0] || '');
+						const isTab = firstTok === 'ValueTable' || firstTok === 'ValueTree' || firstTok === 'DynamicList';
+						draggingDataAttr = { attrName: attrName, dataPath: attrName, attrTypes: rawTypes, isTabular: isTab };
 						if (ev.dataTransfer) {
 							ev.dataTransfer.effectAllowed = 'copy';
 							ev.dataTransfer.setData('text/plain', attrName);
@@ -2481,6 +2838,7 @@
 					row.addEventListener('dragend', () => { draggingDataAttr = null; });
 				}
 				row.addEventListener('click', () => {
+					lastSelectionScope = 'data';
 					state.selectedAttr = attrKey;
 					state.selectedFormCol = null;
 					state.selectedFormAttr = {
@@ -2526,6 +2884,7 @@
 							colRow.classList.add('is-selected');
 						}
 						colRow.addEventListener('click', () => {
+							lastSelectionScope = 'data';
 							state.selectedAttr = colKey;
 							state.selectedFormAttr = null;
 							state.selectedFormCol = { parentAttrName: attrName, name: column.name };
@@ -2567,10 +2926,26 @@
 						action.append(handlerLink(command.action));
 					}
 					if (placed.has(cmdName)) {
-						action.append(element('span', null, (command.action ? ' · ' : '') + '✓ на форме'));
+						action.append(element('span', 'cmd-placed-badge', '✓ на форме'));
 					}
 					row.append(action);
+					if (canEditAttributes && cmdName) {
+						row.draggable = true;
+						row.addEventListener('dragstart', (ev) => {
+							draggingCommand = {
+								commandName: 'Form.Command.' + cmdName,
+								title: command.title || cmdName,
+								dataPath: '',
+							};
+							if (ev.dataTransfer) {
+								ev.dataTransfer.effectAllowed = 'copy';
+								ev.dataTransfer.setData('text/plain', 'Form.Command.' + cmdName);
+							}
+						});
+						row.addEventListener('dragend', () => { draggingCommand = null; });
+					}
 					row.addEventListener('click', () => {
+						lastSelectionScope = 'data';
 						state.selectedCommand = cmdName;
 						renderData();
 						vscode.postMessage({ type: 'selectFormCommand', commandName: cmdName });
@@ -2579,19 +2954,39 @@
 				}
 			} else if (state.commandSubtab === 'standard') {
 				const excludedSet = new Set(content.excludedCommands || []);
-				const owners = [{ name: 'Форма', commands: autoCommandBar, prefix: 'Form.StandardCommand.', label: 'Форма' }];
+				const placedFormStd = new Set();
+				const placedTableStd = new Map();
+				const collectPlacedStd = (items) => {
+					for (const it of items || []) {
+						const cn = (it.properties && it.properties.CommandName) || '';
+						if (cn.startsWith('Form.StandardCommand.')) {
+							placedFormStd.add(cn.slice('Form.StandardCommand.'.length));
+						} else if (cn.startsWith('StandardCommand.')) {
+							placedFormStd.add(cn.slice('StandardCommand.'.length));
+						} else if (cn.startsWith('Form.Item.') && cn.includes('.StandardCommand.')) {
+							const at = cn.indexOf('.StandardCommand.');
+							const tblName = cn.slice('Form.Item.'.length, at);
+							if (!placedTableStd.has(tblName)) { placedTableStd.set(tblName, new Set()); }
+							placedTableStd.get(tblName).add(cn.slice(at + '.StandardCommand.'.length));
+						}
+						if (it.items && it.items.length > 0) { collectPlacedStd(it.items); }
+					}
+				};
+				collectPlacedStd(content.items || []);
+				const formStdList = allStandardCommands.length > 0 ? allStandardCommands : autoCommandBar;
+				const owners = [{ name: 'Форма', commands: formStdList, prefix: 'Form.StandardCommand.', label: 'Форма', isForm: true }];
 				const tables = [];
 				collectTableOwners(content.items || [], tables);
 				for (const tbl of tables) {
 					const barCmds = tableCommandBar[tbl.kind] || [];
 					if (barCmds.length > 0) {
-						owners.push({ name: tbl.name, commands: barCmds, prefix: `Form.Item.${tbl.name}.StandardCommand.`, label: tbl.name });
+						owners.push({ name: tbl.name, commands: barCmds, prefix: `Form.Item.${tbl.name}.StandardCommand.`, label: tbl.name, isForm: false });
 					}
 				}
 				list.append(dataHead('Стандартная команда', 'Состояние'));
 				for (const owner of owners) {
 					const filteredCmds = owner.commands.filter((c) => {
-						const lbl = (c.command && commandTitles[c.command]) || c.label || c.command || '';
+						const lbl = (c.command && commandTitles[owner.prefix + c.command]) || (c.command && commandTitles[c.command]) || c.label || c.command || '';
 						return !query || lbl.toLowerCase().includes(query) || (c.command || '').toLowerCase().includes(query);
 					});
 					if (filteredCmds.length === 0) { continue; }
@@ -2615,7 +3010,9 @@
 							const shortName = cmd.command || '';
 							const fullRef = owner.prefix + shortName;
 							const isExcluded = excludedSet.has(fullRef);
-							const lbl = (shortName && commandTitles[shortName]) || cmd.label || shortName;
+							const lbl = (shortName && (commandTitles[fullRef] || commandTitles[tableCommandKey(fullRef)] || commandTitles[shortName])) || cmd.label || shortName;
+							const isOnForm = Boolean(cmd.onForm)
+								|| (owner.isForm ? placedFormStd.has(shortName) : Boolean(placedTableStd.get(owner.name) && placedTableStd.get(owner.name).has(shortName)));
 							const row = element('div', 'data-row is-column is-clickable' + (state.selectedStdCmd === fullRef ? ' is-selected' : ''));
 							if (canEditAttributes && shortName) {
 								const chk = document.createElement('input');
@@ -2635,8 +3032,28 @@
 							}
 							row.append(commandIcon(shortName));
 							row.append(element('span', 'data-name', lbl));
-							row.append(element('span', 'data-note', isExcluded ? 'исключена' : 'включена'));
+							const noteSpan = element('span', 'data-note', isExcluded ? 'исключена' : 'включена');
+							if (isOnForm) {
+								noteSpan.append(element('span', 'cmd-placed-badge', '✓ на форме'));
+							}
+							row.append(noteSpan);
+							if (canEditAttributes && shortName) {
+								row.draggable = true;
+								row.addEventListener('dragstart', (ev) => {
+									draggingCommand = {
+										commandName: fullRef,
+										title: lbl,
+										dataPath: '',
+									};
+									if (ev.dataTransfer) {
+										ev.dataTransfer.effectAllowed = 'copy';
+										ev.dataTransfer.setData('text/plain', fullRef);
+									}
+								});
+								row.addEventListener('dragend', () => { draggingCommand = null; });
+							}
 							row.addEventListener('click', () => {
+								lastSelectionScope = 'data';
 								state.selectedStdCmd = fullRef;
 								renderData();
 								vscode.postMessage({
@@ -2661,7 +3078,23 @@
 					row.append(icon('button'));
 					row.append(element('span', 'data-name', gc.title || gc.name));
 					row.append(element('span', 'data-note', gc.ownerLabel || gc.group));
+					if (canEditAttributes && gc.id) {
+						row.draggable = true;
+						row.addEventListener('dragstart', (ev) => {
+							draggingCommand = {
+								commandName: gc.id,
+								title: gc.title || gc.name,
+								dataPath: resolveGlobalCommandDataPath(gc),
+							};
+							if (ev.dataTransfer) {
+								ev.dataTransfer.effectAllowed = 'copy';
+								ev.dataTransfer.setData('text/plain', gc.id);
+							}
+						});
+						row.addEventListener('dragend', () => { draggingCommand = null; });
+					}
 					row.addEventListener('click', () => {
+						lastSelectionScope = 'data';
 						state.selectedGlobalCmd = gc.id;
 						renderData();
 						vscode.postMessage({ type: 'selectGlobalCommand', globalCommand: gc });
@@ -2739,6 +3172,7 @@
 				row.classList.add('is-clickable');
 				if (state.selectedParam === pName) { row.classList.add('is-selected'); }
 				row.addEventListener('click', () => {
+					lastSelectionScope = 'data';
 					state.selectedParam = pName;
 					renderData();
 					vscode.postMessage({ type: 'selectFormParameter', parameter: { name: pName } });
@@ -2778,6 +3212,7 @@
 				}
 				row.append(handler);
 				row.addEventListener('click', () => {
+					lastSelectionScope = 'data';
 					state.selectedEvent = evRow.name;
 					renderData();
 					vscode.postMessage({ type: 'selectFormEvent', eventName: evRow.name });
@@ -3021,9 +3456,50 @@
 		});
 	}
 
+	const moveAttrUpBtn = document.getElementById('moveAttrUpBtn');
+	const moveAttrDownBtn = document.getElementById('moveAttrDownBtn');
+	const moveSelectedAttr = (direction) => {
+		if (!canEditAttributes) { return; }
+		if (state.selectedFormCol) {
+			vscode.postMessage({
+				type: 'moveFormAttributeColumn',
+				parentAttrName: state.selectedFormCol.parentAttrName,
+				colName: state.selectedFormCol.name,
+				direction,
+			});
+		} else if (state.selectedFormAttr) {
+			vscode.postMessage({
+				type: 'moveFormAttribute',
+				attrName: state.selectedFormAttr.name,
+				direction,
+			});
+		}
+	};
+	if (moveAttrUpBtn) {
+		moveAttrUpBtn.addEventListener('click', () => moveSelectedAttr('up'));
+	}
+	if (moveAttrDownBtn) {
+		moveAttrDownBtn.addEventListener('click', () => moveSelectedAttr('down'));
+	}
 	const addCmdBtn = document.getElementById('addCmdBtn');
 	if (addCmdBtn) {
 		addCmdBtn.addEventListener('click', () => vscode.postMessage({ type: 'addFormCommand' }));
+	}
+	const moveCmdUpBtn = document.getElementById('moveCmdUpBtn');
+	const moveCmdDownBtn = document.getElementById('moveCmdDownBtn');
+	if (moveCmdUpBtn) {
+		moveCmdUpBtn.addEventListener('click', () => {
+			if (canEditAttributes && state.selectedCommand) {
+				vscode.postMessage({ type: 'moveFormCommand', commandName: state.selectedCommand, direction: 'up' });
+			}
+		});
+	}
+	if (moveCmdDownBtn) {
+		moveCmdDownBtn.addEventListener('click', () => {
+			if (canEditAttributes && state.selectedCommand) {
+				vscode.postMessage({ type: 'moveFormCommand', commandName: state.selectedCommand, direction: 'down' });
+			}
+		});
 	}
 	const delCmdBtn = document.getElementById('delCmdBtn');
 	if (delCmdBtn) {
@@ -3080,6 +3556,9 @@
 	const addTableColumnsModal = setUpAddTableColumnsModal();
 	const rolesAccessModal = setUpRolesAccessModal();
 	const functionalOptionsModal = setUpFunctionalOptionsModal();
+	const commandPickerModal = setUpCommandPickerModal();
+	const picturePickerModal = setUpPicturePickerModal();
+	const createHandlerModal = setUpCreateHandlerModal();
 	if (addFormItemBtn) {
 		addFormItemBtn.addEventListener('click', () => {
 			addItemTypeModal.open(selectedContainerContext());
@@ -3092,12 +3571,416 @@
 	const handlePaletteMessage = setUpPropsPane();
 	watchPreviewWidth();
 
+	const undoBtn = document.getElementById('undoBtn');
+	const redoBtn = document.getElementById('redoBtn');
+	const validateFormBtn = document.getElementById('validateFormBtn');
+	const validationBanner = document.getElementById('validationBanner');
+	const validationSummary = document.getElementById('validationSummary');
+	const validationList = document.getElementById('validationList');
+	const validationCloseBtn = document.getElementById('validationCloseBtn');
+
+	function syncUndoRedoButtons() {
+		if (undoBtn) { undoBtn.disabled = !(canEditAttributes && canUndo); }
+		if (redoBtn) { redoBtn.disabled = !(canEditAttributes && canRedo); }
+	}
+	syncUndoRedoButtons();
+
+	if (undoBtn) {
+		undoBtn.addEventListener('click', () => {
+			if (canEditAttributes && canUndo) {
+				vscode.postMessage({ type: 'undoFormEdit' });
+			}
+		});
+	}
+	if (redoBtn) {
+		redoBtn.addEventListener('click', () => {
+			if (canEditAttributes && canRedo) {
+				vscode.postMessage({ type: 'redoFormEdit' });
+			}
+		});
+	}
+	if (validateFormBtn) {
+		validateFormBtn.addEventListener('click', () => {
+			vscode.postMessage({ type: 'validateForm' });
+		});
+	}
+	if (validationCloseBtn && validationBanner) {
+		validationCloseBtn.addEventListener('click', () => {
+			validationBanner.classList.add('hidden');
+		});
+	}
+
+	function focusValidationTarget(issue) {
+		if (!issue) { return; }
+		const kind = issue.targetKind;
+		const name = issue.targetName;
+		if (kind === 'form' || !name) {
+			select('__form__');
+			return;
+		}
+		if (kind === 'item') {
+			const matched = findNodeByItemName(tree, name);
+			if (matched) {
+				const chain = nodeChain(matched.key);
+				state.collapsed.delete('__form__');
+				for (const c of chain.slice(0, -1)) {
+					state.collapsed.delete(c.key);
+				}
+				select(matched.key);
+			}
+			return;
+		}
+		if (kind === 'attribute') {
+			state.dataTab = 'attributes';
+			lastSelectionScope = 'data';
+			const attr = (content.attributes || []).find((a) => a.name === name);
+			state.selectedAttr = 'attr.' + name;
+			state.selectedFormCol = null;
+			state.selectedFormAttr = {
+				name: name,
+				type: normalizeTypeToken((attr && attr.type && attr.type.types && attr.type.types[0]) || ''),
+				main: Boolean(attr && attr.main),
+			};
+			for (const tab of document.querySelectorAll('.pane-tab')) {
+				tab.classList.toggle('is-active', tab.dataset.tab === 'attributes');
+			}
+			renderData();
+			vscode.postMessage({
+				type: 'selectDataAttribute',
+				attribute: { name: name, title: (attr && attr.title) || name, main: Boolean(attr && attr.main), isFormAttribute: true },
+			});
+			return;
+		}
+		if (kind === 'command') {
+			state.dataTab = 'commands';
+			state.commandSubtab = 'form';
+			lastSelectionScope = 'data';
+			state.selectedCommand = name;
+			for (const tab of document.querySelectorAll('.pane-tab')) {
+				tab.classList.toggle('is-active', tab.dataset.tab === 'commands');
+			}
+			for (const sub of document.querySelectorAll('.pane-subtab')) {
+				sub.classList.toggle('is-active', sub.dataset.subtab === 'form');
+			}
+			renderData();
+			vscode.postMessage({ type: 'selectFormCommand', commandName: name });
+		}
+	}
+
+	function renderValidationResult(res) {
+		if (!validationBanner || !validationSummary || !validationList) { return; }
+		const issues = Array.isArray(res && res.issues) ? res.issues : [];
+		validationBanner.classList.remove('hidden', 'is-ok', 'is-error');
+		validationList.textContent = '';
+		if (issues.length === 0) {
+			validationBanner.classList.add('is-ok');
+			validationSummary.textContent = 'Проверка формы пройдена: ошибок и предупреждений не найдено.';
+			return;
+		}
+		const errCount = issues.filter((i) => i.severity === 'error').length;
+		const warnCount = issues.filter((i) => i.severity === 'warning').length;
+		if (errCount > 0) {
+			validationBanner.classList.add('is-error');
+		}
+		validationSummary.textContent = `Результаты проверки: ошибок — ${errCount}, предупреждений — ${warnCount}`;
+		for (const issue of issues) {
+			const li = element('li', 'fv-validation-item');
+			const sevLabel = issue.severity === 'error' ? 'Ошибка' : issue.severity === 'warning' ? 'Предупр.' : 'Инфо';
+			const badge = element('span', 'fv-validation-badge is-' + (issue.severity || 'info'), sevLabel);
+			li.append(badge);
+			const text = issue.targetName ? `[${issue.targetName}] ${issue.message}` : issue.message;
+			li.append(element('span', null, text));
+			li.addEventListener('click', () => focusValidationTarget(issue));
+			validationList.append(li);
+		}
+	}
+
+	const formSearchInput = document.getElementById('formSearchInput');
+	const formSearchClear = document.getElementById('formSearchClear');
+	const formSearchResults = document.getElementById('formSearchResults');
+
+	function renderFormSearchResults() {
+		if (!formSearchResults) { return; }
+		const q = (formSearchQuery || '').trim().toLowerCase();
+		formSearchResults.textContent = '';
+		if (!q) {
+			formSearchResults.classList.add('hidden');
+			return;
+		}
+		const hits = [];
+		for (const attr of content.attributes || []) {
+			const aName = attr.name || '';
+			if (aName && (aName + ' ' + (attr.title || '')).toLowerCase().includes(q)) {
+				hits.push({ kind: 'attribute', name: aName, label: aName, badge: 'Реквизит' });
+			}
+			for (const col of attr.columns || []) {
+				const cName = col.name || '';
+				if (cName && (cName + ' ' + (col.title || '')).toLowerCase().includes(q)) {
+					hits.push({ kind: 'column', parentAttrName: aName, name: cName, label: aName + '.' + cName, badge: 'Колонка' });
+				}
+			}
+		}
+		for (const cmd of content.commands || []) {
+			const cmdName = cmd.name || '';
+			if (cmdName && (cmdName + ' ' + (cmd.title || '') + ' ' + (cmd.action || '')).toLowerCase().includes(q)) {
+				hits.push({ kind: 'command', name: cmdName, label: cmdName, badge: 'Команда' });
+			}
+		}
+		if (hits.length === 0) {
+			formSearchResults.classList.add('hidden');
+			return;
+		}
+		formSearchResults.classList.remove('hidden');
+		for (const hit of hits.slice(0, 20)) {
+			const row = element('div', 'fv-search-item');
+			row.append(element('span', null, hit.label));
+			row.append(element('span', 'tree-type', hit.badge));
+			row.addEventListener('click', () => {
+				if (hit.kind === 'command') {
+					focusValidationTarget({ targetKind: 'command', targetName: hit.name });
+				} else if (hit.kind === 'column') {
+					state.dataTab = 'attributes';
+					lastSelectionScope = 'data';
+					state.collapsedAttrs.delete('attr.' + hit.parentAttrName);
+					state.selectedAttr = 'attr.' + hit.parentAttrName + '.col.' + hit.name;
+					state.selectedFormAttr = null;
+					state.selectedFormCol = { parentAttrName: hit.parentAttrName, name: hit.name };
+					for (const tab of document.querySelectorAll('.pane-tab')) {
+						tab.classList.toggle('is-active', tab.dataset.tab === 'attributes');
+					}
+					renderData();
+					vscode.postMessage({
+						type: 'selectDataAttribute',
+						attribute: { name: hit.name, title: hit.name, isFormColumn: true, parentAttrName: hit.parentAttrName },
+					});
+				} else {
+					focusValidationTarget({ targetKind: 'attribute', targetName: hit.name });
+				}
+			});
+			formSearchResults.append(row);
+		}
+	}
+
+	if (formSearchInput) {
+		formSearchInput.addEventListener('input', () => {
+			formSearchQuery = formSearchInput.value;
+			renderTree();
+			renderFormSearchResults();
+		});
+	}
+	if (formSearchClear && formSearchInput) {
+		formSearchClear.addEventListener('click', () => {
+			formSearchInput.value = '';
+			formSearchQuery = '';
+			renderTree();
+			renderFormSearchResults();
+		});
+	}
+
+	function isEditableFocusTarget(target) {
+		if (!target || typeof target.closest !== 'function') { return false; }
+		return Boolean(target.closest('input, textarea, select, [contenteditable="true"], [contenteditable=""]'));
+	}
+
+	function triggerSaveShortcut() {
+		const active = document.activeElement;
+		const saveBtnEl = document.getElementById('propsSaveBtn');
+		if (active && active !== saveBtnEl && typeof active.blur === 'function') {
+			active.blur();
+		}
+		if (saveBtnEl && !saveBtnEl.disabled) {
+			saveBtnEl.click();
+		} else {
+			vscode.postMessage({ type: 'saveFormModule' });
+		}
+	}
+
+	document.addEventListener('keydown', (ev) => {
+		const isCtrlOrMeta = ev.ctrlKey || ev.metaKey;
+		const isS = isCtrlOrMeta && !ev.altKey && (ev.key === 's' || ev.key === 'S' || ev.key === 'ы' || ev.key === 'Ы');
+		if (isS && openModalStack.length === 0) {
+			ev.preventDefault();
+			triggerSaveShortcut();
+			return;
+		}
+		if (openModalStack.length > 0) {
+			return;
+		}
+		const isF = isCtrlOrMeta && !ev.altKey && (ev.key === 'f' || ev.key === 'F' || ev.key === 'а' || ev.key === 'А');
+		if (isF && formSearchInput) {
+			ev.preventDefault();
+			formSearchInput.focus();
+			formSearchInput.select();
+			return;
+		}
+		if (isEditableFocusTarget(ev.target)) {
+			return;
+		}
+		const isZ = isCtrlOrMeta && !ev.altKey && (ev.key === 'z' || ev.key === 'Z' || ev.key === 'я' || ev.key === 'Я');
+		const isY = isCtrlOrMeta && !ev.altKey && (ev.key === 'y' || ev.key === 'Y' || ev.key === 'н' || ev.key === 'Н');
+		if (isZ && !ev.shiftKey) {
+			if (canEditAttributes && canUndo) {
+				ev.preventDefault();
+				vscode.postMessage({ type: 'undoFormEdit' });
+			}
+			return;
+		}
+		if (isY || (isZ && ev.shiftKey)) {
+			if (canEditAttributes && canRedo) {
+				ev.preventDefault();
+				vscode.postMessage({ type: 'redoFormEdit' });
+			}
+			return;
+		}
+		if (ev.altKey && !isCtrlOrMeta && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) {
+			if (!canEditAttributes) { return; }
+			const dir = ev.key === 'ArrowUp' ? 'up' : 'down';
+			if (lastSelectionScope === 'data') {
+				if (state.dataTab === 'commands' && state.commandSubtab === 'form' && state.selectedCommand) {
+					ev.preventDefault();
+					vscode.postMessage({ type: 'moveFormCommand', commandName: state.selectedCommand, direction: dir });
+				} else if (state.dataTab === 'attributes' && (state.selectedFormCol || state.selectedFormAttr)) {
+					ev.preventDefault();
+					moveSelectedAttr(dir);
+				}
+			} else if (state.selected && state.selected !== '__form__') {
+				const sel = findNode(tree, state.selected);
+				if (sel && sel.item && sel.item.name) {
+					ev.preventDefault();
+					vscode.postMessage({ type: 'moveFormItem', itemName: sel.item.name, direction: dir });
+				}
+			}
+			return;
+		}
+		if (!isCtrlOrMeta && !ev.altKey && ev.key === 'Delete') {
+			if (!canEditAttributes) { return; }
+			if (lastSelectionScope === 'data') {
+				if (state.dataTab === 'attributes') {
+					if (state.selectedFormCol) {
+						ev.preventDefault();
+						vscode.postMessage({
+							type: 'deleteFormAttributeColumn',
+							parentAttrName: state.selectedFormCol.parentAttrName,
+							colName: state.selectedFormCol.name,
+						});
+					} else if (state.selectedFormAttr && !state.selectedFormAttr.main) {
+						ev.preventDefault();
+						vscode.postMessage({ type: 'deleteFormAttribute', attrName: state.selectedFormAttr.name });
+					}
+				} else if (state.dataTab === 'commands' && state.commandSubtab === 'form' && state.selectedCommand) {
+					ev.preventDefault();
+					vscode.postMessage({ type: 'deleteFormCommand', commandName: state.selectedCommand });
+				} else if (state.dataTab === 'parameters' && state.selectedParam) {
+					ev.preventDefault();
+					vscode.postMessage({ type: 'deleteFormParameter', paramName: state.selectedParam });
+				}
+			} else if (state.selected && state.selected !== '__form__') {
+				const sel = findNode(tree, state.selected);
+				if (sel && sel.item && sel.item.name) {
+					ev.preventDefault();
+					vscode.postMessage({ type: 'deleteFormItem', itemName: sel.item.name });
+				}
+			}
+			return;
+		}
+		if (!isCtrlOrMeta && !ev.altKey && ev.key === 'Insert') {
+			if (canEditAttributes) {
+				ev.preventDefault();
+				addItemTypeModal.open(selectedContainerContext());
+			}
+			return;
+		}
+		if (!isCtrlOrMeta && !ev.altKey && ev.key === 'F2') {
+			ev.preventDefault();
+			const layoutEl = document.getElementById('layout');
+			const toggleBtnEl = document.getElementById('togglePropsBtn');
+			if (layoutEl && layoutEl.classList.contains('is-props-collapsed')) {
+				layoutEl.classList.remove('is-props-collapsed');
+				if (toggleBtnEl) { toggleBtnEl.classList.add('is-active'); }
+			}
+			handlePaletteMessage({ type: 'focusFirstKey', keys: ['name', 'Title', 'title'] });
+			return;
+		}
+		if (!isCtrlOrMeta && !ev.altKey && ev.key === 'F12') {
+			ev.preventDefault();
+			if (lastSelectionScope === 'data') {
+				if (state.dataTab === 'commands' && state.commandSubtab === 'form' && state.selectedCommand) {
+					vscode.postMessage({ type: 'openHandler', handler: 'Form.Command.' + state.selectedCommand });
+				} else if (state.dataTab === 'events' && state.selectedEvent) {
+					const evObj = (content.events || []).find((e) => e.name === state.selectedEvent);
+					vscode.postMessage({ type: 'openHandler', eventName: state.selectedEvent, handler: (evObj && evObj.handler) || '' });
+				} else {
+					vscode.postMessage({ type: 'openModule' });
+				}
+			} else if (state.selected === '__form__') {
+				const firstEv = (content.events || []).find((e) => e.handler);
+				if (firstEv) {
+					vscode.postMessage({ type: 'openHandler', eventName: firstEv.name, handler: firstEv.handler });
+				} else {
+					vscode.postMessage({ type: 'openModule' });
+				}
+			} else if (state.selected) {
+				const sel = findNode(tree, state.selected);
+				if (sel && sel.item) {
+					const cmdRef = (sel.item.properties && sel.item.properties.CommandName) || '';
+					if (sel.item.type === 'Button' && cmdRef.startsWith('Form.Command.')) {
+						vscode.postMessage({ type: 'openHandler', handler: cmdRef });
+					} else if (Array.isArray(sel.item.events) && sel.item.events.length > 0) {
+						const ev0 = sel.item.events[0];
+						vscode.postMessage({
+							type: 'openHandler',
+							handler: ev0.handler || '',
+							eventName: ev0.name,
+							itemName: sel.item.name,
+						});
+					} else {
+						vscode.postMessage({ type: 'openModule' });
+					}
+				}
+			}
+		}
+	});
+
 	window.addEventListener('message', (event) => {
 		if (!event.data) {
 			return;
 		}
-		if (event.data.type === 'paletteState' || event.data.type === 'paletteApplied' || event.data.type === 'focusPaletteRow' || event.data.type === 'setDraftValue') {
+		if (
+			event.data.type === 'paletteState' ||
+			event.data.type === 'paletteRebuilt' ||
+			event.data.type === 'paletteApplied' ||
+			event.data.type === 'focusPaletteRow' ||
+			event.data.type === 'setDraftValue'
+		) {
 			handlePaletteMessage(event.data);
+			return;
+		}
+		if (event.data.type === 'commandPickerData') {
+			commandPickerModal.open(event.data);
+			return;
+		}
+		if (event.data.type === 'picturePickerData') {
+			picturePickerModal.open(event.data);
+			return;
+		}
+		if (event.data.type === 'promptCreateHandler') {
+			createHandlerModal.open(event.data);
+			return;
+		}
+		if (event.data.type === 'formValidationResult') {
+			renderValidationResult(event.data);
+			return;
+		}
+		if (event.data.type === 'openQueryBuilderModal') {
+			dynamicListModal.openQueryBuilderModal(event.data);
+			return;
+		}
+		if (event.data.type === 'qbApplyToDynamicList') {
+			dynamicListModal.setQueryText(
+				event.data.queryText || '',
+				event.data.sourceTables,
+				event.data.extractedParams
+			);
 			return;
 		}
 		if (event.data.type === 'openTypeEditor' && event.data.payload) {
@@ -3138,6 +4021,10 @@
 		}
 		if (event.data.type === 'queryDbTableFieldsLoaded' && event.data.queryTable) {
 			queryBuilderModal.setTableFields(event.data.queryTable, event.data.fields || []);
+			return;
+		}
+		if (event.data.type === 'queryBatchesParsed' && Array.isArray(event.data.batches)) {
+			queryBuilderModal.applyParsedBatches(event.data.batches, event.data.extractedParams || []);
 			return;
 		}
 		if (event.data.type === 'queryAstParsed' && event.data.queryModel) {
@@ -3237,6 +4124,28 @@
 			if (event.data.dataPathTypes) {
 				dataPathTypes = event.data.dataPathTypes;
 			}
+			if (event.data.commandTitles) {
+				commandTitles = event.data.commandTitles;
+			}
+			if (Array.isArray(event.data.autoCommandBar)) {
+				autoCommandBar = event.data.autoCommandBar;
+			}
+			if (Array.isArray(event.data.allStandardCommands)) {
+				allStandardCommands = event.data.allStandardCommands;
+			}
+			if (event.data.tableKinds) {
+				tableKinds = event.data.tableKinds;
+			}
+			if (Array.isArray(event.data.itemTypeCatalog) && event.data.itemTypeCatalog.length > 0) {
+				formItemTypeCatalog = event.data.itemTypeCatalog;
+			}
+			if (event.data.canUndo !== undefined) {
+				canUndo = Boolean(event.data.canUndo);
+			}
+			if (event.data.canRedo !== undefined) {
+				canRedo = Boolean(event.data.canRedo);
+			}
+			syncUndoRedoButtons();
 			tree = withKeys(content.items, '');
 			dataTypes = attributeTypes();
 			if (event.data.selectItemName) {
@@ -3247,6 +4156,7 @@
 					renderTree();
 					renderPreview();
 					renderData();
+					renderFormSearchResults();
 					vscode.postMessage({ type: 'select', item: itemProperties(matched.item) });
 					return;
 				}
@@ -3257,6 +4167,7 @@
 			renderTree();
 			renderPreview();
 			renderData();
+			renderFormSearchResults();
 		}
 	});
 
@@ -3405,6 +4316,76 @@
 
 		const draftValue = (row) => (draft.has(row.key) ? draft.get(row.key) : (row.value || ''));
 
+		const normalizeColorCss = (val) => {
+			const v = String(val || '').trim();
+			if (/^#[0-9a-fA-F]{6}$/.test(v)) { return v; }
+			const rgb = /^(?:rgb\(\s*)?(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\)?$/i.exec(v);
+			if (rgb) {
+				const hex = [rgb[1], rgb[2], rgb[3]]
+					.map((n) => Math.max(0, Math.min(255, Number(n))).toString(16).padStart(2, '0'))
+					.join('');
+				return '#' + hex;
+			}
+			return '';
+		};
+
+		const parseFontString = (val) => {
+			const res = { name: '', height: '', scale: '', bold: false, italic: false, underline: false, strikeout: false };
+			const raw = String(val || '').trim();
+			if (!raw) { return res; }
+			for (const part of raw.split(';').map((s) => s.trim()).filter(Boolean)) {
+				const eq = part.indexOf('=');
+				if (eq === -1) {
+					if (!res.name) { res.name = part; }
+					continue;
+				}
+				const k = part.slice(0, eq).trim().toLowerCase();
+				const v = part.slice(eq + 1).trim();
+				if (k === 'font' || k === 'facename') { res.name = v; }
+				else if (k === 'height') { res.height = v; }
+				else if (k === 'scale') { res.scale = v; }
+				else if (k === 'bold') { res.bold = v === 'true'; }
+				else if (k === 'italic') { res.italic = v === 'true'; }
+				else if (k === 'underline') { res.underline = v === 'true'; }
+				else if (k === 'strikeout') { res.strikeout = v === 'true'; }
+			}
+			return res;
+		};
+
+		const serializeFontObj = (f) => {
+			const parts = [];
+			if (f.name && f.name.trim()) { parts.push(f.name.trim()); }
+			if (f.height && String(f.height).trim()) { parts.push('height=' + String(f.height).trim()); }
+			if (f.scale && String(f.scale).trim()) { parts.push('scale=' + String(f.scale).trim()); }
+			if (f.bold) { parts.push('bold=true'); }
+			if (f.italic) { parts.push('italic=true'); }
+			if (f.underline) { parts.push('underline=true'); }
+			if (f.strikeout) { parts.push('strikeout=true'); }
+			return parts.join('; ');
+		};
+
+		const formatShortcutEvent = (ev) => {
+			if (!ev.ctrlKey && !ev.altKey && !ev.shiftKey && !ev.metaKey) {
+				if (ev.key === 'Tab' || ev.key === 'Escape') { return null; }
+			}
+			const mods = [];
+			if (ev.ctrlKey || ev.metaKey) { mods.push('Ctrl'); }
+			if (ev.shiftKey) { mods.push('Shift'); }
+			if (ev.altKey) { mods.push('Alt'); }
+			const rawKey = ev.key;
+			if (rawKey === 'Control' || rawKey === 'Shift' || rawKey === 'Alt' || rawKey === 'Meta' || rawKey === 'OS') {
+				return undefined;
+			}
+			let keyName = rawKey;
+			if (rawKey === ' ') { keyName = 'Space'; }
+			else if (rawKey === 'ArrowUp') { keyName = 'Up'; }
+			else if (rawKey === 'ArrowDown') { keyName = 'Down'; }
+			else if (rawKey === 'ArrowLeft') { keyName = 'Left'; }
+			else if (rawKey === 'ArrowRight') { keyName = 'Right'; }
+			else if (rawKey.length === 1) { keyName = rawKey.toUpperCase(); }
+			return mods.length > 0 ? mods.join('+') + '+' + keyName : keyName;
+		};
+
 		const edit = (row, line, value) => {
 			if (value === (row.value || '')) {
 				draft.delete(row.key);
@@ -3413,6 +4394,9 @@
 			}
 			line.classList.toggle('is-changed', draft.has(row.key));
 			syncSaveBar();
+			if (row.rebuilds) {
+				vscode.postMessage({ type: 'palettePreview', edits: Object.fromEntries(draft) });
+			}
 		};
 
 		const buildEditor = (row, line) => {
@@ -3422,6 +4406,21 @@
 				box.checked = draftValue(row) === 'true';
 				box.addEventListener('change', () => edit(row, line, box.checked ? 'true' : 'false'));
 				return box;
+			}
+			if (row.kind === 'multiline') {
+				const wrap = element('div');
+				const field = element('textarea');
+				field.value = draftValue(row);
+				if (row.hint) {
+					field.placeholder = row.hint;
+				}
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				if (row.hint) {
+					wrap.append(element('div', 'pp-multiline-hint', row.hint));
+				}
+				return wrap;
 			}
 			if (row.kind === 'select' && row.options && row.options.length > 0) {
 				const box = element('select');
@@ -3490,6 +4489,322 @@
 					dataPathModal.open({ key: row.key, currentValue: draftValue(row), fromExternalPalette: false });
 				});
 				wrap.append(btn);
+				if (row.clearable) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'commandName') {
+				const wrap = element('div', 'pp-event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Form.Command.ИмяКоманды...';
+				const goBtn = element('button', 'pp-event-btn', '🔍');
+				goBtn.type = 'button';
+				goBtn.title = 'Перейти к обработчику команды';
+				const syncGoBtn = () => {
+					goBtn.style.display = field.value.trim().startsWith('Form.Command.') ? '' : 'none';
+				};
+				syncGoBtn();
+				field.addEventListener('input', () => {
+					syncGoBtn();
+					edit(row, line, field.value);
+				});
+				field.addEventListener('change', () => {
+					syncGoBtn();
+					edit(row, line, field.value);
+				});
+				wrap.append(field);
+				const btn = element('button', 'pp-event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Выбрать команду';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'openCommandPicker', key: row.key, currentValue: draftValue(row) });
+				});
+				wrap.append(btn);
+				goBtn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'openHandler', handler: draftValue(row) });
+				});
+				wrap.append(goBtn);
+				if (row.clearable) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						syncGoBtn();
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'picture') {
+				const wrap = element('div', 'pp-event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'StdPicture.* / CommonPicture.*';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				const btn = element('button', 'pp-event-btn', '...');
+				btn.type = 'button';
+				btn.title = 'Выбрать картинку';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'openPicturePicker', key: row.key, currentValue: draftValue(row) });
+				});
+				wrap.append(btn);
+				if (row.clearable !== false) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'shortcut') {
+				const wrap = element('div', 'pp-event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Нажмите клавишу...';
+				field.addEventListener('keydown', (ev) => {
+					if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 's' || ev.key === 'S' || ev.key === 'ы' || ev.key === 'Ы')) {
+						return;
+					}
+					const isClearKey = (ev.key === 'Delete' && (ev.ctrlKey || (!ev.altKey && !ev.shiftKey && !ev.metaKey)))
+						|| (ev.key === 'Backspace' && (ev.shiftKey || (!ev.ctrlKey && !ev.altKey && !ev.metaKey)));
+					if (isClearKey) {
+						ev.preventDefault();
+						field.value = '';
+						edit(row, line, '');
+						return;
+					}
+					const combo = formatShortcutEvent(ev);
+					if (combo === null) { return; }
+					ev.preventDefault();
+					if (combo) {
+						field.value = combo;
+						edit(row, line, combo);
+					}
+				});
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				wrap.append(field);
+				if (row.clearable !== false) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить сочетание клавиш';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'color') {
+				const wrap = element('div', 'pp-event-editor');
+				const swatch = element('span', 'pp-color-swatch');
+				const picker = element('input', 'pp-color-picker');
+				picker.type = 'color';
+				picker.title = 'Выбрать цвет RGB';
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Auto / Style.* / #RRGGBB';
+				const syncSwatch = () => {
+					const css = normalizeColorCss(field.value);
+					swatch.style.background = css || 'transparent';
+					if (/^#[0-9a-fA-F]{6}$/.test(css)) {
+						picker.value = css;
+					}
+				};
+				syncSwatch();
+				swatch.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					picker.click();
+				});
+				picker.addEventListener('input', () => {
+					field.value = picker.value;
+					syncSwatch();
+					edit(row, line, field.value);
+				});
+				field.addEventListener('input', () => {
+					syncSwatch();
+					edit(row, line, field.value);
+				});
+				field.addEventListener('change', () => {
+					syncSwatch();
+					edit(row, line, field.value);
+				});
+				wrap.append(swatch, picker, field);
+				if (row.clearable !== false) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						syncSwatch();
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
+				return wrap;
+			}
+			if (row.kind === 'font') {
+				const wrap = element('div', 'pp-font-wrap');
+				const rowEd = element('div', 'pp-event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'Style.* или Шрифт; height=...';
+				const btn = element('button', 'pp-event-btn', 'Aa');
+				btn.type = 'button';
+				btn.title = 'Параметры шрифта';
+				const pop = element('div', 'pp-font-popover hidden');
+				const faceInput = element('input');
+				faceInput.type = 'text';
+				faceInput.placeholder = 'Имя / Style.*';
+				const sizeInput = element('input');
+				sizeInput.type = 'number';
+				sizeInput.placeholder = 'Разм.';
+				const scaleInput = element('input');
+				scaleInput.type = 'number';
+				scaleInput.placeholder = '%';
+				const grid = element('div', 'pp-font-grid');
+				grid.append(faceInput, sizeInput, scaleInput);
+				const flags = element('div', 'pp-font-flags');
+				const mkFlag = (lbl) => {
+					const l = element('label');
+					const c = element('input');
+					c.type = 'checkbox';
+					l.append(c, element('span', null, lbl));
+					flags.append(l);
+					return c;
+				};
+				const boldChk = mkFlag('Ж');
+				const italicChk = mkFlag('К');
+				const underChk = mkFlag('Ч');
+				const strikeChk = mkFlag('З');
+				const syncPopFromField = () => {
+					const f = parseFontString(field.value);
+					faceInput.value = f.name;
+					sizeInput.value = f.height;
+					scaleInput.value = f.scale;
+					boldChk.checked = f.bold;
+					italicChk.checked = f.italic;
+					underChk.checked = f.underline;
+					strikeChk.checked = f.strikeout;
+				};
+				const applyPopToField = () => {
+					const next = serializeFontObj({
+						name: faceInput.value,
+						height: sizeInput.value,
+						scale: scaleInput.value,
+						bold: boldChk.checked,
+						italic: italicChk.checked,
+						underline: underChk.checked,
+						strikeout: strikeChk.checked,
+					});
+					field.value = next;
+					edit(row, line, next);
+				};
+				[faceInput, sizeInput, scaleInput].forEach((el) => el.addEventListener('input', applyPopToField));
+				[boldChk, italicChk, underChk, strikeChk].forEach((el) => el.addEventListener('change', applyPopToField));
+				field.addEventListener('input', () => {
+					if (!pop.classList.contains('hidden')) { syncPopFromField(); }
+					edit(row, line, field.value);
+				});
+				field.addEventListener('change', () => {
+					syncPopFromField();
+					edit(row, line, field.value);
+				});
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					syncPopFromField();
+					pop.classList.toggle('hidden');
+				});
+				pop.addEventListener('click', (ev) => ev.stopPropagation());
+				pop.append(grid, flags);
+				rowEd.append(field, btn);
+				if (row.clearable !== false) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						syncPopFromField();
+						edit(row, line, '');
+					});
+					rowEd.append(clr);
+				}
+				wrap.append(rowEd, pop);
+				return wrap;
+			}
+			if (row.kind === 'format') {
+				const wrap = element('div', 'pp-event-editor');
+				const field = element('input');
+				field.type = 'text';
+				field.value = draftValue(row);
+				field.placeholder = 'ЧЦ=15; ЧДЦ=2 / ДФ=dd.MM.yyyy';
+				field.addEventListener('input', () => edit(row, line, field.value));
+				field.addEventListener('change', () => edit(row, line, field.value));
+				const preset = element('select', 'pp-format-select');
+				preset.title = 'Шаблоны формата 1С';
+				const presets = [
+					{ label: 'Шаблон...', value: '' },
+					{ label: 'Дата (дд.мм.гггг)', value: 'ДФ=dd.MM.yyyy' },
+					{ label: 'Дата и время', value: "ДФ='dd.MM.yyyy HH:mm:ss'" },
+					{ label: 'Сумма (2 знака)', value: 'ЧДЦ=2; ЧРД=.; ЧРГ= ' },
+					{ label: 'Целое (без 0)', value: 'ЧДЦ=0; ЧН=' },
+					{ label: 'Булево (Да/Нет)', value: 'БЛ=Нет; БИ=Да' },
+				];
+				for (const p of presets) {
+					const o = element('option', null, p.label);
+					o.value = p.value;
+					preset.append(o);
+				}
+				preset.addEventListener('change', () => {
+					if (!preset.value) { return; }
+					field.value = preset.value;
+					edit(row, line, preset.value);
+					preset.value = '';
+				});
+				wrap.append(field, preset);
+				if (row.clearable !== false) {
+					const clr = element('button', 'pp-event-btn', '×');
+					clr.type = 'button';
+					clr.title = 'Очистить';
+					clr.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						field.value = '';
+						edit(row, line, '');
+					});
+					wrap.append(clr);
+				}
 				return wrap;
 			}
 			if (row.kind === 'type') {
@@ -3506,12 +4821,14 @@
 					ev.stopPropagation();
 					if (row.typePayload) {
 						openTypeEditorModal(row.typePayload);
+					} else {
+						vscode.postMessage({ type: 'palettePickerAction', key: row.key });
 					}
 				});
 				wrap.append(btn);
 				return wrap;
 			}
-			if (row.kind === 'picker') {
+			if (row.kind === 'picker' || (row.kind === 'reference' && row.pickerAction)) {
 				const wrap = element('div', 'pp-event-editor');
 				const field = element('input');
 				field.type = 'text';
@@ -3559,7 +4876,21 @@
 				+ (selectedRowKey === row.key ? ' is-selected' : '')
 				+ (draft.has(row.key) ? ' is-changed' : ''));
 			line.dataset.rowKey = row.key;
-			line.append(element('div', 'pp-row-label', row.label));
+			const labelBox = element('div', 'pp-row-label');
+			labelBox.append(element('span', null, row.label));
+			if (row.state) {
+				const isObj = typeof row.state === 'object';
+				const stateText = isObj
+					? (row.state.label || '')
+					: (row.state === 'extended' ? 'расш.' : row.state === 'borrowed' ? 'заимств.' : String(row.state));
+				const isExt = isObj ? Boolean(row.state.changed) : row.state === 'extended';
+				const stateEl = element('span', 'pp-row-state' + (isExt ? ' is-extended' : ''), stateText);
+				if (isObj && row.state.hint) {
+					stateEl.title = row.state.hint;
+				}
+				labelBox.append(stateEl);
+			}
+			line.append(labelBox);
 			const valBox = element('div', 'pp-row-value');
 			if (canEdit && !row.readonly) {
 				valBox.append(buildEditor(row, line));
@@ -3572,6 +4903,18 @@
 				btn.addEventListener('click', (ev) => {
 					ev.stopPropagation();
 					vscode.postMessage({ type: 'paletteEventAction', key: row.key, handler: row.value || '' });
+				});
+				wrap.append(btn);
+				valBox.append(wrap);
+			} else if (row.kind === 'commandName' && row.value && row.value.startsWith('Form.Command.')) {
+				const wrap = element('div', 'pp-event-editor');
+				wrap.append(element('span', null, row.value));
+				const btn = element('button', 'pp-event-btn', '🔍');
+				btn.type = 'button';
+				btn.title = 'Перейти к обработчику команды';
+				btn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					vscode.postMessage({ type: 'openHandler', handler: row.value || '' });
 				});
 				wrap.append(btn);
 				valBox.append(wrap);
@@ -3601,6 +4944,10 @@
 			header.append(element('div', 'pp-title', currentState.title));
 			if (currentState.subtitle) {
 				header.append(element('div', 'pp-subtitle', currentState.subtitle));
+			}
+			if (currentState.emptyText) {
+				list.append(element('div', 'empty-note', currentState.emptyText));
+				return;
 			}
 			if (currentState.banner && currentState.banner.text) {
 				const banner = element('div', 'pp-banner' + (currentState.banner.severity === 'error' ? ' is-error' : ''));
@@ -3686,6 +5033,16 @@
 				if (saveStatus) { saveStatus.textContent = ''; }
 				syncSaveBar();
 				render();
+			} else if (msg.type === 'paletteRebuilt') {
+				if (msg.state) { currentState = msg.state; }
+				if (msg.edits && typeof msg.edits === 'object') {
+					draft.clear();
+					for (const [k, v] of Object.entries(msg.edits)) {
+						draft.set(k, String(v));
+					}
+				}
+				syncSaveBar();
+				render();
 			} else if (msg.type === 'paletteApplied') {
 				if (msg.ok) {
 					if (msg.state) { currentState = msg.state; }
@@ -3716,11 +5073,56 @@
 				}
 			} else if (msg.type === 'focusPaletteRow' && msg.key && list) {
 				selectedRowKey = msg.key;
+				let targetRowObj;
+				for (const g of (currentState && currentState.groups) || []) {
+					const found = (g.rows || []).find((r) => r.key === msg.key);
+					if (found) {
+						collapsedPropGroups.delete(g.title);
+						targetRowObj = found;
+						break;
+					}
+				}
+				render();
 				for (const rowEl of list.querySelectorAll('.pp-row')) {
 					const match = rowEl.dataset.rowKey === msg.key;
 					rowEl.classList.toggle('is-selected', match);
 					if (match) {
 						rowEl.scrollIntoView({ block: 'nearest' });
+						const inputEl = rowEl.querySelector('input, select, textarea');
+						if (inputEl && typeof inputEl.focus === 'function') {
+							inputEl.focus();
+							if (typeof inputEl.select === 'function') { inputEl.select(); }
+						}
+					}
+				}
+				if (targetRowObj) { showHint(targetRowObj); }
+			} else if (msg.type === 'focusFirstKey' && Array.isArray(msg.keys) && currentState && list) {
+				for (const candidateKey of msg.keys) {
+					let matchedRow;
+					for (const g of currentState.groups || []) {
+						const found = (g.rows || []).find((r) => r.key === candidateKey && !r.readonly);
+						if (found) {
+							collapsedPropGroups.delete(g.title);
+							matchedRow = found;
+							break;
+						}
+					}
+					if (matchedRow) {
+						selectedRowKey = matchedRow.key;
+						render();
+						for (const rowEl of list.querySelectorAll('.pp-row')) {
+							if (rowEl.dataset.rowKey === matchedRow.key) {
+								rowEl.scrollIntoView({ block: 'nearest' });
+								const inputEl = rowEl.querySelector('input, select, textarea');
+								if (inputEl && typeof inputEl.focus === 'function') {
+									inputEl.focus();
+									if (typeof inputEl.select === 'function') { inputEl.select(); }
+								}
+								break;
+							}
+						}
+						showHint(matchedRow);
+						break;
 					}
 				}
 			}
@@ -3914,6 +5316,8 @@
 						targetKind: activePayload.targetKind,
 						attrName: activePayload.attrName,
 						colName: activePayload.colName,
+						itemName: activePayload.itemName,
+						key: activePayload.key,
 						types,
 						qualifiers,
 					},
@@ -3999,6 +5403,14 @@
 				});
 			}
 		}
+		if (node.item.type === 'Button') {
+			const cmdRef = (node.item.properties && node.item.properties.CommandName) || '';
+			if (cmdRef && cmdRef.startsWith('Form.Command.')) {
+				addItem('Перейти к обработчику команды', () => {
+					vscode.postMessage({ type: 'openHandler', handler: cmdRef });
+				});
+			}
+		}
 		addItem('Перейти к модулю', () => {
 			const events = node.item.events || [];
 			const handler = events.length > 0 ? events[0].handler : undefined;
@@ -4024,7 +5436,7 @@
 	function setUpContextMenu() {
 		document.addEventListener('click', hideContextMenu);
 		document.addEventListener('keydown', (event) => {
-			if (event.key === 'Escape') {
+			if (event.key === 'Escape' && !event.defaultPrevented) {
 				hideContextMenu();
 				if (openModalStack.length > 0) {
 					hideModal(openModalStack[openModalStack.length - 1]);
@@ -4041,6 +5453,9 @@
 					'functionalOptionsModal',
 					'dataPathModal',
 					'typeEditorModal',
+					'commandPickerModal',
+					'picturePickerModal',
+					'createHandlerModal',
 				]) {
 					const el = document.getElementById(modalId);
 					if (el && !el.classList.contains('hidden')) {
@@ -4591,6 +6006,8 @@
 		const searchClear = document.getElementById('aitSearchClear');
 		const listHost = document.getElementById('aitList');
 		const hintEl = document.getElementById('aitParentHint');
+		const additionBox = document.getElementById('aitAdditionBox');
+		const additionTypeSelect = document.getElementById('aitAdditionType');
 
 		let available = [];
 		let filtered = [];
@@ -4605,8 +6022,13 @@
 			if (!selectedKind) { return; }
 			const kind = selectedKind;
 			const placement = activePlacement || {};
+			const additionType = kind === 'Addition' && additionTypeSelect ? additionTypeSelect.value : undefined;
 			close();
-			vscode.postMessage(Object.assign({ type: 'addFormItem', kind: kind }, placement));
+			const msg = Object.assign({ type: 'addFormItem', kind: kind }, placement);
+			if (additionType) {
+				msg.additionType = additionType;
+			}
+			vscode.postMessage(msg);
 		};
 
 		const render = () => {
@@ -4615,6 +6037,9 @@
 			filtered = available.filter((opt) => !q || opt.label.toLowerCase().includes(q));
 			if (!filtered.some((o) => o.kind === selectedKind)) {
 				selectedKind = filtered[0] ? filtered[0].kind : '';
+			}
+			if (additionBox) {
+				additionBox.classList.toggle('hidden', selectedKind !== 'Addition');
 			}
 			listHost.textContent = '';
 			if (filtered.length === 0) {
@@ -4900,6 +6325,17 @@
 			showModal: showModal,
 			hideModal: hideModal,
 			isStandalone: false,
+			supportsBatches: true,
+			isDcsMode: false,
+			qlFunctions: Array.isArray(data.qlFunctions) ? data.qlFunctions : [],
+			onOpenInTab: (payload) => {
+				vscode.postMessage({
+					type: 'openQueryBuilderInTab',
+					attrName: (payload && payload.attrName) || '',
+					queryText: (payload && payload.queryText) || '',
+					payload: Object.assign({ isDcsMode: false }, payload || {}),
+				});
+			},
 		});
 	}
 
@@ -5298,22 +6734,10 @@
 		}
 		if (openQbBtn) {
 			openQbBtn.addEventListener('click', () => {
-				queryBuilderModal.open({
+				vscode.postMessage({
+					type: 'openQueryBuilderForDynamicList',
+					attrName: activeAttrName,
 					queryText: queryTextarea ? queryTextarea.value : '',
-					onApply: (data) => {
-						const qText = (data && data.queryText) || '';
-						if (queryTextarea) { queryTextarea.value = qText; }
-						if (Array.isArray(data && data.sourceTables)) {
-							sourceTables = data.sourceTables;
-							syncMainTableSelect();
-						}
-						if (customQueryCheck && qText.trim()) {
-							customQueryCheck.checked = true;
-						}
-						syncFieldsFromQuery(qText);
-						syncParamsFromNames((data && data.extractedParams) || extractParamsFromQueryText(qText));
-						syncControlsState();
-					},
 				});
 			});
 		}
@@ -5395,6 +6819,42 @@
 				renderParamsTable();
 				showModal(modal);
 			},
+			openQueryBuilderModal: (payload) => {
+				const q = (payload && typeof payload.queryText === 'string')
+					? payload.queryText
+					: (queryTextarea ? queryTextarea.value : '');
+				const attrNameForTab = (payload && payload.attrName) || activeAttrName;
+				queryBuilderModal.open({
+					queryText: q,
+					isDcsMode: false,
+					showOpenInTab: true,
+					qlFunctions: (payload && Array.isArray(payload.qlFunctions))
+						? payload.qlFunctions
+						: (Array.isArray(data.qlFunctions) ? data.qlFunctions : []),
+					onOpenInTab: (tabPayload) => {
+						vscode.postMessage({
+							type: 'openQueryBuilderInTab',
+							attrName: attrNameForTab,
+							queryText: (tabPayload && tabPayload.queryText) || q,
+							payload: Object.assign({ attrName: attrNameForTab, isDcsMode: false }, tabPayload || {}),
+						});
+					},
+					onApply: (resData) => {
+						const qText = (resData && resData.queryText) || '';
+						if (queryTextarea) { queryTextarea.value = qText; }
+						if (Array.isArray(resData && resData.sourceTables)) {
+							sourceTables = resData.sourceTables;
+							syncMainTableSelect();
+						}
+						if (customQueryCheck && qText.trim()) {
+							customQueryCheck.checked = true;
+						}
+						syncFieldsFromQuery(qText);
+						syncParamsFromNames((resData && resData.extractedParams) || extractParamsFromQueryText(qText));
+						syncControlsState();
+					},
+				});
+			},
 			setQueryText: (text, nextSourceTables, nextExtractedParams) => {
 				const qText = text || '';
 				if (queryTextarea) { queryTextarea.value = qText; }
@@ -5407,6 +6867,7 @@
 				if (Array.isArray(nextExtractedParams)) {
 					syncParamsFromNames(nextExtractedParams);
 				}
+				syncControlsState();
 			},
 			handleSaveResult: (res) => {
 				if (res && res.ok) {
@@ -5616,6 +7077,8 @@
 					type: 'applyFunctionalOptions',
 					attrName: activePayload.attrName,
 					colName: activePayload.colName,
+					commandName: activePayload.commandName,
+					itemName: activePayload.itemName,
 					functionalOptions: [...selectedSet],
 				});
 				close();
@@ -5648,6 +7111,345 @@
 				if (searchInput) { searchInput.value = ''; }
 				render();
 				showModal(modal);
+			},
+		};
+	}
+
+	function setUpCommandPickerModal() {
+		const modal = document.getElementById('commandPickerModal');
+		const titleEl = document.getElementById('cpModalTitle');
+		const closeBtn = document.getElementById('cpCloseBtn');
+		const searchInput = document.getElementById('cpSearch');
+		const searchClear = document.getElementById('cpSearchClear');
+		const listHost = document.getElementById('cpList');
+		const clearBtn = document.getElementById('cpClearBtn');
+		const okBtn = document.getElementById('cpOkBtn');
+		const cancelBtn = document.getElementById('cpCancelBtn');
+
+		let activePayload = null;
+		let selectedValue = '';
+
+		const close = () => { hideModal(modal); };
+
+		const applyChoice = (val) => {
+			if (!activePayload) { close(); return; }
+			const value = val || '';
+			if (activePayload.fromExternalPalette) {
+				vscode.postMessage({ type: 'commandPicked', key: activePayload.key, value });
+			} else {
+				handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
+			}
+			close();
+		};
+
+		const normalizeItem = (entry) => {
+			if (typeof entry === 'string') {
+				return { value: entry, label: entry, hint: '' };
+			}
+			const val = entry.commandRef || entry.id || entry.value || entry.fullName || entry.name || '';
+			const lbl = entry.label || entry.title || entry.name || val;
+			const hint = entry.action || entry.hint || (lbl !== val ? val : '');
+			return { value: val, label: lbl, hint };
+		};
+
+		const render = () => {
+			if (!listHost || !activePayload) { return; }
+			const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+			listHost.textContent = '';
+
+			const sections = [
+				{ title: 'Команды формы', items: (activePayload.formCommands || []).map(normalizeItem) },
+				{ title: 'Стандартные команды', items: (activePayload.standardCommands || []).map(normalizeItem) },
+				{ title: 'Глобальные команды', items: (activePayload.globalCommands || []).map(normalizeItem) },
+			];
+
+			let totalShown = 0;
+			for (const sec of sections) {
+				const filtered = sec.items.filter((it) =>
+					!q || (it.label + ' ' + it.value + ' ' + it.hint).toLowerCase().includes(q)
+				);
+				if (filtered.length === 0) { continue; }
+				totalShown += filtered.length;
+				const groupEl = element('div', 'te-group');
+				groupEl.append(element('div', 'te-group-head', sec.title + ' (' + filtered.length + ')'));
+				for (const item of filtered) {
+					const row = element('div', 'te-item' + (selectedValue === item.value ? ' is-selected' : ''));
+					row.append(element('span', 'te-label', item.label));
+					if (item.hint) {
+						row.append(element('span', 'te-hint', item.hint));
+					}
+					row.addEventListener('click', () => {
+						selectedValue = item.value;
+						render();
+					});
+					row.addEventListener('dblclick', () => {
+						selectedValue = item.value;
+						applyChoice(item.value);
+					});
+					groupEl.append(row);
+				}
+				listHost.append(groupEl);
+			}
+			if (totalShown === 0) {
+				listHost.append(element('div', 'empty-note', 'Подходящих команд не найдено'));
+			}
+		};
+
+		if (closeBtn) { closeBtn.addEventListener('click', close); }
+		if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+		if (clearBtn) { clearBtn.addEventListener('click', () => applyChoice('')); }
+		if (okBtn) { okBtn.addEventListener('click', () => applyChoice(selectedValue)); }
+		if (searchInput) { searchInput.addEventListener('input', render); }
+		if (searchClear && searchInput) {
+			searchClear.addEventListener('click', () => { searchInput.value = ''; render(); searchInput.focus(); });
+		}
+		if (modal) {
+			modal.addEventListener('click', (ev) => { if (ev.target === modal) { close(); } });
+		}
+
+		return {
+			open: (payload) => {
+				activePayload = payload || {};
+				selectedValue = activePayload.currentValue || '';
+				if (titleEl) {
+					titleEl.textContent = activePayload.key ? `Выбор команды (${activePayload.key})` : 'Выбор команды';
+				}
+				if (searchInput) { searchInput.value = ''; }
+				render();
+				showModal(modal);
+				if (searchInput) { setTimeout(() => searchInput.focus(), 10); }
+			},
+		};
+	}
+
+	function setUpPicturePickerModal() {
+		const modal = document.getElementById('picturePickerModal');
+		const titleEl = document.getElementById('ppPicModalTitle');
+		const closeBtn = document.getElementById('ppPicCloseBtn');
+		const searchInput = document.getElementById('ppPicSearch');
+		const searchClear = document.getElementById('ppPicSearchClear');
+		const listHost = document.getElementById('ppPicList');
+		const clearBtn = document.getElementById('ppPicClearBtn');
+		const okBtn = document.getElementById('ppPicOkBtn');
+		const cancelBtn = document.getElementById('ppPicCancelBtn');
+
+		let activePayload = null;
+		let selectedValue = '';
+
+		const close = () => { hideModal(modal); };
+
+		const applyChoice = (val) => {
+			if (!activePayload) { close(); return; }
+			const value = val || '';
+			if (activePayload.fromExternalPalette) {
+				vscode.postMessage({ type: 'picturePicked', key: activePayload.key, value });
+			} else {
+				handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
+			}
+			close();
+		};
+
+		const render = () => {
+			if (!listHost || !activePayload) { return; }
+			const q = (searchInput ? searchInput.value : '').trim().toLowerCase();
+			listHost.textContent = '';
+
+			const stdItems = (activePayload.stdPictures || []).map((entry) => {
+				const raw = typeof entry === 'string' ? entry : (entry.value || entry.name || '');
+				const val = raw.startsWith('StdPicture.') ? raw : 'StdPicture.' + raw;
+				const short = val.replace(/^StdPicture\./, '');
+				return { value: val, label: short, hint: val, icon: '🖼' };
+			});
+			const commonItems = (activePayload.commonPictures || []).map((p) => {
+				const name = typeof p === 'string' ? p : (p.name || '');
+				const val = typeof p === 'string'
+					? (p.startsWith('CommonPicture.') ? p : 'CommonPicture.' + p)
+					: (p.fullName || ('CommonPicture.' + name));
+				const lbl = typeof p !== 'string' && p.synonym && p.synonym !== name
+					? `${name} (${p.synonym})`
+					: name;
+				return { value: val, label: lbl, hint: val, icon: '🧩' };
+			});
+
+			const sections = [
+				{ title: 'Стандартные картинки (StdPicture)', items: stdItems },
+				{ title: 'Общие картинки (CommonPicture)', items: commonItems },
+			];
+
+			let totalShown = 0;
+			for (const sec of sections) {
+				const filtered = sec.items.filter((it) =>
+					!q || (it.label + ' ' + it.value).toLowerCase().includes(q)
+				);
+				if (filtered.length === 0) { continue; }
+				totalShown += filtered.length;
+				const groupEl = element('div', 'te-group');
+				groupEl.append(element('div', 'te-group-head', sec.title + ' (' + filtered.length + ')'));
+				for (const item of filtered) {
+					const row = element('div', 'te-item' + (selectedValue === item.value ? ' is-selected' : ''));
+					row.append(element('span', null, item.icon));
+					row.append(element('span', 'te-label', item.label));
+					row.append(element('span', 'te-hint', item.hint));
+					row.addEventListener('click', () => {
+						selectedValue = item.value;
+						render();
+					});
+					row.addEventListener('dblclick', () => {
+						selectedValue = item.value;
+						applyChoice(item.value);
+					});
+					groupEl.append(row);
+				}
+				listHost.append(groupEl);
+			}
+			if (totalShown === 0) {
+				listHost.append(element('div', 'empty-note', 'Подходящих картинок не найдено'));
+			}
+		};
+
+		if (closeBtn) { closeBtn.addEventListener('click', close); }
+		if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+		if (clearBtn) { clearBtn.addEventListener('click', () => applyChoice('')); }
+		if (okBtn) { okBtn.addEventListener('click', () => applyChoice(selectedValue)); }
+		if (searchInput) { searchInput.addEventListener('input', render); }
+		if (searchClear && searchInput) {
+			searchClear.addEventListener('click', () => { searchInput.value = ''; render(); searchInput.focus(); });
+		}
+		if (modal) {
+			modal.addEventListener('click', (ev) => { if (ev.target === modal) { close(); } });
+		}
+
+		return {
+			open: (payload) => {
+				activePayload = payload || {};
+				selectedValue = activePayload.currentValue || '';
+				if (titleEl) {
+					titleEl.textContent = activePayload.key ? `Выбор картинки (${activePayload.key})` : 'Выбор картинки';
+				}
+				if (searchInput) { searchInput.value = ''; }
+				render();
+				showModal(modal);
+				if (searchInput) { setTimeout(() => searchInput.focus(), 10); }
+			},
+		};
+	}
+
+	function setUpCreateHandlerModal() {
+		const modal = document.getElementById('createHandlerModal');
+		const titleEl = document.getElementById('chModalTitle');
+		const closeBtn = document.getElementById('chCloseBtn');
+		const subtitleEl = document.getElementById('chSubtitle');
+		const modeClient = document.getElementById('chModeClient');
+		const modeClientServerNoCtx = document.getElementById('chModeClientServerNoCtx');
+		const modeClientServer = document.getElementById('chModeClientServer');
+		const cfeBox = document.getElementById('chCfeBox');
+		const cfeCallType = document.getElementById('chCfeCallType');
+		const openBeside = document.getElementById('chOpenBeside');
+		const okBtn = document.getElementById('chOkBtn');
+		const cancelBtn = document.getElementById('chCancelBtn');
+
+		let activePayload = null;
+
+		const close = () => {
+			activePayload = null;
+			hideModal(modal);
+		};
+
+		const selectedExecutionMode = () => {
+			if (modeClient && modeClient.checked && !modeClient.disabled) { return modeClient.value; }
+			if (modeClientServerNoCtx && modeClientServerNoCtx.checked) { return modeClientServerNoCtx.value; }
+			if (modeClientServer && modeClientServer.checked) { return modeClientServer.value; }
+			return 'atClient';
+		};
+
+		const confirm = () => {
+			if (!activePayload) { return; }
+			const payload = activePayload;
+			const executionMode = selectedExecutionMode();
+			const callType = payload.isCfe && cfeCallType && cfeCallType.value ? cfeCallType.value : undefined;
+			const openBesideFlag = openBeside ? Boolean(openBeside.checked) : true;
+			close();
+			const msg = {
+				type: 'confirmCreateHandler',
+				requestId: payload.requestId,
+				handlerName: payload.handlerName,
+				eventName: payload.eventName,
+				executionMode: executionMode,
+				openBeside: openBesideFlag,
+				itemName: payload.itemName,
+				itemType: payload.itemType,
+				tableName: payload.tableName,
+				isCommand: payload.isCommand,
+			};
+			if (callType) {
+				msg.cfeCallType = callType;
+			}
+			vscode.postMessage(msg);
+		};
+
+		if (closeBtn) { closeBtn.addEventListener('click', close); }
+		if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+		if (okBtn) { okBtn.addEventListener('click', confirm); }
+		if (modal) {
+			modal.addEventListener('click', (ev) => { if (ev.target === modal) { close(); } });
+		}
+		document.addEventListener('keydown', (ev) => {
+			if (!modal || modal.classList.contains('hidden') || !activePayload) { return; }
+			if (openModalStack.length > 0 && openModalStack[openModalStack.length - 1] !== modal) {
+				return;
+			}
+			if (ev.key === '1' && modeClient && !modeClient.disabled) {
+				ev.preventDefault();
+				modeClient.checked = true;
+			} else if (ev.key === '2' && modeClientServerNoCtx && !modeClientServerNoCtx.disabled) {
+				ev.preventDefault();
+				modeClientServerNoCtx.checked = true;
+			} else if (ev.key === '3' && modeClientServer && !modeClientServer.disabled) {
+				ev.preventDefault();
+				modeClientServer.checked = true;
+			} else if (ev.key === 'Enter' && ev.target && ev.target.tagName !== 'SELECT' && ev.target.tagName !== 'BUTTON') {
+				ev.preventDefault();
+				confirm();
+			} else if (ev.key === 'Escape') {
+				ev.preventDefault();
+				close();
+			}
+		});
+
+		return {
+			open: (payload) => {
+				activePayload = payload || {};
+				if (titleEl) {
+					titleEl.textContent = activePayload.handlerName
+						? `Создание обработчика: ${activePayload.handlerName}`
+						: 'Создание обработчика';
+				}
+				if (subtitleEl) {
+					subtitleEl.textContent = activePayload.label
+						|| (activePayload.eventName ? `Событие: ${activePayload.eventName}` : 'Выберите режим выполнения обработчика');
+				}
+				const serverOnly = Boolean(activePayload.serverOnly);
+				if (modeClient) {
+					modeClient.disabled = serverOnly;
+					modeClient.checked = !serverOnly;
+				}
+				if (modeClientServerNoCtx) {
+					modeClientServerNoCtx.checked = serverOnly;
+				}
+				if (modeClientServer) {
+					modeClientServer.checked = false;
+				}
+				if (cfeBox) {
+					cfeBox.classList.toggle('hidden', !activePayload.isCfe);
+				}
+				if (cfeCallType) {
+					cfeCallType.value = '';
+				}
+				if (openBeside) {
+					openBeside.checked = activePayload.defaultOpenBeside !== false;
+				}
+				showModal(modal);
+				if (okBtn) { setTimeout(() => okBtn.focus(), 10); }
 			},
 		};
 	}

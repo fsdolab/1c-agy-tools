@@ -63,6 +63,31 @@ export interface QueryTotalsSpec {
 export interface QueryUnionItem {
 	readonly all: boolean;
 	readonly rawQuery: string;
+	readonly isAdditive?: boolean;
+}
+
+export interface DcsBraceClauseDto {
+	readonly kind: 'SELECT' | 'WHERE' | 'CHARACTERISTICS' | 'JOIN' | 'ORDER' | 'TOTALS' | 'OTHER';
+	readonly rawText: string;
+}
+
+export interface QueryBuilderCharacteristicsDto {
+	readonly typeName: string;
+	readonly valuesQuery?: string;
+	readonly idField?: string;
+	readonly nameField?: string;
+	readonly valueTypeField?: string;
+	readonly valuesSource?: string;
+	readonly objectField?: string;
+	readonly typeField?: string;
+	readonly valueField?: string;
+}
+
+export interface QuerySelectedFieldDto {
+	readonly dataPath: string;
+	readonly field: string;
+	readonly title?: string;
+	readonly expression?: string;
 }
 
 export interface QueryBuilderModel {
@@ -78,6 +103,13 @@ export interface QueryBuilderModel {
 	readonly indexByFields?: readonly string[];
 	readonly totals?: QueryTotalsSpec;
 	readonly unions?: readonly QueryUnionItem[];
+	readonly isDcsMode?: boolean;
+	readonly dcsClauses?: readonly DcsBraceClauseDto[];
+	readonly dcsCharacteristics?: readonly QueryBuilderCharacteristicsDto[];
+	readonly groupingSets?: readonly (readonly string[])[];
+	readonly indexSets?: readonly (readonly string[])[];
+	readonly isAdditiveUnion?: boolean;
+	readonly tempTableMode?: 'INTO' | 'ADD';
 }
 
 export interface QueryLanguageFunctionItem {
@@ -513,15 +545,20 @@ function normalizeBatchSegment(segment: string): string {
 	return trimmed;
 }
 
-/** Разбивает запрос по верхнеуровневым операторам ОБЪЕДИНИТЬ / ОБЪЕДИНИТЬ ВСЕ (UNION / UNION ALL). */
-function splitTopLevelUnions(text: string): Array<{ all: boolean; text: string }> {
-	const result: Array<{ all: boolean; text: string }> = [];
+/** Разбивает запрос по верхнеуровневым операторам ОБЪЕДИНИТЬ / ОБЪЕДИНИТЬ ВСЕ / ДОБАВИТЬ (UNION / UNION ALL / ADD). */
+function splitTopLevelUnions(
+	text: string,
+	isDcsMode = false
+): Array<{ all: boolean; additive: boolean; text: string }> {
+	const result: Array<{ all: boolean; additive: boolean; text: string }> = [];
 	const unionRe = /^(?:ОБЪЕДИНИТЬ(?:\s+ВСЕ)?|UNION(?:\s+ALL)?)(?![\p{L}\p{N}_])/iu;
+	const addUnionRe = /^(?:ДОБАВИТЬ|ADD)(?=\s+(?:ВЫБРАТЬ|SELECT)(?![\p{L}\p{N}_]))/iu;
 	let current = '';
 	let depth = 0;
 	let braceDepth = 0;
 	let inString = false;
 	let nextAll = false;
+	let nextAdditive = false;
 
 	for (let i = 0; i < text.length; i += 1) {
 		const ch = text[i];
@@ -541,21 +578,34 @@ function splitTopLevelUnions(text: string): Array<{ all: boolean; text: string }
 				braceDepth -= 1;
 			} else if (depth === 0 && braceDepth === 0) {
 				const prevChar = i > 0 ? text[i - 1] : '';
-				if (!prevChar || !/[\p{L}\p{N}_]/u.test(prevChar)) {
-					const m = unionRe.exec(text.slice(i));
+				if (!prevChar || !/[\p{L}\p{N}_.]/u.test(prevChar)) {
+					const slice = text.slice(i);
+					const m = unionRe.exec(slice);
 					if (m && m.index === 0) {
-						result.push({ all: nextAll, text: current.trim() });
+						result.push({ all: nextAll, additive: nextAdditive, text: current.trim() });
 						nextAll = /\s+(?:ВСЕ|ALL)$/iu.test(m[0]);
+						nextAdditive = false;
 						current = '';
 						i += m[0].length - 1;
 						continue;
+					}
+					if (isDcsMode) {
+						const am = addUnionRe.exec(slice);
+						if (am && am.index === 0) {
+							result.push({ all: nextAll, additive: nextAdditive, text: current.trim() });
+							nextAll = false;
+							nextAdditive = true;
+							current = '';
+							i += am[0].length - 1;
+							continue;
+						}
 					}
 				}
 			}
 		}
 		current += ch;
 	}
-	result.push({ all: nextAll, text: current.trim() });
+	result.push({ all: nextAll, additive: nextAdditive, text: current.trim() });
 	return result;
 }
 
@@ -623,18 +673,363 @@ function splitLastSelectOperator(queryText: string): string {
 interface QueryClauseSlices {
 	readonly select: string;
 	readonly into?: string;
+	readonly isAddTempTable?: boolean;
 	readonly from: string;
 	readonly where: string;
 	readonly groupBy: string;
+	readonly groupingSets: string;
 	readonly having: string;
 	readonly orderBy: string;
 	readonly indexBy: string;
 	readonly totals: string;
 }
 
+function classifyDcsBraceClauseKind(innerText: string): DcsBraceClauseDto['kind'] {
+	const trimmed = innerText.trim();
+	if (/^(?:ВЫБРАТЬ|SELECT)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'SELECT';
+	}
+	if (/^(?:ГДЕ|WHERE)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'WHERE';
+	}
+	if (/^(?:ХАРАКТЕРИСТИКИ|CHARACTERISTICS)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'CHARACTERISTICS';
+	}
+	if (/^(?:(?:ЛЕВОЕ|LEFT|ПРАВОЕ|RIGHT|ПОЛНОЕ|FULL)(?:\s+(?:ВНЕШНЕЕ|OUTER))?\s+(?:СОЕДИНЕНИЕ|JOIN)|(?:ВНУТРЕННЕЕ|INNER)\s+(?:СОЕДИНЕНИЕ|JOIN)|СОЕДИНЕНИЕ|JOIN)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'JOIN';
+	}
+	if (/^(?:УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'ORDER';
+	}
+	if (/^(?:ИТОГИ|TOTALS)(?![\p{L}\p{N}_])/iu.test(trimmed)) {
+		return 'TOTALS';
+	}
+	return 'OTHER';
+}
+
+function parseDcsCharacteristicsClause(rawText: string): QueryBuilderCharacteristicsDto | undefined {
+	let body = rawText.trim();
+	const head = /^(?:ХАРАКТЕРИСТИКИ|CHARACTERISTICS)(?![\p{L}\p{N}_])\s*/iu.exec(body);
+	if (!head) {
+		return undefined;
+	}
+	body = body.slice(head[0].length).trim();
+
+	let typeName = '';
+	const typeMatch = /^(?:ТИП|TYPE)\s*\(([^)]+)\)/iu.exec(body);
+	if (typeMatch) {
+		typeName = typeMatch[1].trim();
+		body = body.slice(typeMatch[0].length).trim();
+	}
+
+	const kwRe =
+		/^(ВИДЫХАРАКТЕРИСТИК|CHARACTERISTICTYPES|СПИСОК|LIST|ПОЛЕКЛЮЧА|KEYFIELD|ИДЕНТИФИКАТОР|ID|ПОЛЕИМЕНИ|NAMEFIELD|ИМЯ|NAME|ПОЛЕТИПАЗНАЧЕНИЯ|VALUETYPEFIELD|ТИПЗНАЧЕНИЯ|VALUETYPE|ЗНАЧЕНИЯХАРАКТЕРИСТИК|CHARACTERISTICVALUES|ЗНАЧЕНИЯ|VALUES|ПОЛЕОБЪЕКТА|OBJECTFIELD|ОБЪЕКТ|OBJECT|ПОЛЕВИДА|TYPEFIELD|ХАРАКТЕРИСТИКА|CHARACTERISTIC|ПОЛЕЗНАЧЕНИЯ|VALUEFIELD|ЗНАЧЕНИЕ|VALUE)(?![\p{L}\p{N}_])/iu;
+
+	let valuesQuery: string | undefined;
+	let idField: string | undefined;
+	let nameField: string | undefined;
+	let valueTypeField: string | undefined;
+	let valuesSource: string | undefined;
+	let objectField: string | undefined;
+	let typeField: string | undefined;
+	let valueField: string | undefined;
+
+	const consumeBalancedParens = (src: string, start: number): number => {
+		let d = 0;
+		let inStr = false;
+		for (let i = start; i < src.length; i += 1) {
+			const ch = src[i];
+			if (ch === '"') {
+				inStr = !inStr;
+			} else if (!inStr) {
+				if (ch === '(') {d += 1;}
+				else if (ch === ')') {
+					d -= 1;
+					if (d === 0) {
+						return i + 1;
+					}
+				}
+			}
+		}
+		return src.length;
+	};
+
+	const skipWs = (src: string, pos: number): number => {
+		let p = pos;
+		while (p < src.length && /\s/.test(src[p])) {
+			p += 1;
+		}
+		return p;
+	};
+
+	const readArgUntilNextKw = (src: string, start: number): { value: string; nextPos: number } => {
+		let p = skipWs(src, start);
+		if (p >= src.length) {
+			return { value: '', nextPos: p };
+		}
+		if (src[p] === '(') {
+			const end = consumeBalancedParens(src, p);
+			return { value: src.slice(p, end).trim(), nextPos: end };
+		}
+		// Читаем как минимум один токен-идентификатор/путь (включая СПИСОК (...))
+		const argStart = p;
+		if (/^(?:СПИСОК|LIST)(?![\p{L}\p{N}_])/iu.test(src.slice(p))) {
+			const listMatch = /^(?:СПИСОК|LIST)\s*/iu.exec(src.slice(p));
+			if (listMatch) {
+				p += listMatch[0].length;
+				if (src[p] === '(') {
+					p = consumeBalancedParens(src, p);
+					return { value: src.slice(argStart, p).trim(), nextPos: p };
+				}
+			}
+		}
+		// Пропускаем первый непробельный токен аргумента, чтобы имя поля вроде «ТипЗначения» не принялось за ключевое слово
+		while (p < src.length && !/\s/.test(src[p])) {
+			if (src[p] === '(') {
+				p = consumeBalancedParens(src, p);
+			} else {
+				p += 1;
+			}
+		}
+		// Продолжаем читать части выражения до следующего ключевого слова на 0-м уровне скобок
+		let d = 0;
+		let inStr = false;
+		while (p < src.length) {
+			const ch = src[p];
+			if (ch === '"') {
+				inStr = !inStr;
+				p += 1;
+				continue;
+			}
+			if (!inStr) {
+				if (ch === '(') {d += 1;}
+				else if (ch === ')' && d > 0) {d -= 1;}
+				else if (d === 0 && /\s/.test(ch)) {
+					const afterWs = skipWs(src, p);
+					if (afterWs < src.length) {
+						const prevChar = afterWs > 0 ? src[afterWs - 1] : '';
+						if (!prevChar || /\s/.test(prevChar)) {
+							if (kwRe.test(src.slice(afterWs))) {
+								return { value: src.slice(argStart, p).trim(), nextPos: afterWs };
+							}
+						}
+					}
+				}
+			}
+			p += 1;
+		}
+		return { value: src.slice(argStart, p).trim(), nextPos: p };
+	};
+
+	let pos = 0;
+	while (pos < body.length) {
+		pos = skipWs(body, pos);
+		if (pos >= body.length) {
+			break;
+		}
+		const m = kwRe.exec(body.slice(pos));
+		if (!m) {
+			pos += 1;
+			continue;
+		}
+		const key = m[1].toUpperCase();
+		const { value: val, nextPos } = readArgUntilNextKw(body, pos + m[0].length);
+		pos = nextPos;
+		if (!val) {
+			continue;
+		}
+		if (key === 'ВИДЫХАРАКТЕРИСТИК' || key === 'CHARACTERISTICTYPES' || key === 'СПИСОК' || key === 'LIST') {
+			if (!valuesQuery || key === 'СПИСОК' || key === 'LIST') {
+				valuesQuery = val;
+			}
+		} else if (key === 'ПОЛЕКЛЮЧА' || key === 'KEYFIELD' || key === 'ИДЕНТИФИКАТОР' || key === 'ID') {
+			idField = val;
+		} else if (key === 'ПОЛЕИМЕНИ' || key === 'NAMEFIELD' || key === 'ИМЯ' || key === 'NAME') {
+			nameField = val;
+		} else if (key === 'ПОЛЕТИПАЗНАЧЕНИЯ' || key === 'VALUETYPEFIELD' || key === 'ТИПЗНАЧЕНИЯ' || key === 'VALUETYPE') {
+			valueTypeField = val;
+		} else if (key === 'ЗНАЧЕНИЯХАРАКТЕРИСТИК' || key === 'CHARACTERISTICVALUES' || key === 'ЗНАЧЕНИЯ' || key === 'VALUES') {
+			valuesSource = val;
+		} else if (key === 'ПОЛЕОБЪЕКТА' || key === 'OBJECTFIELD' || key === 'ОБЪЕКТ' || key === 'OBJECT') {
+			objectField = val;
+		} else if (key === 'ПОЛЕВИДА' || key === 'TYPEFIELD' || key === 'ХАРАКТЕРИСТИКА' || key === 'CHARACTERISTIC') {
+			typeField = val;
+		} else if (key === 'ПОЛЕЗНАЧЕНИЯ' || key === 'VALUEFIELD' || key === 'ЗНАЧЕНИЕ' || key === 'VALUE') {
+			valueField = val;
+		}
+	}
+
+	if (!typeName && !valuesQuery && !idField && !nameField) {
+		return undefined;
+	}
+	return {
+		typeName,
+		...(valuesQuery ? { valuesQuery } : {}),
+		...(idField ? { idField } : {}),
+		...(nameField ? { nameField } : {}),
+		...(valueTypeField ? { valueTypeField } : {}),
+		...(valuesSource ? { valuesSource } : {}),
+		...(objectField ? { objectField } : {}),
+		...(typeField ? { typeField } : {}),
+		...(valueField ? { valueField } : {}),
+	};
+}
+
+function formatDcsCharacteristicsClause(c: QueryBuilderCharacteristicsDto): string {
+	const parts: string[] = ['ХАРАКТЕРИСТИКИ'];
+	if (c.typeName.trim()) {
+		parts.push(`\tТИП(${c.typeName.trim()})`);
+	}
+	if (c.valuesQuery?.trim()) {
+		parts.push(`\tВИДЫХАРАКТЕРИСТИК ${c.valuesQuery.trim()}`);
+	}
+	if (c.idField?.trim()) {
+		parts.push(`\tПОЛЕКЛЮЧА ${c.idField.trim()}`);
+	}
+	if (c.nameField?.trim()) {
+		parts.push(`\tПОЛЕИМЕНИ ${c.nameField.trim()}`);
+	}
+	if (c.valueTypeField?.trim()) {
+		parts.push(`\tПОЛЕТИПАЗНАЧЕНИЯ ${c.valueTypeField.trim()}`);
+	}
+	if (c.valuesSource?.trim()) {
+		parts.push(`\tЗНАЧЕНИЯХАРАКТЕРИСТИК ${c.valuesSource.trim()}`);
+	}
+	if (c.objectField?.trim()) {
+		parts.push(`\tПОЛЕОБЪЕКТА ${c.objectField.trim()}`);
+	}
+	if (c.typeField?.trim()) {
+		parts.push(`\tПОЛЕВИДА ${c.typeField.trim()}`);
+	}
+	if (c.valueField?.trim()) {
+		parts.push(`\tПОЛЕЗНАЧЕНИЯ ${c.valueField.trim()}`);
+	}
+	return `{${parts.join('\n')}}`;
+}
+
+function extractTopLevelDcsBraces(operatorText: string): {
+	strippedText: string;
+	clauses: DcsBraceClauseDto[];
+	characteristics: QueryBuilderCharacteristicsDto[];
+} {
+	const clauses: DcsBraceClauseDto[] = [];
+	const characteristics: QueryBuilderCharacteristicsDto[] = [];
+	let out = '';
+	let parenDepth = 0;
+	let inString = false;
+
+	for (let i = 0; i < operatorText.length; i += 1) {
+		const ch = operatorText[i];
+		if (ch === '"') {
+			inString = !inString;
+			out += ch;
+			continue;
+		}
+		if (!inString) {
+			if (ch === '(') {
+				parenDepth += 1;
+				out += ch;
+				continue;
+			}
+			if (ch === ')' && parenDepth > 0) {
+				parenDepth -= 1;
+				out += ch;
+				continue;
+			}
+			if (ch === '{' && parenDepth === 0) {
+				let braceDepth = 1;
+				let innerInString = false;
+				let j = i + 1;
+				while (j < operatorText.length && braceDepth > 0) {
+					const c2 = operatorText[j];
+					if (c2 === '"') {
+						innerInString = !innerInString;
+					} else if (!innerInString) {
+						if (c2 === '{') {
+							braceDepth += 1;
+						} else if (c2 === '}') {
+							braceDepth -= 1;
+							if (braceDepth === 0) {
+								break;
+							}
+						}
+					}
+					j += 1;
+				}
+				const rawInner = operatorText.slice(i + 1, j).trim();
+				const kind = classifyDcsBraceClauseKind(rawInner);
+				clauses.push({ kind, rawText: rawInner });
+				if (kind === 'CHARACTERISTICS') {
+					const charDto = parseDcsCharacteristicsClause(rawInner);
+					if (charDto) {
+						characteristics.push(charDto);
+					}
+				}
+				out += ' ';
+				i = j;
+				continue;
+			}
+		}
+		out += ch;
+	}
+
+	return { strippedText: out, clauses, characteristics };
+}
+
+function hasWrappingParens(text: string): boolean {
+	if (!text.startsWith('(') || !text.endsWith(')')) {
+		return false;
+	}
+	let d = 0;
+	let inStr = false;
+	for (let i = 0; i < text.length; i += 1) {
+		const ch = text[i];
+		if (ch === '"') {
+			inStr = !inStr;
+			continue;
+		}
+		if (inStr) {continue;}
+		if (ch === '(') {
+			d += 1;
+		} else if (ch === ')') {
+			d -= 1;
+			if (d === 0 && i < text.length - 1) {
+				return false;
+			}
+		}
+	}
+	return d === 0;
+}
+
+function parseSetGroupsList(rawText: string): string[][] {
+	let body = rawText.trim();
+	if (hasWrappingParens(body)) {
+		body = body.slice(1, -1).trim();
+	}
+	if (!body) {
+		return [];
+	}
+	const groups: string[][] = [];
+	for (const groupRaw of splitTopLevel(body, /^,/)) {
+		let g = groupRaw.trim();
+		if (hasWrappingParens(g)) {
+			g = g.slice(1, -1).trim();
+		}
+		if (!g) {
+			groups.push([]);
+			continue;
+		}
+		const fields = splitTopLevel(g, /^,/)
+			.map((f) => f.trim())
+			.filter(Boolean);
+		groups.push(fields);
+	}
+	return groups;
+}
+
 function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 	const clauseRe =
-		/(?<![\p{L}\p{N}_])(ВЫБРАТЬ|SELECT|ПОМЕСТИТЬ|INTO|ИЗ|FROM|ГДЕ|WHERE|СГРУППИРОВАТЬ\s+ПО|GROUP\s+BY|ИМЕЮЩИЕ|HAVING|УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY|АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER|ИНДЕКСИРОВАТЬ\s+ПО|INDEX\s+BY|ИТОГИ|TOTALS|ДЛЯ\s+ИЗМЕНЕНИЯ|FOR\s+UPDATE)(?![\p{L}\p{N}_])/giu;
+		/(?<![\p{L}\p{N}_.])(ВЫБРАТЬ|SELECT|ПОМЕСТИТЬ|INTO|ДОБАВИТЬ|ADD|ИЗ|FROM|ГДЕ|WHERE|СГРУППИРОВАТЬ\s+ПО\s+ГРУППИРУЮЩИМ\s+НАБОРАМ|GROUP\s+BY\s+GROUPING\s+SETS|СГРУППИРОВАТЬ\s+ПО|GROUP\s+BY|ИМЕЮЩИЕ|HAVING|УПОРЯДОЧИТЬ\s+ПО|ORDER\s+BY|АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER|ИНДЕКСИРОВАТЬ\s+ПО|INDEX\s+BY|ИТОГИ|TOTALS|ДЛЯ\s+ИЗМЕНЕНИЯ|FOR\s+UPDATE)(?![\p{L}\p{N}_])/giu;
 
 	const markers: Array<{ kind: string; index: number; endIndex: number }> = [];
 	let depth = 0;
@@ -673,8 +1068,10 @@ function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 				let kind = kw;
 				if (kw === 'SELECT' || kw === 'ВЫБРАТЬ') {kind = 'SELECT';}
 				else if (kw === 'INTO' || kw === 'ПОМЕСТИТЬ') {kind = 'INTO';}
+				else if (kw === 'ADD' || kw === 'ДОБАВИТЬ') {kind = 'ADD_TEMP';}
 				else if (kw === 'FROM' || kw === 'ИЗ') {kind = 'FROM';}
 				else if (kw === 'WHERE' || kw === 'ГДЕ') {kind = 'WHERE';}
+				else if (kw === 'GROUP BY GROUPING SETS' || kw === 'СГРУППИРОВАТЬ ПО ГРУППИРУЮЩИМ НАБОРАМ') {kind = 'GROUP_SETS';}
 				else if (kw === 'GROUP BY' || kw === 'СГРУППИРОВАТЬ ПО') {kind = 'GROUP';}
 				else if (kw === 'HAVING' || kw === 'ИМЕЮЩИЕ') {kind = 'HAVING';}
 				else if (kw === 'ORDER BY' || kw === 'УПОРЯДОЧИТЬ ПО') {kind = 'ORDER';}
@@ -697,12 +1094,15 @@ function sliceTopLevelClauses(operatorText: string): QueryClauseSlices {
 		}
 	}
 
+	const hasAddTemp = result.INTO === undefined && result.ADD_TEMP !== undefined;
 	return {
 		select: result.SELECT ?? '',
-		into: result.INTO,
+		into: result.INTO ?? result.ADD_TEMP,
+		...(hasAddTemp ? { isAddTempTable: true } : {}),
 		from: result.FROM ?? '',
 		where: result.WHERE ?? '',
 		groupBy: result.GROUP ?? '',
+		groupingSets: result.GROUP_SETS ?? '',
 		having: result.HAVING ?? '',
 		orderBy: result.ORDER ?? '',
 		indexBy: result.INDEX ?? '',
@@ -821,6 +1221,7 @@ function parseFromAndJoins(fromText: string): { tables: QueryTableItem[]; joins:
 		let onIdx = -1;
 		let onLen = 0;
 		let d = 0;
+		let b = 0;
 		let s = false;
 		for (let i = 0; i < tok.text.length; i += 1) {
 			const c = tok.text[i];
@@ -831,7 +1232,9 @@ function parseFromAndJoins(fromText: string): { tables: QueryTableItem[]; joins:
 			if (s) {continue;}
 			if (c === '(') {d += 1;}
 			else if (c === ')' && d > 0) {d -= 1;}
-			else if (d === 0) {
+			else if (c === '{') {b += 1;}
+			else if (c === '}' && b > 0) {b -= 1;}
+			else if (d === 0 && b === 0) {
 				onRe.lastIndex = i;
 				const m = onRe.exec(tok.text.slice(i));
 				if (m && m.index === 0) {
@@ -962,10 +1365,11 @@ function parseTotalsClause(totalsText: string): QueryTotalsSpec | undefined {
 	};
 }
 
-function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
+function parseSingleBatchToModel(batchText: string, options?: { isDcsMode?: boolean }): QueryBuilderModel {
+	const isDcsMode = Boolean(options?.isDcsMode);
 	const cleaned = stripCommentsAndStringsForScan(batchText, false).trim();
 	if (!cleaned) {
-		return emptyQueryBuilderModel();
+		return isDcsMode ? { ...emptyQueryBuilderModel(), isDcsMode: true } : emptyQueryBuilderModel();
 	}
 
 	const dropMatch = /^\s*(?:УНИЧТОЖИТЬ|DROP)(?![\p{L}\p{N}_])\s+([A-Za-zА-Яа-яЁё_#][A-Za-zА-Яа-яЁё0-9_.]*)\s*$/iu.exec(cleaned);
@@ -973,10 +1377,11 @@ function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
 		return {
 			...emptyQueryBuilderModel(),
 			destroyTempTableName: dropMatch[1].trim(),
+			...(isDcsMode ? { isDcsMode: true } : {}),
 		};
 	}
 
-	const unionParts = splitTopLevelUnions(cleaned);
+	const unionParts = splitTopLevelUnions(cleaned, isDcsMode);
 	let opText = cleaned;
 	let unions: QueryUnionItem[] | undefined;
 	if (unionParts.length > 1) {
@@ -986,10 +1391,21 @@ function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
 		unions = unionParts.slice(1).map((u, idx) => ({
 			all: u.all,
 			rawQuery: idx === unionParts.length - 2 ? core : u.text,
+			...(u.additive ? { isAdditive: true } : {}),
 		}));
 	}
 
-	const clauses = sliceTopLevelClauses(opText);
+	let dcsClauses: DcsBraceClauseDto[] = [];
+	let dcsCharacteristics: QueryBuilderCharacteristicsDto[] = [];
+	let parseTargetText = opText;
+	if (isDcsMode) {
+		const extracted = extractTopLevelDcsBraces(opText);
+		parseTargetText = extracted.strippedText;
+		dcsClauses = extracted.clauses;
+		dcsCharacteristics = extracted.characteristics;
+	}
+
+	const clauses = sliceTopLevelClauses(parseTargetText);
 	let selectBody = clauses.select;
 	let distinct = false;
 	let topCount: number | undefined;
@@ -1053,6 +1469,7 @@ function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
 	const groupByFields = clauses.groupBy
 		? splitTopLevel(clauses.groupBy, /^,/).map((s) => s.trim()).filter(Boolean)
 		: [];
+	const groupingSets = clauses.groupingSets ? parseSetGroupsList(clauses.groupingSets) : undefined;
 
 	const conditions: QueryConditionItem[] = [];
 	if (clauses.where) {
@@ -1097,12 +1514,31 @@ function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
 		}
 	}
 
-	const autoOrder = /(?<![\p{L}\p{N}_])(?:АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER)(?![\p{L}\p{N}_])/iu.test(opText);
+	const autoOrder = /(?<![\p{L}\p{N}_])(?:АВТОУПОРЯДОЧИВАНИЕ|AUTOORDER)(?![\p{L}\p{N}_])/iu.test(parseTargetText);
 	const tempTableName = clauses.into?.trim().split(/\s+/)[0] || undefined;
-	const indexByFields = clauses.indexBy.trim()
-		? splitTopLevel(clauses.indexBy, /^,/).map((s) => s.trim()).filter(Boolean)
-		: undefined;
+
+	let indexByFields: string[] | undefined;
+	let indexSets: string[][] | undefined;
+	const rawIndexBy = clauses.indexBy.trim();
+	if (rawIndexBy) {
+		const setsMatch = /^(?:НАБОРАМ|SETS)\s*\(([\s\S]*)\)$/iu.exec(rawIndexBy);
+		if (setsMatch) {
+			indexSets = parseSetGroupsList(setsMatch[1]);
+		} else {
+			indexByFields = splitTopLevel(rawIndexBy, /^,/).map((s) => s.trim()).filter(Boolean);
+		}
+	}
+
 	const totals = parseTotalsClause(clauses.totals);
+	const hasAdditiveUnionBranch = Boolean(unions?.some((u) => u.isAdditive));
+	const tempTableMode: QueryBuilderModel['tempTableMode'] = tempTableName
+		? clauses.isAddTempTable
+			? 'ADD'
+			: isDcsMode
+				? 'INTO'
+				: undefined
+		: undefined;
+	const isAdditiveUnion = hasAdditiveUnionBranch || Boolean(clauses.isAddTempTable);
 
 	return {
 		tables,
@@ -1113,32 +1549,47 @@ function parseSingleBatchToModel(batchText: string): QueryBuilderModel {
 		orderBy,
 		options: { distinct, ...(topCount !== undefined ? { topCount } : {}), allowed, autoOrder },
 		...(tempTableName ? { tempTableName } : {}),
+		...(tempTableMode ? { tempTableMode } : {}),
 		...(indexByFields && indexByFields.length > 0 ? { indexByFields } : {}),
+		...(indexSets && indexSets.length > 0 ? { indexSets } : {}),
+		...(groupingSets && groupingSets.length > 0 ? { groupingSets } : {}),
 		...(totals ? { totals } : {}),
 		...(unions && unions.length > 0 ? { unions } : {}),
+		...(isDcsMode ? { isDcsMode: true } : {}),
+		...(dcsClauses.length > 0 ? { dcsClauses } : {}),
+		...(dcsCharacteristics.length > 0 ? { dcsCharacteristics } : {}),
+		...(isAdditiveUnion ? { isAdditiveUnion: true } : {}),
 	};
 }
 
 /** Разбирает текст запроса 1С в структурированную модель Конструктора запросов. */
-export function parseQueryTextToModel(queryText: string): QueryBuilderModel {
+export function parseQueryTextToModel(queryText: string, options?: { isDcsMode?: boolean }): QueryBuilderModel {
 	const batches = splitQueryBatches(queryText);
 	if (batches.length === 0) {
-		return emptyQueryBuilderModel();
+		return options?.isDcsMode ? { ...emptyQueryBuilderModel(), isDcsMode: true } : emptyQueryBuilderModel();
 	}
 	if (batches.length === 1) {
-		return parseSingleBatchToModel(batches[0]);
+		return parseSingleBatchToModel(batches[0], options);
 	}
 	for (let idx = batches.length - 1; idx >= 0; idx -= 1) {
 		if (/(?<![\p{L}\p{N}_])(?:ВЫБРАТЬ|SELECT)(?![\p{L}\p{N}_])/iu.test(batches[idx])) {
-			return parseSingleBatchToModel(batches[idx]);
+			return parseSingleBatchToModel(batches[idx], options);
 		}
 	}
-	return parseSingleBatchToModel(batches[batches.length - 1]);
+	return parseSingleBatchToModel(batches[batches.length - 1], options);
 }
 
 /** Разбирает пакетный текст запроса 1С в массив моделей пакетов. */
-export function parseQueryBatches(queryText: string): QueryBuilderModel[] {
-	return splitQueryBatches(queryText).map(parseSingleBatchToModel);
+export function parseQueryBatches(queryText: string, options?: { isDcsMode?: boolean }): QueryBuilderModel[] {
+	return splitQueryBatches(queryText).map((b) => parseSingleBatchToModel(b, options));
+}
+
+function formatBraceClauseToken(clause: DcsBraceClauseDto): string {
+	const t = clause.rawText.trim();
+	if (t.startsWith('{') && t.endsWith('}')) {
+		return t;
+	}
+	return `{${t}}`;
 }
 
 /** Формирует чистый текст запроса 1С по модели Конструктора запросов. */
@@ -1147,9 +1598,19 @@ export function generateQueryText(model: QueryBuilderModel): string {
 		return `УНИЧТОЖИТЬ ${model.destroyTempTableName.trim()}`;
 	}
 	const hasUnions = Boolean(model.unions && model.unions.some((u) => u.rawQuery.trim()));
-	if (model.tables.length === 0 && model.fields.length === 0 && !hasUnions) {
+	const hasDcsClauses = Boolean(model.dcsClauses?.length) || Boolean(model.dcsCharacteristics?.length);
+	if (model.tables.length === 0 && model.fields.length === 0 && !hasUnions && !hasDcsClauses) {
 		return '';
 	}
+
+	const selectBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'SELECT');
+	const joinBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'JOIN');
+	const whereBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'WHERE');
+	const charBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'CHARACTERISTICS');
+	const orderBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'ORDER');
+	const totalsBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'TOTALS');
+	const otherBraces = (model.dcsClauses ?? []).filter((c) => c.kind === 'OTHER');
+
 	const headMods: string[] = [];
 	if (model.options.allowed) {headMods.push('РАЗРЕШЕННЫЕ');}
 	if (model.options.distinct) {headMods.push('РАЗЛИЧНЫЕ');}
@@ -1158,26 +1619,35 @@ export function generateQueryText(model: QueryBuilderModel): string {
 	}
 	const selectHeader = headMods.length > 0 ? `ВЫБРАТЬ ${headMods.join(' ')}` : 'ВЫБРАТЬ';
 
-	const selectLines =
-		model.fields.length > 0
-			? model.fields.map((f) => {
-					const baseExpr = f.aggregate && AGGREGATE_RU[f.aggregate]
-						? `${AGGREGATE_RU[f.aggregate]}(${f.expression})`
-						: f.expression;
-					const alias = f.alias.trim();
-					return alias && !baseExpr.endsWith('.*') && baseExpr !== '*'
-						? `\t${baseExpr} КАК ${alias}`
-						: `\t${baseExpr}`;
-				})
-			: ['\t*'];
-
-	const lines: string[] = [selectHeader, selectLines.join(',\n')];
-
-	if (model.tempTableName?.trim()) {
-		lines.push(`ПОМЕСТИТЬ ${model.tempTableName.trim()}`);
+	const lines: string[] = [];
+	if (model.fields.length > 0 || model.tables.length > 0 || hasUnions) {
+		const selectLines =
+			model.fields.length > 0
+				? model.fields.map((f) => {
+						const baseExpr = f.aggregate && AGGREGATE_RU[f.aggregate]
+							? `${AGGREGATE_RU[f.aggregate]}(${f.expression})`
+							: f.expression;
+						const alias = f.alias.trim();
+						return alias && !baseExpr.endsWith('.*') && baseExpr !== '*'
+							? `\t${baseExpr} КАК ${alias}`
+							: `\t${baseExpr}`;
+					})
+				: ['\t*'];
+		lines.push(selectHeader, selectLines.join(',\n'));
 	}
 
-	if (model.tables.length > 0) {
+	for (const sb of selectBraces) {
+		lines.push(formatBraceClauseToken(sb));
+	}
+
+	if (model.tempTableName?.trim()) {
+		const useAddTemp =
+			model.tempTableMode === 'ADD' ||
+			(model.tempTableMode === undefined && Boolean(model.isAdditiveUnion) && !hasUnions);
+		lines.push(`${useAddTemp ? 'ДОБАВИТЬ' : 'ПОМЕСТИТЬ'} ${model.tempTableName.trim()}`);
+	}
+
+	if (model.tables.length > 0 || joinBraces.length > 0) {
 		lines.push('ИЗ');
 		const joinsByRight = new Map<string, QueryJoinItem>();
 		for (const j of model.joins) {
@@ -1208,6 +1678,9 @@ export function generateQueryText(model: QueryBuilderModel): string {
 				fromChunks[fromChunks.length - 1] += `,\n\t${tableDecl}`;
 			}
 		});
+		for (const jb of joinBraces) {
+			fromChunks.push(`\t\t${formatBraceClauseToken(jb)}`);
+		}
 		lines.push(fromChunks.join('\n'));
 	}
 
@@ -1226,17 +1699,42 @@ export function generateQueryText(model: QueryBuilderModel): string {
 		lines.push(condLines.join('\n'));
 	}
 
+	for (const wb of whereBraces) {
+		lines.push(formatBraceClauseToken(wb));
+	}
+
 	if (model.groupByFields.length > 0) {
 		lines.push('СГРУППИРОВАТЬ ПО');
 		lines.push(model.groupByFields.map((g) => `\t${g.trim()}`).join(',\n'));
 	}
 
+	if (model.groupingSets && model.groupingSets.length > 0) {
+		const formattedSets = model.groupingSets
+			.map((setFields) => `(${setFields.map((f) => f.trim()).filter(Boolean).join(', ')})`)
+			.join(', ');
+		lines.push(`СГРУППИРОВАТЬ ПО ГРУППИРУЮЩИМ НАБОРАМ(${formattedSets})`);
+	}
+
+	if (charBraces.length > 0) {
+		for (const cb of charBraces) {
+			lines.push(formatBraceClauseToken(cb));
+		}
+	} else if (model.dcsCharacteristics && model.dcsCharacteristics.length > 0) {
+		for (const ch of model.dcsCharacteristics) {
+			lines.push(formatDcsCharacteristicsClause(ch));
+		}
+	}
+
+	const hasPerBranchAdditive = Boolean(model.unions?.some((u) => u.isAdditive !== undefined));
 	for (const u of model.unions ?? []) {
 		const body = u.rawQuery.trim();
 		if (!body) {
 			continue;
 		}
-		lines.push(u.all ? 'ОБЪЕДИНИТЬ ВСЕ' : 'ОБЪЕДИНИТЬ');
+		const useAddBranch = hasPerBranchAdditive
+			? Boolean(u.isAdditive)
+			: Boolean(model.isAdditiveUnion) && model.tempTableMode !== 'ADD';
+		lines.push(useAddBranch ? 'ДОБАВИТЬ' : (u.all ? 'ОБЪЕДИНИТЬ ВСЕ' : 'ОБЪЕДИНИТЬ'));
 		lines.push(body);
 	}
 
@@ -1249,14 +1747,25 @@ export function generateQueryText(model: QueryBuilderModel): string {
 		);
 	}
 
+	for (const ob of orderBraces) {
+		lines.push(formatBraceClauseToken(ob));
+	}
+
 	if (model.options.autoOrder) {
 		lines.push('АВТОУПОРЯДОЧИВАНИЕ');
 	}
 
-	const indexFields = (model.indexByFields ?? []).map((f) => f.trim()).filter(Boolean);
-	if (indexFields.length > 0) {
-		lines.push('ИНДЕКСИРОВАТЬ ПО');
-		lines.push(indexFields.map((f) => `\t${f}`).join(',\n'));
+	if (model.indexSets && model.indexSets.length > 0) {
+		const formattedSets = model.indexSets
+			.map((setFields) => `(${setFields.map((f) => f.trim()).filter(Boolean).join(', ')})`)
+			.join(', ');
+		lines.push(`ИНДЕКСИРОВАТЬ ПО НАБОРАМ(${formattedSets})`);
+	} else {
+		const indexFields = (model.indexByFields ?? []).map((f) => f.trim()).filter(Boolean);
+		if (indexFields.length > 0) {
+			lines.push('ИНДЕКСИРОВАТЬ ПО');
+			lines.push(indexFields.map((f) => `\t${f}`).join(',\n'));
+		}
 	}
 
 	if (model.totals) {
@@ -1290,6 +1799,13 @@ export function generateQueryText(model: QueryBuilderModel): string {
 				lines.push(byParts.join(',\n'));
 			}
 		}
+	}
+
+	for (const tb of totalsBraces) {
+		lines.push(formatBraceClauseToken(tb));
+	}
+	for (const ob of otherBraces) {
+		lines.push(formatBraceClauseToken(ob));
 	}
 
 	return lines.join('\n');
@@ -1372,6 +1888,92 @@ export function extractQuerySourceTables(queryText: string): QuerySourceTableCan
 			label: formatQueryTableRuLabel(edtMainTable),
 		});
 	}
+	return out;
+}
+
+/**
+ * Извлекает выходные поля последнего результирующего запроса (без `ПОМЕСТИТЬ` и `УНИЧТОЖИТЬ`)
+ * для автозаполнения полей набора данных СКД (`DataSetFieldField`).
+ */
+export function extractQuerySelectedFields(queryText: string): QuerySelectedFieldDto[] {
+	const batches = parseQueryBatches(queryText, { isDcsMode: true });
+	if (batches.length === 0) {
+		return [];
+	}
+
+	let targetBatch: QueryBuilderModel | undefined;
+	for (let i = batches.length - 1; i >= 0; i -= 1) {
+		const b = batches[i];
+		if (b.destroyTempTableName?.trim() || b.tempTableName?.trim()) {
+			continue;
+		}
+		if (b.fields.length > 0 || b.tables.length > 0 || (b.dcsClauses && b.dcsClauses.length > 0)) {
+			targetBatch = b;
+			break;
+		}
+	}
+	if (!targetBatch) {
+		for (let i = batches.length - 1; i >= 0; i -= 1) {
+			if (!batches[i].destroyTempTableName?.trim() && batches[i].fields.length > 0) {
+				targetBatch = batches[i];
+				break;
+			}
+		}
+	}
+	if (!targetBatch) {
+		return [];
+	}
+
+	const out: QuerySelectedFieldDto[] = [];
+	const seen = new Set<string>();
+	const addFieldItem = (f: QueryFieldItem): void => {
+		const rawInner = f.expression.trim();
+		if (!rawInner || rawInner === '*' || rawInner.endsWith('.*')) {
+			return;
+		}
+		const expr =
+			f.aggregate && AGGREGATE_RU[f.aggregate]
+				? `${AGGREGATE_RU[f.aggregate]}(${rawInner})`
+				: rawInner;
+		let fieldName = f.alias.trim();
+		if (!fieldName) {
+			const cleanExpr = rawInner.replace(/\s+/g, '');
+			const dotIdx = cleanExpr.lastIndexOf('.');
+			const tail = dotIdx >= 0 ? cleanExpr.slice(dotIdx + 1) : cleanExpr;
+			if (/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(tail)) {
+				fieldName = tail;
+			}
+		}
+		if (!fieldName || !/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(fieldName)) {
+			return;
+		}
+		const key = fieldName.toLowerCase();
+		if (seen.has(key)) {
+			return;
+		}
+		seen.add(key);
+		out.push({
+			dataPath: fieldName,
+			field: fieldName,
+			expression: expr,
+		});
+	};
+
+	for (const f of targetBatch.fields) {
+		addFieldItem(f);
+	}
+
+	if (targetBatch.dcsClauses) {
+		for (const c of targetBatch.dcsClauses) {
+			if (c.kind === 'SELECT') {
+				const subModel = parseSingleBatchToModel(c.rawText, { isDcsMode: false });
+				for (const f of subModel.fields) {
+					addFieldItem(f);
+				}
+			}
+		}
+	}
+
 	return out;
 }
 

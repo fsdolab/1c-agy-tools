@@ -50,6 +50,7 @@ const ALWAYS_EXCLUDE_PATTERNS = [
 	/(^|\/)\.gemini(\/|$)/i,
 	/(^|\/)\.agents(\/|$)/i,
 	/(^|\/)\.cursor(\/|$)/i,
+	/(^|\/)(?:src|resources|docs)\/private(\/|$)/i,
 	/(^|\/)resources\/brand(\/|$)/i,
 	/(^|\/)\.github\/FUNDING\.yml$/i,
 ];
@@ -139,6 +140,12 @@ function main() {
 	}
 	if (dryRun && statusOut) {
 		console.log('[publish-github] Примечание: в рабочей копии есть незакоммиченные файлы — dry-run проверяет текущее состояние (включая новые неотслеживаемые файлы).');
+	}
+
+	const boundaryScript = path.resolve(repoRoot, '..', 'scripts', 'check-boundary.mjs');
+	if (fs.existsSync(boundaryScript)) {
+		console.log('[publish-github] Проверка Default-Deny границы Open vs Private (check-boundary.mjs)...');
+		execFileSync(process.execPath, [boundaryScript], { stdio: 'inherit' });
 	}
 
 	const excludes = loadPublicExcludes();

@@ -151,6 +151,7 @@ export interface FormAttributeUpdate {
 	readonly edit?: AdjustableBooleanDto;
 	readonly functionalOptions?: readonly string[];
 	readonly repairExtInfo?: boolean;
+	readonly cascadeDataPath?: boolean;
 }
 
 function escapeXml(value: string): string {
@@ -1145,6 +1146,10 @@ export function updateEdtFormAttribute(formXml: string, currentName: string, upd
 		const effectiveName = updates.name?.trim() || currentName;
 		result = clearOtherMainFlags(result, effectiveName);
 	}
+	const renamedTo = updates.name?.trim();
+	if (renamedTo && renamedTo !== currentName && updates.cascadeDataPath !== false) {
+		result = renameAttributeReferencesInForm(result, currentName, renamedTo).xml;
+	}
 	return result;
 }
 
@@ -1180,7 +1185,16 @@ export function updateEdtFormAttributeColumn(
 		siblingNames
 	);
 	const updatedBlock = block.slice(0, targetCol.index) + updatedCol + block.slice(targetCol.index + targetCol[0].length);
-	return formXml.slice(0, target.start) + updatedBlock + formXml.slice(target.end);
+	let result = formXml.slice(0, target.start) + updatedBlock + formXml.slice(target.end);
+	const renamedCol = updates.name?.trim();
+	if (renamedCol && renamedCol !== currentColName && updates.cascadeDataPath !== false) {
+		result = renameAttributeReferencesInForm(
+			result,
+			`${parentAttrName}.${currentColName}`,
+			`${parentAttrName}.${renamedCol}`
+		).xml;
+	}
+	return result;
 }
 
 /** Удаляет реквизит формы из EDT `Form.form` (запрещено для основного реквизита). */
@@ -1259,4 +1273,116 @@ export function deleteEdtFormAttributeColumn(
 	}
 	const updatedBlock = block.slice(0, targetCol.index) + block.slice(targetCol.index + targetCol[0].length);
 	return formXml.slice(0, target.start) + updatedBlock + formXml.slice(target.end);
+}
+
+function reorderSpans(
+	source: string,
+	spans: ReadonlyArray<{ start: number; end: number }>,
+	fromIndex: number,
+	direction: 'up' | 'down' | number
+): string {
+	const targetIndex =
+		direction === 'up'
+			? fromIndex - 1
+			: direction === 'down'
+				? fromIndex + 1
+				: Math.max(0, Math.min(spans.length - 1, Math.trunc(direction)));
+	if (targetIndex < 0 || targetIndex >= spans.length || targetIndex === fromIndex) {
+		return source;
+	}
+	const chunks = spans.map((s) => source.slice(s.start, s.end));
+	const [moved] = chunks.splice(fromIndex, 1);
+	chunks.splice(targetIndex, 0, moved);
+
+	let rebuilt = source.slice(0, spans[0].start) + chunks[0];
+	for (let i = 1; i < spans.length; i += 1) {
+		rebuilt += source.slice(spans[i - 1].end, spans[i].start) + chunks[i];
+	}
+	rebuilt += source.slice(spans[spans.length - 1].end);
+	return rebuilt;
+}
+
+/** Перемещает реквизит `<attributes>` вверх, вниз или на указанный индекс в EDT `Form.form`. */
+export function moveEdtFormAttribute(
+	formXml: string,
+	attrName: string,
+	direction: 'up' | 'down' | number
+): string {
+	const blocks = findTopLevelAttributeBlocks(formXml);
+	const fromIndex = blocks.findIndex((b) => b.name === attrName);
+	if (fromIndex === -1) {
+		throw new Error(`Реквизит «${attrName}» не найден в Form.form.`);
+	}
+	return reorderSpans(formXml, blocks, fromIndex, direction);
+}
+
+/** Перемещает колонку `<columns>` внутри реквизита `<attributes>` в EDT `Form.form`. */
+export function moveEdtFormAttributeColumn(
+	formXml: string,
+	parentAttrName: string,
+	colName: string,
+	direction: 'up' | 'down' | number
+): string {
+	const blocks = findTopLevelAttributeBlocks(formXml);
+	const target = blocks.find((b) => b.name === parentAttrName);
+	if (!target) {
+		throw new Error(`Реквизит «${parentAttrName}» не найден в Form.form.`);
+	}
+	const block = formXml.slice(target.start, target.end);
+	const colMatches = [...block.matchAll(/<columns>[\s\S]*?<\/columns>/g)];
+	const escaped = escapeXml(colName).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	const nameRe = new RegExp(`<name>${escaped}</name>`);
+	const fromIndex = colMatches.findIndex((m) => nameRe.test(m[0]));
+	if (fromIndex === -1) {
+		throw new Error(`Колонка «${colName}» не найдена у реквизита «${parentAttrName}».`);
+	}
+	const spans = colMatches.map((m) => ({
+		start: m.index ?? 0,
+		end: (m.index ?? 0) + m[0].length,
+	}));
+	const updatedBlock = reorderSpans(block, spans, fromIndex, direction);
+	return formXml.slice(0, target.start) + updatedBlock + formXml.slice(target.end);
+}
+
+/**
+ * Каскадно обновляет ссылки `<dataPath>` / `<datapath>` в `Form.form` при переименовании
+ * реквизита или колонки (точное совпадение `oldDataPath` и префиксное `oldDataPath.*`).
+ */
+export function renameAttributeReferencesInForm(
+	formXml: string,
+	oldDataPath: string,
+	newDataPath: string
+): { xml: string; updatedCount: number } {
+	const oldTrimmed = oldDataPath.trim();
+	const newTrimmed = newDataPath.trim();
+	if (!oldTrimmed || !newTrimmed || oldTrimmed === newTrimmed) {
+		return { xml: formXml, updatedCount: 0 };
+	}
+
+	let updatedCount = 0;
+	const dataPathRe = /<(dataPath|datapath)\b([^>]*)>([\s\S]*?)<\/\1>/g;
+	const xml = formXml.replace(dataPathRe, (full, tag: string, attrs: string, inner: string) => {
+		let blockUpdated = false;
+		const nextInner = inner.replace(/<segments>([^<]*)<\/segments>/g, (segFull, rawSeg: string) => {
+			const seg = unescapeXml(rawSeg).trim();
+			let nextSeg: string | undefined;
+			if (seg === oldTrimmed) {
+				nextSeg = newTrimmed;
+			} else if (seg.startsWith(`${oldTrimmed}.`)) {
+				nextSeg = `${newTrimmed}${seg.slice(oldTrimmed.length)}`;
+			}
+			if (nextSeg === undefined) {
+				return segFull;
+			}
+			blockUpdated = true;
+			updatedCount += 1;
+			return `<segments>${escapeXml(nextSeg)}</segments>`;
+		});
+		if (!blockUpdated) {
+			return full;
+		}
+		return `<${tag}${attrs}>${nextInner}</${tag}>`;
+	});
+
+	return { xml, updatedCount };
 }
