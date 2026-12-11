@@ -69,6 +69,7 @@ const PICTURE_PROPERTY_KEYS = new Set([
 	'BackPicture',
 	'ChoiceButtonPicture',
 	'MultipleValuesPicture',
+	'ValuesPicture',
 ]);
 
 export const DATA_PATH_PROPERTY_KEYS = new Set([
@@ -80,13 +81,6 @@ export const DATA_PATH_PROPERTY_KEYS = new Set([
 	'MultipleValueDataPath',
 	'MultipleValuePictureDataPath',
 	'MultipleValuePresentDataPath',
-]);
-
-const UNSUPPORTED_COMPLEX_KEYS = new Set([
-	'Border',
-	'TypeLink',
-	'RowFilter',
-	'Parameter',
 ]);
 
 const EXT_INFO_TYPE_BY_ITEM_TYPE: Readonly<Record<string, string>> = {
@@ -136,6 +130,7 @@ const LABEL_DECORATION_PROPS = new Set([
 	'TitleHeight',
 	'BackColor',
 	'BorderColor',
+	'Border',
 ]);
 
 const PICTURE_DECORATION_PROPS = new Set([
@@ -149,6 +144,7 @@ const PICTURE_DECORATION_PROPS = new Set([
 	'Picture',
 	'PictureColor',
 	'BorderColor',
+	'Border',
 	'BackgroundShowMode',
 	'NonselectedPictureText',
 ]);
@@ -219,21 +215,21 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 	SearchStringAddition: new Set(['Width', 'MaxWidth', 'MinWidth', 'AutoMaxWidth', 'HorizontalStretch', 'BackColor', 'TextColor', 'BorderColor', 'Font']),
 	ViewStatusAddition: new Set(['Width', 'MaxWidth', 'MinWidth', 'AutoMaxWidth', 'HorizontalLocation', 'HorizontalStretch', 'BackColor', 'ButtonColor', 'TextColor', 'TitleTextColor', 'BorderColor', 'Font', 'TitleFont']),
 	SearchControlAddition: new Set(['Width', 'MaxWidth', 'MinWidth', 'AutoMaxWidth', 'HorizontalStretch', 'BackColor', 'TextColor', 'BorderColor', 'Font']),
-	ProgressBarField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'MinValue', 'MaxValue', 'ShowPercent', 'Orientation', 'Representation', 'BorderColor']),
-	TrackBarField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'MinValue', 'MaxValue', 'Step', 'LargeStep', 'MarkingStep', 'Orientation', 'MarkingStyle', 'MarkingAppearance', 'BorderColor']),
-	TextDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Edit', 'TextColor', 'BackColor', 'BorderColor', 'Font']),
-	SpreadSheetDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'ShowGrid', 'ShowHeaders', 'ShowGroups', 'Protection', 'Edit', 'BorderColor']),
-	SpreadsheetDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'ShowGrid', 'ShowHeaders', 'ShowGroups', 'Protection', 'Edit', 'BorderColor']),
-	FormattedDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'TextColor', 'BackColor', 'BorderColor', 'Font']),
-	HTMLDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'BorderColor']),
-	PDFDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Scale', 'CurrentPageNumber', 'Orientation', 'ViewStatusLocation', 'BorderColor']),
-	ChartField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch']),
-	GanttChartField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'TableLocation', 'ValuesSelectionMode', 'IntervalsSelectionMode', 'ShowHorizontalLinesFlag', 'ShowVerticalLinesFlag']),
-	DendrogramField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch']),
-	GeographicalSchemaField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'BorderColor']),
-	GraphicalSchemaField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Edit', 'BorderColor']),
-	PlannerField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'HorizontalStretch', 'VerticalStretch']),
-	PeriodField: new Set(['AutoMaxWidth', 'AutoMaxHeight', 'HorizontalStretch', 'VerticalStretch', 'Font', 'BorderColor', 'MinValue', 'MaxValue']),
+	ProgressBarField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'MinValue', 'MaxValue', 'ShowPercent', 'Orientation', 'Representation', 'BorderColor']),
+	TrackBarField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'MinValue', 'MaxValue', 'Step', 'LargeStep', 'MarkingStep', 'Orientation', 'MarkingStyle', 'MarkingAppearance', 'BorderColor']),
+	TextDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Edit', 'TextColor', 'BackColor', 'BorderColor', 'Border', 'Font']),
+	SpreadSheetDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'ShowGrid', 'ShowHeaders', 'ShowGroups', 'Protection', 'Edit', 'BorderColor', 'Border']),
+	SpreadsheetDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'ShowGrid', 'ShowHeaders', 'ShowGroups', 'Protection', 'Edit', 'BorderColor', 'Border']),
+	FormattedDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'TextColor', 'BackColor', 'BorderColor', 'Border', 'Font']),
+	HTMLDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'BorderColor', 'Border']),
+	PDFDocumentField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Scale', 'CurrentPageNumber', 'Orientation', 'ViewStatusLocation', 'BorderColor', 'Border']),
+	ChartField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch']),
+	GanttChartField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'TableLocation', 'ValuesSelectionMode', 'IntervalsSelectionMode', 'ShowHorizontalLinesFlag', 'ShowVerticalLinesFlag']),
+	DendrogramField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch']),
+	GeographicalSchemaField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'BorderColor', 'Border']),
+	GraphicalSchemaField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Output', 'Edit', 'BorderColor', 'Border']),
+	PlannerField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch']),
+	PeriodField: new Set(['Width', 'Height', 'AutoMaxWidth', 'AutoMaxHeight', 'MaxWidth', 'MinWidth', 'MaxHeight', 'MinHeight', 'HorizontalStretch', 'VerticalStretch', 'Font', 'BorderColor', 'Border', 'MinValue', 'MaxValue']),
 	InputField: new Set([
 		'Width',
 		'Height',
@@ -242,6 +238,7 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'MaxWidth',
 		'MaxHeight',
 		'MinWidth',
+		'MinHeight',
 		'HorizontalStretch',
 		'VerticalStretch',
 		'MultiLine',
@@ -267,10 +264,12 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'ListChoiceMode',
 		'ChoiceFoldersAndItems',
 		'ChoiceForm',
+		'ChoiceList',
 		'ChoiceParameters',
 		'ChoiceParameterLinks',
 		'AvailableTypes',
 		'TypeRestriction',
+		'MarkIncomplete',
 		'AutoMarkIncomplete',
 		'AutoChoiceIncomplete',
 		'IncompleteChoiceMode',
@@ -294,6 +293,7 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'TextColor',
 		'BackColor',
 		'BorderColor',
+		'Border',
 		'Font',
 		'AllowInputEmptyMultipleValues',
 		'AllowMultipleValuesDuplicates',
@@ -322,6 +322,7 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'MaxWidth',
 		'MaxHeight',
 		'MinWidth',
+		'MinHeight',
 		'HorizontalStretch',
 		'VerticalStretch',
 		'Hyperlink',
@@ -332,7 +333,9 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'TextColor',
 		'BackColor',
 		'BorderColor',
+		'Border',
 		'Font',
+		'ValuesPicture',
 	]),
 	LabelDecoration: LABEL_DECORATION_PROPS,
 	Label: LABEL_DECORATION_PROPS,
@@ -344,6 +347,10 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'Height',
 		'AutoMaxWidth',
 		'AutoMaxHeight',
+		'MaxWidth',
+		'MaxHeight',
+		'MinWidth',
+		'MinHeight',
 		'HorizontalStretch',
 		'VerticalStretch',
 		'PictureSize',
@@ -354,40 +361,72 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'TextColor',
 		'BackColor',
 		'BorderColor',
+		'Border',
 		'Font',
+		'ValuesPicture',
 	]),
 	CheckBoxField: new Set([
+		'Width',
+		'Height',
+		'AutoMaxWidth',
+		'AutoMaxHeight',
+		'MaxWidth',
+		'MaxHeight',
+		'MinWidth',
+		'MinHeight',
 		'CheckBoxType',
 		'ThreeState',
 		'TumblerRepresentation',
 		'EqualElementsWidth',
 		'HorizontalStretch',
+		'VerticalStretch',
 		'ItemWidth',
 		'ItemHeight',
 		'ItemTitleHeight',
+		'MarkIncomplete',
+		'AutoMarkIncomplete',
 		'EditFormat',
 		'TextColor',
 		'BackColor',
 		'BorderColor',
+		'Border',
 		'Font',
+		'ValuesPicture',
 	]),
 	RadioButtonField: new Set([
+		'Width',
+		'Height',
+		'AutoMaxWidth',
+		'AutoMaxHeight',
+		'MaxWidth',
+		'MaxHeight',
+		'MinWidth',
+		'MinHeight',
 		'RadioButtonType',
 		'ColumnsCount',
 		'EqualElementsWidth',
 		'EqualItemsWidth',
+		'HorizontalStretch',
+		'VerticalStretch',
 		'ItemWidth',
 		'ItemHeight',
+		'ChoiceList',
 		'TextColor',
 		'BackColor',
 		'BorderColor',
+		'Border',
 		'Font',
+		'ValuesPicture',
 	]),
 	CalendarField: new Set([
 		'Width',
 		'Height',
 		'AutoMaxWidth',
 		'AutoMaxHeight',
+		'MaxWidth',
+		'MaxHeight',
+		'MinWidth',
+		'MinHeight',
 		'HorizontalStretch',
 		'VerticalStretch',
 		'SelectionMode',
@@ -398,6 +437,7 @@ const EXT_INFO_PROPS_BY_TYPE: Readonly<Record<string, ReadonlySet<string>>> = {
 		'HeightInMonths',
 		'Font',
 		'BorderColor',
+		'Border',
 	]),
 	Table: new Set([
 		'AllowGettingCurrentRowURL',
@@ -452,6 +492,12 @@ function toPascalProp(tag: string): string {
  */
 function maskDirectSubBlocks(block: string): string {
 	const chars = block.split('');
+	const preservedRanges = [
+		...findAllBalancedTagRanges(block, 'choiceList'),
+		...findAllBalancedTagRanges(block, 'rowFilter'),
+	];
+	const isInsidePreserved = (pos: number): boolean =>
+		preservedRanges.some((r) => pos > r.start && pos < r.end);
 	for (const subTag of SUB_BLOCK_TAGS) {
 		const re = new RegExp(`</?${subTag}\\b[^>]*>`, 'g');
 		let depth = 0;
@@ -461,6 +507,9 @@ function maskDirectSubBlocks(block: string): string {
 			const full = match[0];
 			// Пропускаем корневой открывающий тег самого блока на позиции 0 (будь то <items>, <autoCommandBar>, <contextMenu>, ...)
 			if (match.index === 0) {
+				continue;
+			}
+			if (subTag === 'items' && depth === 0 && isInsidePreserved(match.index)) {
 				continue;
 			}
 			if (full.startsWith(`</${subTag}`)) {
@@ -740,9 +789,14 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 				}
 			}
 		}
-		const uvMatch = /<userVisible>[\s\S]*?<common>(true|false)<\/common>[\s\S]*?<\/userVisible>/.exec(section);
+		const uvMatch = /<userVisible\b[^>]*\/>|<userVisible\b[^>]*>[\s\S]*?<\/userVisible>/.exec(section);
 		if (uvMatch) {
-			out.UserVisible = uvMatch[1];
+			if (/\/>$/.test(uvMatch[0])) {
+				out.UserVisible = 'false';
+			} else {
+				const commonMatch = /<common>(true|false)<\/common>/.exec(uvMatch[0]);
+				out.UserVisible = commonMatch ? commonMatch[1] : 'false';
+			}
 		}
 		if (includeFunctionalOptions) {
 			const foValues = [...section.matchAll(/<functionalOptions>([^<]+)<\/functionalOptions>/g)]
@@ -828,22 +882,123 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 				out.ChoiceParameters = params.join('; ');
 			}
 		}
-		for (const typeTag of ['availableTypes', 'typeRestriction'] as const) {
-			const range = findBalancedTagRange(section, typeTag);
-			if (range) {
-				const inner = section.slice(range.innerStart, range.innerEnd);
-				const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
-					.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
-					.filter(Boolean);
-				if (types.length > 0) {
-					const joined = types.join(', ');
-					out.AvailableTypes = joined;
-					out.TypeRestriction = joined;
+		const availableRange = findBalancedTagRange(section, 'availableTypes');
+		if (availableRange) {
+			const inner = section.slice(availableRange.innerStart, availableRange.innerEnd);
+			const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
+				.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
+				.filter(Boolean);
+			if (types.length > 0) {
+				out.AvailableTypes = types.join(', ');
+			}
+		}
+		const restrictionRange = findBalancedTagRange(section, 'typeRestriction');
+		if (restrictionRange) {
+			const inner = section.slice(restrictionRange.innerStart, restrictionRange.innerEnd);
+			const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
+				.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
+				.filter(Boolean);
+			if (types.length > 0) {
+				out.TypeRestriction = types.join(', ');
+				if (out.AvailableTypes === undefined) {
+					out.AvailableTypes = out.TypeRestriction;
 				}
 			}
 		}
+		const shortcutRange = findBalancedTagRange(section, 'shortcut');
+		if (shortcutRange) {
+			const inner = section.slice(shortcutRange.innerStart, shortcutRange.innerEnd);
+			const key = /<key>([^<]+)<\/key>/.exec(inner)?.[1]?.trim() ?? '';
+			if (key) {
+				const mods: string[] = [];
+				if (/<ctrl>\s*true\s*<\/ctrl>/i.test(inner)) { mods.push('Ctrl'); }
+				if (/<shift>\s*true\s*<\/shift>/i.test(inner)) { mods.push('Shift'); }
+				if (/<alt>\s*true\s*<\/alt>/i.test(inner)) { mods.push('Alt'); }
+				mods.push(unescapeXml(key));
+				out.Shortcut = mods.join('+');
+			} else if (!/</.test(inner)) {
+				const scalarShortcut = unescapeXml(inner.trim());
+				if (scalarShortcut) {
+					out.Shortcut = scalarShortcut;
+				}
+			}
+		}
+		const borderRange = findBalancedTagRange(section, 'border');
+		if (borderRange) {
+			const inner = section.slice(borderRange.innerStart, borderRange.innerEnd);
+			const style = /<style>([^<]+)<\/style>/.exec(inner)?.[1]?.trim() ?? '';
+			const width = /<width>([^<]+)<\/width>/.exec(inner)?.[1]?.trim() ?? '';
+			if (style) {
+				out.Border = width ? `${unescapeXml(style)} (${unescapeXml(width)})` : unescapeXml(style);
+			}
+		}
+		const typeLinkRange = findBalancedTagRange(section, 'typeLink');
+		if (typeLinkRange) {
+			const inner = section.slice(typeLinkRange.innerStart, typeLinkRange.innerEnd);
+			const dp = /<segments>([^<]+)<\/segments>/.exec(inner)?.[1]?.trim() ?? '';
+			const li = /<linkItem>([^<]+)<\/linkItem>/.exec(inner)?.[1]?.trim() ?? '';
+			if (dp) {
+				out.TypeLink = li ? `${unescapeXml(dp)} (${unescapeXml(li)})` : unescapeXml(dp);
+			}
+		}
+		const choiceListItems = findAllBalancedTagRanges(section, 'choiceList');
+		if (choiceListItems.length > 0) {
+			const entries: string[] = [];
+			const parseChoiceItem = (itemBody: string): void => {
+				const pres = /<presentation\b[^>]*>[\s\S]*?<key>ru<\/key>\s*<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
+					?? /<presentation\b[^>]*>[\s\S]*?<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
+					?? /<presentation\b[^>]*>([^<]*)<\/presentation>/.exec(itemBody)?.[1]
+					?? '';
+				const bodyWithoutPres = itemBody
+					.replace(/<presentation\b[^>]*>[\s\S]*?<\/presentation>/g, '')
+					.replace(/<presentation\b[^>]*\/>/g, '');
+				const val = /<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>/.exec(bodyWithoutPres);
+				const v = unescapeXml((val?.[1] ?? val?.[2] ?? '').trim());
+				const p = unescapeXml(pres.trim());
+				const formatted = p && v ? `${v}=${p}` : p || v;
+				if (formatted) {
+					entries.push(formatted);
+				}
+			};
+			for (const clRange of choiceListItems) {
+				const inner = section.slice(clRange.innerStart, clRange.innerEnd);
+				if (/<items\b/.test(inner)) {
+					for (const m of inner.matchAll(/<items\b[^>]*>([\s\S]*?)<\/items>/g)) {
+						parseChoiceItem(m[1]);
+					}
+				} else if (inner.trim()) {
+					parseChoiceItem(inner);
+				}
+			}
+			if (entries.length > 0) {
+				out.ChoiceList = entries.join('; ');
+			}
+		}
+		const rowFilterRange = findBalancedTagRange(section, 'rowFilter');
+		if (rowFilterRange) {
+			const blockXml = section.slice(rowFilterRange.start, rowFilterRange.end);
+			if (/xsi:type="core:UndefinedValue"/.test(blockXml)) {
+				out.RowFilter = 'Undefined';
+			} else {
+				const pairs = [...blockXml.matchAll(/<items\b[^>]*>[\s\S]*?<name>([^<]+)<\/name>[\s\S]*?<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>[\s\S]*?<\/items>/g)]
+					.map((m) => `${unescapeXml(m[1].trim())}=${unescapeXml((m[2] ?? m[3] ?? '').trim())}`);
+				if (pairs.length > 0) {
+					out.RowFilter = pairs.join('; ');
+				}
+			}
+		}
+		// Маскируем комплексные составные теги, чтобы их дочерние теги (например, <border><width>1</width></border>)
+		// не протекали в простые скалярные свойства элемента (<Width>).
+		let scalarSection = section;
+		for (const complexTag of ['border', 'shortcut', 'typeLink', 'choiceParameterLinks', 'choiceParameters', 'choiceList', 'rowFilter', 'availableTypes', 'typeRestriction'] as const) {
+			const ranges = findAllBalancedTagRanges(scalarSection, complexTag);
+			for (let i = ranges.length - 1; i >= 0; i -= 1) {
+				const r = ranges[i];
+				scalarSection = scalarSection.slice(0, r.start) + ' '.repeat(r.end - r.start) + scalarSection.slice(r.end);
+			}
+		}
 		// Простые скалярные теги (<tag>value</tag>) без вложенных тегов
-		for (const scalarMatch of section.matchAll(/<([a-z][A-Za-z0-9]*)>([^<]*)<\/\1>/g)) {
+		for (const scalarMatch of scalarSection.matchAll(/<([a-z][A-Za-z0-9]*)>([^<]*)<\/\1>/g)) {
 			const tag = scalarMatch[1];
 			if (
 				tag === 'name' ||
@@ -1008,7 +1163,7 @@ function upsertLocalizedTag(section: string, tag: string, value: string, indent:
 		return section;
 	}
 	const xml = buildLocalizedTagXml(tag, [{ key: 'ru', value }], indent);
-	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, `${xml}$&`) : section;
+	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, (m) => `${xml}${m}`) : section;
 }
 
 function buildColorTagXml(tag: string, rawVal: string, indent: string): string {
@@ -1143,6 +1298,192 @@ function buildPictureTagXml(tag: string, rawVal: string, indent: string): string
 	return `\n${indent}<${tag} xsi:type="core:PictureRef">\n${indent}  <picture>${escapeXml(rawVal.trim())}</picture>\n${indent}</${tag}>`;
 }
 
+function buildShortcutTagXml(tag: string, rawVal: string, indent: string): string {
+	const v = rawVal.trim();
+	if (!v) {
+		return '';
+	}
+	return `\n${indent}<${tag}>${escapeXml(v)}</${tag}>`;
+}
+
+function buildBorderTagXml(tag: string, rawVal: string, indent: string): { xml: string; usesCore: boolean } {
+	const v = rawVal.trim();
+	if (!v) {
+		return { xml: '', usesCore: false };
+	}
+	let style = v;
+	let width = '';
+	if (v.startsWith('{')) {
+		try {
+			const parsed = JSON.parse(v) as { style?: string; width?: string | number };
+			if (typeof parsed.style === 'string') { style = parsed.style.trim(); }
+			if (parsed.width !== undefined) { width = String(parsed.width).trim(); }
+		} catch {
+			// keep raw
+		}
+	} else {
+		const m = /^([^\s(]+)\s*\(([^)]+)\)$/.exec(v);
+		if (m) {
+			style = m[1].trim();
+			width = m[2].trim();
+		}
+	}
+	const lines = [`\n${indent}<${tag} xsi:type="core:BorderDef">`, `${indent}  <style>${escapeXml(style)}</style>`];
+	if (width) {
+		lines.push(`${indent}  <width>${escapeXml(width)}</width>`);
+	}
+	lines.push(`${indent}</${tag}>`);
+	return { xml: lines.join('\n'), usesCore: true };
+}
+
+function buildTypeLinkTagXml(tag: string, rawVal: string, indent: string): string {
+	const v = rawVal.trim();
+	if (!v) {
+		return '';
+	}
+	let dataPath = v;
+	let linkItem = '';
+	if (v.startsWith('{')) {
+		try {
+			const parsed = JSON.parse(v) as { dataPath?: string; linkItem?: string | number };
+			if (typeof parsed.dataPath === 'string') { dataPath = parsed.dataPath.trim(); }
+			if (parsed.linkItem !== undefined) { linkItem = String(parsed.linkItem).trim(); }
+		} catch {
+			// fallback
+		}
+	} else {
+		const m = /^(.+?)\s*\(([^)]+)\)$/.exec(v);
+		if (m) {
+			dataPath = m[1].trim();
+			linkItem = m[2].trim();
+		}
+	}
+	const lines = [
+		`\n${indent}<${tag}>`,
+		`${indent}  <dataPath xsi:type="form:DataPath">`,
+		`${indent}    <segments>${escapeXml(dataPath)}</segments>`,
+		`${indent}  </dataPath>`,
+	];
+	if (linkItem) {
+		lines.push(`${indent}  <linkItem>${escapeXml(linkItem)}</linkItem>`);
+	}
+	lines.push(`${indent}</${tag}>`);
+	return lines.join('\n');
+}
+
+function parseChoiceListEntries(rawVal: string): Array<{ value: string; presentation?: string }> {
+	const v = rawVal.trim();
+	if (!v) {
+		return [];
+	}
+	const items: Array<{ value: string; presentation?: string }> = [];
+	if (v.startsWith('[')) {
+		try {
+			const parsed = JSON.parse(v) as Array<Record<string, unknown>>;
+			for (const entry of parsed) {
+				const value = String(entry.value ?? entry.presentation ?? '').trim();
+				const presentation = entry.presentation !== undefined ? String(entry.presentation).trim() : undefined;
+				if (value || presentation) {
+					items.push({ value: value || presentation || '', presentation });
+				}
+			}
+		} catch {
+			// fallback
+		}
+	}
+	if (items.length === 0) {
+		for (const part of v.split(/[;\r\n]+/).map((s) => s.trim()).filter(Boolean)) {
+			const eq = part.indexOf('=');
+			if (eq >= 0) {
+				items.push({ value: part.slice(0, eq).trim(), presentation: part.slice(eq + 1).trim() });
+			} else {
+				items.push({ value: part, presentation: part });
+			}
+		}
+	}
+	return items;
+}
+
+function buildChoiceListSiblingsXml(tag: string, rawVal: string, indent: string): { xml: string; usesCore: boolean } {
+	const items = parseChoiceListEntries(rawVal);
+	if (items.length === 0) {
+		return { xml: '', usesCore: false };
+	}
+	const blocks = items.map((entry) => {
+		const lines = [
+			`\n${indent}<${tag}>`,
+			`${indent}  <value xsi:type="core:StringValue">`,
+			`${indent}    <value>${escapeXml(entry.value)}</value>`,
+			`${indent}  </value>`,
+		];
+		if (entry.presentation) {
+			lines.push(`${indent}  <presentation>`);
+			lines.push(`${indent}    <key>ru</key>`);
+			lines.push(`${indent}    <value>${escapeXml(entry.presentation)}</value>`);
+			lines.push(`${indent}  </presentation>`);
+		}
+		lines.push(`${indent}</${tag}>`);
+		return lines.join('\n');
+	});
+	return { xml: blocks.join(''), usesCore: true };
+}
+
+function upsertChoiceListXml(
+	section: string,
+	tag: string,
+	rawVal: string,
+	indent: string,
+	insertBeforeRe: RegExp
+): { xml: string; usesCore: boolean } {
+	let next = section;
+	const existing = findAllBalancedTagRanges(next, tag);
+	for (let i = existing.length - 1; i >= 0; i -= 1) {
+		const { from, to } = lineAlignedRemovalBounds(next, existing[i].start, existing[i].end);
+		next = next.slice(0, from) + next.slice(to);
+	}
+	const built = buildChoiceListSiblingsXml(tag, rawVal, indent);
+	if (!built.xml) {
+		return { xml: next, usesCore: false };
+	}
+	return {
+		xml: insertBeforeRe.test(next) ? next.replace(insertBeforeRe, (m) => `${built.xml}${m}`) : next,
+		usesCore: built.usesCore,
+	};
+}
+
+function buildRowFilterTagXml(tag: string, rawVal: string, indent: string): { xml: string; usesCore: boolean } {
+	const v = rawVal.trim();
+	if (!v) {
+		return { xml: '', usesCore: false };
+	}
+	if (v.toLowerCase() === 'undefined' || v.toLowerCase() === 'неопределено') {
+		return { xml: `\n${indent}<${tag} xsi:type="core:UndefinedValue"/>`, usesCore: true };
+	}
+	const entries: Array<{ name: string; value: string }> = [];
+	for (const part of v.split(/[;\r\n]+/).map((s) => s.trim()).filter(Boolean)) {
+		const eq = part.indexOf('=');
+		if (eq >= 0) {
+			const name = part.slice(0, eq).trim();
+			const value = part.slice(eq + 1).trim();
+			if (name) {
+				entries.push({ name, value });
+			}
+		}
+	}
+	if (entries.length === 0) {
+		return { xml: `\n${indent}<${tag}>${escapeXml(v)}</${tag}>`, usesCore: false };
+	}
+	const lines = [`\n${indent}<${tag}>`];
+	for (const entry of entries) {
+		lines.push(`${indent}  <items>`);
+		lines.push(`${indent}    <name>${escapeXml(entry.name)}</name>`);
+		lines.push(inferChoiceParamValueXml(entry.value, `${indent}  `));
+		lines.push(`${indent}  </items>`);
+	}
+	lines.push(`${indent}</${tag}>`);
+	return { xml: lines.join('\n'), usesCore: true };
+}
+
 function buildMinMaxValueXml(tag: string, rawVal: string, itemType: string, indent: string): { xml: string; usesCore: boolean } {
 	const v = rawVal.trim();
 	if (itemType === 'ProgressBarField' || itemType === 'TrackBarField') {
@@ -1176,7 +1517,7 @@ function upsertBalancedTag(section: string, tag: string, newXmlOrEmpty: string, 
 		const { from } = lineAlignedRemovalBounds(section, existing.start, existing.end);
 		return section.slice(0, from) + newXmlOrEmpty + section.slice(existing.end);
 	}
-	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, `${newXmlOrEmpty}$&`) : section;
+	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, (m) => `${newXmlOrEmpty}${m}`) : section;
 }
 
 function upsertChoiceParameterLinksXml(section: string, rawVal: string, indent: string, insertBeforeRe: RegExp): string {
@@ -1235,7 +1576,7 @@ function upsertChoiceParameterLinksXml(section: string, rawVal: string, indent: 
 			return lines.join('\n');
 		})
 		.join('');
-	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, `${xml}$&`) : next;
+	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, (m) => `${xml}${m}`) : next;
 }
 
 function inferChoiceParamValueXml(val: string, indent: string, explicitXsiType?: string): string {
@@ -1317,7 +1658,7 @@ function upsertChoiceParametersXml(section: string, rawVal: string, indent: stri
 		)
 		.join('');
 	return {
-		xml: insertBeforeRe.test(next) ? next.replace(insertBeforeRe, `${xml}$&`) : next,
+		xml: insertBeforeRe.test(next) ? next.replace(insertBeforeRe, (m) => `${xml}${m}`) : next,
 		usesCore: true,
 	};
 }
@@ -1329,13 +1670,12 @@ function upsertAvailableTypesXml(
 	indent: string,
 	insertBeforeRe: RegExp
 ): string {
+	const tagName = propKey === 'TypeRestriction' ? 'typeRestriction' : 'availableTypes';
 	let next = section;
-	for (const t of ['availableTypes', 'typeRestriction'] as const) {
-		const existing = findBalancedTagRange(next, t);
-		if (existing) {
-			const { from, to } = lineAlignedRemovalBounds(next, existing.start, existing.end);
-			next = next.slice(0, from) + next.slice(to);
-		}
+	const existing = findBalancedTagRange(next, tagName);
+	if (existing) {
+		const { from, to } = lineAlignedRemovalBounds(next, existing.start, existing.end);
+		next = next.slice(0, from) + next.slice(to);
 	}
 	const trimmed = rawVal.trim();
 	if (!trimmed) {
@@ -1363,9 +1703,8 @@ function upsertAvailableTypesXml(
 	if (types.length === 0) {
 		return next;
 	}
-	const tagName = propKey === 'TypeRestriction' && /<typeRestriction\b/.test(section) ? 'typeRestriction' : 'availableTypes';
 	const xml = [`\n${indent}<${tagName}>`, ...types.map((t) => `${indent}  <types>${escapeXml(t)}</types>`), `${indent}</${tagName}>`].join('\n');
-	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, `${xml}$&`) : next;
+	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, (m) => `${xml}${m}`) : next;
 }
 
 function upsertFunctionalOptionsXml(section: string, rawVal: string, indent: string, insertBeforeRe: RegExp): string {
@@ -1379,7 +1718,7 @@ function upsertFunctionalOptionsXml(section: string, rawVal: string, indent: str
 		return next;
 	}
 	const xml = foList.map((fo) => `\n${indent}<functionalOptions>${escapeXml(fo)}</functionalOptions>`).join('');
-	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, `${xml}$&`) : next;
+	return insertBeforeRe.test(next) ? next.replace(insertBeforeRe, (m) => `${xml}${m}`) : next;
 }
 
 function upsertDataPathTag(section: string, tag: string, value: string, indent: string, insertBeforeRe: RegExp): string {
@@ -1389,9 +1728,9 @@ function upsertDataPathTag(section: string, tag: string, value: string, indent: 
 	}
 	const xml = `\n${indent}<${tag} xsi:type="form:DataPath">\n${indent}  <segments>${escapeXml(value.trim())}</segments>\n${indent}</${tag}>`;
 	if (re.test(section)) {
-		return section.replace(re, xml);
+		return section.replace(re, () => xml);
 	}
-	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, `${xml}$&`) : section;
+	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, (m) => `${xml}${m}`) : section;
 }
 
 function upsertScalarTag(section: string, tag: string, value: string, indent: string, insertBeforeRe: RegExp): string {
@@ -1401,9 +1740,9 @@ function upsertScalarTag(section: string, tag: string, value: string, indent: st
 	}
 	const xml = `\n${indent}<${tag}>${escapeXml(value)}</${tag}>`;
 	if (re.test(section)) {
-		return section.replace(re, xml);
+		return section.replace(re, () => xml);
 	}
-	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, `${xml}$&`) : section;
+	return insertBeforeRe.test(section) ? section.replace(insertBeforeRe, (m) => `${xml}${m}`) : section;
 }
 
 function ensureExtInfoContainer(block: string, itemType: string, itemIndent: string): string {
@@ -1496,8 +1835,7 @@ export function updateEdtFormItemProperties(
 	let needsCoreNs = false;
 
 	for (const [propKey, rawVal] of Object.entries(edits)) {
-		if (propKey === 'id' || UNSUPPORTED_COMPLEX_KEYS.has(propKey)) {
-			unhandledEdits[propKey] = rawVal;
+		if (propKey === 'id') {
 			continue;
 		}
 		const masked = maskDirectSubBlocks(block);
@@ -1530,7 +1868,7 @@ export function updateEdtFormItemProperties(
 
 		if (propKey === 'UserVisible') {
 			const uvVal = rawVal === 'false' ? 'false' : 'true';
-			const uvMatch = /<userVisible>[\s\S]*?<common>(?:true|false)<\/common>[\s\S]*?<\/userVisible>/.exec(masked);
+			const uvMatch = /<userVisible\b[^>]*\/>|<userVisible\b[^>]*>[\s\S]*?<\/userVisible>/.exec(masked);
 			const uvXml = `<userVisible>\n${childIndent}  <common>${uvVal}</common>\n${childIndent}</userVisible>`;
 			if (uvMatch) {
 				block = block.slice(0, uvMatch.index) + uvXml + block.slice(uvMatch.index + uvMatch[0].length);
@@ -1544,7 +1882,6 @@ export function updateEdtFormItemProperties(
 		const targetInExtInfo = usesExtInfo(resolvedItemType, propKey, masked, isDynTable);
 		if (targetInExtInfo) {
 			if (resolvedItemType === 'Table' && !isDynTable && !/<extInfo\b[^>]*xsi:type="form:DynamicListTableExtInfo"/.test(masked)) {
-				unhandledEdits[propKey] = rawVal;
 				continue;
 			}
 			block = ensureExtInfoContainer(block, resolvedItemType, itemIndent);
@@ -1591,6 +1928,30 @@ export function updateEdtFormItemProperties(
 				}
 			} else if (propKey === 'AvailableTypes' || propKey === 'TypeRestriction') {
 				nextExt = upsertAvailableTypesXml(nextExt, propKey, rawVal, extChildIndent, extCloseAnchor);
+			} else if (propKey === 'ChoiceList') {
+				const res = upsertChoiceListXml(nextExt, camelTag, rawVal, extChildIndent, extCloseAnchor);
+				if (res.usesCore) {
+					needsCoreNs = true;
+				}
+				nextExt = res.xml;
+			} else if (propKey === 'Border') {
+				const res = buildBorderTagXml(camelTag, rawVal, extChildIndent);
+				if (res.usesCore) {
+					needsCoreNs = true;
+				}
+				nextExt = upsertBalancedTag(nextExt, camelTag, res.xml, extCloseAnchor);
+			} else if (propKey === 'Shortcut') {
+				const xml = buildShortcutTagXml(camelTag, rawVal, extChildIndent);
+				nextExt = upsertBalancedTag(nextExt, camelTag, xml, extCloseAnchor);
+			} else if (propKey === 'TypeLink') {
+				const xml = buildTypeLinkTagXml(camelTag, rawVal, extChildIndent);
+				nextExt = upsertBalancedTag(nextExt, camelTag, xml, extCloseAnchor);
+			} else if (propKey === 'RowFilter') {
+				const res = buildRowFilterTagXml(camelTag, rawVal, extChildIndent);
+				if (res.usesCore) {
+					needsCoreNs = true;
+				}
+				nextExt = upsertBalancedTag(nextExt, camelTag, res.xml, extCloseAnchor);
 			} else if (propKey === 'MinValue' || propKey === 'MaxValue') {
 				if (!rawVal.trim()) {
 					nextExt = upsertBalancedTag(nextExt, camelTag, '', extCloseAnchor);
@@ -1647,6 +2008,80 @@ export function updateEdtFormItemProperties(
 				const pos = findItemInsertionOffset(masked2, propKey);
 				const xml = buildTagBlockXml(propKey, camelTag, rawVal, childIndent);
 				block = block.slice(0, pos) + xml + block.slice(pos);
+			}
+			continue;
+		}
+
+		if (propKey === 'Shortcut') {
+			const isClearing = rawVal.trim() === '';
+			const existingComplex = findBalancedTagRange(searchRegion, camelTag);
+			const newXml = isClearing ? '' : buildShortcutTagXml(camelTag, rawVal, childIndent);
+			if (existingComplex) {
+				const { from, to } = lineAlignedRemovalBounds(block, existingComplex.start, existingComplex.end);
+				block = isClearing
+					? block.slice(0, from) + block.slice(to)
+					: block.slice(0, from) + newXml + block.slice(existingComplex.end);
+			} else if (!isClearing) {
+				const pos = findItemInsertionOffset(masked2, propKey);
+				block = block.slice(0, pos) + newXml + block.slice(pos);
+			}
+			continue;
+		}
+
+		if (propKey === 'TypeLink') {
+			const isClearing = rawVal.trim() === '';
+			const existingComplex = findBalancedTagRange(searchRegion, camelTag);
+			const newXml = isClearing ? '' : buildTypeLinkTagXml(camelTag, rawVal, childIndent);
+			if (existingComplex) {
+				const { from, to } = lineAlignedRemovalBounds(block, existingComplex.start, existingComplex.end);
+				block = isClearing
+					? block.slice(0, from) + block.slice(to)
+					: block.slice(0, from) + newXml + block.slice(existingComplex.end);
+			} else if (!isClearing) {
+				const pos = findItemInsertionOffset(masked2, propKey);
+				block = block.slice(0, pos) + newXml + block.slice(pos);
+			}
+			continue;
+		}
+
+		if (propKey === 'ChoiceList') {
+			const existingRanges = findAllBalancedTagRanges(searchRegion, camelTag);
+			for (let i = existingRanges.length - 1; i >= 0; i -= 1) {
+				const { from, to } = lineAlignedRemovalBounds(block, existingRanges[i].start, existingRanges[i].end);
+				block = block.slice(0, from) + block.slice(to);
+			}
+			if (rawVal.trim() !== '') {
+				const built = buildChoiceListSiblingsXml(camelTag, rawVal, childIndent);
+				if (built.usesCore) {
+					needsCoreNs = true;
+				}
+				if (built.xml) {
+					const pos = findItemInsertionOffset(maskDirectSubBlocks(block), propKey);
+					block = block.slice(0, pos) + built.xml + block.slice(pos);
+				}
+			}
+			continue;
+		}
+
+		if (propKey === 'RowFilter' || propKey === 'Border') {
+			const isClearing = rawVal.trim() === '';
+			const existingComplex = findBalancedTagRange(searchRegion, camelTag);
+			const built = isClearing
+				? { xml: '', usesCore: false }
+				: propKey === 'RowFilter'
+					? buildRowFilterTagXml(camelTag, rawVal, childIndent)
+					: buildBorderTagXml(camelTag, rawVal, childIndent);
+			if (built.usesCore) {
+				needsCoreNs = true;
+			}
+			if (existingComplex) {
+				const { from, to } = lineAlignedRemovalBounds(block, existingComplex.start, existingComplex.end);
+				block = isClearing
+					? block.slice(0, from) + block.slice(to)
+					: block.slice(0, from) + built.xml + block.slice(existingComplex.end);
+			} else if (!isClearing) {
+				const pos = findItemInsertionOffset(masked2, propKey);
+				block = block.slice(0, pos) + built.xml + block.slice(pos);
 			}
 			continue;
 		}

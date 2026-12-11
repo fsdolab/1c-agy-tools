@@ -21,12 +21,20 @@ import type { MetadataTreeDataProvider } from '../metadata/metadataTreeView';
 import type { MetadataEditTabSpec } from '../metadata/metadataObjectEditSpec';
 import {
 	ensureMdObjectKindLabels,
+	getEdtEnumValueLabels,
 	mdObjectKindLabel,
 	mdObjectKindLabels,
 	objectPaletteTabs,
+	readEdtConfigurationPropertiesAdapted,
+	readEdtObjectPropertiesAdapted,
+	readEdtRefTypesDictionary,
 	withEditLanguage,
+	writeEdtConfigurationPropertiesAdapted,
+	writeEdtObjectPropertiesAdapted,
 } from '../metadata/metadataObjectPropertiesPanel';
-import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
+import { readEdtObjectStructure } from '../metadata/edtMdoParser';
+import { getEdtObjectEnums } from '../metadata/edtEnumCatalog';
+import { ensureMdSparrowRuntime, type MdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, type MdSparrowOp } from '../metadata/mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
 import { logger } from '../../shared/logger';
@@ -430,14 +438,22 @@ interface ReadResult {
 	readonly schema: string;
 }
 
+function isEdtTarget(target: PaletteTarget): boolean {
+	return (
+		target.filePath.toLowerCase().endsWith('.mdo') ||
+		target.schemaFrom.toLowerCase().endsWith('.mdo')
+	);
+}
+
 /** Читает свойства и подбирает спеку: у объекта метаданных она зависит от вида и состава. */
 async function readProperties(
 	context: vscode.ExtensionContext,
 	target: PaletteTarget,
 	objectOverride?: Record<string, unknown>
 ): Promise<ReadResult> {
-	const schema = await mdSparrowSchemaFlagFromConfigurationXml(target.schemaFrom);
-	const runtime = await ensureMdSparrowRuntime(context);
+	const edt = isEdtTarget(target);
+	const schema = edt ? 'EDT' : await mdSparrowSchemaFlagFromConfigurationXml(target.schemaFrom);
+	const runtime = edt ? undefined : await ensureMdSparrowRuntime(context);
 	await ensureMdObjectKindLabels(runtime, target.cwd);
 	const dto = objectOverride ?? (await readJson(runtime, target.readOp, target, schema));
 	if (target.readOp === 'cf-configuration-properties-get') {
@@ -502,8 +518,33 @@ async function readProperties(
 	return { dto, tabs, schema };
 }
 
+async function readEdtJson(op: MdSparrowOp, target: PaletteTarget): Promise<Record<string, unknown>> {
+	if (op === 'cf-md-object-enums') {
+		return getEdtObjectEnums() as unknown as Record<string, unknown>;
+	}
+	if (op === 'cf-enum-labels') {
+		return getEdtEnumValueLabels() as unknown as Record<string, unknown>;
+	}
+	if (op === 'cf-list-ref-types') {
+		if (!target.schemaFrom.toLowerCase().endsWith('.mdo')) {
+			return {};
+		}
+		return (await readEdtRefTypesDictionary(target.schemaFrom)) as unknown as Record<string, unknown>;
+	}
+	if (op === 'cf-configuration-properties-get') {
+		return await readEdtConfigurationPropertiesAdapted(target.filePath);
+	}
+	if (op === 'cf-md-object-structure-get') {
+		return (await readEdtObjectStructure(target.filePath)) as unknown as Record<string, unknown>;
+	}
+	if (op === 'cf-md-object-get') {
+		return (await readEdtObjectPropertiesAdapted(target.filePath)) as unknown as Record<string, unknown>;
+	}
+	throw new Error(`Операция чтения ${op} не поддерживается нативным адаптером EDT.`);
+}
+
 async function readJson(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	op: MdSparrowOp,
 	target: PaletteTarget,
 	schema: string
@@ -522,19 +563,24 @@ async function readJson(
 	if (cached) {
 		return cached;
 	}
-	const result = await runMdSparrowParamsRead(
-		runtime,
-		{
-			op,
-			[forConfiguration ? 'configurationXml' : target.pathField]: filePath,
-			schemaVersion: schema,
-		},
-		{ cwd: target.cwd }
-	);
-	if (result.exitCode !== 0) {
-		throw new Error(result.stderr.trim() || result.stdout.trim() || `код ${result.exitCode}`);
+	let json: Record<string, unknown>;
+	if (isEdtTarget(target) || !runtime) {
+		json = await readEdtJson(op, target);
+	} else {
+		const result = await runMdSparrowParamsRead(
+			runtime,
+			{
+				op,
+				[forConfiguration ? 'configurationXml' : target.pathField]: filePath,
+				schemaVersion: schema,
+			},
+			{ cwd: target.cwd }
+		);
+		if (result.exitCode !== 0) {
+			throw new Error(result.stderr.trim() || result.stdout.trim() || `код ${result.exitCode}`);
+		}
+		json = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
 	}
-	const json = JSON.parse(result.stdout.trim()) as Record<string, unknown>;
 	if (op === 'cf-md-object-enums') {
 		enumsBySchema.set(schema, json);
 		return json;
@@ -583,22 +629,33 @@ async function writeProperties(
 	schema: string,
 	edits: Readonly<Record<string, string>>
 ): Promise<PropertyPaletteState> {
-	const runtime = await ensureMdSparrowRuntime(context);
+	const edt = isEdtTarget(target);
+	const runtime = edt ? undefined : await ensureMdSparrowRuntime(context);
 	const next = target.child
 		? await childObjectDto(context, target, edits)
 		: applyPaletteEdits(await readJson(runtime, target.readOp, target, schema), tabs, edits);
-	const written = await runMdSparrowParamsMutation(
-		runtime,
-		{
-			op: target.writeOp,
-			[target.pathField]: target.filePath,
-			schemaVersion: schema,
-			payloadJson: JSON.stringify(next),
-		},
-		{ cwd: target.cwd }
-	);
-	if (written.exitCode !== 0) {
-		throw new Error(written.stderr.trim() || written.stdout.trim() || `код ${written.exitCode}`);
+	if (edt || !runtime) {
+		if (target.writeOp === 'cf-configuration-properties-set') {
+			await writeEdtConfigurationPropertiesAdapted(target.filePath, next);
+		} else if (target.writeOp === 'cf-md-object-set') {
+			await writeEdtObjectPropertiesAdapted(target.filePath, next);
+		} else {
+			throw new Error(`Операция записи ${target.writeOp} не поддерживается нативным адаптером EDT.`);
+		}
+	} else {
+		const written = await runMdSparrowParamsMutation(
+			runtime,
+			{
+				op: target.writeOp,
+				[target.pathField]: target.filePath,
+				schemaVersion: schema,
+				payloadJson: JSON.stringify(next),
+			},
+			{ cwd: target.cwd }
+		);
+		if (written.exitCode !== 0) {
+			throw new Error(written.stderr.trim() || written.stdout.trim() || `код ${written.exitCode}`);
+		}
 	}
 	const fresh = await readProperties(context, target);
 	return state(target, fresh.tabs, fresh.dto);
@@ -620,8 +677,9 @@ async function childObjectDto(
 	if (!child || !list) {
 		throw new Error('свойства этого узла не записываются');
 	}
-	const schema = await mdSparrowSchemaFlagFromConfigurationXml(target.schemaFrom);
-	const runtime = await ensureMdSparrowRuntime(context);
+	const edt = isEdtTarget(target);
+	const schema = edt ? 'EDT' : await mdSparrowSchemaFlagFromConfigurationXml(target.schemaFrom);
+	const runtime = edt ? undefined : await ensureMdSparrowRuntime(context);
 	const objectDto = await readJson(runtime, 'cf-md-object-get', target, schema);
 	const next = applyChildNodeEdits(objectDto, list, child.name, edits);
 	if (!next) {

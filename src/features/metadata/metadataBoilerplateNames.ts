@@ -400,13 +400,105 @@ export function nextBoilerplateNameFromPrefix(
  * @param xmlTag XML-тег объекта в `Configuration/ChildObjects`.
  * @returns Либо массив имён, либо текст ошибки CLI/разбора JSON.
  */
+const XML_TAG_TO_EDT_FOLDER: Readonly<Record<string, string>> = Object.fromEntries(
+	(Object.keys(MD_BOILERPLATE_KIND_TO_XML_TAG) as MdBoilerplateCliKind[]).map((kind) => [
+		MD_BOILERPLATE_KIND_TO_XML_TAG[kind],
+		MD_BOILERPLATE_KIND_TO_CF_SUBDIR[kind],
+	])
+);
+
+function escapeRegExpText(value: string): string {
+	return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+function collectEdtTagRefsFromConfigText(mdoText: string, xmlTag: string): string[] {
+	const out: string[] = [];
+	const re = new RegExp(`>${escapeRegExpText(xmlTag)}\\.([^<]+)<`, 'g');
+	let m: RegExpExecArray | null;
+	while ((m = re.exec(mdoText)) !== null) {
+		const name = m[1]?.trim();
+		if (name) {
+			out.push(name);
+		}
+	}
+	return out;
+}
+
+async function readEdtFolderObjectNames(srcRoot: string, folder: string): Promise<string[]> {
+	const dir = path.join(srcRoot, folder);
+	try {
+		const entries = await fs.readdir(dir, { withFileTypes: true });
+		return entries.filter((e) => e.isDirectory()).map((e) => e.name);
+	} catch {
+		return [];
+	}
+}
+
+/**
+ * Список имён объектов конфигурации EDT по XML-тегу (`Catalog`, `Document`, `Role`, ...).
+ */
+export async function listEdtConfigurationObjectsByTag(
+	configurationMdoPath: string,
+	xmlTag: string
+): Promise<string[]> {
+	let mdoText = '';
+	try {
+		mdoText = await fs.readFile(configurationMdoPath, 'utf8');
+	} catch {
+		/* ignore */
+	}
+	const fromConfig = collectEdtTagRefsFromConfigText(mdoText, xmlTag);
+	const folder = XML_TAG_TO_EDT_FOLDER[xmlTag];
+	const srcRoot = path.dirname(path.dirname(configurationMdoPath));
+	const fromFs = folder ? await readEdtFolderObjectNames(srcRoot, folder) : [];
+	return [...mergeNameSets(fromConfig, fromFs)].sort((a, b) => a.localeCompare(b, 'ru'));
+}
+
+/**
+ * Карта всех объектов конфигурации EDT: XML-тег (`Catalog`, `Document`, ...) -> список имён.
+ */
+export async function listAllEdtConfigurationObjectsMap(
+	configurationMdoPath: string
+): Promise<Record<string, string[]>> {
+	let mdoText = '';
+	try {
+		mdoText = await fs.readFile(configurationMdoPath, 'utf8');
+	} catch {
+		/* ignore */
+	}
+	const srcRoot = path.dirname(path.dirname(configurationMdoPath));
+	const out: Record<string, string[]> = {};
+	await Promise.all(
+		Object.entries(XML_TAG_TO_EDT_FOLDER).map(async ([xmlTag, folder]) => {
+			const fromConfig = collectEdtTagRefsFromConfigText(mdoText, xmlTag);
+			const fromFs = await readEdtFolderObjectNames(srcRoot, folder);
+			const merged = [...mergeNameSets(fromConfig, fromFs)].sort((a, b) => a.localeCompare(b, 'ru'));
+			if (merged.length > 0) {
+				out[xmlTag] = merged;
+			}
+		})
+	);
+	return out;
+}
+
 export async function fetchChildObjectNamesFromCfList(
-	runtime: MdSparrowRuntime,
+	runtime: MdSparrowRuntime | undefined,
 	configurationXmlPath: string,
 	schemaFlag: string,
 	cwd: string,
 	xmlTag: string
 ): Promise<{ names: string[] } | { error: string }> {
+	if (configurationXmlPath.toLowerCase().endsWith('.mdo')) {
+		try {
+			const names = await listEdtConfigurationObjectsByTag(configurationXmlPath, xmlTag);
+			return { names };
+		} catch (error) {
+			return { error: error instanceof Error ? error.message : String(error) };
+		}
+	}
+	if (!runtime) {
+		return { error: 'Не инициализирован runtime md-sparrow для выгрузки конфигуратора.' };
+	}
 	const res = await runMdSparrowParamsRead(
 		runtime,
 		{ op: 'cf-list-child-objects', configurationXml: configurationXmlPath, tag: xmlTag, schemaVersion: schemaFlag },
@@ -438,7 +530,7 @@ export async function fetchChildObjectNamesFromCfList(
  * @returns Либо рассчитанное имя, либо текст ошибки.
  */
 export async function resolveNextBoilerplateMdName(
-	runtime: MdSparrowRuntime,
+	runtime: MdSparrowRuntime | undefined,
 	configurationXmlPath: string,
 	schemaFlag: string,
 	cwd: string,
@@ -455,6 +547,9 @@ export async function resolveNextBoilerplateMdName(
 	);
 	if ('error' in listed) {
 		return { error: listed.error };
+	}
+	if (configurationXmlPath.toLowerCase().endsWith('.mdo')) {
+		return { name: nextBoilerplateNameFromPrefix(prefix, listed.names) };
 	}
 	const subdir = MD_BOILERPLATE_KIND_TO_CF_SUBDIR[kind];
 	const fromFs = await readObjectNamesFromCfSubdir(cwd, subdir);

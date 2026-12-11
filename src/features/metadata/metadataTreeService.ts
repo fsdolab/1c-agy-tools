@@ -9,6 +9,8 @@ import { clearMdSparrowJarCache, ensureMdSparrowRuntime } from './mdSparrowBoots
 import { isMdSparrowUnknownCommandError, MdSparrowOutdatedError } from './mdSparrowErrors';
 import { logger } from '../../shared/logger';
 import { detectedSourceDirs } from '../../shared/sourcePaths';
+import { resolveProjectLayout } from '../../shared/projectLayout';
+import { buildEdtProjectMetadataTree, discoverEdtSources } from './edtMetadataTree';
 import { runMdSparrowParamsRead, supportEnabled, type MdSparrowParams } from './mdSparrowParams';
 import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from './mdSparrowCache';
 
@@ -115,19 +117,169 @@ export function resolveMetadataOpen(
 	};
 }
 
+async function detectWorkspaceFormats(projectRootAbs: string): Promise<{
+	hasDesigner: boolean;
+	hasEdt: boolean;
+	edtExternalFolders: string[];
+}> {
+	const [layout, edtConfigSources] = await Promise.all([
+		resolveProjectLayout(projectRootAbs),
+		discoverEdtSources(projectRootAbs),
+	]);
+	const roots = [
+		...(layout.configuration ? [layout.configuration] : []),
+		...layout.extensions,
+		...layout.testExtensions,
+		...layout.others,
+		...layout.processors,
+		...layout.reports,
+		...layout.testProcessors,
+	];
+	const hasDesigner = roots.some((root) => root.format === 'designer');
+	const edtExternalFolders = Array.from(
+		new Set([
+			...layout.externals,
+			...layout.externals.map((d) => path.join(d, 'src')),
+			...layout.processors.filter((r) => r.format === 'edt').map((r) => r.dir),
+			...layout.reports.filter((r) => r.format === 'edt').map((r) => r.dir),
+			...layout.testProcessors.filter((r) => r.format === 'edt').map((r) => r.dir),
+		])
+	);
+	const hasEdt =
+		edtConfigSources.length > 0 ||
+		edtExternalFolders.length > 0 ||
+		roots.some((root) => root.format === 'edt');
+	return { hasDesigner, hasEdt, edtExternalFolders };
+}
+
+function normalizeEdtTreeSources(tree: ProjectMetadataTreeDto): ProjectMetadataTreeDto {
+	const sources: MetadataSourceDto[] = [];
+	for (const src of tree.sources) {
+		if (src.kind !== 'external') {
+			sources.push(src);
+			continue;
+		}
+		const reportsGroup = src.groups.find((g) => g.id === 'reports');
+		const processorsGroup = src.groups.find((g) => g.id === 'dataProcessors');
+		if (reportsGroup && reportsGroup.items.length > 0) {
+			sources.push({
+				...src,
+				kind: 'externalErf',
+				id: 'externalErf',
+				label: 'Внешние отчёты',
+				groups: [{ id: 'content', label: 'Внешние отчёты', iconHint: 'report', items: reportsGroup.items }],
+			});
+		}
+		if (processorsGroup && processorsGroup.items.length > 0) {
+			sources.push({
+				...src,
+				kind: 'externalEpf',
+				id: 'externalEpf',
+				label: 'Внешние обработки',
+				groups: [{ id: 'content', label: 'Внешние обработки', iconHint: 'processor', items: processorsGroup.items }],
+			});
+		}
+	}
+	return { ...tree, sources };
+}
+
+function mergeMetadataTrees(primary: ProjectMetadataTreeDto, secondary: ProjectMetadataTreeDto): ProjectMetadataTreeDto {
+	const seenIds = new Set<string>();
+	const seenConfigs = new Set<string>();
+	const seenExternalPaths = new Set<string>();
+	for (const src of primary.sources) {
+		if (src.kind === 'externalErf' || src.kind === 'externalEpf') {
+			for (const g of src.groups) {
+				for (const item of g.items) {
+					if (item.relativePath) {
+						seenExternalPaths.add(item.relativePath.replaceAll('\\', '/').toLowerCase());
+					}
+				}
+			}
+		}
+	}
+	const sources: MetadataSourceDto[] = [];
+	const pushUnique = (src: MetadataSourceDto, prefix: string): void => {
+		const cfgKey = src.configurationXmlRelativePath.replaceAll('\\', '/').toLowerCase();
+		if (cfgKey.length > 0 && seenConfigs.has(cfgKey)) {
+			return;
+		}
+		if (cfgKey.length > 0) {
+			seenConfigs.add(cfgKey);
+		}
+		let nextSrc = src;
+		if (prefix === 'designer' && (src.kind === 'externalErf' || src.kind === 'externalEpf')) {
+			const filteredGroups = src.groups
+				.map((g) => ({
+					...g,
+					items: g.items.filter((item) => {
+						const rel = item.relativePath.replaceAll('\\', '/').toLowerCase();
+						return !rel.endsWith('.mdo') && !seenExternalPaths.has(rel);
+					}),
+				}))
+				.filter((g) => g.items.length > 0);
+			if (filteredGroups.length === 0) {
+				return;
+			}
+			nextSrc = { ...src, groups: filteredGroups };
+		}
+		let id = nextSrc.id;
+		if (seenIds.has(id)) {
+			id = `${prefix}:${nextSrc.id}`;
+			let suffix = 2;
+			while (seenIds.has(id)) {
+				id = `${prefix}:${nextSrc.id}:${suffix}`;
+				suffix += 1;
+			}
+		}
+		seenIds.add(id);
+		sources.push(id === nextSrc.id ? nextSrc : { ...nextSrc, id });
+	};
+	for (const src of primary.sources) {
+		pushUnique(src, 'edt');
+	}
+	for (const src of secondary.sources) {
+		pushUnique(src, 'designer');
+	}
+	return { ...primary, sources };
+}
+
 /**
- * Дерево метаданных корня рабочей области: из кэша, пока исходный код не менялся, иначе от md-sparrow.
+ * Дерево метаданных корня рабочей области: нативно для 1C:EDT и через md-sparrow для выгрузок конфигуратора.
  */
 export async function loadProjectMetadataTree(
 	context: vscode.ExtensionContext,
 	projectRoot: string
 ): Promise<ProjectMetadataTreeDto> {
 	const abs = path.normalize(path.resolve(projectRoot));
-	const runtime = await ensureMdSparrowRuntime(context, abs);
 	const params = await projectMetadataTreeParams(abs);
 	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, params.cfDir);
+	const { hasDesigner, hasEdt, edtExternalFolders } = await detectWorkspaceFormats(abs);
+
+	if (!hasDesigner && hasEdt) {
+		const salt = [
+			'project-metadata-tree-edt-native',
+			`поддержка:${supportEnabled()}`,
+			JSON.stringify(params),
+		];
+		const entry = await readCachedEntry(cacheFile, isProjectMetadataTreeDto);
+		if (entry && (await sourceFingerprint(abs, salt)) === entry.fingerprint) {
+			log.debug('дерево метаданных (EDT) из кэша');
+			return entry.payload;
+		}
+		const [rawTree, fingerprint] = await Promise.all([
+			buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }),
+			sourceFingerprint(abs, salt),
+		]);
+		const tree = normalizeEdtTreeSources(rawTree);
+		await writeCached(cacheFile, fingerprint, tree);
+		return tree;
+	}
+
+	const runtime = await ensureMdSparrowRuntime(context, abs);
 	const salt = async () => [
 		await runtimeSalt(runtime),
+		hasEdt ? 'with-edt-native' : 'designer-only',
 		`поддержка:${supportEnabled()}`,
 		JSON.stringify(params),
 	];
@@ -140,8 +292,9 @@ export async function loadProjectMetadataTree(
 	}
 	// Отпечаток берётся одновременно с чтением: обход не задерживает первый ответ,
 	// а правка во время чтения меняет отпечаток и кэш не переживёт её
-	const [res, fingerprint] = await Promise.all([
+	const [res, edtTreeRaw, fingerprint] = await Promise.all([
 		runProjectMetadataTreeWithRepair(context, abs),
+		hasEdt ? buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }) : Promise.resolve(undefined),
 		salt().then((items) => sourceFingerprint(abs, items)),
 	]);
 	
@@ -163,8 +316,9 @@ export async function loadProjectMetadataTree(
 		log.error('дерево: неожиданная форма JSON ответа md-sparrow');
 		throw new Error('Не удалось разобрать ответ md-sparrow.');
 	}
-	await writeCached(cacheFile, fingerprint, parsed);
-	return parsed;
+	const merged = edtTreeRaw ? mergeMetadataTrees(normalizeEdtTreeSources(edtTreeRaw), parsed) : parsed;
+	await writeCached(cacheFile, fingerprint, merged);
+	return merged;
 }
 
 /** Параметры project-metadata-tree с каталогами исходного кода из раскладки. */

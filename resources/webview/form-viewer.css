@@ -3018,3 +3018,604 @@ body.vscode-high-contrast {
 	width: 12px;
 	flex: none;
 }
+
+/* =========================================================================
+ * 3C: Панель расширения CFE, бейджи [Б]/[З]/[З*]/[+], действия заимствования
+ * ========================================================================= */
+.cfe-banner {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 5px 12px;
+	background: var(--vscode-editorInfo-background, rgba(55, 148, 255, 0.12));
+	border-bottom: 1px solid var(--vscode-panel-border);
+	font-size: 12px;
+	flex-wrap: wrap;
+}
+
+.cfe-banner.hidden {
+	display: none;
+}
+
+.cfe-banner-left {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+}
+
+.cfe-banner-title {
+	font-weight: 600;
+	color: var(--vscode-foreground);
+}
+
+.cfe-banner-counters {
+	font-size: 11px;
+	opacity: 0.85;
+}
+
+.cfe-banner-actions {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.cfe-filter-label {
+	font-size: 11px;
+}
+
+.cfe-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0 4px;
+	margin-left: 4px;
+	border-radius: 3px;
+	font-size: 10px;
+	font-weight: 600;
+	line-height: 15px;
+	flex: none;
+	border: 1px solid transparent;
+}
+
+.cfe-badge-base {
+	opacity: 0.65;
+	border-color: var(--vscode-panel-border);
+	color: var(--vscode-descriptionForeground, var(--vscode-foreground));
+}
+
+.cfe-badge-adopted {
+	background: rgba(55, 148, 255, 0.14);
+	border-color: rgba(55, 148, 255, 0.45);
+	color: var(--vscode-textLink-foreground, #3794ff);
+}
+
+.cfe-badge-modified {
+	background: rgba(204, 167, 0, 0.16);
+	border-color: rgba(204, 167, 0, 0.55);
+	color: var(--vscode-editorWarning-foreground, #cca700);
+}
+
+.cfe-badge-own {
+	background: rgba(115, 201, 145, 0.16);
+	border-color: rgba(115, 201, 145, 0.5);
+	color: var(--vscode-testing-iconPassed, #73c991);
+}
+
+.tree-row.is-cfe-base-unadopted {
+	opacity: 0.65;
+	font-style: italic;
+}
+
+.cfe-inline-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	margin-left: auto;
+	flex-shrink: 0;
+}
+
+.cfe-action-btn {
+	font-size: 10px;
+	padding: 1px 5px;
+	border-radius: 3px;
+	border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
+	background: var(--vscode-button-secondaryBackground, transparent);
+	color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+	cursor: pointer;
+}
+
+.cfe-action-btn:hover {
+	background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
+}
+
+/* =========================================================================
+ * 3B: Левые вкладки и редактор Командного интерфейса
+ * ========================================================================= */
+.left-pane-tab {
+	border: none;
+	border-top: 2px solid transparent;
+	background: transparent;
+	color: var(--vscode-foreground);
+	opacity: 0.72;
+	padding: 5px 10px;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.left-pane-tab.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-top-color: var(--vscode-focusBorder, #007fd4);
+	background: var(--vscode-editor-background);
+}
+
+.cmi-pane {
+	display: flex;
+	flex-direction: column;
+	padding: 0;
+	overflow: hidden;
+}
+
+.cmi-pane.hidden {
+	display: none;
+}
+
+.cmi-split {
+	display: flex;
+	flex-direction: column;
+	height: 100%;
+	min-height: 0;
+}
+
+.cmi-tree-section {
+	flex: 1 1 58%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.cmi-drawer-section {
+	flex: 1 1 42%;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+}
+
+.cmi-section-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--vscode-sideBarSectionHeader-background, rgba(128, 128, 128, 0.08));
+	border-bottom: 1px solid var(--vscode-panel-border);
+}
+
+.cmi-head-actions {
+	display: inline-flex;
+	gap: 4px;
+}
+
+.cmi-search-box {
+	max-width: 170px;
+}
+
+.cmi-tree,
+.cmi-avail-list {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 4px;
+}
+
+.cmi-section-title {
+	font-size: 11px;
+	font-weight: 600;
+	padding: 4px 6px 2px;
+	opacity: 0.85;
+}
+
+.cmi-group {
+	margin: 2px 0 4px 8px;
+	border-left: 1px solid var(--vscode-panel-border);
+	padding-left: 6px;
+}
+
+.cmi-group.is-drop-over {
+	outline: 1px dashed var(--vscode-focusBorder, #007fd4);
+	background: rgba(55, 148, 255, 0.08);
+}
+
+.cmi-group-head {
+	font-size: 11px;
+	font-weight: 600;
+	padding: 2px 4px;
+	opacity: 0.78;
+}
+
+.cmi-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 6px;
+	font-size: 11px;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.cmi-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.cmi-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.cmi-row.is-hidden-cmd {
+	opacity: 0.55;
+}
+
+.cmi-row-label {
+	flex: 1 1 auto;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.cmi-row-meta {
+	font-size: 10px;
+	opacity: 0.72;
+}
+
+.cmi-row-controls {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	margin-left: auto;
+	flex: 0 0 auto;
+}
+
+.cmi-group-select {
+	font-size: 10px;
+	padding: 1px 4px;
+	max-width: 120px;
+	background: var(--vscode-dropdown-background);
+	color: var(--vscode-dropdown-foreground);
+	border: 1px solid var(--vscode-dropdown-border);
+	border-radius: 3px;
+}
+
+.cmi-flag-lbl {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 10px;
+	opacity: 0.85;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.cmi-avail-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 3px 6px;
+	font-size: 11px;
+	border-radius: 3px;
+	cursor: grab;
+}
+
+.cmi-avail-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+/* Превью навигационной панели (3B) и индикатор условного оформления (3A) */
+.pv-nav-panel {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 10px;
+	padding: 4px 8px;
+	margin-bottom: 6px;
+	border-bottom: 1px solid var(--pv-border, var(--vscode-panel-border));
+	background: rgba(128, 128, 128, 0.06);
+	font-size: 11px;
+}
+
+.pv-nav-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.pv-nav-group-label {
+	font-weight: 600;
+	opacity: 0.7;
+}
+
+.pv-nav-link {
+	border: none;
+	background: transparent;
+	padding: 2px 6px;
+	border-radius: 3px;
+	font-size: 11px;
+	color: var(--vscode-textLink-foreground, #0b57d0);
+	cursor: pointer;
+}
+
+.pv-nav-link:hover {
+	text-decoration: underline;
+	background: rgba(128, 128, 128, 0.1);
+}
+
+.pv-nav-link.is-selected {
+	font-weight: 600;
+	outline: 1px solid var(--vscode-focusBorder, #007fd4);
+}
+
+.pv-ca-badge {
+	display: inline-flex;
+	align-items: center;
+	margin-left: 4px;
+	padding: 0 4px;
+	border-radius: 3px;
+	font-size: 9px;
+	font-weight: 700;
+	line-height: 14px;
+	background: rgba(204, 167, 0, 0.22);
+	border: 1px solid rgba(204, 167, 0, 0.65);
+	color: inherit;
+	cursor: pointer;
+	vertical-align: middle;
+}
+
+/* =========================================================================
+ * 3A: Модалка условного оформления и подвкладки настроек ДинамическогоСписка
+ * ========================================================================= */
+.te-dialog-xl {
+	width: min(960px, 94vw);
+	max-height: 88vh;
+}
+
+.ca-body {
+	display: flex;
+	flex-direction: column;
+	min-height: 400px;
+	padding: 8px 12px;
+	overflow: hidden;
+}
+
+.ca-layout {
+	display: flex;
+	gap: 12px;
+	flex: 1 1 auto;
+	min-height: 0;
+}
+
+.ca-rules-pane {
+	flex: 0 0 280px;
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border-right: 1px solid var(--vscode-panel-border);
+	padding-right: 10px;
+}
+
+.ca-rules-list {
+	flex: 1 1 auto;
+	overflow: auto;
+	border: 1px solid var(--vscode-panel-border);
+	border-radius: 3px;
+	padding: 4px;
+}
+
+.ca-rule-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 6px;
+	font-size: 12px;
+	border-radius: 3px;
+	cursor: pointer;
+}
+
+.ca-rule-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.ca-rule-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.ca-editor-pane {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+}
+
+.ca-rule-meta {
+	margin-bottom: 6px;
+}
+
+.ca-tabs {
+	margin-bottom: 6px;
+}
+
+.ca-tab {
+	border: none;
+	border-bottom: 2px solid transparent;
+	background: transparent;
+	color: var(--vscode-foreground);
+	padding: 5px 10px;
+	font-size: 12px;
+	cursor: pointer;
+	opacity: 0.78;
+}
+
+.ca-tab.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-bottom-color: var(--vscode-focusBorder, #007fd4);
+}
+
+.ca-tab-panel {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 4px 2px;
+}
+
+.ca-tab-panel.hidden {
+	display: none;
+}
+
+.ca-grid {
+	display: grid;
+	grid-template-columns: 200px 70px 1fr;
+	gap: 6px 10px;
+	align-items: center;
+	font-size: 12px;
+}
+
+.ca-color-wrap,
+.ca-font-wrap {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+}
+
+.ca-color-wrap input[type="color"] {
+	width: 28px;
+	height: 24px;
+	padding: 0;
+	border: 1px solid var(--vscode-panel-border);
+	background: transparent;
+	cursor: pointer;
+}
+
+.ca-color-wrap input[type="text"] {
+	width: 130px;
+}
+
+.ca-font-family {
+	width: 130px;
+}
+
+.ca-font-size {
+	width: 64px;
+}
+
+.ca-font-flag {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.ca-filter-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 6px;
+	flex-wrap: wrap;
+}
+
+.ca-filter-group {
+	border-left: 2px solid var(--vscode-panel-border);
+	padding-left: 8px;
+	margin: 4px 0;
+}
+
+.ca-filter-group-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11px;
+	margin-bottom: 4px;
+}
+
+.ca-filter-row {
+	display: grid;
+	grid-template-columns: auto 1fr 165px 1fr auto auto auto;
+	gap: 4px;
+	align-items: center;
+	margin-bottom: 4px;
+	font-size: 11px;
+}
+
+.ca-selection-list {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 12px;
+}
+
+.dl-settings-flags {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 12px;
+}
+
+.dl-subtabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	border-bottom: 1px solid var(--vscode-panel-border);
+	padding-bottom: 4px;
+	margin-top: 6px;
+}
+
+.dl-subtab-btn {
+	border: 1px solid var(--vscode-panel-border);
+	background: transparent;
+	color: var(--vscode-foreground);
+	padding: 3px 8px;
+	border-radius: 3px;
+	font-size: 11px;
+	cursor: pointer;
+	opacity: 0.8;
+}
+
+.dl-subtab-btn.is-active {
+	opacity: 1;
+	font-weight: 600;
+	border-color: var(--vscode-focusBorder, #007fd4);
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.dl-subtab-content {
+	margin-top: 6px;
+	max-height: 240px;
+	overflow: auto;
+	padding-right: 4px;
+}
+
+.dl-sub-row {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+	font-size: 11px;
+}
+
+.dl-user-grid {
+	display: grid;
+	grid-template-columns: 160px 140px 160px 1fr;
+	gap: 6px;
+	align-items: center;
+	font-size: 11px;
+}
+

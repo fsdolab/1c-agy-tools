@@ -11,6 +11,7 @@ import { logger } from '../../shared/logger';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
+import { buildEdtSubsystemTree } from './edtMdoParser';
 import type { MetadataTreeDataProvider } from './metadataTreeView';
 
 const log = logger.scope('метаданные');
@@ -51,8 +52,14 @@ export async function loadSubsystemTrees(
 	if (!cached || !workspaceRoot) {
 		return [];
 	}
-	const runtime = await ensureMdSparrowRuntime(context);
 	const out: SubsystemNode[] = [];
+	const designerSources = cached.sources.filter(
+		(s) =>
+			s.configurationXmlRelativePath &&
+			s.schemaSupported !== false &&
+			!s.configurationXmlRelativePath.toLowerCase().endsWith('.mdo')
+	);
+	const runtime = designerSources.length > 0 ? await ensureMdSparrowRuntime(context) : undefined;
 	for (const source of cached.sources) {
 		if (!source.configurationXmlRelativePath || source.schemaSupported === false) {
 			continue;
@@ -62,6 +69,16 @@ export async function loadSubsystemTrees(
 			? path.join(workspaceRoot, source.metadataRootRelativePath)
 			: path.dirname(configurationXml);
 		try {
+			if (configurationXml.toLowerCase().endsWith('.mdo')) {
+				const nodes = await buildEdtSubsystemTree(configurationXml);
+				if (Array.isArray(nodes)) {
+					out.push(...nodes);
+				}
+				continue;
+			}
+			if (!runtime) {
+				continue;
+			}
 			const schema = await mdSparrowSchemaFlagFromConfigurationXml(configurationXml);
 			const res = await runMdSparrowParamsRead(
 				runtime,

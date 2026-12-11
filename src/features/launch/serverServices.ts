@@ -10,6 +10,7 @@ import * as vscode from 'vscode';
 import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
 import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
+import { readEdtHttpServiceRootUrl } from '../metadata/edtMdoParser';
 import { logger } from '../../shared/logger';
 import type { ProjectMetadataTreeDto, MetadataItemDto, MetadataSourceDto } from '../../features/metadata/metadataTreeService';
 
@@ -104,9 +105,27 @@ export async function readHttpServiceRoots(
 	if (services.length === 0) {
 		return roots;
 	}
+	const edtServices = services.filter((s) => s.objectXml.toLowerCase().endsWith('.mdo'));
+	const xmlServices = services.filter((s) => !s.objectXml.toLowerCase().endsWith('.mdo'));
+
+	for (const service of edtServices) {
+		try {
+			const root = await readEdtHttpServiceRootUrl(path.join(projectRoot, service.objectXml));
+			if (root) {
+				roots.set(service.name, root);
+			}
+		} catch (error) {
+			log.warn(`Корневой URL сервиса ${service.name} не прочитан: ${(error as Error).message}`);
+		}
+	}
+
+	if (xmlServices.length === 0) {
+		return roots;
+	}
+
 	const runtime = await ensureMdSparrowRuntime(context, projectRoot);
 	const schemas = new Map<string, string>();
-	for (const service of services) {
+	for (const service of xmlServices) {
 		try {
 			let schema = schemas.get(service.configurationXml);
 			if (schema === undefined) {

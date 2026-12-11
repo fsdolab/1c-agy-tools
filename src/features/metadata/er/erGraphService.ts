@@ -6,9 +6,13 @@
  * @module er/erGraphService
  */
 
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../../shared/logger';
 import { detectedSourceDirs } from '../../../shared/sourcePaths';
+import { resolveProjectLayout } from '../../../shared/projectLayout';
+import { buildEdtErGraph } from '../edtErGraph';
+import { buildEdtProjectMetadataTree, discoverEdtSources } from '../edtMetadataTree';
 import { ensureMdSparrowRuntime } from '../mdSparrowBootstrap';
 import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from '../mdSparrowCache';
 import { isMdSparrowUnknownCommandError, MdSparrowOutdatedError } from '../mdSparrowErrors';
@@ -84,8 +88,74 @@ function parseGraph(raw: string): ErGraph {
 	return graph;
 }
 
+async function detectErWorkspaceFormats(workspaceRoot: string): Promise<{
+	hasDesigner: boolean;
+	hasEdt: boolean;
+	edtExternalFolders: string[];
+}> {
+	const [layout, edtConfigSources] = await Promise.all([
+		resolveProjectLayout(workspaceRoot),
+		discoverEdtSources(workspaceRoot),
+	]);
+	const roots = [
+		...(layout.configuration ? [layout.configuration] : []),
+		...layout.extensions,
+		...layout.testExtensions,
+		...layout.others,
+		...layout.processors,
+		...layout.reports,
+		...layout.testProcessors,
+	];
+	const hasDesigner = roots.some((root) => root.format === 'designer');
+	const edtExternalFolders = Array.from(
+		new Set([
+			...layout.externals,
+			...layout.externals.map((d) => path.join(d, 'src')),
+			...layout.processors.filter((r) => r.format === 'edt').map((r) => r.dir),
+			...layout.reports.filter((r) => r.format === 'edt').map((r) => r.dir),
+			...layout.testProcessors.filter((r) => r.format === 'edt').map((r) => r.dir),
+		])
+	);
+	const hasEdt =
+		edtConfigSources.length > 0 ||
+		edtExternalFolders.length > 0 ||
+		roots.some((root) => root.format === 'edt');
+	return { hasDesigner, hasEdt, edtExternalFolders };
+}
+
+function mergeErGraphs(primary: ErGraph, secondary: ErGraph): ErGraph {
+	const nodeMap = new Map<string, ErNode>();
+	for (const n of primary.nodes) {
+		nodeMap.set(n.key, n);
+	}
+	for (const n of secondary.nodes) {
+		if (!nodeMap.has(n.key)) {
+			nodeMap.set(n.key, n);
+		}
+	}
+	const edgeMap = new Map<string, ErEdge>();
+	for (const e of primary.edges) {
+		edgeMap.set(`${e.sourceKey}|${e.targetKey}|${e.kind}`, e);
+	}
+	for (const e of secondary.edges) {
+		const id = `${e.sourceKey}|${e.targetKey}|${e.kind}`;
+		if (!edgeMap.has(id)) {
+			edgeMap.set(id, e);
+		}
+	}
+	const nodes = [...nodeMap.values()];
+	const edges = [...edgeMap.values()];
+	return {
+		...primary,
+		nodeCount: nodes.length,
+		edgeCount: edges.length,
+		nodes,
+		edges,
+	};
+}
+
 /**
- * Загружает граф метаданных через md-sparrow с использованием кэша по контенту.
+ * Загружает граф метаданных проекта: нативно для 1C:EDT и через md-sparrow для выгрузок конфигуратора.
  */
 export async function loadErGraph(
 	context: vscode.ExtensionContext,
@@ -93,9 +163,36 @@ export async function loadErGraph(
 	options: ErGraphLoadOptions = {}
 ): Promise<ErGraphLoadResult> {
 	const cacheFile = cacheFilePath(context, 'er-graph', workspaceRoot);
-	const runtime = await ensureMdSparrowRuntime(context);
 	const graphDirs = await detectedSourceDirs(workspaceRoot);
-	const salt = async () => ['cf-md-graph', await runtimeSalt(runtime), `поддержка:${supportEnabled()}`, JSON.stringify(graphDirs)];
+	const { hasDesigner, hasEdt, edtExternalFolders } = await detectErWorkspaceFormats(workspaceRoot);
+
+	if (!hasDesigner && hasEdt) {
+		const salt = ['cf-md-graph-edt-native', JSON.stringify(graphDirs)];
+		const entry = await readCachedEntry(cacheFile, isErGraph);
+		if (entry) {
+			options.progress?.report({ message: 'ER: вычисление отпечатка проекта' });
+			if ((await sourceFingerprint(workspaceRoot, salt)) === entry.fingerprint) {
+				log.debug(`кэш найден: ${cacheFile}`);
+				return { graph: entry.payload, fromCache: true, fingerprint: entry.fingerprint };
+			}
+		}
+		options.progress?.report({ message: 'ER: построение графа (EDT)' });
+		const fingerprintPromise = sourceFingerprint(workspaceRoot, salt);
+		const edtTree = await buildEdtProjectMetadataTree(workspaceRoot, { externalFolders: edtExternalFolders });
+		const graph = await buildEdtErGraph(workspaceRoot, { tree: edtTree });
+		const fingerprint = await fingerprintPromise;
+		await writeCached(cacheFile, fingerprint, graph);
+		return { graph, fromCache: false, fingerprint };
+	}
+
+	const runtime = await ensureMdSparrowRuntime(context);
+	const salt = async () => [
+		'cf-md-graph',
+		hasEdt ? 'with-edt-native' : 'designer-only',
+		await runtimeSalt(runtime),
+		`поддержка:${supportEnabled()}`,
+		JSON.stringify(graphDirs),
+	];
 	const entry = await readCachedEntry(cacheFile, isErGraph);
 	if (entry) {
 		options.progress?.report({ message: 'ER: вычисление отпечатка проекта' });
@@ -137,6 +234,11 @@ export async function loadErGraph(
 		graph = parseGraph(stdout);
 	} catch (e) {
 		throw new Error(`Не удалось разобрать JSON графа: ${e instanceof Error ? e.message : String(e)}`);
+	}
+	if (hasEdt) {
+		const edtTree = await buildEdtProjectMetadataTree(workspaceRoot, { externalFolders: edtExternalFolders });
+		const edtGraph = await buildEdtErGraph(workspaceRoot, { tree: edtTree });
+		graph = mergeErGraphs(graph, edtGraph);
 	}
 	const fingerprint = await fingerprintPromise;
 	await writeCached(cacheFile, fingerprint, graph);

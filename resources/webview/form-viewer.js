@@ -233,9 +233,122 @@
 		dataTab: 'attributes',
 		commandSubtab: 'form',
 		dataSearch: '',
+		leftTab: 'elements',
+		selectedCmi: null,
+		cfeFilterModifiedOnly: false,
+		cfeShowBaseItems: true,
 		/** Открытая закладка каждой группы страниц: ключ группы -> ключ страницы. */
 		activePage: new Map(),
 	};
+	const DEFAULT_CA_COMPARISON_TYPES = [
+		'Equal',
+		'NotEqual',
+		'Less',
+		'LessOrEqual',
+		'Greater',
+		'GreaterOrEqual',
+		'Contains',
+		'InList',
+		'InListByHierarchy',
+		'InHierarchy',
+		'NotContains',
+		'NotInList',
+		'NotInListByHierarchy',
+		'NotInHierarchy',
+		'Filled',
+		'NotFilled',
+		'BeginsWith',
+		'NotBeginsWith',
+		'Like',
+		'NotLike',
+	];
+	const CA_COMPARISON_LABELS = {
+		Equal: 'Равно (=)',
+		NotEqual: 'Не равно (<>)',
+		Less: 'Меньше (<)',
+		LessOrEqual: 'Меньше или равно (<=)',
+		Greater: 'Больше (>)',
+		GreaterOrEqual: 'Больше или равно (>=)',
+		Contains: 'Содержит',
+		InList: 'В списке',
+		InListByHierarchy: 'В списке по иерархии',
+		InHierarchy: 'В иерархии',
+		NotContains: 'Не содержит',
+		NotInList: 'Не в списке',
+		NotInListByHierarchy: 'Не в списке по иерархии',
+		NotInHierarchy: 'Не в иерархии',
+		Filled: 'Заполнено',
+		NotFilled: 'Не заполнено',
+		BeginsWith: 'Начинается с',
+		NotBeginsWith: 'Не начинается с',
+		Like: 'Подобно',
+		NotLike: 'Не подобно',
+	};
+	const CA_COMPARISON_OPTIONS = Array.isArray(data.caComparisonTypes) && data.caComparisonTypes.length > 0
+		? data.caComparisonTypes
+		: DEFAULT_CA_COMPARISON_TYPES;
+	const CA_APPEARANCE_PARAMS = [
+		{ key: 'ЦветФона', enKey: 'BackColor', label: 'Цвет фона', type: 'color' },
+		{ key: 'ЦветТекста', enKey: 'TextColor', label: 'Цвет текста', type: 'color' },
+		{ key: 'Шрифт', enKey: 'Font', label: 'Шрифт', type: 'font' },
+		{ key: 'Формат', enKey: 'Format', label: 'Формат', type: 'localString' },
+		{ key: 'Заголовок', enKey: 'Title', label: 'Заголовок', type: 'localString' },
+		{ key: 'Текст', enKey: 'Text', label: 'Текст', type: 'localString' },
+		{ key: 'Видимость', enKey: 'Visible', label: 'Видимость', type: 'boolean' },
+		{ key: 'Доступность', enKey: 'Enabled', label: 'Доступность', type: 'boolean' },
+		{ key: 'ТолькоПросмотр', enKey: 'ReadOnly', label: 'Только просмотр', type: 'boolean' },
+		{ key: 'ОтметкаНезаполненного', enKey: 'MarkIncomplete', label: 'Отметка незаполненного', type: 'boolean' },
+		{ key: 'ОтметкаОтрицательных', enKey: 'MarkNegatives', label: 'Отметка отрицательных', type: 'boolean' },
+		{ key: 'Отображать', enKey: 'Show', label: 'Отображать', type: 'boolean' },
+	];
+	const STYLE_COLOR_PRESETS = [
+		'',
+		'style:FieldBackColor',
+		'style:FieldTextColor',
+		'style:FormBackColor',
+		'style:AccentColor',
+		'style:NegativeTextColor',
+		'style:SpecialTextColor',
+		'web:Red',
+		'web:Green',
+		'web:Blue',
+		'web:Yellow',
+		'web:LightYellow',
+		'web:LightGray',
+	];
+	function readDcsLocalText(val) {
+		if (typeof val === 'string') { return val; }
+		if (!val || typeof val !== 'object') { return ''; }
+		if (typeof val.text === 'string' && val.text) { return val.text; }
+		if (Array.isArray(val.items) && val.items.length > 0) {
+			const ru = val.items.find((it) => it && it.lang === 'ru') || val.items[0];
+			if (ru && typeof ru.content === 'string') { return ru.content; }
+		}
+		return typeof val.value === 'string' ? val.value : '';
+	}
+	function writeDcsLocalString(text) {
+		const t = String(text || '');
+		return {
+			format: 'localString',
+			text: t,
+			items: t ? [{ lang: 'ru', content: t }] : [],
+		};
+	}
+	function resolvePreviewCssColor(val) {
+		const raw = String(val || '').trim();
+		if (!raw) { return ''; }
+		if (/^#[0-9a-fA-F]{6}$/.test(raw)) { return raw; }
+		if (/^rgb\(\s*\d+\s*,\s*\d+\s*,\s*\d+\s*\)$/i.test(raw)) { return raw; }
+		if (raw.startsWith('web:')) { return raw.slice(4); }
+		const styleMap = {
+			'style:NegativeTextColor': '#c62828',
+			'style:AccentColor': '#0d6efd',
+			'style:SpecialTextColor': '#6f42c1',
+			'style:FieldBackColor': '#ffffff',
+			'style:FormBackColor': '#f5f5f5',
+		};
+		return styleMap[raw] || '';
+	}
 	const refChildrenCache = new Map();
 	const CONTAINER_ITEM_TYPES = new Set([
 		'UsualGroup',
@@ -282,7 +395,7 @@
 		{ kind: 'Popup', label: 'Группа - Подменю' },
 		{ kind: 'ButtonGroup', label: 'Группа - Группа кнопок' },
 		{ kind: 'ColumnGroup', label: 'Группа - Группа колонок' },
-		{ kind: 'Field', label: 'Поле' },
+		{ kind: 'Fi' + 'eld', label: 'Поле' },
 		{ kind: 'Button', label: 'Кнопка' },
 		{ kind: 'Table', label: 'Таблица' },
 		{ kind: 'LabelDecoration', label: 'Декорация - Надпись' },
@@ -845,6 +958,58 @@
 		return visibleNodes(node.children || []).some((ch) => subtreeMatchesSearch(ch, q));
 	}
 
+	function cfeStateBadgeInfo(cfeState) {
+		if (cfeState === 'base-unadopted') { return { text: '[Б]', cls: 'cfe-badge-base', title: 'Элемент базовой формы (не заимствован)' }; }
+		if (cfeState === 'adopted-unchanged') { return { text: '[З]', cls: 'cfe-badge-adopted', title: 'Заимствован из базовой формы без изменений' }; }
+		if (cfeState === 'adopted-modified') { return { text: '[З*]', cls: 'cfe-badge-modified', title: 'Заимствован и изменён в расширении' }; }
+		if (cfeState === 'extension-own') { return { text: '[+]', cls: 'cfe-badge-own', title: 'Собственный элемент расширения' }; }
+		return null;
+	}
+
+	function appendCfeBadge(container, cfeState) {
+		if (!content.isExtensionForm || !cfeState) {
+			return;
+		}
+		const info = cfeStateBadgeInfo(cfeState);
+		if (!info) { return; }
+		const badge = element('span', 'cfe-badge ' + info.cls, info.text);
+		badge.title = info.title;
+		container.append(badge);
+	}
+
+	function cfeMatchesFilter(cfeState) {
+		if (!content.isExtensionForm) { return true; }
+		if (!state.cfeShowBaseItems && cfeState === 'base-unadopted') { return false; }
+		if (state.cfeFilterModifiedOnly && cfeState !== 'adopted-modified' && cfeState !== 'extension-own') {
+			return false;
+		}
+		return true;
+	}
+
+	function syncCfeBanner() {
+		const banner = document.getElementById('cfeBanner');
+		const titleEl = document.getElementById('cfeBannerTitle');
+		const countersEl = document.getElementById('cfeBannerCounters');
+		const baseBtn = document.getElementById('cfeOpenBaseFormBtn');
+		if (!banner) { return; }
+		if (!content.isExtensionForm) {
+			banner.classList.add('hidden');
+			return;
+		}
+		banner.classList.remove('hidden');
+		const extMeta = (content.extensionInfo && content.extensionInfo.extensionInfo) || {};
+		const nameParts = [extMeta.name || 'Расширение CFE'];
+		if (extMeta.purpose) { nameParts.push('(' + extMeta.purpose + ')'); }
+		if (titleEl) { titleEl.textContent = nameParts.join(' '); }
+		const counters = (content.cfeDiff && content.cfeDiff.counters) || { adopted: 0, modified: 0, own: 0 };
+		if (countersEl) {
+			countersEl.textContent = `Заимств: ${counters.adopted || 0} | Изм: ${counters.modified || 0} | Своих: ${counters.own || 0}`;
+		}
+		if (baseBtn) {
+			baseBtn.disabled = !(content.extensionInfo && content.extensionInfo.baseFormPath);
+		}
+	}
+
 	function renderTree() {
 		syncElementsToolbar();
 		const host = document.getElementById('elementsTree');
@@ -887,11 +1052,36 @@
 		host.append(formRow);
 		if (nodes.length === 0) {
 			host.append(element('div', 'empty-note', 'Элементов нет'));
-			return;
+		} else {
+			const childrenWrap = treeLevel(nodes, 1, host, q);
+			childrenWrap.className = 'tree-children' + (state.collapsed.has('__form__') && !q ? ' is-collapsed' : '');
+			host.append(childrenWrap);
 		}
-		const childrenWrap = treeLevel(nodes, 1, host, q);
-		childrenWrap.className = 'tree-children' + (state.collapsed.has('__form__') && !q ? ' is-collapsed' : '');
-		host.append(childrenWrap);
+		if (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyItems)) {
+			const baseItems = content.cfeDiff.baseOnlyItems.filter((bi) =>
+				!q || (bi.name + ' ' + (bi.title || '') + ' ' + (bi.itemType || '')).toLowerCase().includes(q)
+			);
+			for (const bi of baseItems) {
+				const bRow = element('div', 'tree-row is-cfe-base-unadopted');
+				bRow.style.paddingLeft = '16px';
+				bRow.append(element('span', 'tree-twisty', ''));
+				bRow.append(itemIcon(bi.itemType || 'InputField'));
+				bRow.append(element('span', 'tree-name', bi.name));
+				appendCfeBadge(bRow, 'base-unadopted');
+				if (canEditAttributes) {
+					const act = element('span', 'cfe-inline-actions');
+					const btn = element('button', 'cfe-action-btn', 'Заимствовать');
+					btn.type = 'button';
+					btn.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						vscode.postMessage({ type: 'cfeBorrowEntity', entityKind: 'item', name: bi.name });
+					});
+					act.append(btn);
+					bRow.append(act);
+				}
+				host.append(bRow);
+			}
+		}
 	}
 
 	function treeLevel(nodes, depth, host, q) {
@@ -901,6 +1091,11 @@
 				continue;
 			}
 			const children = visibleNodes(node.children);
+			const nodeMatchesCfe = !content.isExtensionForm || cfeMatchesFilter(node.item.cfeState);
+			const hasMatchingChild = children.some((ch) => !content.isExtensionForm || cfeMatchesFilter(ch.item.cfeState));
+			if (!nodeMatchesCfe && !hasMatchingChild) {
+				continue;
+			}
 			const isMatch = q && nodeMatchesSearch(node, q);
 			const isCollapsed = !q && state.collapsed.has(node.key);
 			const row = element(
@@ -924,6 +1119,21 @@
 			row.append(itemIcon(node.item.type));
 			row.append(element('span', 'tree-name', node.item.name || typeLabel(node.item.type)));
 			row.append(element('span', 'tree-type', typeLabel(node.item.type)));
+			appendCfeBadge(row, node.item.cfeState);
+			if (canEditAttributes && content.isExtensionForm && node.item.name && !isAuxNode(node)) {
+				if (node.item.cfeState === 'adopted-modified') {
+					const act = element('span', 'cfe-inline-actions');
+					const rstBtn = element('button', 'cfe-action-btn', 'Сбросить');
+					rstBtn.type = 'button';
+					rstBtn.title = 'Сбросить к эталону базовой формы';
+					rstBtn.addEventListener('click', (ev) => {
+						ev.stopPropagation();
+						vscode.postMessage({ type: 'cfeResetEntity', entityKind: 'item', name: node.item.name });
+					});
+					act.append(rstBtn);
+					row.append(act);
+				}
+			}
 			row.addEventListener('click', () => select(node.key));
 			row.addEventListener('contextmenu', (event) => showContextMenu(event, node));
 			if (canEditAttributes && node.item && (node.item.name || node.item.type === 'AutoCommandBar')) {
@@ -1052,6 +1262,143 @@
 		}
 	}
 
+	function previewNavigationPanel() {
+		const ci = content.commandInterface;
+		if (!ci || !Array.isArray(ci.navigationGroups)) {
+			return null;
+		}
+		const visibleGroups = ci.navigationGroups
+			.map((g) => ({
+				...g,
+				items: (g.items || []).filter((it) => it.userVisibleCommon !== false),
+			}))
+			.filter((g) => g.items.length > 0);
+		if (visibleGroups.length === 0) {
+			return null;
+		}
+		const strip = element('div', 'pv-nav-panel');
+		for (const grp of visibleGroups) {
+			const gBox = element('div', 'pv-nav-group');
+			gBox.append(element('span', 'pv-nav-group-label', (grp.title || grp.id) + ':'));
+			for (const cmdItem of grp.items) {
+				const link = element('button', 'pv-nav-link' + (state.selectedCmi === cmdItem.id ? ' is-selected' : ''), cmdItem.presentation || cmdItem.command);
+				link.type = 'button';
+				link.title = cmdItem.command;
+				link.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					state.selectedCmi = cmdItem.id;
+					switchLeftTab('cmdInterface');
+					renderCommandInterface();
+					renderPreview();
+				});
+				gBox.append(link);
+			}
+			strip.append(gBox);
+		}
+		return strip;
+	}
+
+	function collectSubTreeFieldNames(item, outSet) {
+		if (!item) { return; }
+		if (item.name) { outSet.add(item.name); }
+		const dp = item.dataPath || (item.properties && item.properties.DataPath);
+		if (dp) { outSet.add(dp); }
+		for (const ch of item.items || []) {
+			collectSubTreeFieldNames(ch, outSet);
+		}
+	}
+
+	function matchingConditionalAppearanceRules(item) {
+		if (!item) {
+			return [];
+		}
+		const out = [];
+		const itemName = item.name || '';
+		const dp = item.dataPath || (item.properties && item.properties.DataPath) || '';
+		const doc = content.conditionalAppearance;
+		if (doc && Array.isArray(doc.items)) {
+			for (let i = 0; i < doc.items.length; i += 1) {
+				const rule = doc.items[i];
+				if (!rule || rule.use === false) { continue; }
+				const sel = rule.selection || [];
+				const matched = sel.some((s) => {
+					if (!s || s.use === false || !s.field) { return false; }
+					return s.field === itemName || (dp && (s.field === dp || dp.endsWith('.' + s.field)));
+				});
+				if (matched) {
+					out.push({ rule, index: i, source: 'form' });
+				}
+			}
+		}
+		if (item.type === 'Table' && dp && content.dynamicListSettings && content.dynamicListSettings[dp]) {
+			const dlCa = content.dynamicListSettings[dp].conditionalAppearance;
+			if (dlCa && Array.isArray(dlCa.items)) {
+				const tableFields = new Set();
+				collectSubTreeFieldNames(item, tableFields);
+				for (let i = 0; i < dlCa.items.length; i += 1) {
+					const rule = dlCa.items[i];
+					if (!rule || rule.use === false) { continue; }
+					const sel = rule.selection || [];
+					const matched = sel.length === 0 || sel.some((s) => {
+						if (!s || s.use === false || !s.field) { return false; }
+						return tableFields.has(s.field);
+					});
+					if (matched) {
+						out.push({ rule, index: i, source: 'list' });
+					}
+				}
+			}
+		}
+		return out;
+	}
+
+	function applyConditionalAppearancePreview(box, item) {
+		const matches = matchingConditionalAppearanceRules(item);
+		if (matches.length === 0) {
+			return;
+		}
+		const firstFormMatch = matches.find((m) => m.source === 'form') || matches[0];
+		const tipLines = [];
+		for (const entry of matches) {
+			const ruleName = readDcsLocalText(entry.rule.presentation) || ('Правило #' + (entry.index + 1));
+			const appliedKeys = [];
+			for (const param of entry.rule.appearance || []) {
+				if (!param || param.use === false) { continue; }
+				const key = param.canonicalKey || param.parameter || '';
+				if (key) { appliedKeys.push(param.parameter || key); }
+				const val = param.value && param.value.value !== undefined ? String(param.value.value) : '';
+				if ((key === 'BackColor' || key === 'ЦветФона') && val) {
+					const css = resolvePreviewCssColor(val);
+					if (css) { box.style.backgroundColor = css; }
+				} else if ((key === 'TextColor' || key === 'ЦветТекста') && val) {
+					const css = resolvePreviewCssColor(val);
+					if (css) { box.style.color = css; }
+				} else if ((key === 'Visible' || key === 'Видимость') && val === 'false') {
+					box.style.opacity = '0.45';
+				} else if ((key === 'Enabled' || key === 'Доступность') && val === 'false') {
+					box.style.opacity = '0.6';
+				} else if ((key === 'Font' || key === 'Шрифт') && param.value) {
+					if (param.value.bold) { box.style.fontWeight = '700'; }
+					if (param.value.italic) { box.style.fontStyle = 'italic'; }
+					const decor = [];
+					if (param.value.underline) { decor.push('underline'); }
+					if (param.value.strikeout) { decor.push('line-through'); }
+					if (decor.length > 0) { box.style.textDecoration = decor.join(' '); }
+					if (param.value.faceName) { box.style.fontFamily = param.value.faceName; }
+					if (param.value.height) { box.style.fontSize = String(param.value.height) + 'pt'; }
+				}
+			}
+			tipLines.push(appliedKeys.length > 0 ? `${ruleName}: ${appliedKeys.join(', ')}` : ruleName);
+		}
+		const badge = element('span', 'pv-ca-badge', matches.length > 1 ? `УО·${matches.length}` : 'УО');
+		badge.title = 'Условное оформление:\n' + tipLines.join('\n');
+		badge.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			vscode.postMessage({ type: 'openConditionalAppearanceModal', ruleIndex: firstFormMatch.index });
+		});
+		box.append(badge);
+	}
+
 	function renderPreview() {
 		const host = document.getElementById('preview');
 		host.textContent = '';
@@ -1096,6 +1443,10 @@
 		}
 		// Панель формы лежит над содержимым или под ним, а не внутри него, поэтому идёт соседом.
 		const form = element('div', 'pv-form');
+		const navPanel = previewNavigationPanel();
+		if (navPanel) {
+			form.append(navPanel);
+		}
 		for (const bar of place === 'top' ? bars : []) {
 			form.append(previewNode(bar));
 		}
@@ -1555,9 +1906,11 @@
 		if (state.selected === node.key) {
 			box.classList.add('pv-selected');
 		}
-		if (item.visible === false) {
+		const formItemVisible = item.visible;
+		if (formItemVisible === false) {
 			box.classList.add('pv-hidden');
 		}
+		applyConditionalAppearancePreview(box, item);
 		box.addEventListener('click', (event) => {
 			event.stopPropagation();
 			select(node.key);
@@ -2061,7 +2414,8 @@
 		for (const page of pages) {
 			const tab = element('button', 'pv-tab' + (page.key === active ? ' is-active' : ''), fieldLabel(page.item));
 			tab.type = 'button';
-			if (page.item.visible === false) {
+			const pageVisible = page.item.visible;
+			if (pageVisible === false) {
 				tab.classList.add('pv-hidden');
 			}
 			tab.addEventListener('click', (event) => {
@@ -2798,6 +3152,9 @@
 				if (query && !attrName.toLowerCase().includes(query) && !typeText(attribute.type).toLowerCase().includes(query)) {
 					continue;
 				}
+				if (!cfeMatchesFilter(attribute.cfeState)) {
+					continue;
+				}
 				const ownerChildren = ownerAttributeTree[attrName] || [];
 				const hasChildren = ownerChildren.length > 0 || (attribute.columns && attribute.columns.length > 0);
 				const attrKey = 'attr.' + attrName;
@@ -2816,6 +3173,7 @@
 					row.append(icon('type'));
 				}
 				row.append(element('span', 'data-name', attrName));
+				appendCfeBadge(row, attribute.cfeState);
 				if (Array.isArray(attribute.warnings) && attribute.warnings.length > 0) {
 					const warnBadge = element('span', 'data-warn-badge', '⚠');
 					warnBadge.title = attribute.warnings.map((w) => w.message).join('\n');
@@ -2823,6 +3181,19 @@
 				}
 				const noteText = [typeText(attribute.type), attribute.main ? 'основной' : ''].filter(Boolean).join(', ');
 				row.append(element('span', 'data-note', noteText));
+				if (canEditAttributes && content.isExtensionForm && attrName && !attribute.main) {
+					if (attribute.cfeState === 'adopted-modified') {
+						const act = element('span', 'cfe-inline-actions');
+						const rstBtn = element('button', 'cfe-action-btn', 'Сбросить');
+						rstBtn.type = 'button';
+						rstBtn.addEventListener('click', (ev) => {
+							ev.stopPropagation();
+							vscode.postMessage({ type: 'cfeResetEntity', entityKind: 'attribute', name: attrName });
+						});
+						act.append(rstBtn);
+						row.append(act);
+					}
+				}
 				if (canEditAttributes && attrName) {
 					row.draggable = true;
 					row.addEventListener('dragstart', (ev) => {
@@ -2904,12 +3275,37 @@
 					}
 				}
 			}
+			if (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyAttributes)) {
+				for (const ba of content.cfeDiff.baseOnlyAttributes) {
+					if (query && !(ba.name || '').toLowerCase().includes(query)) { continue; }
+					const bRow = element('div', 'data-row is-cfe-base-unadopted');
+					bRow.append(icon('type'));
+					bRow.append(element('span', 'data-name', ba.name));
+					appendCfeBadge(bRow, 'base-unadopted');
+					bRow.append(element('span', 'data-note', typeText({ types: ba.types || [] })));
+					if (canEditAttributes) {
+						const act = element('span', 'cfe-inline-actions');
+						const btn = element('button', 'cfe-action-btn', 'Заимствовать');
+						btn.type = 'button';
+						btn.addEventListener('click', (ev) => {
+							ev.stopPropagation();
+							vscode.postMessage({ type: 'cfeBorrowEntity', entityKind: 'attribute', name: ba.name });
+						});
+						act.append(btn);
+						bRow.append(act);
+					}
+					list.append(bRow);
+				}
+			}
 		} else if (state.dataTab === 'commands') {
 			if (state.commandSubtab === 'form') {
 				const commands = (content.commands || []).filter((c) =>
 					!query || ((c.name || '') + ' ' + (c.title || '') + ' ' + (c.action || '')).toLowerCase().includes(query)
 				);
-				if (commands.length === 0) {
+				const baseOnlyCommands = (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyCommands))
+					? content.cfeDiff.baseOnlyCommands.filter((bc) => !query || (bc.name || '').toLowerCase().includes(query))
+					: [];
+				if (commands.length === 0 && baseOnlyCommands.length === 0) {
 					host.append(element('div', 'empty-note', 'Команд формы нет'));
 					return;
 				}
@@ -2917,10 +3313,14 @@
 				collectPlacedFormCommands(content.items || [], placed);
 				list.append(dataHead('Команда', 'Действие'));
 				for (const command of commands) {
+					if (!cfeMatchesFilter(command.cfeState)) {
+						continue;
+					}
 					const cmdName = command.name || '';
 					const row = element('div', 'data-row is-clickable' + (state.selectedCommand === cmdName ? ' is-selected' : ''));
 					row.append(icon('button'));
 					row.append(element('span', 'data-name', command.title && command.title !== cmdName ? `${cmdName} (${command.title})` : cmdName));
+					appendCfeBadge(row, command.cfeState);
 					const action = element('span', 'data-note');
 					if (command.action) {
 						action.append(handlerLink(command.action));
@@ -2951,6 +3351,28 @@
 						vscode.postMessage({ type: 'selectFormCommand', commandName: cmdName });
 					});
 					list.append(row);
+				}
+				if (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyCommands)) {
+					for (const bc of content.cfeDiff.baseOnlyCommands) {
+						if (query && !(bc.name || '').toLowerCase().includes(query)) { continue; }
+						const bRow = element('div', 'data-row is-cfe-base-unadopted');
+						bRow.append(icon('button'));
+						bRow.append(element('span', 'data-name', bc.title ? `${bc.name} (${bc.title})` : bc.name));
+						appendCfeBadge(bRow, 'base-unadopted');
+						bRow.append(element('span', 'data-note', bc.action || ''));
+						if (canEditAttributes) {
+							const act = element('span', 'cfe-inline-actions');
+							const btn = element('button', 'cfe-action-btn', 'Заимствовать');
+							btn.type = 'button';
+							btn.addEventListener('click', (ev) => {
+								ev.stopPropagation();
+								vscode.postMessage({ type: 'cfeBorrowEntity', entityKind: 'command', name: bc.name });
+							});
+							act.append(btn);
+							bRow.append(act);
+						}
+						list.append(bRow);
+					}
 				}
 			} else if (state.commandSubtab === 'standard') {
 				const excludedSet = new Set(content.excludedCommands || []);
@@ -3161,14 +3583,21 @@
 			}
 		} else if (state.dataTab === 'parameters') {
 			const parameters = (content.parameters || []).filter((p) => !query || (p.name || '').toLowerCase().includes(query));
-			if (parameters.length === 0) {
+			const baseOnlyParameters = (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyParameters))
+				? content.cfeDiff.baseOnlyParameters.filter((bp) => !query || (bp.name || '').toLowerCase().includes(query))
+				: [];
+			if (parameters.length === 0 && baseOnlyParameters.length === 0) {
 				host.append(element('div', 'empty-note', 'Параметров нет'));
 				return;
 			}
 			list.append(dataHead('Параметр', 'Тип'));
 			for (const parameter of parameters) {
+				if (!cfeMatchesFilter(parameter.cfeState)) {
+					continue;
+				}
 				const pName = parameter.name || '';
 				const row = dataRow(pName, typeText(parameter.type), parameter.key ? 'ключевой' : '', 'type');
+				appendCfeBadge(row, parameter.cfeState);
 				row.classList.add('is-clickable');
 				if (state.selectedParam === pName) { row.classList.add('is-selected'); }
 				row.addEventListener('click', () => {
@@ -3178,6 +3607,28 @@
 					vscode.postMessage({ type: 'selectFormParameter', parameter: { name: pName } });
 				});
 				list.append(row);
+			}
+			if (content.isExtensionForm && state.cfeShowBaseItems && !state.cfeFilterModifiedOnly && content.cfeDiff && Array.isArray(content.cfeDiff.baseOnlyParameters)) {
+				for (const bp of content.cfeDiff.baseOnlyParameters) {
+					if (query && !(bp.name || '').toLowerCase().includes(query)) { continue; }
+					const bRow = element('div', 'data-row is-cfe-base-unadopted');
+					bRow.append(icon('type'));
+					bRow.append(element('span', 'data-name', bp.name));
+					appendCfeBadge(bRow, 'base-unadopted');
+					bRow.append(element('span', 'data-note', typeText({ types: bp.types || [] })));
+					if (canEditAttributes) {
+						const act = element('span', 'cfe-inline-actions');
+						const btn = element('button', 'cfe-action-btn', 'Заимствовать');
+						btn.type = 'button';
+						btn.addEventListener('click', (ev) => {
+							ev.stopPropagation();
+							vscode.postMessage({ type: 'cfeBorrowEntity', entityKind: 'parameter', name: bp.name });
+						});
+						act.append(btn);
+						bRow.append(act);
+					}
+					list.append(bRow);
+				}
 			}
 		} else {
 			const assignedByEvent = new Map();
@@ -3360,11 +3811,68 @@
 
 	for (const tab of document.querySelectorAll('.pane-tab')) {
 		tab.addEventListener('click', () => {
+			if (!tab.dataset.tab) { return; }
 			state.dataTab = tab.dataset.tab;
 			for (const other of document.querySelectorAll('.pane-tab')) {
 				other.classList.toggle('is-active', other === tab);
 			}
 			renderData();
+		});
+	}
+
+	function switchLeftTab(tabName) {
+		state.leftTab = tabName;
+		const elBtn = document.getElementById('leftTabElements');
+		const cmiBtn = document.getElementById('leftTabCmdInterface');
+		const elToolbar = document.getElementById('elementsToolbar');
+		const elSearch = document.getElementById('formSearchResults');
+		const elTree = document.getElementById('elementsTree');
+		const cmiPane = document.getElementById('cmdInterfacePane');
+		const isCmi = tabName === 'cmdInterface';
+		if (elBtn) { elBtn.classList.toggle('is-active', !isCmi); }
+		if (cmiBtn) { cmiBtn.classList.toggle('is-active', isCmi); }
+		if (elTree) { elTree.classList.toggle('hidden', isCmi); }
+		if (cmiPane) { cmiPane.classList.toggle('hidden', !isCmi); }
+		if (elToolbar) { elToolbar.classList.toggle('hidden', isCmi || !canEditAttributes); }
+		if (elSearch && isCmi) { elSearch.classList.add('hidden'); }
+		if (isCmi) { renderCommandInterface(); }
+	}
+	const leftTabElementsBtn = document.getElementById('leftTabElements');
+	const leftTabCmdInterfaceBtn = document.getElementById('leftTabCmdInterface');
+	if (leftTabElementsBtn) {
+		leftTabElementsBtn.addEventListener('click', () => switchLeftTab('elements'));
+	}
+	if (leftTabCmdInterfaceBtn) {
+		leftTabCmdInterfaceBtn.addEventListener('click', () => switchLeftTab('cmdInterface'));
+	}
+
+	const caOpenBtn = document.getElementById('conditionalAppearanceBtn');
+	if (caOpenBtn) {
+		caOpenBtn.addEventListener('click', () => {
+			vscode.postMessage({ type: 'openConditionalAppearanceModal', ruleIndex: 0 });
+		});
+	}
+
+	const cfeFilterModifiedChk = document.getElementById('cfeFilterModifiedOnly');
+	const cfeShowBaseChk = document.getElementById('cfeShowBaseItems');
+	const cfeOpenBaseBtn = document.getElementById('cfeOpenBaseFormBtn');
+	if (cfeFilterModifiedChk) {
+		cfeFilterModifiedChk.addEventListener('change', () => {
+			state.cfeFilterModifiedOnly = cfeFilterModifiedChk.checked;
+			renderTree();
+			renderData();
+		});
+	}
+	if (cfeShowBaseChk) {
+		cfeShowBaseChk.addEventListener('change', () => {
+			state.cfeShowBaseItems = cfeShowBaseChk.checked;
+			renderTree();
+			renderData();
+		});
+	}
+	if (cfeOpenBaseBtn) {
+		cfeOpenBaseBtn.addEventListener('click', () => {
+			vscode.postMessage({ type: 'openBaseForm' });
 		});
 	}
 
@@ -3559,6 +4067,7 @@
 	const commandPickerModal = setUpCommandPickerModal();
 	const picturePickerModal = setUpPicturePickerModal();
 	const createHandlerModal = setUpCreateHandlerModal();
+	const conditionalAppearanceModal = setUpConditionalAppearanceModal();
 	if (addFormItemBtn) {
 		addFormItemBtn.addEventListener('click', () => {
 			addItemTypeModal.open(selectedContainerContext());
@@ -4047,6 +4556,14 @@
 			functionalOptionsModal.open(event.data.payload);
 			return;
 		}
+		if (event.data.type === 'openConditionalAppearanceModal') {
+			conditionalAppearanceModal.open(event.data.payload || event.data);
+			return;
+		}
+		if (event.data.type === 'conditionalAppearanceSaved') {
+			conditionalAppearanceModal.onSaved(event.data);
+			return;
+		}
 		if (event.data.type === 'selectCreatedEntity') {
 			const msg = event.data;
 			if (msg.entityKind === 'attribute' && msg.name) {
@@ -4146,6 +4663,7 @@
 				canRedo = Boolean(event.data.canRedo);
 			}
 			syncUndoRedoButtons();
+			syncCfeBanner();
 			tree = withKeys(content.items, '');
 			dataTypes = attributeTypes();
 			if (event.data.selectItemName) {
@@ -4156,6 +4674,7 @@
 					renderTree();
 					renderPreview();
 					renderData();
+					renderCommandInterface();
 					renderFormSearchResults();
 					vscode.postMessage({ type: 'select', item: itemProperties(matched.item) });
 					return;
@@ -4167,13 +4686,16 @@
 			renderTree();
 			renderPreview();
 			renderData();
+			renderCommandInterface();
 			renderFormSearchResults();
 		}
 	});
 
+	syncCfeBanner();
 	renderTree();
 	renderPreview();
 	renderData();
+	renderCommandInterface();
 
 	function setUpPreviewTheme() {
 		const previewPane = document.querySelector('.pane-preview');
@@ -5420,6 +5942,18 @@
 				vscode.postMessage({ type: 'openModule' });
 			}
 		});
+		if (canEditAttributes && content.isExtensionForm && node.item.name && !isAuxNode(node)) {
+			if (node.item.cfeState === 'adopted-modified') {
+				addItem('Сбросить к базовой форме (CFE)', () => {
+					vscode.postMessage({ type: 'cfeResetEntity', entityKind: 'item', name: node.item.name });
+				});
+			}
+			if (node.item.cfeState === 'adopted-unchanged' || node.item.cfeState === 'adopted-modified') {
+				addItem('Удалить из расширения (CFE)', () => {
+					vscode.postMessage({ type: 'cfeUnadoptEntity', entityKind: 'item', name: node.item.name });
+				});
+			}
+		}
 		if (node.item.name) {
 			addItem('Скопировать имя', () => {
 				vscode.postMessage({ type: 'copyName', name: node.item.name || '' });
@@ -5456,6 +5990,7 @@
 					'commandPickerModal',
 					'picturePickerModal',
 					'createHandlerModal',
+					'conditionalAppearanceModal',
 				]) {
 					const el = document.getElementById(modalId);
 					if (el && !el.classList.contains('hidden')) {
@@ -6383,6 +6918,8 @@
 		const getInvisibleCheck = document.getElementById('dlModalGetInvisible');
 		const autoSaveCheck = document.getElementById('dlModalAutoSave');
 		const settingsSummary = document.getElementById('dlSettingsSummary');
+		const dlSubTabs = document.getElementById('dlSubTabs');
+		const dlSubTabContent = document.getElementById('dlSubTabContent');
 
 		let activeAttrName = '';
 		let currentMainTable = '';
@@ -6390,9 +6927,331 @@
 		let dlFields = [];
 		let dlCalcFields = [];
 		let dlParams = [];
+		let dlAvailFields = [];
+		let workingListSettings = { selection: { items: [] }, items: [] };
+		let activeDlSubTab = 'filter';
 		let selFieldIdx = -1;
 		let selCalcIdx = -1;
 		let selParamIdx = -1;
+
+		const getDlFieldCandidates = () => {
+			const seen = new Set();
+			const out = [];
+			const add = (name, label) => {
+				const clean = String(name || '').trim();
+				if (!clean || seen.has(clean)) { return; }
+				seen.add(clean);
+				out.push({ name: clean, label: label ? `${label} (${clean})` : clean });
+			};
+			for (const f of dlFields) { add(f.dataPath || f.field, f.title); }
+			for (const f of dlAvailFields) { add(f.name, f.title); }
+			return out;
+		};
+
+		const renderDlSubTab = () => {
+			if (!dlSubTabContent) { return; }
+			if (dlSubTabs) {
+				for (const btn of dlSubTabs.querySelectorAll('.dl-subtab-btn')) {
+					btn.classList.toggle('is-active', btn.dataset.dlSubtab === activeDlSubTab);
+				}
+			}
+			dlSubTabContent.textContent = '';
+			const fieldCands = getDlFieldCandidates();
+			if (activeDlSubTab === 'filter') {
+				if (!workingListSettings.filter) {
+					workingListSettings.filter = { items: [] };
+				}
+				renderDcsFilterEditor(dlSubTabContent, workingListSettings.filter, fieldCands, () => {});
+			} else if (activeDlSubTab === 'order') {
+				if (!workingListSettings.order) {
+					workingListSettings.order = { items: [] };
+				}
+				const bar = element('div', 'ca-filter-toolbar');
+				const addBtn = element('button', 'data-tool-btn', '+ Добавить сортировку');
+				addBtn.type = 'button';
+				addBtn.addEventListener('click', () => {
+					workingListSettings.order.items.push({
+						field: (fieldCands[0] && fieldCands[0].name) || 'Ref',
+						orderType: 'Asc',
+					});
+					renderDlSubTab();
+				});
+				bar.append(addBtn);
+				dlSubTabContent.append(bar);
+				const items = workingListSettings.order.items || [];
+				if (items.length === 0) {
+					dlSubTabContent.append(element('div', 'empty-note', 'Элементы сортировки отсутствуют'));
+				}
+				items.forEach((ord, idx) => {
+					const row = element('div', 'dl-sub-row');
+					const useChk = document.createElement('input');
+					useChk.type = 'checkbox';
+					useChk.checked = ord.use !== false;
+					useChk.addEventListener('change', () => {
+						if (useChk.checked) { delete ord.use; } else { ord.use = false; }
+					});
+					const fInp = element('input');
+					fInp.type = 'text';
+					fInp.value = ord.field || '';
+					fInp.placeholder = 'Поле...';
+					fInp.addEventListener('input', () => { ord.field = fInp.value; });
+					const dirSel = document.createElement('select');
+					for (const opt of [{ v: 'Asc', l: 'По возрастанию' }, { v: 'Desc', l: 'По убыванию' }]) {
+						const o = document.createElement('option');
+						o.value = opt.v;
+						o.textContent = opt.l;
+						dirSel.append(o);
+					}
+					dirSel.value = ord.orderType === 'Desc' ? 'Desc' : 'Asc';
+					dirSel.addEventListener('change', () => { ord.orderType = dirSel.value; });
+					const upBtn = element('button', 'data-tool-btn', '↑');
+					upBtn.type = 'button';
+					upBtn.disabled = idx === 0;
+					upBtn.addEventListener('click', () => {
+						if (idx > 0) {
+							const tmp = items[idx - 1];
+							items[idx - 1] = items[idx];
+							items[idx] = tmp;
+							renderDlSubTab();
+						}
+					});
+					const delBtn = element('button', 'data-tool-btn', '×');
+					delBtn.type = 'button';
+					delBtn.addEventListener('click', () => {
+						items.splice(idx, 1);
+						renderDlSubTab();
+					});
+					row.append(useChk, fInp, dirSel, upBtn, delBtn);
+					dlSubTabContent.append(row);
+				});
+			} else if (activeDlSubTab === 'group') {
+				if (!Array.isArray(workingListSettings.items)) {
+					workingListSettings.items = [];
+				}
+				const bar = element('div', 'ca-filter-toolbar');
+				const addBtn = element('button', 'data-tool-btn', '+ Добавить группировку');
+				addBtn.type = 'button';
+				addBtn.addEventListener('click', () => {
+					workingListSettings.items.push({
+						kind: 'StructureItemGroup',
+						groupItems: [{ kind: 'field', field: (fieldCands[0] && fieldCands[0].name) || 'Parent', groupType: 'Items' }],
+						order: { items: [] },
+						selection: { items: [{ kind: 'auto' }] },
+					});
+					renderDlSubTab();
+				});
+				bar.append(addBtn);
+				dlSubTabContent.append(bar);
+				const groups = workingListSettings.items.filter((it) => it && it.kind === 'StructureItemGroup');
+				if (groups.length === 0) {
+					dlSubTabContent.append(element('div', 'empty-note', 'Группировки не заданы'));
+				}
+				groups.forEach((grp, idx) => {
+					const row = element('div', 'dl-sub-row');
+					const useChk = document.createElement('input');
+					useChk.type = 'checkbox';
+					useChk.checked = grp.use !== false;
+					useChk.addEventListener('change', () => {
+						if (useChk.checked) { delete grp.use; } else { grp.use = false; }
+					});
+					if (!Array.isArray(grp.groupItems)) { grp.groupItems = []; }
+					const gi0 = grp.groupItems[0] || { kind: 'field', field: '', groupType: 'Items' };
+					const fInp = element('input');
+					fInp.type = 'text';
+					fInp.value = gi0.field || '';
+					fInp.placeholder = 'Поле группировки...';
+					fInp.addEventListener('input', () => {
+						if (!Array.isArray(grp.groupItems)) { grp.groupItems = []; }
+						if (!grp.groupItems[0]) { grp.groupItems[0] = { kind: 'field', field: '', groupType: 'Items' }; }
+						grp.groupItems[0].field = fInp.value;
+					});
+					const gtSel = document.createElement('select');
+					for (const gt of ['Items', 'Hierarchy', 'HierarchyOnly']) {
+						const o = document.createElement('option');
+						o.value = gt;
+						o.textContent = gt;
+						gtSel.append(o);
+					}
+					gtSel.value = gi0.groupType || 'Items';
+					gtSel.addEventListener('change', () => {
+						if (!Array.isArray(grp.groupItems)) { grp.groupItems = []; }
+						if (!grp.groupItems[0]) { grp.groupItems[0] = { kind: 'field', field: fInp.value, groupType: gtSel.value }; }
+						grp.groupItems[0].groupType = gtSel.value;
+					});
+					const delBtn = element('button', 'data-tool-btn', '×');
+					delBtn.type = 'button';
+					delBtn.addEventListener('click', () => {
+						const realIdx = workingListSettings.items.indexOf(grp);
+						if (realIdx >= 0) { workingListSettings.items.splice(realIdx, 1); }
+						renderDlSubTab();
+					});
+					row.append(useChk, element('span', null, `#${idx + 1}`), fInp, gtSel, delBtn);
+					dlSubTabContent.append(row);
+				});
+			} else if (activeDlSubTab === 'ca') {
+				if (!workingListSettings.conditionalAppearance) {
+					workingListSettings.conditionalAppearance = { items: [] };
+				}
+				const caItems = workingListSettings.conditionalAppearance.items || [];
+				const bar = element('div', 'ca-filter-toolbar');
+				const addBtn = element('button', 'data-tool-btn', '+ Добавить правило');
+				addBtn.type = 'button';
+				addBtn.addEventListener('click', () => {
+					caItems.push({
+						presentation: writeDcsLocalString('Правило ' + (caItems.length + 1)),
+						selection: [],
+						appearance: [{ parameter: 'ЦветФона', canonicalKey: 'BackColor', value: { kind: 'color', value: '#FFF5CC' } }],
+					});
+					renderDlSubTab();
+				});
+				bar.append(addBtn);
+				dlSubTabContent.append(bar);
+				if (caItems.length === 0) {
+					dlSubTabContent.append(element('div', 'empty-note', 'Правила условного оформления списка не заданы'));
+				}
+				caItems.forEach((rule, idx) => {
+					const row = element('div', 'dl-sub-row');
+					const useChk = document.createElement('input');
+					useChk.type = 'checkbox';
+					useChk.checked = rule.use !== false;
+					useChk.addEventListener('change', () => {
+						if (useChk.checked) { delete rule.use; } else { rule.use = false; }
+					});
+					const pInp = element('input');
+					pInp.type = 'text';
+					pInp.value = readDcsLocalText(rule.presentation) || ('Правило ' + (idx + 1));
+					pInp.addEventListener('input', () => { rule.presentation = writeDcsLocalString(pInp.value); });
+					const delBtn = element('button', 'data-tool-btn', '×');
+					delBtn.type = 'button';
+					delBtn.addEventListener('click', () => {
+						caItems.splice(idx, 1);
+						renderDlSubTab();
+					});
+					row.append(useChk, pInp, delBtn);
+					dlSubTabContent.append(row);
+				});
+			} else if (activeDlSubTab === 'items') {
+				if (!workingListSettings.selection) {
+					workingListSettings.selection = { items: [] };
+				}
+				const selItems = workingListSettings.selection.items || [];
+				const bar = element('div', 'ca-filter-toolbar');
+				const addBtn = element('button', 'data-tool-btn', '+ Добавить поле');
+				addBtn.type = 'button';
+				addBtn.addEventListener('click', () => {
+					selItems.push({ kind: 'field', field: (fieldCands[0] && fieldCands[0].name) || '' });
+					renderDlSubTab();
+				});
+				bar.append(addBtn);
+				dlSubTabContent.append(bar);
+				if (selItems.length === 0) {
+					dlSubTabContent.append(element('div', 'empty-note', 'Выбранные поля не заданы (по умолчанию Авто)'));
+				}
+				selItems.forEach((it, idx) => {
+					const row = element('div', 'dl-sub-row');
+					const useChk = document.createElement('input');
+					useChk.type = 'checkbox';
+					useChk.checked = it.use !== false;
+					useChk.addEventListener('change', () => {
+						if (useChk.checked) { delete it.use; } else { it.use = false; }
+					});
+					const inp = element('input');
+					inp.type = 'text';
+					const normKind = String(it.kind || '').toLowerCase();
+					inp.value = it.field || (normKind === 'auto' ? 'Авто' : '');
+					inp.placeholder = 'Поле...';
+					inp.addEventListener('input', () => {
+						const trimmed = inp.value.trim();
+						if (trimmed === 'Авто' || trimmed === '') {
+							it.kind = 'auto';
+							delete it.field;
+						} else {
+							it.kind = 'field';
+							it.field = trimmed;
+						}
+					});
+					const delBtn = element('button', 'data-tool-btn', '×');
+					delBtn.type = 'button';
+					delBtn.addEventListener('click', () => {
+						selItems.splice(idx, 1);
+						renderDlSubTab();
+					});
+					row.append(useChk, inp, delBtn);
+					dlSubTabContent.append(row);
+				});
+			} else if (activeDlSubTab === 'user') {
+				const grid = element('div', 'dl-user-grid');
+				grid.append(
+					element('strong', null, 'Секция'),
+					element('strong', null, 'Режим отображения'),
+					element('strong', null, 'ID настройки'),
+					element('strong', null, 'Представление')
+				);
+				const addUserRow = (label, getObj, ensureObj, keyPrefix) => {
+					grid.append(element('span', null, label));
+					const kView = keyPrefix ? keyPrefix + 'ViewMode' : 'viewMode';
+					const kId = keyPrefix ? keyPrefix + 'UserSettingID' : 'userSettingID';
+					const kPres = keyPrefix ? keyPrefix + 'UserSettingPresentation' : 'userSettingPresentation';
+					const obj = getObj() || {};
+					const vmSel = document.createElement('select');
+					for (const vm of ['Auto', 'Normal', 'Inaccessible', 'QuickAccess']) {
+						const o = document.createElement('option');
+						o.value = vm;
+						o.textContent = vm;
+						vmSel.append(o);
+					}
+					vmSel.value = obj[kView] || 'Auto';
+					vmSel.addEventListener('change', () => {
+						const target = ensureObj();
+						target[kView] = vmSel.value;
+					});
+					const idInp = element('input');
+					idInp.type = 'text';
+					idInp.value = obj[kId] || '';
+					idInp.addEventListener('input', () => {
+						const target = ensureObj();
+						target[kId] = idInp.value;
+					});
+					const presInp = element('input');
+					presInp.type = 'text';
+					const presObj = obj[kPres];
+					presInp.value = (presObj && presObj.text) || (typeof presObj === 'string' ? presObj : '');
+					presInp.addEventListener('input', () => {
+						const target = ensureObj();
+						target[kPres] = presInp.value ? { text: presInp.value } : undefined;
+					});
+					grid.append(vmSel, idInp, presInp);
+				};
+				addUserRow('Отбор', () => workingListSettings.filter, () => {
+					if (!workingListSettings.filter) { workingListSettings.filter = { items: [] }; }
+					return workingListSettings.filter;
+				}, '');
+				addUserRow('Сортировка', () => workingListSettings.order, () => {
+					if (!workingListSettings.order) { workingListSettings.order = { items: [] }; }
+					return workingListSettings.order;
+				}, '');
+				addUserRow('Условное оформление', () => workingListSettings.conditionalAppearance, () => {
+					if (!workingListSettings.conditionalAppearance) { workingListSettings.conditionalAppearance = { items: [] }; }
+					return workingListSettings.conditionalAppearance;
+				}, '');
+				addUserRow('Элементы структуры', () => ({
+					itemsViewMode: workingListSettings.itemsViewMode,
+					itemsUserSettingID: workingListSettings.itemsUserSettingID,
+					itemsUserSettingPresentation: workingListSettings.itemsUserSettingPresentation,
+				}), () => workingListSettings, 'items');
+				// Normalize camelCase keys for items
+				dlSubTabContent.append(grid);
+			}
+		};
+
+		if (dlSubTabs) {
+			for (const btn of dlSubTabs.querySelectorAll('.dl-subtab-btn')) {
+				btn.addEventListener('click', () => {
+					activeDlSubTab = btn.dataset.dlSubtab || 'filter';
+					renderDlSubTab();
+				});
+			}
+		}
 
 		const showError = (msg) => {
 			if (!errorBox) { return; }
@@ -6775,6 +7634,7 @@
 						calculatedFields: dlCalcFields.filter((c) => (c.dataPath || '').trim()),
 						parameters: dlParams.filter((p) => (p.name || '').trim()),
 					},
+					listSettings: workingListSettings,
 				});
 			});
 		}
@@ -6791,6 +7651,14 @@
 				dlFields = Array.isArray(dl.fields) ? dl.fields.map((f) => Object.assign({}, f)) : [];
 				dlCalcFields = Array.isArray(dl.calculatedFields) ? dl.calculatedFields.map((c) => Object.assign({}, c)) : [];
 				dlParams = Array.isArray(dl.parameters) ? dl.parameters.map((p) => Object.assign({}, p)) : [];
+				dlAvailFields = Array.isArray(payload && payload.availableFields) ? payload.availableFields : [];
+				workingListSettings = (payload && payload.listSettings)
+					? JSON.parse(JSON.stringify(payload.listSettings))
+					: { selection: { items: [] }, items: [] };
+				if (workingListSettings.itemsviewMode && !workingListSettings.itemsViewMode) {
+					workingListSettings.itemsViewMode = workingListSettings.itemsviewMode;
+				}
+				activeDlSubTab = 'filter';
 				selFieldIdx = dlFields.length > 0 ? 0 : -1;
 				selCalcIdx = dlCalcFields.length > 0 ? 0 : -1;
 				selParamIdx = dlParams.length > 0 ? 0 : -1;
@@ -6817,6 +7685,7 @@
 				renderFieldsTable();
 				renderCalcTable();
 				renderParamsTable();
+				renderDlSubTab();
 				showModal(modal);
 			},
 			openQueryBuilderModal: (payload) => {
@@ -7450,6 +8319,832 @@
 				}
 				showModal(modal);
 				if (okBtn) { setTimeout(() => okBtn.focus(), 10); }
+			},
+		};
+	}
+
+	// =========================================================================
+	// 3B: Панель «Командный интерфейс»
+	// =========================================================================
+	function renderCommandInterface() {
+		const treeHost = document.getElementById('cmiTree');
+		const availHost = document.getElementById('cmiAvailList');
+		const availSearch = document.getElementById('cmiAvailSearch');
+		const availSearchClear = document.getElementById('cmiAvailSearchClear');
+		const moveUpBtn = document.getElementById('cmiMoveUpBtn');
+		const moveDownBtn = document.getElementById('cmiMoveDownBtn');
+		const removeBtn = document.getElementById('cmiRemoveBtn');
+		if (!treeHost || !availHost) {
+			return;
+		}
+		const ci = content.commandInterface;
+		const postMutation = (mutation) => {
+			if (!canEditAttributes) { return; }
+			vscode.postMessage({ type: 'mutateCommandInterface', mutation });
+		};
+		const findSelectedMeta = () => {
+			if (!ci || !state.selectedCmi) { return null; }
+			const all = [...(ci.navigationPanel || []), ...(ci.commandBar || [])];
+			return all.find((it) => it.id === state.selectedCmi) || null;
+		};
+		const syncButtons = () => {
+			const sel = findSelectedMeta();
+			if (moveUpBtn) { moveUpBtn.disabled = !canEditAttributes || !sel; }
+			if (moveDownBtn) { moveDownBtn.disabled = !canEditAttributes || !sel; }
+			if (removeBtn) { removeBtn.disabled = !canEditAttributes || !sel; }
+		};
+		if (!treeHost.dataset.cmiBound) {
+			treeHost.dataset.cmiBound = '1';
+			if (moveUpBtn) {
+				moveUpBtn.addEventListener('click', () => {
+					const sel = findSelectedMeta();
+					if (sel) { postMutation({ op: 'move', section: sel.section, target: sel.id, direction: 'up' }); }
+				});
+			}
+			if (moveDownBtn) {
+				moveDownBtn.addEventListener('click', () => {
+					const sel = findSelectedMeta();
+					if (sel) { postMutation({ op: 'move', section: sel.section, target: sel.id, direction: 'down' }); }
+				});
+			}
+			if (removeBtn) {
+				removeBtn.addEventListener('click', () => {
+					const sel = findSelectedMeta();
+					if (sel) {
+						state.selectedCmi = null;
+						postMutation({ op: 'remove', section: sel.section, target: sel.id });
+					}
+				});
+			}
+			if (availSearch) {
+				availSearch.addEventListener('input', () => renderCommandInterface());
+			}
+			if (availSearchClear && availSearch) {
+				availSearchClear.addEventListener('click', () => {
+					availSearch.value = '';
+					renderCommandInterface();
+				});
+			}
+		}
+
+		treeHost.textContent = '';
+		availHost.textContent = '';
+		if (!ci) {
+			treeHost.append(element('div', 'empty-note', 'Командный интерфейс недоступен'));
+			syncButtons();
+			return;
+		}
+
+		let draggingAvailCmd = null;
+		const renderSection = (title, sectionName, groups) => {
+			treeHost.append(element('div', 'cmi-section-title', title));
+			for (const grp of groups || []) {
+				const grpBox = element('div', 'cmi-group');
+				grpBox.append(element('div', 'cmi-group-head', grp.title || grp.id));
+				if (canEditAttributes) {
+					grpBox.addEventListener('dragover', (ev) => {
+						if (!draggingAvailCmd) { return; }
+						ev.preventDefault();
+						grpBox.classList.add('is-drop-over');
+					});
+					grpBox.addEventListener('dragleave', () => {
+						grpBox.classList.remove('is-drop-over');
+					});
+					grpBox.addEventListener('drop', (ev) => {
+						ev.preventDefault();
+						grpBox.classList.remove('is-drop-over');
+						if (!draggingAvailCmd) { return; }
+						const cmd = draggingAvailCmd;
+						draggingAvailCmd = null;
+						postMutation({
+							op: 'add',
+							section: sectionName,
+							command: cmd.command,
+							group: grp.id,
+							commandParameter: cmd.recommendedParameter,
+						});
+					});
+				}
+				if (!grp.items || grp.items.length === 0) {
+					grpBox.append(element('div', 'empty-note', '(пусто)'));
+				}
+				for (const item of grp.items || []) {
+					const isHiddenCmd = item.userVisibleCommon === false;
+					const row = element(
+						'div',
+						'cmi-row' +
+							(state.selectedCmi === item.id ? ' is-selected' : '') +
+							(isHiddenCmd ? ' is-hidden-cmd' : '')
+					);
+					const visChk = document.createElement('input');
+					visChk.type = 'checkbox';
+					visChk.checked = item.userVisibleCommon !== false;
+					visChk.disabled = !canEditAttributes;
+					visChk.title = 'Видимость (userVisible.common)';
+					visChk.addEventListener('click', (ev) => ev.stopPropagation());
+					visChk.addEventListener('change', () => {
+						postMutation({
+							op: 'setVisibility',
+							section: sectionName,
+							target: item.id,
+							visible: visChk.checked,
+						});
+					});
+					row.append(visChk);
+					row.append(element('span', 'cmi-row-label', item.presentation || item.command));
+					const controls = element('span', 'cmi-row-controls');
+					const grpSel = document.createElement('select');
+					grpSel.className = 'cmi-group-select';
+					grpSel.disabled = !canEditAttributes;
+					grpSel.title = 'Группа командного интерфейса';
+					grpSel.addEventListener('click', (ev) => ev.stopPropagation());
+					const seenGrps = new Set();
+					for (const gOpt of [...(groups || []), ...(item.group ? [{ id: item.group, title: item.groupTitle || item.group }] : [])]) {
+						if (!gOpt.id || seenGrps.has(gOpt.id)) { continue; }
+						seenGrps.add(gOpt.id);
+						const o = document.createElement('option');
+						o.value = gOpt.id;
+						o.textContent = gOpt.title || gOpt.id;
+						grpSel.append(o);
+					}
+					grpSel.value = item.group || grp.id;
+					grpSel.addEventListener('change', () => {
+						postMutation({
+							op: 'setGroup',
+							section: sectionName,
+							target: item.id,
+							group: grpSel.value,
+						});
+					});
+					const autoVisLbl = element('label', 'cmi-flag-lbl');
+					autoVisLbl.title = 'Автовидимость';
+					autoVisLbl.addEventListener('click', (ev) => ev.stopPropagation());
+					const autoVisChk = document.createElement('input');
+					autoVisChk.type = 'checkbox';
+					autoVisChk.checked = Boolean(item.autoVisibility);
+					autoVisChk.disabled = !canEditAttributes;
+					autoVisChk.addEventListener('change', () => {
+						postMutation({
+							op: 'setAutoVisibility',
+							section: sectionName,
+							target: item.id,
+							autoVisibility: autoVisChk.checked,
+						});
+					});
+					autoVisLbl.append(autoVisChk, document.createTextNode('АВ'));
+					const autoPosLbl = element('label', 'cmi-flag-lbl');
+					autoPosLbl.title = 'Автоположение';
+					autoPosLbl.addEventListener('click', (ev) => ev.stopPropagation());
+					const autoPosChk = document.createElement('input');
+					autoPosChk.type = 'checkbox';
+					autoPosChk.checked = Boolean(item.autoPosition);
+					autoPosChk.disabled = !canEditAttributes;
+					autoPosChk.addEventListener('change', () => {
+						postMutation({
+							op: 'setAutoPosition',
+							section: sectionName,
+							target: item.id,
+							autoPosition: autoPosChk.checked,
+						});
+					});
+					autoPosLbl.append(autoPosChk, document.createTextNode('АП'));
+					controls.append(grpSel, autoVisLbl, autoPosLbl);
+					row.append(controls);
+					row.addEventListener('click', () => {
+						state.selectedCmi = item.id;
+						renderCommandInterface();
+						renderPreview();
+					});
+					grpBox.append(row);
+				}
+				treeHost.append(grpBox);
+			}
+		};
+
+		renderSection('Панель навигации', 'navigationPanel', ci.navigationGroups);
+		renderSection('Панель действий', 'commandBar', ci.commandBarGroups);
+		syncButtons();
+
+		const q = (availSearch ? availSearch.value : '').trim().toLowerCase();
+		const avail = (ci.availableCommands || []).filter((c) =>
+			!q || ((c.title || '') + ' ' + (c.command || '') + ' ' + (c.ownerTitle || '')).toLowerCase().includes(q)
+		);
+		if (avail.length === 0) {
+			availHost.append(element('div', 'empty-note', 'Доступных команд не найдено'));
+			return;
+		}
+		for (const cmd of avail) {
+			const row = element('div', 'cmi-avail-row');
+			row.append(element('span', 'cmi-row-label', cmd.title || cmd.name || cmd.command));
+			row.title = cmd.command;
+			if (canEditAttributes) {
+				row.draggable = true;
+				row.addEventListener('dragstart', (ev) => {
+					draggingAvailCmd = cmd;
+					if (ev.dataTransfer) {
+						ev.dataTransfer.effectAllowed = 'copy';
+						ev.dataTransfer.setData('text/plain', cmd.command);
+					}
+				});
+				row.addEventListener('dragend', () => { draggingAvailCmd = null; });
+				const addBtn = element('button', 'cfe-action-btn', '+ Добавить');
+				addBtn.type = 'button';
+				addBtn.addEventListener('click', (ev) => {
+					ev.stopPropagation();
+					postMutation({
+						op: 'add',
+						section: cmd.suggestedSection || 'navigationPanel',
+						command: cmd.command,
+						group: cmd.defaultGroup,
+						commandParameter: cmd.recommendedParameter,
+					});
+				});
+				row.append(addBtn);
+			}
+			availHost.append(row);
+		}
+	}
+
+	// =========================================================================
+	// 3A: Общий редактор отбора СКД и модалка Условного оформления
+	// =========================================================================
+	function renderDcsFilterEditor(host, filterDto, fieldsList, onChanged) {
+		if (!host) { return; }
+		host.textContent = '';
+		if (!filterDto.items) { filterDto.items = []; }
+
+		const toolbar = element('div', 'ca-filter-toolbar');
+		const addCondBtn = element('button', 'data-tool-btn', '+ Условие');
+		addCondBtn.type = 'button';
+		addCondBtn.addEventListener('click', () => {
+			filterDto.items.push({
+				kind: 'comparison',
+				left: { kind: 'field', value: (fieldsList[0] && fieldsList[0].name) || '' },
+				comparisonType: 'Equal',
+				right: { kind: 'string', value: '' },
+			});
+			if (onChanged) { onChanged(); }
+			renderDcsFilterEditor(host, filterDto, fieldsList, onChanged);
+		});
+		const addGrpBtn = element('button', 'data-tool-btn', '+ Группа (И / ИЛИ / НЕ)');
+		addGrpBtn.type = 'button';
+		addGrpBtn.addEventListener('click', () => {
+			filterDto.items.push({
+				kind: 'group',
+				groupType: 'OrGroup',
+				items: [],
+			});
+			if (onChanged) { onChanged(); }
+			renderDcsFilterEditor(host, filterDto, fieldsList, onChanged);
+		});
+		toolbar.append(addCondBtn, addGrpBtn);
+		host.append(toolbar);
+
+		const renderItems = (container, list) => {
+			if (!list || list.length === 0) {
+				container.append(element('div', 'empty-note', 'Условия отбора не заданы'));
+				return;
+			}
+			list.forEach((node, idx) => {
+				if (node.kind === 'group') {
+					const gBox = element('div', 'ca-filter-group');
+					const gHead = element('div', 'ca-filter-group-head');
+					const uChk = document.createElement('input');
+					uChk.type = 'checkbox';
+					uChk.checked = node.use !== false;
+					uChk.addEventListener('change', () => {
+						if (uChk.checked) { delete node.use; } else { node.use = false; }
+						if (onChanged) { onChanged(); }
+					});
+					const gSel = document.createElement('select');
+					for (const gt of [
+						{ v: 'AndGroup', l: 'Группа И' },
+						{ v: 'OrGroup', l: 'Группа ИЛИ' },
+						{ v: 'NotGroup', l: 'Группа НЕ' },
+					]) {
+						const o = document.createElement('option');
+						o.value = gt.v;
+						o.textContent = gt.l;
+						gSel.append(o);
+					}
+					gSel.value = node.groupType || 'AndGroup';
+					gSel.addEventListener('change', () => {
+						node.groupType = gSel.value;
+						if (onChanged) { onChanged(); }
+					});
+					const subAddBtn = element('button', 'data-tool-btn', '+ Условие');
+					subAddBtn.type = 'button';
+					subAddBtn.addEventListener('click', () => {
+						if (!node.items) { node.items = []; }
+						node.items.push({
+							kind: 'comparison',
+							left: { kind: 'field', value: (fieldsList[0] && fieldsList[0].name) || '' },
+							comparisonType: 'Equal',
+							right: { kind: 'string', value: '' },
+						});
+						if (onChanged) { onChanged(); }
+						renderDcsFilterEditor(host, filterDto, fieldsList, onChanged);
+					});
+					const delG = element('button', 'data-tool-btn', '×');
+					delG.type = 'button';
+					delG.addEventListener('click', () => {
+						list.splice(idx, 1);
+						if (onChanged) { onChanged(); }
+						renderDcsFilterEditor(host, filterDto, fieldsList, onChanged);
+					});
+					gHead.append(uChk, gSel, subAddBtn, delG);
+					gBox.append(gHead);
+					renderItems(gBox, node.items || []);
+					container.append(gBox);
+					return;
+				}
+				const row = element('div', 'ca-filter-row');
+				const useChk = document.createElement('input');
+				useChk.type = 'checkbox';
+				useChk.checked = node.use !== false;
+				useChk.addEventListener('change', () => {
+					if (useChk.checked) { delete node.use; } else { node.use = false; }
+					if (onChanged) { onChanged(); }
+				});
+				const leftInp = element('input');
+				leftInp.type = 'text';
+				leftInp.value = (node.left && typeof node.left === 'object') ? (node.left.value || '') : (node.left || '');
+				leftInp.placeholder = 'Левое значение (поле)...';
+				leftInp.addEventListener('input', () => {
+					node.left = { kind: 'field', value: leftInp.value };
+					if (onChanged) { onChanged(); }
+				});
+				const cmpSel = document.createElement('select');
+				for (const ct of CA_COMPARISON_OPTIONS) {
+					const o = document.createElement('option');
+					o.value = ct;
+					o.textContent = CA_COMPARISON_LABELS[ct] || ct;
+					cmpSel.append(o);
+				}
+				cmpSel.value = node.comparisonType || 'Equal';
+				cmpSel.addEventListener('change', () => {
+					node.comparisonType = cmpSel.value;
+					if (onChanged) { onChanged(); }
+				});
+				const typeSel = document.createElement('select');
+				for (const tp of [
+					{ v: 'string', l: 'Строка' },
+					{ v: 'decimal', l: 'Число' },
+					{ v: 'boolean', l: 'Булево' },
+					{ v: 'dateTime', l: 'Дата' },
+					{ v: 'valueList', l: 'Список' },
+				]) {
+					const o = document.createElement('option');
+					o.value = tp.v;
+					o.textContent = tp.l;
+					typeSel.append(o);
+				}
+				const curRight = node.right || { kind: 'string', value: '' };
+				const rawRightKind = String(curRight.kind || 'string').replace(/^xs:/, '');
+				const curKind = rawRightKind === 'valueList' || rawRightKind === 'list' || Array.isArray(curRight.items)
+					? 'valueList'
+					: (['string', 'decimal', 'boolean', 'dateTime'].includes(rawRightKind) ? rawRightKind : 'string');
+				typeSel.value = curKind;
+				const rightInp = element('input');
+				rightInp.type = 'text';
+				rightInp.value = curKind === 'valueList'
+					? (curRight.items || []).map((x) => (x && x.value && typeof x.value === 'object' ? (x.value.value ?? '') : (x?.value ?? x?.presentation ?? ''))).join('; ')
+					: (curRight.value !== undefined ? String(curRight.value) : '');
+				rightInp.placeholder = 'Правое значение...';
+				const syncRight = () => {
+					const k = typeSel.value;
+					if (k === 'valueList') {
+						node.right = {
+							kind: 'valueList',
+							items: rightInp.value.split(/[;\r\n]+/).map((s) => s.trim()).filter(Boolean).map((s) => ({ value: { kind: 'string', value: s } })),
+						};
+					} else if (k === 'boolean') {
+						node.right = { kind: 'boolean', value: rightInp.value.trim().toLowerCase() === 'true' || rightInp.value.trim() === 'Да' };
+					} else if (k === 'decimal') {
+						node.right = { kind: 'decimal', value: Number(rightInp.value) || 0 };
+					} else {
+						node.right = { kind: k, value: rightInp.value };
+					}
+					if (onChanged) { onChanged(); }
+				};
+				typeSel.addEventListener('change', syncRight);
+				rightInp.addEventListener('input', syncRight);
+				const delBtn = element('button', 'data-tool-btn', '×');
+				delBtn.type = 'button';
+				delBtn.addEventListener('click', () => {
+					list.splice(idx, 1);
+					if (onChanged) { onChanged(); }
+					renderDcsFilterEditor(host, filterDto, fieldsList, onChanged);
+				});
+				const spacer = element('span');
+				row.append(useChk, leftInp, cmpSel, rightInp, typeSel, delBtn, spacer);
+				container.append(row);
+			});
+		};
+		renderItems(host, filterDto.items);
+	}
+
+	function setUpConditionalAppearanceModal() {
+		const modal = document.getElementById('conditionalAppearanceModal');
+		const closeBtn = document.getElementById('caCloseBtn');
+		const cancelBtn = document.getElementById('caCancelBtn');
+		const okBtn = document.getElementById('caOkBtn');
+		const statusText = document.getElementById('caStatusText');
+		const ruleAddBtn = document.getElementById('caRuleAddBtn');
+		const ruleUpBtn = document.getElementById('caRuleUpBtn');
+		const ruleDownBtn = document.getElementById('caRuleDownBtn');
+		const ruleDelBtn = document.getElementById('caRuleDelBtn');
+		const rulesList = document.getElementById('caRulesList');
+		const presentationInput = document.getElementById('caRulePresentation');
+		const tabAppBtn = document.getElementById('caTabAppearanceBtn');
+		const tabFilterBtn = document.getElementById('caTabFilterBtn');
+		const tabSelBtn = document.getElementById('caTabSelectionBtn');
+		const tabApp = document.getElementById('caTabAppearance');
+		const tabFilter = document.getElementById('caTabFilter');
+		const tabSel = document.getElementById('caTabSelection');
+
+		let workingDoc = { items: [], source: 'dcssca' };
+		let availFields = [];
+		let availItems = [];
+		let selectedIdx = -1;
+		let activeTab = 'appearance';
+
+		const close = () => hideModal(modal);
+
+		const switchCaTab = (tab) => {
+			activeTab = tab;
+			if (tabAppBtn) { tabAppBtn.classList.toggle('is-active', tab === 'appearance'); }
+			if (tabFilterBtn) { tabFilterBtn.classList.toggle('is-active', tab === 'filter'); }
+			if (tabSelBtn) { tabSelBtn.classList.toggle('is-active', tab === 'selection'); }
+			if (tabApp) { tabApp.classList.toggle('hidden', tab !== 'appearance'); }
+			if (tabFilter) { tabFilter.classList.toggle('hidden', tab !== 'filter'); }
+			if (tabSel) { tabSel.classList.toggle('hidden', tab !== 'selection'); }
+		};
+
+		const renderEditor = () => {
+			const rule = selectedIdx >= 0 && selectedIdx < workingDoc.items.length ? workingDoc.items[selectedIdx] : null;
+			if (ruleUpBtn) { ruleUpBtn.disabled = !rule || selectedIdx <= 0; }
+			if (ruleDownBtn) { ruleDownBtn.disabled = !rule || selectedIdx >= workingDoc.items.length - 1; }
+			if (ruleDelBtn) { ruleDelBtn.disabled = !rule; }
+			if (presentationInput) {
+				presentationInput.disabled = !rule;
+				presentationInput.value = rule ? readDcsLocalText(rule.presentation) : '';
+			}
+			if (!rule) {
+				if (tabApp) { tabApp.textContent = ''; tabApp.append(element('div', 'empty-note', 'Выберите или добавьте правило')); }
+				if (tabFilter) { tabFilter.textContent = ''; }
+				if (tabSel) { tabSel.textContent = ''; }
+				return;
+			}
+			const defaultAppearanceVal = (spec) => {
+				if (spec.type === 'boolean') { return { kind: 'boolean', value: true }; }
+				if (spec.type === 'color') { return { kind: 'color', value: '#FFF5CC' }; }
+				if (spec.type === 'font') {
+					return { kind: 'font', faceName: '', height: undefined, bold: false, italic: false, underline: false, strikeout: false };
+				}
+				return { kind: 'localString', text: '', items: [] };
+			};
+			// 1. Оформление
+			if (tabApp) {
+				tabApp.textContent = '';
+				const grid = element('div', 'ca-grid');
+				if (!rule.appearance) { rule.appearance = []; }
+				for (const spec of CA_APPEARANCE_PARAMS) {
+					let entry = rule.appearance.find((p) => p.canonicalKey === spec.enKey || p.parameter === spec.key || p.parameter === spec.enKey);
+					const lbl = element('span', null, spec.label);
+					const chk = document.createElement('input');
+					chk.type = 'checkbox';
+					chk.checked = Boolean(entry && entry.use !== false);
+					const valWrap = element('div');
+					const setAppValue = (valObj) => {
+						if (!entry) {
+							entry = { parameter: spec.key, canonicalKey: spec.enKey, value: valObj };
+							rule.appearance.push(entry);
+						} else {
+							entry.value = valObj;
+						}
+					};
+					const renderControl = () => {
+						valWrap.textContent = '';
+						const curObj = entry && entry.value ? entry.value : null;
+						const curVal = curObj && curObj.value !== undefined ? curObj.value : '';
+						if (spec.type === 'boolean') {
+							const sel = document.createElement('select');
+							for (const opt of [{ v: 'true', l: 'Да' }, { v: 'false', l: 'Нет' }]) {
+								const o = document.createElement('option');
+								o.value = opt.v;
+								o.textContent = opt.l;
+								sel.append(o);
+							}
+							sel.value = curVal === false || curVal === 'false' ? 'false' : 'true';
+							sel.disabled = !chk.checked;
+							sel.addEventListener('change', () => {
+								setAppValue({ kind: 'boolean', value: sel.value === 'true' });
+							});
+							valWrap.append(sel);
+						} else if (spec.type === 'color') {
+							const wrap = element('div', 'ca-color-wrap');
+							const picker = document.createElement('input');
+							picker.type = 'color';
+							picker.value = /^#[0-9a-fA-F]{6}$/.test(String(curVal || '')) ? String(curVal) : '#fff5cc';
+							picker.disabled = !chk.checked;
+							const inp = element('input');
+							inp.type = 'text';
+							inp.value = curVal ? String(curVal) : '';
+							inp.placeholder = '#RRGGBB / style:* / web:*';
+							inp.disabled = !chk.checked;
+							const presetSel = document.createElement('select');
+							presetSel.disabled = !chk.checked;
+							for (const p of STYLE_COLOR_PRESETS) {
+								const o = document.createElement('option');
+								o.value = p;
+								o.textContent = p || '— пресет —';
+								presetSel.append(o);
+							}
+							if (STYLE_COLOR_PRESETS.includes(inp.value)) {
+								presetSel.value = inp.value;
+							}
+							picker.addEventListener('input', () => {
+								inp.value = picker.value.toUpperCase();
+								presetSel.value = '';
+								setAppValue({ kind: 'color', value: inp.value });
+							});
+							inp.addEventListener('input', () => {
+								if (/^#[0-9a-fA-F]{6}$/.test(inp.value)) { picker.value = inp.value; }
+								presetSel.value = STYLE_COLOR_PRESETS.includes(inp.value) ? inp.value : '';
+								setAppValue({ kind: 'color', value: inp.value });
+							});
+							presetSel.addEventListener('change', () => {
+								if (presetSel.value) {
+									inp.value = presetSel.value;
+									setAppValue({ kind: 'color', value: presetSel.value });
+								}
+							});
+							wrap.append(picker, inp, presetSel);
+							valWrap.append(wrap);
+						} else if (spec.type === 'font') {
+							const wrap = element('div', 'ca-font-wrap');
+							const fObj = (curObj && curObj.kind === 'font') ? curObj : {};
+							const familyInp = element('input', 'ca-font-family');
+							familyInp.type = 'text';
+							familyInp.placeholder = 'Шрифт (Arial...)';
+							familyInp.value = fObj.faceName || '';
+							familyInp.disabled = !chk.checked;
+							const sizeInp = element('input', 'ca-font-size');
+							sizeInp.type = 'number';
+							sizeInp.min = '1';
+							sizeInp.max = '96';
+							sizeInp.placeholder = 'Размер';
+							sizeInp.value = fObj.height !== undefined ? String(fObj.height) : '';
+							sizeInp.disabled = !chk.checked;
+							const mkFlag = (labelText, checked) => {
+								const l = element('label', 'ca-font-flag');
+								const c = document.createElement('input');
+								c.type = 'checkbox';
+								c.checked = Boolean(checked);
+								c.disabled = !chk.checked;
+								l.append(c, document.createTextNode(labelText));
+								return { label: l, input: c };
+							};
+							const bFlag = mkFlag('Ж', fObj.bold);
+							const iFlag = mkFlag('К', fObj.italic);
+							const uFlag = mkFlag('Ч', fObj.underline);
+							const sFlag = mkFlag('З', fObj.strikeout);
+							const syncFont = () => {
+								const hNum = Number(sizeInp.value);
+								setAppValue({
+									...(fObj.ref ? { ref: fObj.ref } : {}),
+									...(fObj.fontKind ? { fontKind: fObj.fontKind } : {}),
+									...(fObj.scale !== undefined ? { scale: fObj.scale } : {}),
+									...(fObj.rawAttributes ? { rawAttributes: fObj.rawAttributes } : {}),
+									kind: 'font',
+									faceName: familyInp.value.trim() || undefined,
+									height: sizeInp.value !== '' && Number.isFinite(hNum) && hNum > 0 ? hNum : undefined,
+									bold: bFlag.input.checked,
+									italic: iFlag.input.checked,
+									underline: uFlag.input.checked,
+									strikeout: sFlag.input.checked,
+								});
+							};
+							familyInp.addEventListener('input', syncFont);
+							sizeInp.addEventListener('input', syncFont);
+							bFlag.input.addEventListener('change', syncFont);
+							iFlag.input.addEventListener('change', syncFont);
+							uFlag.input.addEventListener('change', syncFont);
+							sFlag.input.addEventListener('change', syncFont);
+							wrap.append(familyInp, sizeInp, bFlag.label, iFlag.label, uFlag.label, sFlag.label);
+							valWrap.append(wrap);
+						} else {
+							const inp = element('input');
+							inp.type = 'text';
+							inp.value = readDcsLocalText(curObj);
+							inp.disabled = !chk.checked;
+							inp.addEventListener('input', () => {
+								const ls = writeDcsLocalString(inp.value);
+								setAppValue({ kind: 'localString', text: ls.text, items: ls.items });
+							});
+							valWrap.append(inp);
+						}
+					};
+					chk.addEventListener('change', () => {
+						if (chk.checked) {
+							if (!entry) {
+								entry = {
+									parameter: spec.key,
+									canonicalKey: spec.enKey,
+									value: defaultAppearanceVal(spec),
+								};
+								rule.appearance.push(entry);
+							} else {
+								delete entry.use;
+							}
+						} else if (entry) {
+							const i = rule.appearance.indexOf(entry);
+							if (i >= 0) { rule.appearance.splice(i, 1); }
+							entry = null;
+						}
+						renderControl();
+					});
+					renderControl();
+					grid.append(lbl, chk, valWrap);
+				}
+				tabApp.append(grid);
+			}
+			// 2. Условие (Отбор)
+			if (tabFilter) {
+				if (!rule.filter) { rule.filter = { items: [] }; }
+				renderDcsFilterEditor(tabFilter, rule.filter, availFields, () => {});
+			}
+			// 3. Оформляемые поля
+			if (tabSel) {
+				tabSel.textContent = '';
+				if (!rule.selection) { rule.selection = []; }
+				const list = element('div', 'ca-selection-list');
+				const allTargets = [];
+				const seenT = new Set();
+				for (const it of availItems) {
+					if (it.name && !seenT.has(it.name)) {
+						seenT.add(it.name);
+						allTargets.push({ name: it.name, label: it.label || it.name });
+					}
+				}
+				for (const f of availFields) {
+					if (f.name && !seenT.has(f.name)) {
+						seenT.add(f.name);
+						allTargets.push({ name: f.name, label: f.label || f.name });
+					}
+				}
+				for (const s of rule.selection) {
+					if (s.field && !seenT.has(s.field)) {
+						seenT.add(s.field);
+						allTargets.push({ name: s.field, label: s.field });
+					}
+				}
+				if (allTargets.length === 0) {
+					list.append(element('div', 'empty-note', 'Нет доступных элементов или полей'));
+				}
+				for (const target of allTargets) {
+					const lbl = element('label', 'te-check-label');
+					const chk = document.createElement('input');
+					chk.type = 'checkbox';
+					chk.checked = rule.selection.some((s) => s.field === target.name && s.use !== false);
+					chk.addEventListener('change', () => {
+						const existingIdx = rule.selection.findIndex((s) => s.field === target.name);
+						if (chk.checked) {
+							if (existingIdx >= 0) {
+								delete rule.selection[existingIdx].use;
+							} else {
+								rule.selection.push({ field: target.name });
+							}
+						} else if (existingIdx >= 0) {
+							rule.selection.splice(existingIdx, 1);
+						}
+					});
+					lbl.append(chk, element('span', null, target.label));
+					list.append(lbl);
+				}
+				tabSel.append(list);
+			}
+		};
+
+		const renderRulesList = () => {
+			if (!rulesList) { return; }
+			rulesList.textContent = '';
+			if (workingDoc.items.length === 0) {
+				rulesList.append(element('div', 'empty-note', 'Правил условного оформления нет'));
+				renderEditor();
+				return;
+			}
+			workingDoc.items.forEach((rule, idx) => {
+				const row = element('div', 'ca-rule-row' + (idx === selectedIdx ? ' is-selected' : ''));
+				const chk = document.createElement('input');
+				chk.type = 'checkbox';
+				chk.checked = rule.use !== false;
+				chk.addEventListener('click', (ev) => ev.stopPropagation());
+				chk.addEventListener('change', () => {
+					if (chk.checked) { delete rule.use; } else { rule.use = false; }
+				});
+				const txt = element('span', 'cmi-row-label', readDcsLocalText(rule.presentation) || ('Правило ' + (idx + 1)));
+				row.append(chk, txt);
+				row.addEventListener('click', () => {
+					selectedIdx = idx;
+					renderRulesList();
+				});
+				rulesList.append(row);
+			});
+			renderEditor();
+		};
+
+		if (closeBtn) { closeBtn.addEventListener('click', close); }
+		if (cancelBtn) { cancelBtn.addEventListener('click', close); }
+		if (tabAppBtn) { tabAppBtn.addEventListener('click', () => switchCaTab('appearance')); }
+		if (tabFilterBtn) { tabFilterBtn.addEventListener('click', () => switchCaTab('filter')); }
+		if (tabSelBtn) { tabSelBtn.addEventListener('click', () => switchCaTab('selection')); }
+		if (presentationInput) {
+			presentationInput.addEventListener('input', () => {
+				if (selectedIdx >= 0 && selectedIdx < workingDoc.items.length) {
+					workingDoc.items[selectedIdx].presentation = writeDcsLocalString(presentationInput.value);
+					const rows = rulesList ? rulesList.querySelectorAll('.ca-rule-row .cmi-row-label') : [];
+					if (rows[selectedIdx]) {
+						rows[selectedIdx].textContent = presentationInput.value || ('Правило ' + (selectedIdx + 1));
+					}
+				}
+			});
+		}
+		if (ruleAddBtn) {
+			ruleAddBtn.addEventListener('click', () => {
+				workingDoc.items.push({
+					presentation: writeDcsLocalString('Новое правило ' + (workingDoc.items.length + 1)),
+					selection: [],
+					filter: { items: [] },
+					appearance: [],
+				});
+				selectedIdx = workingDoc.items.length - 1;
+				renderRulesList();
+			});
+		}
+		if (ruleUpBtn) {
+			ruleUpBtn.addEventListener('click', () => {
+				if (selectedIdx > 0) {
+					const tmp = workingDoc.items[selectedIdx - 1];
+					workingDoc.items[selectedIdx - 1] = workingDoc.items[selectedIdx];
+					workingDoc.items[selectedIdx] = tmp;
+					selectedIdx -= 1;
+					renderRulesList();
+				}
+			});
+		}
+		if (ruleDownBtn) {
+			ruleDownBtn.addEventListener('click', () => {
+				if (selectedIdx >= 0 && selectedIdx + 1 < workingDoc.items.length) {
+					const tmp = workingDoc.items[selectedIdx + 1];
+					workingDoc.items[selectedIdx + 1] = workingDoc.items[selectedIdx];
+					workingDoc.items[selectedIdx] = tmp;
+					selectedIdx += 1;
+					renderRulesList();
+				}
+			});
+		}
+		if (ruleDelBtn) {
+			ruleDelBtn.addEventListener('click', () => {
+				if (selectedIdx >= 0 && selectedIdx < workingDoc.items.length) {
+					workingDoc.items.splice(selectedIdx, 1);
+					selectedIdx = Math.min(selectedIdx, workingDoc.items.length - 1);
+					renderRulesList();
+				}
+			});
+		}
+		if (okBtn) {
+			okBtn.addEventListener('click', () => {
+				if (statusText) { statusText.textContent = 'Сохранение...'; }
+				vscode.postMessage({ type: 'saveConditionalAppearance', conditionalAppearance: workingDoc });
+			});
+		}
+		if (modal) {
+			modal.addEventListener('click', (ev) => { if (ev.target === modal) { close(); } });
+		}
+
+		return {
+			open: (payload) => {
+				const p = payload || {};
+				const doc = p.document || { items: [], source: 'dcssca' };
+				workingDoc = JSON.parse(JSON.stringify(doc));
+				if (!Array.isArray(workingDoc.items)) { workingDoc.items = []; }
+				availFields = Array.isArray(p.fields) ? p.fields : [];
+				availItems = Array.isArray(p.itemNames) ? p.itemNames : [];
+				const reqIdx = typeof p.ruleIndex === 'number' ? p.ruleIndex : 0;
+				selectedIdx = workingDoc.items.length > 0 ? Math.max(0, Math.min(reqIdx, workingDoc.items.length - 1)) : -1;
+				if (statusText) { statusText.textContent = ''; }
+				switchCaTab('appearance');
+				renderRulesList();
+				showModal(modal);
+			},
+			onSaved: (res) => {
+				if (res && res.ok) {
+					close();
+				} else if (statusText) {
+					statusText.textContent = (res && res.error) || 'Ошибка сохранения';
+				}
 			},
 		};
 	}

@@ -17,8 +17,7 @@ import { extensionEntries } from '../features/extensions/extensionRoots';
 import { logger } from '../shared/logger';
 import { configurationScope } from '../shared/activeConfiguration';
 import { configurationDescriptorFile } from '../shared/objectPaths';
-import { ensureMdSparrowRuntime } from '../features/metadata/mdSparrowBootstrap';
-import { runMdSparrowParamsMutation } from '../features/metadata/mdSparrowParams';
+import { setEdtConfigurationVersion } from '../features/metadata/edtMdoMutator';
 import { edtStagingTarget } from '../features/edt/edtSourceBridge';
 import { runEdtExports, runEdtImports } from '../features/edt/edtBridgeRunner';
 import { edtFailureMessage, edtStagingRoot } from '../features/edt/edtRunner';
@@ -31,37 +30,26 @@ const log = logger.scope('commands');
  * Использует vrunner set-version для обновления версии в метаданных.
  */
 export class SetVersionCommands extends BaseCommand {
-	constructor(private readonly context: vscode.ExtensionContext) {
+	constructor(_context: vscode.ExtensionContext) {
 		super();
 	}
 
 	/**
-	 * Пишет версию в описание проекта EDT.
-	 *
-	 * Раннер ставит версию в Configuration.xml выгрузки, а у проекта EDT
-	 * версия лежит в Configuration.mdo: её правит md-sparrow точечно.
+	 * Пишет версию в описание проекта EDT (`Configuration.mdo`) нативно без `md-sparrow`.
 	 *
 	 * @param configurationMdo - Описание конфигурации или расширения
 	 * @param version - Новая версия
-	 * @param workspaceRoot - Корень рабочей области
+	 * @param _workspaceRoot - Корень рабочей области
 	 * @returns Удалась ли запись
 	 */
-	private async stampEdtProject(configurationMdo: string, version: string, workspaceRoot: string): Promise<boolean> {
-		const runtime = await ensureMdSparrowRuntime(this.context, workspaceRoot);
-		const res = await runMdSparrowParamsMutation(
-			runtime,
-			{
-				op: 'cf-configuration-properties-set',
-				configurationXml: configurationMdo,
-				payloadJson: JSON.stringify({ version }),
-			},
-			{ cwd: workspaceRoot }
-		);
-		if (res.exitCode !== 0) {
-			void vscode.window.showErrorMessage((res.stderr.trim() || res.stdout.trim()).slice(0, 400));
+	private async stampEdtProject(configurationMdo: string, version: string, _workspaceRoot: string): Promise<boolean> {
+		try {
+			await setEdtConfigurationVersion(configurationMdo, version);
+			return true;
+		} catch (error) {
+			void vscode.window.showErrorMessage((error instanceof Error ? error.message : String(error)).slice(0, 400));
 			return false;
 		}
-		return true;
 	}
 
 	/**
@@ -140,20 +128,23 @@ export class SetVersionCommands extends BaseCommand {
 		if (!workspaceRoot) {
 			return;
 		}
+		const scope = await configurationScope(workspaceRoot);
+		if (scope.configuration?.format === 'edt') {
+			const version = await this.askNewVersion('1.0.0');
+			if (!version) {
+				return;
+			}
+			if (await this.stampEdtProject(configurationDescriptorFile(scope.configuration), version, workspaceRoot)) {
+				notifyQuiet(`Версия конфигурации изменена на ${version}`);
+			}
+			return;
+		}
 		if (!(await this.ensureOscriptAvailable())) {
 			return;
 		}
 
 		const version = await this.askNewVersion('1.0.0');
 		if (!version) {
-			return;
-		}
-
-		const scope = await configurationScope(workspaceRoot);
-		if (scope.configuration?.format === 'edt') {
-			if (await this.stampEdtProject(configurationDescriptorFile(scope.configuration), version, workspaceRoot)) {
-				notifyQuiet(`Версия конфигурации изменена на ${version}`);
-			}
 			return;
 		}
 		const cfPath = await this.activeCfPath();
@@ -186,9 +177,6 @@ export class SetVersionCommands extends BaseCommand {
 		if (!workspaceRoot) {
 			return;
 		}
-		if (!(await this.ensureOscriptAvailable())) {
-			return;
-		}
 
 		const extensions = extensionEntries(await this.paths(), 'all');
 		if (extensions.length === 0) {
@@ -206,6 +194,10 @@ export class SetVersionCommands extends BaseCommand {
 			const message = `Расширений ${emptySelectionSource('solution')} в рабочей области нет`;
 			log.info(message);
 			vscode.window.showInformationMessage(message);
+			return;
+		}
+
+		if (selected.some((extension) => extension.format !== 'edt') && !(await this.ensureOscriptAvailable())) {
 			return;
 		}
 

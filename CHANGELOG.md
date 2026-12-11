@@ -5,6 +5,22 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.70] - 2026-12-11
+
+### Новые возможности и улучшения
+- **Визуальный редактор условного оформления и настроек динамического списка (Wave 3A — `edtConditionalAppearance.ts`, `edtDynamicListSettings.ts`, `formViewerPanel.ts`, `form-viewer.*`):**
+  - Нативные TypeScript-парсеры, сериализаторы и мутаторы для `ConditionalAppearance.dcssca` (`<conditionalAppearance>`) и `Attributes/<Name>/ExtInfo/ListSettings.dcss` (`<listSettings>`).
+  - Вкладки в редакторе формы для редактирования правил условного оформления (отбор, оформляемые параметры `BackColor`/`TextColor`/`Font`/`Format`/`Visible`/`Enabled`/`ReadOnly`/`Title`/`MarkIncomplete`/`MarkNegatives`/`Show`, область применения) и настроек динамического списка (выбор полей, отбор, сортировка, группировки) с живым предпросмотром на канве Такси и в колонках списка.
+- **Командный интерфейс формы (Wave 3B — `edtCommandInterface.ts`, `formViewerPanel.ts`, `form-viewer.*`):**
+  - Нативный парсер и мутатор секции `<commandInterface>` (`navigationPanel`, `commandBar`, стандартные и пользовательские группы «Перейти» / «Создать на основании» / «Отчёты» / «Сервис», ролевая видимость `<userVisible>`/`<for>`).
+  - Отдельная вкладка «Командный интерфейс» в редакторе формы с управлением видимостью, автопозиционированием, группировкой, параметрами команд, Drag & Drop и отображением командного интерфейса на превью Такси.
+- **Редактор заимствованных форм расширений CFE `AdoptedFormEditorPage` (Wave 3C — `edtCfeFormEngine.ts`, `formViewerPanel.ts`, `form-viewer.*`):**
+  - Детектор заимствованных CFE-форм (`detectCfeExtensionForm` для `BaseForm/Form.form`, `<baseForm>` и `.mdo` `objectBelonging=Adopted` без ложных срабатываний на собственные формы расширений) и diff-движок `computeCfeFormDiff` по элементам, реквизитам, командам, параметрам и событиям.
+  - Интерактивное заимствование (`borrowEntity`), сброс (`resetEntity`), удаление из расширения (`unadoptEntity`) и атомарная синхронизация перехватов `<callType>` (`Before` / `After` / `Override` / `ChangeAndValidate`) между `Form.form` и `Module.bsl`.
+- **Полный нативный TypeScript-движок 1C:EDT без Java / `md-sparrow` (Wave 3D — `edtFormParser.ts`, `edtFormPropertyDict.ts`, `edtMdoParser.ts`, `edtMdoMutator.ts`, `edtMetadataTree.ts`, `edtSupportRules.ts`, `edtEnumCatalog.ts`, `edtSubsystemCmi.ts`, `edtErGraph.ts`):**
+  - Нативный Clean-Room парсер `Form.form` (`parseEdtFormFile`), словарь свойств элементов формы, парсер/мутатор `.mdo`, индексатор дерева метаданных (`buildEdtProjectMetadataTree`), правила поддержки `Configuration.distr`, каталог перечислений, редактор командного интерфейса подсистем `CommandInterface.cmi` и построитель ER-графа (`buildEdtErGraph`).
+  - Для проектов в формате 1C:EDT зависимость от Java/JRE и `md-sparrow` полностью устранена; `md-sparrow` сохранён только как fallback для legacy-проектов Конфигуратора (`Configuration.xml`, `Ext/Form.xml`) и табличных документов `.mxl`.
+
 ## [0.9.69] - 2026-12-11
 
 ### Новые возможности и улучшения

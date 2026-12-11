@@ -46,7 +46,32 @@ import { initGithubToken } from '../shared/githubToken';
 import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
 import { registerProjectLayoutWatch } from '../shared/projectLayoutWatch';
+import { resolveProjectLayout } from '../shared/projectLayout';
 import { hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '../shared/workspaceProjects';
+
+async function workspaceHasDesignerSources(): Promise<boolean> {
+	const folders = vscode.workspace.workspaceFolders ?? [];
+	for (const folder of folders) {
+		try {
+			const layout = await resolveProjectLayout(folder.uri.fsPath);
+			const roots = [
+				...(layout.configuration ? [layout.configuration] : []),
+				...layout.extensions,
+				...layout.testExtensions,
+				...layout.others,
+				...layout.processors,
+				...layout.reports,
+				...layout.testProcessors,
+			];
+			if (roots.some((root) => root.format === 'designer')) {
+				return true;
+			}
+		} catch {
+			// Игнорируем ошибки сканирования раскладки на старте
+		}
+	}
+	return false;
+}
 
 /**
  * Выполняет полную инициализацию расширения.
@@ -80,7 +105,11 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const isProject = await detectAndSetInitialProjectContext();
 	const propertyPaletteProvider = registerPropertiesFlow(context);
 	const { metadataTreeProvider } = registerMetadataFlow(context, isProject, propertyPaletteProvider);
-	checkMdSparrowUpdateInBackground(context, () => void metadataTreeProvider.refresh());
+	void workspaceHasDesignerSources().then((hasDesigner) => {
+		if (hasDesigner) {
+			checkMdSparrowUpdateInBackground(context, () => void metadataTreeProvider.refresh());
+		}
+	});
 
 	// Инициализируем VRunnerManager с контекстом расширения для доступа к extensionPath
 	VRunnerManager.getInstance(context);

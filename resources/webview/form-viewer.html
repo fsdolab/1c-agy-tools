@@ -17,6 +17,7 @@
 				<button type="button" class="pv-theme-btn" id="undoBtn" title="Отменить (Ctrl+Z)" disabled>↶ Отменить</button>
 				<button type="button" class="pv-theme-btn" id="redoBtn" title="Повторить (Ctrl+Y)" disabled>↷ Повторить</button>
 				<button type="button" class="pv-theme-btn" id="validateFormBtn" title="Проверить структуру и обработчики формы">✓ Проверить</button>
+				<button type="button" class="pv-theme-btn" id="conditionalAppearanceBtn" title="Настройка условного оформления формы">Условное оформление</button>
 				<button type="button" class="pv-theme-btn is-active" id="togglePropsBtn" title="Показать/скрыть встроенную панель свойств">Свойства</button>
 			</div>
 		</header>
@@ -26,6 +27,17 @@
 				<button type="button" id="validationCloseBtn" class="te-close-btn" title="Скрыть">×</button>
 			</div>
 			<ul id="validationList" class="fv-validation-list"></ul>
+		</div>
+		<div id="cfeBanner" class="cfe-banner hidden" role="region" aria-label="Расширение CFE">
+			<div class="cfe-banner-left">
+				<span class="cfe-banner-title" id="cfeBannerTitle">Расширение CFE</span>
+				<span class="cfe-banner-counters" id="cfeBannerCounters"></span>
+			</div>
+			<div class="cfe-banner-actions">
+				<label class="te-check-label cfe-filter-label"><input type="checkbox" id="cfeFilterModifiedOnly" /> Только изменённые/собственные</label>
+				<label class="te-check-label cfe-filter-label"><input type="checkbox" id="cfeShowBaseItems" checked /> Показать базовые</label>
+				<button type="button" id="cfeOpenBaseFormBtn" class="data-tool-btn">Базовая форма</button>
+			</div>
 		</div>
 
 		<div class="form-layout" id="layout">
@@ -46,8 +58,34 @@
 				</div>
 				<div id="formSearchResults" class="fv-search-results hidden"></div>
 				<div class="pane-body" id="elementsTree"></div>
+				<div id="cmdInterfacePane" class="pane-body cmi-pane hidden">
+					<div class="cmi-split">
+						<div class="cmi-tree-section">
+							<div class="cmi-section-head">
+								<span>Командный интерфейс</span>
+								<div class="cmi-head-actions">
+									<button type="button" id="cmiMoveUpBtn" class="data-tool-btn" title="Переместить выше" disabled>↑</button>
+									<button type="button" id="cmiMoveDownBtn" class="data-tool-btn" title="Переместить ниже" disabled>↓</button>
+									<button type="button" id="cmiRemoveBtn" class="data-tool-btn" title="Удалить из командного интерфейса" disabled>Удалить</button>
+								</div>
+							</div>
+							<div id="cmiTree" class="cmi-tree"></div>
+						</div>
+						<div class="cmi-drawer-section">
+							<div class="cmi-section-head">
+								<span>Доступные команды</span>
+								<div class="te-search-box cmi-search-box">
+									<input type="text" id="cmiAvailSearch" placeholder="Поиск команды..." />
+									<button type="button" id="cmiAvailSearchClear" title="Очистить">×</button>
+								</div>
+							</div>
+							<div id="cmiAvailList" class="cmi-avail-list"></div>
+						</div>
+					</div>
+				</div>
 				<div class="pane-tabs pane-tabs-bottom">
-					<button class="pane-tab is-active" type="button">Элементы</button>
+					<button id="leftTabElements" class="left-pane-tab is-active" type="button">Элементы</button>
+					<button id="leftTabCmdInterface" class="left-pane-tab" type="button">Командный интерфейс</button>
 				</div>
 			</section>
 
@@ -369,10 +407,21 @@
 
 				<div id="dlTabSettings" class="dl-tab-panel hidden">
 					<div class="dl-settings-box">
-						<label class="te-check-label"><input type="checkbox" id="dlModalCustomQuery" /> Произвольный запрос</label>
-						<label class="te-check-label"><input type="checkbox" id="dlModalGetInvisible" checked /> Получение представлений для невидимых полей</label>
-						<label class="te-check-label"><input type="checkbox" id="dlModalAutoSave" checked /> Автоматическое сохранение пользовательских настроек</label>
+						<div class="dl-settings-flags">
+							<label class="te-check-label"><input type="checkbox" id="dlModalCustomQuery" /> Произвольный запрос</label>
+							<label class="te-check-label"><input type="checkbox" id="dlModalGetInvisible" checked /> Получение представлений для невидимых полей</label>
+							<label class="te-check-label"><input type="checkbox" id="dlModalAutoSave" checked /> Автоматическое сохранение пользовательских настроек</label>
+						</div>
 						<div id="dlSettingsSummary" class="dl-settings-summary"></div>
+						<div id="dlSubTabs" class="dl-subtabs" role="tablist">
+							<button type="button" class="dl-subtab-btn is-active" data-dl-subtab="filter">Отбор</button>
+							<button type="button" class="dl-subtab-btn" data-dl-subtab="order">Сортировка</button>
+							<button type="button" class="dl-subtab-btn" data-dl-subtab="group">Группировка</button>
+							<button type="button" class="dl-subtab-btn" data-dl-subtab="ca">Условное оформление</button>
+							<button type="button" class="dl-subtab-btn" data-dl-subtab="items">Выбранные поля</button>
+							<button type="button" class="dl-subtab-btn" data-dl-subtab="user">Пользовательские настройки</button>
+						</div>
+						<div id="dlSubTabContent" class="dl-subtab-content"></div>
 					</div>
 				</div>
 			</div>
@@ -604,6 +653,52 @@
 			<div class="te-footer">
 				<button type="button" id="chOkBtn" class="te-btn te-btn-primary">Создать (Enter)</button>
 				<button type="button" id="chCancelBtn" class="te-btn">Отмена (Esc)</button>
+			</div>
+		</div>
+	</div>
+
+	<div id="conditionalAppearanceModal" class="te-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="caModalTitle">
+		<div class="te-dialog te-dialog-xl ca-dialog">
+			<div class="te-header">
+				<span id="caModalTitle" class="te-title">Условное оформление</span>
+				<button type="button" id="caCloseBtn" class="te-close-btn" title="Закрыть">×</button>
+			</div>
+			<div class="te-modal-body ca-body">
+				<div class="ca-layout">
+					<div class="ca-rules-pane">
+						<div class="dl-section-bar">
+							<span class="dl-section-title">Правила:</span>
+							<div class="dl-mini-actions">
+								<button type="button" id="caRuleAddBtn" class="data-tool-btn">+ Добавить</button>
+								<button type="button" id="caRuleUpBtn" class="data-tool-btn" disabled>↑</button>
+								<button type="button" id="caRuleDownBtn" class="data-tool-btn" disabled>↓</button>
+								<button type="button" id="caRuleDelBtn" class="data-tool-btn" disabled>Удалить</button>
+							</div>
+						</div>
+						<div id="caRulesList" class="ca-rules-list"></div>
+					</div>
+					<div class="ca-editor-pane">
+						<div id="caRuleMetaBar" class="ca-rule-meta">
+							<label class="dl-field-row">
+								<span class="dl-field-label">Представление:</span>
+								<input type="text" id="caRulePresentation" placeholder="Описание правила..." />
+							</label>
+						</div>
+						<div class="dl-tabs ca-tabs" role="tablist">
+							<button type="button" class="ca-tab is-active" id="caTabAppearanceBtn" data-ca-tab="appearance">Оформление</button>
+							<button type="button" class="ca-tab" id="caTabFilterBtn" data-ca-tab="filter">Условие (Отбор)</button>
+							<button type="button" class="ca-tab" id="caTabSelectionBtn" data-ca-tab="selection">Оформляемые поля</button>
+						</div>
+						<div id="caTabAppearance" class="ca-tab-panel"></div>
+						<div id="caTabFilter" class="ca-tab-panel hidden"></div>
+						<div id="caTabSelection" class="ca-tab-panel hidden"></div>
+					</div>
+				</div>
+			</div>
+			<div class="te-footer">
+				<span id="caStatusText" class="te-hint"></span>
+				<button type="button" id="caOkBtn" class="te-btn te-btn-primary">Сохранить</button>
+				<button type="button" id="caCancelBtn" class="te-btn">Отмена</button>
 			</div>
 		</div>
 	</div>

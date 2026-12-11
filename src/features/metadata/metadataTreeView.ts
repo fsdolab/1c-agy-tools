@@ -20,6 +20,8 @@ import {
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
+import { readEdtObjectProperties, readEdtObjectStructure } from './edtMdoParser';
+import { readEdtObjectSupportStates } from './edtSupportRules';
 import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
 import { configurationScope, type ConfigurationScope } from '../../shared/activeConfiguration';
 import { detectProjectKind } from '../../shared/projectKind';
@@ -2964,16 +2966,21 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return out;
 		}
 		try {
-			const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-support-object-states', objectXml: leaf.resourceUri.fsPath },
-				{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri.fsPath) }
-			);
-			if (res.exitCode !== 0) {
-				return out;
-			}
-			const states = JSON.parse(res.stdout.trim()) as Record<string, string | null>;
+			const states: Record<string, string | null> =
+				formatOfFile(leaf.resourceUri.fsPath) === 'edt'
+					? await readEdtObjectSupportStates(leaf.resourceUri.fsPath)
+					: await (async () => {
+							const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
+							const res = await runMdSparrowParamsRead(
+								runtime,
+								{ op: 'cf-support-object-states', objectXml: leaf.resourceUri!.fsPath },
+								{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri!.fsPath) }
+							);
+							if (res.exitCode !== 0) {
+								return {};
+							}
+							return JSON.parse(res.stdout.trim()) as Record<string, string | null>;
+						})();
 			for (const [key, state] of Object.entries(states)) {
 				if (typeof state !== 'string' || state.length === 0) {
 					continue;
@@ -2990,6 +2997,14 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private async loadObjectStructure(leaf: MetadataLeafTreeItem): Promise<MdObjectStructureDto> {
 		if (!leaf.resourceUri) {
 			throw new Error('Нет данных для загрузки структуры объекта.');
+		}
+		if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
+			const raw = readEdtObjectStructure(leaf.resourceUri.fsPath);
+			return {
+				...raw,
+				forms: raw.forms.map((f) => (typeof f === 'string' ? f : f.name)),
+				templates: raw.templates.map((t) => (typeof t === 'string' ? t : t.name)),
+			};
 		}
 		let schema: string | undefined;
 		if (leaf.configurationXmlAbs) {
@@ -3026,20 +3041,28 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return cached;
 		}
 		try {
-			const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
-			const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
-				{ cwd: leaf.metadataRootAbs }
-			);
-			if (res.exitCode !== 0) {
-				return [];
+			let nestedNames: string[];
+			if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
+				const dto = await readEdtObjectProperties(leaf.resourceUri.fsPath);
+				nestedNames = (dto.nestedSubsystems ?? [])
+					.filter((x): x is string => typeof x === 'string' && x.length > 0)
+					.map((s) => (s.includes('.') ? s.slice(s.lastIndexOf('.') + 1) : s));
+			} else {
+				const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
+				const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
+				const res = await runMdSparrowParamsRead(
+					runtime,
+					{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
+					{ cwd: leaf.metadataRootAbs }
+				);
+				if (res.exitCode !== 0) {
+					return [];
+				}
+				const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
+				nestedNames = Array.isArray(dto.nestedSubsystems)
+					? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
+					: [];
 			}
-			const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
-			const nestedNames = Array.isArray(dto.nestedSubsystems)
-				? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
-				: [];
 			const sourceSubsystems = this._subsystemsBySource.get(leaf.sourceId) ?? new Map<string, MetadataLeafTreeItem>();
 			const children: MetadataSubsystemChildTreeItem[] = [];
 			for (const nestedName of nestedNames) {

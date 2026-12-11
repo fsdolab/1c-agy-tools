@@ -143,6 +143,43 @@ import {
 	wireQueryBuilderWebviewMessages,
 	type QueryBuilderOpenMode,
 } from './queryBuilderHost';
+import {
+	parseEdtFormFile,
+} from './edtFormParser';
+import { getEdtFormItemPropertyDict } from './edtFormPropertyDict';
+import { readEdtObjectStructure, type MdObjectStructureDto } from './edtMdoParser';
+import { readEdtObjectSupport } from './edtSupportRules';
+import {
+	DATA_COMPOSITION_COMPARISON_TYPES,
+	readFormConditionalAppearance,
+	writeFormConditionalAppearance,
+	type ConditionalAppearanceDocumentDto,
+	type ConditionalAppearanceItemDto,
+} from './edtConditionalAppearance';
+import {
+	parseDynamicListSettingsXml,
+	readDynamicListSettings,
+	writeDynamicListSettings,
+	type DynamicListSettingsDto,
+} from './edtDynamicListSettings';
+import {
+	applyCommandInterfaceMutation,
+	parseCommandInterface,
+	type CommandInterfaceDto,
+	type CommandInterfaceMutation,
+} from './edtCommandInterface';
+import {
+	borrowEntity,
+	computeCfeFormDiff,
+	detectCfeExtensionForm,
+	resetEntity,
+	setCallType,
+	unadoptEntity,
+	type CfeCallType,
+	type CfeEntityKind,
+	type CfeExtensionDetectionResult,
+	type CfeFormDiffDto,
+} from '../extensions/edtCfeFormEngine';
 import type { MetadataRefTypeDictionary } from './metadataObjectEditSpec';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
 import { formOwnerFileOf, formatOfFile, helpDirectoryOf } from '../../shared/objectPaths';
@@ -191,6 +228,12 @@ export interface FormItemDto {
 	choicePresentation?: string;
 	/** Принадлежность объекта в CFE-расширении (`Adopted` для заимствованных элементов). */
 	objectBelonging?: string;
+	/** Состояние сущности в CFE-расширении (`adopted-unchanged` | `adopted-modified` | `extension-own` | `base-unadopted`). */
+	cfeState?: string;
+	/** Свойства элемента, изменённые в расширении по сравнению с базовой формой. */
+	userChangedProperties?: string[];
+	/** Значения свойств из базовой формы (для подсказки/сброса в CFE). */
+	baseProperties?: Record<string, string>;
 	events?: FormEventDto[];
 	items?: FormItemDto[];
 	/** Свойства, записанные в файле: имя узла XML -> значение. */
@@ -210,9 +253,10 @@ export interface FormAttributeDto {
 	queryText?: string;
 	valueListItemTypes?: string[];
 	warnings?: readonly DynamicListValidationWarning[];
+	cfeState?: string;
 }
 
-/** Содержимое формы, как его отдаёт md-sparrow. */
+/** Содержимое формы, как его отдаёт md-sparrow или нативный парсер EDT. */
 export interface FormContentDto {
 	title?: string;
 	/**
@@ -230,6 +274,7 @@ export interface FormContentDto {
 		name?: string;
 		title?: string;
 		action?: string;
+		callType?: string;
 		id?: number;
 		toolTip?: string;
 		use?: string;
@@ -240,9 +285,16 @@ export interface FormContentDto {
 		currentRowUse?: string;
 		selectedRowsUse?: string;
 		comment?: string;
+		cfeState?: string;
 	}[];
-	parameters?: { name?: string; type?: { types?: string[] }; key?: boolean; comment?: string }[];
+	parameters?: { name?: string; type?: { types?: string[] }; key?: boolean; comment?: string; cfeState?: string }[];
 	events?: FormEventDto[];
+	conditionalAppearance?: ConditionalAppearanceDocumentDto;
+	dynamicListSettings?: Record<string, DynamicListSettingsDto>;
+	commandInterface?: CommandInterfaceDto;
+	isExtensionForm?: boolean;
+	extensionInfo?: CfeExtensionDetectionResult;
+	cfeDiff?: CfeFormDiffDto;
 }
 
 export type FormCommandDto = NonNullable<FormContentDto['commands']>[number];
@@ -268,10 +320,14 @@ const log = logger.scope('metadata');
 const itemPropertyDictionaryCache = new Map<string, FormItemPropertyDictionary>();
 
 async function loadItemPropertyDictionary(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>> | undefined,
 	schema: string,
-	cwd: string
+	cwd: string,
+	isEdtForm = false
 ): Promise<FormItemPropertyDictionary | undefined> {
+	if (isEdtForm || !runtime) {
+		return getEdtFormItemPropertyDict();
+	}
 	const cached = itemPropertyDictionaryCache.get(schema);
 	if (cached) {
 		return cached;
@@ -333,24 +389,47 @@ let standardCommandCache: StandardCommandsDto | undefined;
  * ссылается, а часть таких кнопок платформа держит у правого края панели. Ни того, ни другого в
  * файле формы нет, поэтому и подписи, и стороны приходят из библиотеки.
  */
+function nativeStandardCommandsDto(): StandardCommandsDto {
+	const cat = getStandardCommandsCatalog();
+	const autoCommandBar: Record<string, StandardCommandDto[]> = {};
+	for (const [k, v] of Object.entries(cat.autoCommandBar)) {
+		autoCommandBar[k] = v.map((item) => ({ ...item }));
+	}
+	const tableCommandBar: Record<string, StandardCommandDto[]> = {};
+	for (const [k, v] of Object.entries(cat.tableCommandBar)) {
+		tableCommandBar[k] = v.map((item) => ({ ...item }));
+	}
+	return {
+		labels: { ...cat.labels },
+		tableLabels: { ...cat.tableLabels },
+		atRight: [...cat.atRight],
+		autoCommandBar,
+		tableCommandBar,
+	};
+}
+
 async function loadStandardCommands(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
-	cwd: string
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>> | undefined,
+	cwd: string,
+	isEdtForm = false
 ): Promise<StandardCommandsDto> {
+	if (isEdtForm || !runtime) {
+		return nativeStandardCommandsDto();
+	}
 	if (standardCommandCache) {
 		return standardCommandCache;
 	}
 	const result = await runMdSparrowParamsRead(runtime, { op: 'cf-form-standard-commands' }, { cwd });
 	if (result.exitCode !== 0) {
-		log.warn('стандартные команды недоступны: кнопки останутся подписаны именами элементов');
-		return {};
+		log.warn('стандартные команды недоступны: используется встроенный каталог');
+		return nativeStandardCommandsDto();
 	}
 	try {
 		standardCommandCache = JSON.parse(result.stdout.trim()) as StandardCommandsDto;
 		return standardCommandCache;
 	} catch (e) {
 		log.warn(`стандартные команды не разобраны: ${e instanceof Error ? e.message : String(e)}`);
-		return {};
+		return nativeStandardCommandsDto();
 	}
 }
 
@@ -506,8 +585,8 @@ function findEnclosingTableName(
 	return undefined;
 }
 
-function detectIsCfeForm(formXml: string, item?: FormItemDto): boolean {
-	if (isAdopted(item?.objectBelonging)) {
+function detectIsCfeForm(formXml: string, item?: FormItemDto, isExtensionForm?: boolean): boolean {
+	if (isExtensionForm || isAdopted(item?.objectBelonging)) {
 		return true;
 	}
 	return /\bobjectBelonging="Adopted"/i.test(formXml) || /<baseForm\b/i.test(formXml);
@@ -534,23 +613,26 @@ export async function openFormViewer(
 	if (!beginOpenPanel('form', params.formXmlFsPath)) {
 		return;
 	}
-	let schema: string;
-	try {
-		schema = await formSchemaFlag(params);
-	} catch (e) {
-		void vscode.window.showErrorMessage((e instanceof Error ? e.message : String(e)).slice(0, ERR_PREVIEW));
-		endOpenPanel('form', params.formXmlFsPath);
-		return;
+	const isEdtForm = params.formXmlFsPath.toLowerCase().endsWith('.form') || formatOfFile(params.formXmlFsPath) === 'edt';
+	let schema = '';
+	if (!isEdtForm) {
+		try {
+			schema = await formSchemaFlag(params);
+		} catch (e) {
+			void vscode.window.showErrorMessage((e instanceof Error ? e.message : String(e)).slice(0, ERR_PREVIEW));
+			endOpenPanel('form', params.formXmlFsPath);
+			return;
+		}
 	}
 
-	const runtime = await ensureMdSparrowRuntime(context);
+	const runtime = isEdtForm ? undefined : await ensureMdSparrowRuntime(context);
 	log.info(`форма: открываем ${params.formXmlFsPath}`);
 	let content: FormContentDto;
 	let dictionary: FormItemPropertyDictionary | undefined;
 	try {
 		[content, dictionary] = await Promise.all([
 			readFormContent(runtime, params.formXmlFsPath, schema, params.cwd),
-			loadItemPropertyDictionary(runtime, schema, params.cwd),
+			loadItemPropertyDictionary(runtime, schema, params.cwd, isEdtForm),
 		]);
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
@@ -560,7 +642,7 @@ export async function openFormViewer(
 		return;
 	}
 
-	const titles = await loadTitles(runtime, params, schema, content);
+	const titles = await loadTitles(runtime, params, schema, content, isEdtForm);
 
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
 	const panel = vscode.window.createWebviewPanel('1cFormViewer', params.title, vscode.ViewColumn.Active, {
@@ -573,7 +655,14 @@ export async function openFormViewer(
 
 	// Форма принадлежит объекту: правку запрещает поддержка самого объекта
 	let readonlyReason: string | undefined;
-	if (supportEnabled()) {
+	if (isEdtForm) {
+		try {
+			const support = await readEdtObjectSupport(params.formXmlFsPath);
+			readonlyReason = support.editable === false ? support.reason : undefined;
+		} catch {
+			readonlyReason = undefined;
+		}
+	} else if (supportEnabled() && runtime) {
 		const support = await runMdSparrowParamsRead(
 			runtime,
 			{ op: 'cf-support-object-get', objectXml: params.formXmlFsPath },
@@ -589,7 +678,6 @@ export async function openFormViewer(
 		}
 	}
 	const paletteOwner = params.formXmlFsPath;
-	const isEdtForm = params.formXmlFsPath.toLowerCase().endsWith('.form');
 	const edtSrcRoot = isEdtForm ? await detectEdtSrcRoot(params.formXmlFsPath) : undefined;
 	const baseOwnerAttributeTree = { ...titles.ownerAttributeTree };
 	const mdoRefChildrenCache = new Map<string, EdtRefAttributeNode[]>();
@@ -641,21 +729,7 @@ export async function openFormViewer(
 			...(selectItemName ? { selectItemName } : {}),
 		});
 	};
-	let refTypes: MetadataRefTypeDictionary = {};
-	if (isEdtForm && params.cfgPath) {
-		const refRes = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-list-ref-types', configurationXml: params.cfgPath, schemaVersion: schema },
-			{ cwd: params.cwd }
-		);
-		if (refRes.exitCode === 0) {
-			try {
-				refTypes = JSON.parse(refRes.stdout.trim()) as MetadataRefTypeDictionary;
-			} catch {
-				refTypes = {};
-			}
-		}
-	}
+	const refTypes: MetadataRefTypeDictionary = {};
 	const typeCatalog = isEdtForm ? await buildEdtFormTypeCatalog(edtSrcRoot, refTypes) : undefined;
 	const mainAttrTypes = content.attributes?.find((a) => a.main)?.type?.types ?? [];
 	const itemFieldTypes = Object.values(titles.types).flat();
@@ -671,26 +745,115 @@ export async function openFormViewer(
 			const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 			const edtCommands = readEdtFormCommands(formXml);
 			const edtParams = readEdtFormParameters(formXml);
+
+			// 3C: Обнаружение CFE-заимствования и дифф с базовой формой
+			let extInfo: CfeExtensionDetectionResult | undefined;
+			let cfeDiff: CfeFormDiffDto | undefined;
+			try {
+				const workspaceRoots = (vscode.workspace.workspaceFolders ?? []).map((wf) => wf.uri.fsPath);
+				extInfo = await detectCfeExtensionForm(params.formXmlFsPath, { formXml, workspaceRoots });
+				if (extInfo.isExtensionForm) {
+					let baseFormXml: string | undefined;
+					if (extInfo.baseFormPath) {
+						try {
+							baseFormXml = await fs.readFile(extInfo.baseFormPath, 'utf8');
+						} catch {
+							baseFormXml = undefined;
+						}
+					}
+					cfeDiff = computeCfeFormDiff(formXml, baseFormXml, {
+						isExtensionForm: true,
+						baseFormPath: extInfo.baseFormPath,
+					});
+				}
+			} catch {
+				extInfo = undefined;
+				cfeDiff = undefined;
+			}
+
+			// 3A: Условное оформление формы
+			let conditionalAppearance = base.conditionalAppearance;
+			if (!conditionalAppearance) {
+				try {
+					const caRes = await readFormConditionalAppearance(params.formXmlFsPath, formXml);
+					if (caRes.exists || caRes.document.items.length > 0) {
+						conditionalAppearance = caRes.document;
+					}
+				} catch {
+					// игнорируем
+				}
+			}
+
+			// 3A: Настройки динамических списков (ListSettings.dcss + inline <listSettings>)
+			const dynamicListSettings: Record<string, DynamicListSettingsDto> = {
+				...(base.dynamicListSettings ?? {}),
+			};
+			for (const attr of base.attributes ?? []) {
+				if (!attr.name) {
+					continue;
+				}
+				const normTypes = (attr.type?.types ?? []).map(normalizeEdtTypeName);
+				if (normTypes.length === 1 && normTypes[0] === 'DynamicList' && !dynamicListSettings[attr.name]) {
+					try {
+						const dlRes = await readDynamicListSettings(params.formXmlFsPath, attr.name, formXml);
+						if (dlRes.exists || dlRes.settings.filter || dlRes.settings.order || dlRes.settings.items.length > 0 || dlRes.settings.conditionalAppearance) {
+							dynamicListSettings[attr.name] = dlRes.settings;
+						}
+					} catch {
+						// игнорируем
+					}
+				}
+			}
+
+			// 3B: Командный интерфейс (<commandInterface>)
+			let commandInterface = base.commandInterface;
+			if (!commandInterface) {
+				try {
+					commandInterface = await parseCommandInterface(formXml, {
+						edtSrcRoot,
+						mdoPath: formOwnerFileOf(params.formXmlFsPath),
+						attributes: (base.attributes ?? []).map((a) => {
+							const attrTypes = a.type?.types ?? [];
+							return {
+								name: a.name ?? '',
+								type: { types: attrTypes },
+								main: a.main,
+							};
+						}),
+					});
+				} catch {
+					commandInterface = undefined;
+				}
+			}
+
 			const baseCmdByName = new Map((base.commands ?? []).map((c) => [c.name, c]));
 			const mergedCommands =
 				edtCommands.length > 0
-					? edtCommands.map((c) => ({
-							...baseCmdByName.get(c.name),
-							name: c.name,
-							title: c.title || baseCmdByName.get(c.name)?.title,
-							action: c.action || baseCmdByName.get(c.name)?.action,
-							id: c.id,
-							toolTip: c.toolTip,
-							use: c.use,
-							shortcut: c.shortcut,
-							picture: c.picture,
-							representation: c.representation,
-							modifiesStoredData: c.modifiesStoredData,
-							currentRowUse: c.currentRowUse,
-							selectedRowsUse: c.selectedRowsUse,
-							comment: c.comment,
-						}))
-					: base.commands;
+					? edtCommands.map((c) => {
+							const diffCmd = cfeDiff?.commands[c.name];
+							return {
+								...baseCmdByName.get(c.name),
+								name: c.name,
+								title: c.title || baseCmdByName.get(c.name)?.title,
+								action: c.action || baseCmdByName.get(c.name)?.action,
+								callType: diffCmd?.callType ?? baseCmdByName.get(c.name)?.callType,
+								id: c.id,
+								toolTip: c.toolTip,
+								use: c.use,
+								shortcut: c.shortcut,
+								picture: c.picture,
+								representation: c.representation,
+								modifiesStoredData: c.modifiesStoredData,
+								currentRowUse: c.currentRowUse,
+								selectedRowsUse: c.selectedRowsUse,
+								comment: c.comment,
+								...(diffCmd ? { cfeState: diffCmd.cfeState } : {}),
+							};
+						})
+					: (base.commands ?? []).map((c) => {
+							const diffCmd = c.name ? cfeDiff?.commands[c.name] : undefined;
+							return diffCmd ? { ...c, cfeState: diffCmd.cfeState, ...(diffCmd.callType ? { callType: diffCmd.callType } : {}) } : c;
+						});
 			const mergedParams =
 				edtParams.length > 0
 					? edtParams.map((p) => ({
@@ -698,9 +861,14 @@ export async function openFormViewer(
 							type: { types: p.valueType.types },
 							key: p.keyParameter,
 							comment: p.comment,
+							...(cfeDiff?.parameters[p.name] ? { cfeState: cfeDiff.parameters[p.name].cfeState } : {}),
 						}))
-					: base.parameters;
+					: (base.parameters ?? []).map((p) => {
+							const diffParam = p.name ? cfeDiff?.parameters[p.name] : undefined;
+							return diffParam ? { ...p, cfeState: diffParam.cfeState } : p;
+						});
 			const mergedAttributes = (base.attributes ?? []).map((attr) => {
+				const diffAttr = attr.name ? cfeDiff?.attributes[attr.name] : undefined;
 				if (!attr.name) {
 					return attr;
 				}
@@ -708,7 +876,7 @@ export async function openFormViewer(
 				const isDyn = normTypes.length === 1 && normTypes[0] === 'DynamicList';
 				const isVl = normTypes.length === 1 && normTypes[0] === 'ValueList';
 				if (!isDyn && !isVl) {
-					return attr;
+					return diffAttr ? { ...attr, cfeState: diffAttr.cfeState } : attr;
 				}
 				const det = readEdtFormAttributeDetails(formXml, attr.name);
 				if (isDyn) {
@@ -720,31 +888,68 @@ export async function openFormViewer(
 						customQuery: Boolean(dyn?.customQuery),
 						queryText: dyn?.queryText || '',
 						warnings,
+						...(diffAttr ? { cfeState: diffAttr.cfeState } : {}),
 					};
 				}
 				return {
 					...attr,
 					valueListItemTypes: det?.valueList?.itemValueType.types ?? [],
+					...(diffAttr ? { cfeState: diffAttr.cfeState } : {}),
 				};
 			});
+			const eventCallTypeByKey = new Map<string, string>();
+			for (const entry of cfeDiff?.eventEntries ?? []) {
+				if (entry.targetName && entry.name && entry.callType) {
+					eventCallTypeByKey.set(`${entry.targetName}::${entry.name}::${entry.handler ?? ''}`, entry.callType);
+				}
+			}
 			const enrichItemFromXml = (item: FormItemDto): FormItemDto => {
 				const edtProps = readEdtFormItemOwnProperties(formXml, { itemId: item.id, itemName: item.name });
 				const mergedProps = { ...(item.properties ?? {}), ...edtProps };
+				const resolvedName = edtProps.name || item.name;
+				const diffItem =
+					(resolvedName ? cfeDiff?.items[resolvedName] : undefined) ??
+					(item.id ? cfeDiff?.itemsById[item.id] : undefined);
+				const enrichedEvents = item.events?.map((ev) => {
+					const ct = ev.callType ?? (resolvedName && ev.name ? eventCallTypeByKey.get(`${resolvedName}::${ev.name}::${ev.handler ?? ''}`) : undefined);
+					return ct ? { ...ev, callType: ct } : ev;
+				});
 				const nextChildren = item.items?.map(enrichItemFromXml);
 				return {
 					...item,
-					name: edtProps.name || item.name,
+					name: resolvedName,
 					title: edtProps.Title !== undefined ? edtProps.Title : item.title,
 					dataPath: edtProps.DataPath !== undefined ? edtProps.DataPath : item.dataPath,
 					properties: mergedProps,
+					...(enrichedEvents ? { events: enrichedEvents } : {}),
+					...(diffItem ? {
+						cfeState: diffItem.cfeState,
+						...(diffItem.changedProperties ? { userChangedProperties: [...diffItem.changedProperties] } : {}),
+						...(diffItem.baseProperties ? { baseProperties: diffItem.baseProperties } : {}),
+					} : {}),
 					...(nextChildren ? { items: nextChildren } : {}),
 				};
 			};
+			const enrichedRootEvents = base.events?.map((ev) => {
+				const ct = ev.callType ?? (ev.name ? eventCallTypeByKey.get(`Form::${ev.name}::${ev.handler ?? ''}`) : undefined);
+				return ct ? { ...ev, callType: ct } : ev;
+			});
 			const enrichedBase = normalizeFormContent({
 				...base,
+				...(enrichedRootEvents ? { events: enrichedRootEvents } : {}),
 				items: base.items?.map(enrichItemFromXml),
 			});
-			return { ...enrichedBase, attributes: mergedAttributes, commands: mergedCommands, parameters: mergedParams };
+			return {
+				...enrichedBase,
+				attributes: mergedAttributes,
+				commands: mergedCommands,
+				parameters: mergedParams,
+				...(conditionalAppearance ? { conditionalAppearance } : {}),
+				...(Object.keys(dynamicListSettings).length > 0 ? { dynamicListSettings } : {}),
+				...(commandInterface ? { commandInterface } : {}),
+				...(extInfo?.isExtensionForm ? { isExtensionForm: true, extensionInfo: extInfo } : {}),
+				...(cfeDiff ? { cfeDiff } : {}),
+			};
 		} catch {
 			return base;
 		}
@@ -794,6 +999,7 @@ export async function openFormViewer(
 	}
 	const pendingHandlerRequests = new Map<string, PendingHandlerRequest>();
 
+	let lastPaletteIsFormRoot = false;
 	const pushPalette = (
 		state: PropertyPaletteState,
 		onApply?: PropertyApplyHandler,
@@ -804,6 +1010,7 @@ export async function openFormViewer(
 		onExternalTypePicker?: PropertyTypePickerHandler,
 		onDataPathPicker?: PropertyDataPathPickerHandler
 	): void => {
+		lastPaletteIsFormRoot = Boolean(state.groups?.some((g) => g.rows?.some((r) => r.key === 'conditionalAppearance')));
 		activeApply = onApply;
 		activePreview = onPreview;
 		activeEventAction = onEventAction;
@@ -827,6 +1034,7 @@ export async function openFormViewer(
 	};
 
 	const clearPalette = (): void => {
+		lastPaletteIsFormRoot = false;
 		activeApply = undefined;
 		activePreview = undefined;
 		activeEventAction = undefined;
@@ -943,6 +1151,25 @@ export async function openFormViewer(
 						hint: 'Процедура-обработчик команды (Команда) в модуле формы',
 						options: handlerOptions,
 					},
+					...(content.isExtensionForm || fallback?.callType
+						? [
+								{
+									key: 'callType',
+									label: 'Тип вызова (CFE)',
+									kind: 'select' as const,
+									value: fallback?.callType ?? '',
+									options: [
+										{ value: '', label: '(не задан)' },
+										{ value: 'Before', label: 'Перед (&Перед)' },
+										{ value: 'After', label: 'После (&После)' },
+										{ value: 'Override', label: 'Вместо (&Вместо)' },
+										{ value: 'ChangeAndValidate', label: 'Изменение и контроль (&ИзменениеИКонтроль)' },
+									],
+									readonly: !canEditCmd,
+									hint: 'Аннотация перехвата команды в расширении CFE (&Перед / &После / &Вместо / &ИзменениеИКонтроль)',
+								},
+							]
+						: []),
 				],
 			},
 			{
@@ -1060,6 +1287,7 @@ export async function openFormViewer(
 					moduleHandlers,
 					isEdtForm,
 					isDynamicListTable: isTableBoundToDynamicList(currentItem),
+					isExtensionForm: content.isExtensionForm,
 				});
 			}
 		}
@@ -1204,7 +1432,7 @@ export async function openFormViewer(
 
 		const formXml = isEdtForm ? await fs.readFile(params.formXmlFsPath, 'utf8') : '';
 		const currentItem = req.itemName ? findItemByName(content.items ?? [], req.itemName) : undefined;
-		const isCfe = detectIsCfeForm(formXml, currentItem);
+		const isCfe = detectIsCfeForm(formXml, currentItem, content?.isExtensionForm);
 		const requestId = randomBytes(8).toString('hex');
 		pendingHandlerRequests.set(requestId, req);
 		void panel.webview.postMessage({
@@ -1234,6 +1462,7 @@ export async function openFormViewer(
 			moduleHandlers,
 			isEdtForm,
 			isDynamicListTable: isTableBoundToDynamicList(item),
+			isExtensionForm: content.isExtensionForm,
 		});
 		const onApply: PropertyApplyHandler | undefined = canEdit
 			? (edits) => applyEdits(itemId, itemName, specs, edits)
@@ -1242,7 +1471,7 @@ export async function openFormViewer(
 			? async (edits) => {
 					const previewProps = { ...(item.properties ?? {}) };
 					for (const [k, v] of Object.entries(edits)) {
-						if (!k.startsWith('event.')) {
+						if (!k.startsWith('event.') && !k.startsWith('eventCallType.')) {
 							previewProps[k] = v;
 						}
 					}
@@ -1257,6 +1486,7 @@ export async function openFormViewer(
 						moduleHandlers,
 						isEdtForm,
 						isDynamicListTable: isTableBoundToDynamicList(previewItem),
+						isExtensionForm: content.isExtensionForm,
 					});
 				}
 			: undefined;
@@ -1324,7 +1554,8 @@ export async function openFormViewer(
 							pickerKey === 'RowsPicture' ||
 							pickerKey === 'BackPicture' ||
 							pickerKey === 'ChoiceButtonPicture' ||
-							pickerKey === 'MultipleValuesPicture'
+							pickerKey === 'MultipleValuesPicture' ||
+							pickerKey === 'ValuesPicture'
 						) {
 							void panel.webview.postMessage(
 								await buildPicturePickerPayload(pickerKey, curItem.properties?.[pickerKey] ?? '', fromExternalPalette)
@@ -1385,9 +1616,12 @@ export async function openFormViewer(
 		let currentName = prevItem?.name ?? itemName;
 		const propEntries: [string, string][] = [];
 		const eventEntries: [string, string][] = [];
+		const callTypeEntries: [string, string][] = [];
 		for (const [key, value] of Object.entries(edits)) {
 			if (key.startsWith('event.')) {
 				eventEntries.push([key.slice('event.'.length), value]);
+			} else if (key.startsWith('eventCallType.')) {
+				callTypeEntries.push([key.slice('eventCallType.'.length), value]);
 			} else {
 				propEntries.push([key, value]);
 			}
@@ -1403,27 +1637,10 @@ export async function openFormViewer(
 					await writeFormXmlWithUndo(res.updatedXml, formXml);
 				}
 				const leftover = Object.entries(res.unhandledEdits);
-				if (leftover.length > 0 && itemId) {
-					const changes = leftover.map(([property, value]) => ({
-						itemId,
-						property,
-						value: isDefaultValue(specs, property, value) ? undefined : value,
-					}));
-					const written = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cf-form-item-properties-set',
-							formXml: params.formXmlFsPath,
-							schemaVersion: schema,
-							payloadJson: JSON.stringify(changes),
-						},
-						{ cwd: params.cwd }
-					);
-					if (written.exitCode !== 0) {
-						throw new Error(written.stderr.trim() || written.stdout.trim() || `код ${written.exitCode}`);
-					}
+				if (leftover.length > 0) {
+					log.warn(`EDT палитра: неподдерживаемые свойства для ${currentName ?? itemId ?? ''}: ${leftover.map(([k]) => k).join(', ')}`);
 				}
-			} else if (itemId) {
+			} else if (itemId && runtime) {
 				const changes = propEntries.map(([property, value]) => ({
 					itemId,
 					property,
@@ -1476,6 +1693,34 @@ export async function openFormViewer(
 			moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 		}
 
+		if (callTypeEntries.length > 0 && isEdtForm && currentName) {
+			for (const [eventName, ct] of callTypeEntries) {
+				if (!ct) {
+					continue;
+				}
+				const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+				const modKind = await ensureBslModuleFile(params.moduleFsPath);
+				const moduleText = modKind === 'binary' ? '' : await fs.readFile(params.moduleFsPath, 'utf8');
+				const matchedEvent = prevItem?.events?.find((ev) => ev.name === eventName);
+				const res = setCallType({
+					formXml,
+					moduleBslText: moduleText,
+					entityKind: 'event',
+					targetName: currentName,
+					eventOrAction: eventName,
+					handlerName: matchedEvent?.handler,
+					callType: ct as CfeCallType,
+				});
+				if (res.formChanged) {
+					await writeFormXmlWithUndo(res.formXml, formXml);
+				}
+				if (res.bslChanged && modKind !== 'binary') {
+					await fs.writeFile(params.moduleFsPath, res.moduleBslText, 'utf8');
+				}
+			}
+			moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+		}
+
 		content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 		await pushUpdatedContent();
 		const refreshedItem =
@@ -1487,6 +1732,7 @@ export async function openFormViewer(
 			moduleHandlers,
 			isEdtForm,
 			isDynamicListTable: isTableBoundToDynamicList(refreshedItem),
+			isExtensionForm: content.isExtensionForm,
 		});
 		void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: refreshed });
 		if (
@@ -1685,20 +1931,48 @@ export async function openFormViewer(
 		const canEditRoot = Boolean(isEdtForm && readonlyReason === undefined);
 		const handlerOptions = moduleHandlers.map((h) => ({ value: h, label: h }));
 		const eventMap = new Map<string, string>();
+		const eventCallTypeMap = new Map<string, string>();
 		for (const ev of content.events ?? []) {
 			if (ev.name) {
 				eventMap.set(ev.name, ev.handler ?? '');
+				if (ev.callType) {
+					eventCallTypeMap.set(ev.name, ev.callType);
+				}
 			}
 		}
-		const formEvents: PropertyRow[] = allowedEventsForItemType('Form').map((evSpec) => ({
-			key: `event.${evSpec.name}`,
-			label: evSpec.label,
-			kind: 'event',
-			value: eventMap.get(evSpec.name),
-			readonly: !canEditRoot,
-			hint: `${evSpec.name}(${evSpec.params.join(', ')})`,
-			options: handlerOptions,
-		}));
+		const isCfeRoot = Boolean(content.isExtensionForm);
+		const formEvents: PropertyRow[] = [];
+		for (const evSpec of allowedEventsForItemType('Form')) {
+			const hVal = eventMap.get(evSpec.name);
+			const ctVal = eventCallTypeMap.get(evSpec.name);
+			formEvents.push({
+				key: `event.${evSpec.name}`,
+				label: evSpec.label,
+				kind: 'event',
+				value: hVal,
+				readonly: !canEditRoot,
+				hint: `${evSpec.name}(${evSpec.params.join(', ')})`,
+				options: handlerOptions,
+			});
+			if ((isCfeRoot && hVal) || ctVal) {
+				formEvents.push({
+					key: `eventCallType.${evSpec.name}`,
+					label: `↳ ${evSpec.label} (тип вызова CFE)`,
+					kind: 'select',
+					value: ctVal ?? '',
+					options: [
+						{ value: '', label: '(не задан)' },
+						{ value: 'Before', label: 'Перед (&Перед)' },
+						{ value: 'After', label: 'После (&После)' },
+						{ value: 'Override', label: 'Вместо (&Вместо)' },
+						{ value: 'ChangeAndValidate', label: 'Изменение и контроль (&ИзменениеИКонтроль)' },
+					],
+					readonly: !canEditRoot,
+					hint: `Аннотация перехвата события формы ${evSpec.name} в расширении CFE`,
+				});
+			}
+		}
+		const caCount = content.conditionalAppearance?.items?.length ?? 0;
 
 		return {
 			title: 'Форма',
@@ -1709,6 +1983,16 @@ export async function openFormViewer(
 					rows: [
 						{ key: 'title', label: 'Заголовок', kind: 'text', value: rootProps?.title ?? content.title ?? '', readonly: !canEditRoot },
 						{ key: 'autoTitle', label: 'Автоматический заголовок', kind: 'boolean', value: (rootProps?.autoTitle ?? true) ? 'true' : 'false', readonly: !canEditRoot },
+						{
+							key: 'conditionalAppearance',
+							label: 'Условное оформление',
+							kind: 'picker',
+							value: caCount > 0 ? `${caCount} правил` : '(пусто)',
+							buttonLabel: '...',
+							pickerAction: 'conditionalAppearance',
+							readonly: !canEditRoot,
+							hint: 'Настройка правил условного оформления формы (ConditionalAppearance.dcssca)',
+						},
 						{
 							key: 'windowOpeningMode',
 							label: 'Режим открытия окна',
@@ -1851,9 +2135,12 @@ export async function openFormViewer(
 					let formXml = prevXml;
 					const propEdits: Record<string, string> = {};
 					const eventEdits: [string, string][] = [];
+					const callTypeEdits: [string, string][] = [];
 					for (const [k, v] of Object.entries(edits)) {
 						if (k.startsWith('event.')) {
 							eventEdits.push([k.slice('event.'.length), v]);
+						} else if (k.startsWith('eventCallType.')) {
+							callTypeEdits.push([k.slice('eventCallType.'.length), v]);
 						} else {
 							propEdits[k] = v;
 						}
@@ -1883,6 +2170,33 @@ export async function openFormViewer(
 						}
 						moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 					}
+					if (callTypeEdits.length > 0) {
+						for (const [evName, ct] of callTypeEdits) {
+							if (!ct) {
+								continue;
+							}
+							const curXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+							const modKind = await ensureBslModuleFile(params.moduleFsPath);
+							const moduleText = modKind === 'binary' ? '' : await fs.readFile(params.moduleFsPath, 'utf8');
+							const existingEv = content.events?.find((ev) => ev.name === evName);
+							const res = setCallType({
+								formXml: curXml,
+								moduleBslText: moduleText,
+								entityKind: 'event',
+								targetName: 'Form',
+								eventOrAction: evName,
+								handlerName: existingEv?.handler,
+								callType: ct as CfeCallType,
+							});
+							if (res.formChanged) {
+								await writeFormXmlWithUndo(res.formXml, curXml);
+							}
+							if (res.bslChanged && modKind !== 'binary') {
+								await fs.writeFile(params.moduleFsPath, res.moduleBslText, 'utf8');
+							}
+						}
+						moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+					}
 					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 					await pushUpdatedContent();
 					const nextState = await buildFormRootPalette();
@@ -1908,7 +2222,104 @@ export async function openFormViewer(
 						);
 					}
 				: undefined;
-		pushPalette(state, onApply, undefined, makeRootEventAction(false), makeRootEventAction(true));
+		const makeRootTypePicker = (fromExternalPalette: boolean): PropertyTypePickerHandler | undefined =>
+			canEditRoot
+				? async (pickerKey) => {
+						if (pickerKey === 'conditionalAppearance') {
+							if (fromExternalPalette) {
+								panel.reveal(panel.viewColumn, false);
+							}
+							await sendOpenConditionalAppearanceModal(0);
+						}
+						return undefined;
+					}
+				: undefined;
+		pushPalette(
+			state,
+			onApply,
+			undefined,
+			makeRootEventAction(false),
+			makeRootEventAction(true),
+			makeRootTypePicker(false),
+			makeRootTypePicker(true)
+		);
+	};
+
+	const collectCaAvailableFields = (): { name: string; label: string }[] => {
+		const seen = new Set<string>();
+		const out: { name: string; label: string }[] = [];
+		const addField = (name: string, label?: string): void => {
+			const clean = name.trim();
+			if (!clean || seen.has(clean)) {
+				return;
+			}
+			seen.add(clean);
+			out.push({ name: clean, label: label ? `${label} (${clean})` : clean });
+		};
+		for (const [dp, title] of Object.entries(titles.dataPaths ?? {})) {
+			addField(dp, title);
+		}
+		for (const attr of content.attributes ?? []) {
+			if (!attr.name) {
+				continue;
+			}
+			addField(attr.name, attr.title);
+			for (const col of attr.columns ?? []) {
+				if (col.name) {
+					addField(`${attr.name}.${col.name}`, col.title);
+				}
+			}
+		}
+		const walkTree = (prefix: string, nodes: readonly OwnerAttributeNode[]): void => {
+			for (const node of nodes) {
+				const full = `${prefix}.${node.name}`;
+				addField(full, node.synonym || node.displayName);
+				if (node.children?.length) {
+					walkTree(full, node.children);
+				}
+			}
+		};
+		for (const [rootName, nodes] of Object.entries(titles.ownerAttributeTree ?? {})) {
+			walkTree(rootName, nodes);
+		}
+		return out;
+	};
+
+	const collectCaItemNames = (): { name: string; label: string }[] => {
+		const out: { name: string; label: string }[] = [];
+		const walk = (items: readonly FormItemDto[]): void => {
+			for (const item of items) {
+				if (item.name && item.type !== 'ExtendedTooltip' && item.type !== 'ContextMenu' && item.type !== 'AutoCommandBar') {
+					out.push({ name: item.name, label: item.title ? `${item.title} (${item.name})` : item.name });
+				}
+				if (item.items?.length) {
+					walk(item.items);
+				}
+			}
+		};
+		walk(content.items ?? []);
+		return out;
+	};
+
+	const sendOpenConditionalAppearanceModal = async (ruleIndex = 0): Promise<void> => {
+		let doc = content.conditionalAppearance;
+		if (!doc && isEdtForm) {
+			try {
+				doc = (await readFormConditionalAppearance(params.formXmlFsPath)).document;
+			} catch {
+				doc = { items: [], source: 'none' };
+			}
+		}
+		void panel.webview.postMessage({
+			type: 'openConditionalAppearanceModal',
+			payload: {
+				document: doc ?? { items: [], source: 'none' },
+				fields: collectCaAvailableFields(),
+				itemNames: collectCaItemNames(),
+				comparisonTypes: DATA_COMPOSITION_COMPARISON_TYPES,
+				ruleIndex,
+			},
+		});
 	};
 
 	const formatAdjustableBooleanSummary = (dto: AdjustableBooleanDto | undefined): string => {
@@ -2001,6 +2412,14 @@ export async function openFormViewer(
 			additionType?: 'SearchStringAddition' | 'ViewStatusAddition' | 'SearchControlAddition';
 			fromExternalPalette?: boolean;
 			payload?: { queryText?: string; attrName?: string; isDcsMode?: boolean };
+			ruleIndex?: number;
+			conditionalAppearance?: ConditionalAppearanceDocumentDto | readonly ConditionalAppearanceItemDto[];
+			listSettings?: DynamicListSettingsDto;
+			mutation?: CommandInterfaceMutation;
+			entityKind?: CfeEntityKind;
+			targetName?: string;
+			eventOrAction?: string;
+			callType?: CfeCallType;
 		}) => {
 			if (message?.type === 'openHandler' || message?.type === 'openModule') {
 				const rawHandler = message.handler?.trim() ?? '';
@@ -2164,6 +2583,28 @@ export async function openFormViewer(
 							}
 							if (renamed) {
 								currentCmdName = renamed;
+							}
+							if (edits.callType) {
+								const curXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+								const modKind = await ensureBslModuleFile(params.moduleFsPath);
+								const moduleText = modKind === 'binary' ? '' : await fs.readFile(params.moduleFsPath, 'utf8');
+								const curCmd = content.commands?.find((c) => c.name === currentCmdName);
+								const res = setCallType({
+									formXml: curXml,
+									moduleBslText: moduleText,
+									entityKind: 'command',
+									targetName: currentCmdName,
+									eventOrAction: edits.action ?? curCmd?.action ?? currentCmdName,
+									handlerName: edits.action ?? curCmd?.action,
+									callType: edits.callType as CfeCallType,
+								});
+								if (res.formChanged) {
+									await writeFormXmlWithUndo(res.formXml, curXml);
+								}
+								if (res.bslChanged && modKind !== 'binary') {
+									await fs.writeFile(params.moduleFsPath, res.moduleBslText, 'utf8');
+								}
+								moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 							}
 							content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
 							await pushUpdatedContent();
@@ -2881,11 +3322,24 @@ export async function openFormViewer(
 							}
 							if (pickerKey === 'dl.settings') {
 								const dlDto = curDetails?.dynamicList ?? {};
+								const formXmlText = await fs.readFile(params.formXmlFsPath, 'utf8');
+								const dlSettingsRes = await readDynamicListSettings(params.formXmlFsPath, currentAttrName, formXmlText);
+								const tableFields = dlDto.mainTable ? await readEdtMainTableFields(edtSrcRoot, dlDto.mainTable) : [];
+								const attrCols = (content.attributes?.find((a) => a.name === currentAttrName)?.columns ?? [])
+									.filter((c) => Boolean(c.name))
+									.map((c) => ({ name: c.name!, title: c.title || c.name! }));
+								const availFields = [
+									...tableFields.filter((f) => f.kind !== 'tabularSection').map((f) => ({ name: f.name, title: f.synonym || f.name })),
+									...attrCols.filter((c) => !tableFields.some((f) => f.name === c.name)),
+								];
 								void panel.webview.postMessage({
 									type: 'openDynamicListModal',
 									payload: {
 										attrName: currentAttrName,
 										dynamicList: dlDto,
+										listSettings: dlSettingsRes.settings,
+										availableFields: availFields,
+										comparisonTypes: DATA_COMPOSITION_COMPARISON_TYPES,
 										mainTableLabel: formatMainTableLabel(dlDto.mainTable ?? ''),
 										sourceTables: extractQuerySourceTables(dlDto.queryText ?? ''),
 										extractedParams: extractQueryParameters(dlDto.queryText ?? ''),
@@ -3147,6 +3601,9 @@ export async function openFormViewer(
 						dynamicList: message.dynamicList,
 					});
 					await writeFormXmlWithUndo(nextXml, formXml);
+					if (message.listSettings) {
+						await writeDynamicListSettings(params.formXmlFsPath, message.attrName, message.listSettings);
+					}
 					await notifyAttributeUpdated(message.attrName);
 					void panel.webview.postMessage({
 						type: 'dynamicListSaveResult',
@@ -3889,6 +4346,173 @@ export async function openFormViewer(
 				await vscode.commands.executeCommand('1c-agy-tools-properties-palette.focus');
 				return;
 			}
+			if (message?.type === 'openConditionalAppearanceModal') {
+				await sendOpenConditionalAppearanceModal(message.ruleIndex ?? 0);
+				return;
+			}
+			if (message?.type === 'saveConditionalAppearance' && message.conditionalAppearance) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					await writeFormConditionalAppearance(params.formXmlFsPath, message.conditionalAppearance);
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent();
+					if (lastPaletteIsFormRoot) {
+						await showFormRootPalette();
+					}
+					void panel.webview.postMessage({ type: 'conditionalAppearanceSaved', ok: true });
+				} catch (e) {
+					const errText = e instanceof Error ? e.message : String(e);
+					void panel.webview.postMessage({ type: 'conditionalAppearanceSaved', ok: false, error: errText });
+					void vscode.window.showErrorMessage(errText);
+				}
+				return;
+			}
+			if (message?.type === 'mutateCommandInterface' && message.mutation) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const res = applyCommandInterfaceMutation(formXml, message.mutation);
+					if (res.changed) {
+						await writeFormXmlWithUndo(res.xml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'cfeBorrowEntity' && message.entityKind && message.name) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const basePath = content.extensionInfo?.baseFormPath;
+					if (!basePath) {
+						throw new Error('Базовая форма (BaseForm/Form.form) не найдена для заимствования.');
+					}
+					const [formXml, baseFormXml] = await Promise.all([
+						fs.readFile(params.formXmlFsPath, 'utf8'),
+						fs.readFile(basePath, 'utf8'),
+					]);
+					const nextXml = await borrowEntity(formXml, baseFormXml, message.entityKind, message.name, {
+						mdoPath: content.extensionInfo?.objectMdoPath,
+						formName: content.extensionInfo?.formName,
+					});
+					if (nextXml !== formXml) {
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent(message.entityKind === 'item' ? message.name : undefined);
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'cfeResetEntity' && message.entityKind && message.name) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const basePath = content.extensionInfo?.baseFormPath;
+					if (!basePath) {
+						throw new Error('Базовая форма (BaseForm/Form.form) не найдена для сброса.');
+					}
+					const [formXml, baseFormXml] = await Promise.all([
+						fs.readFile(params.formXmlFsPath, 'utf8'),
+						fs.readFile(basePath, 'utf8'),
+					]);
+					const nextXml = resetEntity(formXml, baseFormXml, message.entityKind, message.name);
+					if (nextXml !== formXml) {
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent(message.entityKind === 'item' ? message.name : undefined);
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'cfeUnadoptEntity' && message.entityKind && message.name) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					let baseFormXml: string | undefined;
+					if (content.extensionInfo?.baseFormPath) {
+						try {
+							baseFormXml = await fs.readFile(content.extensionInfo.baseFormPath, 'utf8');
+						} catch {
+							baseFormXml = undefined;
+						}
+					}
+					const nextXml = unadoptEntity(formXml, message.entityKind, message.name, { baseFormXml });
+					if (nextXml !== formXml) {
+						await writeFormXmlWithUndo(nextXml, formXml);
+						content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+						await pushUpdatedContent();
+						clearPalette();
+					}
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'cfeSetCallType' && message.entityKind && message.targetName && message.callType) {
+				if (!isEdtForm || readonlyReason !== undefined) {
+					return;
+				}
+				const validCallTypes = new Set<CfeCallType>(['Before', 'After', 'Override', 'ChangeAndValidate']);
+				if (!validCallTypes.has(message.callType as CfeCallType)) {
+					void vscode.window.showErrorMessage(`Некорректный тип вызова CFE: ${String(message.callType)}`);
+					return;
+				}
+				try {
+					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const modKind = await ensureBslModuleFile(params.moduleFsPath);
+					const moduleText = modKind === 'binary' ? '' : await fs.readFile(params.moduleFsPath, 'utf8');
+					const res = setCallType({
+						formXml,
+						moduleBslText: moduleText,
+						entityKind: message.entityKind === 'command' ? 'command' : 'event',
+						targetName: message.targetName,
+						eventOrAction: message.eventOrAction ?? message.targetName,
+						handlerName: message.handlerName,
+						callType: message.callType,
+					});
+					if (res.formChanged) {
+						await writeFormXmlWithUndo(res.formXml, formXml);
+					}
+					if (res.bslChanged && modKind !== 'binary') {
+						await fs.writeFile(params.moduleFsPath, res.moduleBslText, 'utf8');
+					}
+					moduleHandlers = await readModuleHandlers(params.moduleFsPath);
+					content = await enrichContentFromEdt(await readFormContent(runtime, params.formXmlFsPath, schema, params.cwd));
+					await pushUpdatedContent();
+				} catch (e) {
+					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
+				}
+				return;
+			}
+			if (message?.type === 'openBaseForm') {
+				const basePath = content.extensionInfo?.baseFormPath;
+				if (!basePath) {
+					void vscode.window.showInformationMessage('Базовая форма не найдена на диске.');
+					return;
+				}
+				await openFormViewer(context, {
+					...params,
+					formXmlFsPath: basePath,
+					moduleFsPath: path.join(path.dirname(basePath), 'Module.bsl'),
+					title: `${params.title} [Базовая]`,
+				});
+				return;
+			}
 			if (message?.type === 'copyName') {
 				if (message.name) {
 					await vscode.env.clipboard.writeText(message.name);
@@ -3925,6 +4549,7 @@ export async function openFormViewer(
 			canRedo: redoStack.length > 0,
 			qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
 			qbOpenMode: getQueryBuilderOpenMode(),
+			caComparisonTypes: DATA_COMPOSITION_COMPARISON_TYPES,
 			readonlyReason,
 		});
 	} catch (e) {
@@ -3991,7 +4616,11 @@ export function commandsAtRight(standardCommands: StandardCommandsDto = {}): str
  */
 export function mainAttributeKind(content: FormContentDto): string {
 	const type = content.attributes?.find((attribute) => attribute.main)?.type?.types?.[0] ?? '';
-	const name = type.startsWith('cfg:') ? type.slice('cfg:'.length) : '';
+	const name = type.startsWith('cfg:')
+		? type.slice('cfg:'.length)
+		: type.startsWith('v8:')
+			? type.slice('v8:'.length)
+			: type;
 	const dot = name.indexOf('.');
 	return dot < 0 ? name : name.slice(0, dot);
 }
@@ -4236,11 +4865,36 @@ export function buildOwnerAttributeTree(
 	return nodes.length > 0 ? { [mainAttribute]: nodes } : {};
 }
 
+function edtStructureToOwnerStructure(md: MdObjectStructureDto): OwnerStructureDto {
+	return {
+		internalName: md.internalName,
+		attributes: md.attributes.map((a) => ({
+			name: a.name,
+			synonym: a.synonym,
+			type: a.type ? { types: a.type.split(',').map((s) => s.trim()).filter(Boolean) } : undefined,
+		})),
+		childSynonyms: md.childSynonyms,
+		tabularSections: md.tabularSections.map((ts) => ({
+			name: ts.name,
+			synonym: ts.synonym,
+			attributes: ts.attributes.map((col) => ({
+				name: col.name,
+				synonym: col.synonym,
+				type: col.type ? { types: col.type.split(',').map((s) => s.trim()).filter(Boolean) } : undefined,
+			})),
+			standardAttributeSynonyms: ts.standardAttributeSynonyms,
+		})),
+		standardAttributeSynonyms: md.standardAttributeSynonyms,
+		commandSynonyms: md.commandSynonyms,
+	};
+}
+
 async function loadTitles(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>> | undefined,
 	params: OpenFormViewerParams,
 	schema: string,
-	content: FormContentDto
+	content: FormContentDto,
+	isEdtForm = false
 ): Promise<{
 	dataPaths: Record<string, string>;
 	types: Record<string, string[]>;
@@ -4263,22 +4917,30 @@ async function loadTitles(
 	const formCommands = content.commands ?? [];
 	let structure: OwnerStructureDto = {};
 	if (objectXml) {
-		const result = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-md-object-structure-get', objectXml, schemaVersion: schema },
-			{ cwd: params.cwd }
-		);
-		if (result.exitCode === 0) {
+		if (isEdtForm || !runtime) {
 			try {
-				structure = JSON.parse(result.stdout.trim()) as OwnerStructureDto;
+				structure = edtStructureToOwnerStructure(readEdtObjectStructure(objectXml));
 			} catch {
-				log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
+				log.warn('форма: структура объекта EDT не прочитана, подписи останутся именами элементов');
 			}
 		} else {
-			log.warn('форма: структура объекта не прочитана, подписи останутся именами элементов');
+			const result = await runMdSparrowParamsRead(
+				runtime,
+				{ op: 'cf-md-object-structure-get', objectXml, schemaVersion: schema },
+				{ cwd: params.cwd }
+			);
+			if (result.exitCode === 0) {
+				try {
+					structure = JSON.parse(result.stdout.trim()) as OwnerStructureDto;
+				} catch {
+					log.warn('форма: структура объекта не разобрана, подписи останутся именами элементов');
+				}
+			} else {
+				log.warn('форма: структура объекта не прочитана, подписи останутся именами элементов');
+			}
 		}
 	}
-	const standardCommands = await loadStandardCommands(runtime, params.cwd);
+	const standardCommands = await loadStandardCommands(runtime, params.cwd, isEdtForm);
 	const hasHelp = await ownerHasHelp(objectXml);
 	return {
 		dataPaths: dataPathTitles(structure, main, formAttributes),
@@ -4348,13 +5010,19 @@ export function normalizeFormContent(content: FormContentDto): FormContentDto {
 	};
 }
 
-/** Содержимое формы от md-sparrow; ошибка чтения приходит текстом. */
+/** Содержимое формы: нативный парсер для `.form` (1C:EDT) или `md-sparrow` для `Ext/Form.xml`. */
 async function readFormContent(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>> | undefined,
 	formXmlFsPath: string,
 	schema: string,
 	cwd: string
 ): Promise<FormContentDto> {
+	if (formXmlFsPath.toLowerCase().endsWith('.form') || formatOfFile(formXmlFsPath) === 'edt' || !runtime) {
+		const dto = await parseEdtFormFile(formXmlFsPath, {
+			parseListSettings: (dcssXml) => parseDynamicListSettingsXml(dcssXml),
+		});
+		return normalizeFormContent(dto as FormContentDto);
+	}
 	const result = await runMdSparrowParamsRead(
 		runtime,
 		{ op: 'cf-form-content-get', formXml: formXmlFsPath, schemaVersion: schema },
@@ -4478,6 +5146,7 @@ export interface FormItemPropertyOptions {
 	readonly moduleHandlers?: readonly string[];
 	readonly isEdtForm?: boolean;
 	readonly isDynamicListTable?: boolean;
+	readonly isExtensionForm?: boolean;
 }
 
 const DYNAMIC_LIST_TABLE_EXT_PROPS = new Set([
@@ -4531,15 +5200,12 @@ const PICTURE_PROPERTY_KEYS = new Set([
 	'BackPicture',
 	'ChoiceButtonPicture',
 	'MultipleValuesPicture',
+	'ValuesPicture',
 ]);
 
 const FORMAT_PROPERTY_KEYS = new Set(['Format', 'EditFormat', 'HeaderFormat']);
 
 const UNSUPPORTED_COMPLEX_ITEM_PROPS = new Set([
-	'Border',
-	'TypeLink',
-	'RowFilter',
-	'Parameter',
 	'ExtendedTooltip',
 	'ContextMenu',
 	'AutoCommandBar',
@@ -4581,7 +5247,12 @@ export function formItemProperties(
 	options?: FormItemPropertyOptions
 ): PropertyPaletteState {
 	const written = item.properties ?? {};
-	const adopted = isAdopted(item.objectBelonging ?? written.objectBelonging ?? written.ObjectBelonging);
+	const adopted =
+		isAdopted(item.objectBelonging ?? written.objectBelonging ?? written.ObjectBelonging) ||
+		item.cfeState === 'adopted-unchanged' ||
+		item.cfeState === 'adopted-modified';
+	const isOwnExtension = item.cfeState === 'extension-own';
+	const changedSet = item.userChangedProperties ? new Set(item.userChangedProperties) : undefined;
 	const specs: FormItemPropertySpecDto[] = dictionary?.[item.type ?? ''] ??
 		Object.keys(written).map((name) => ({ name, kind: 'string' }));
 
@@ -4668,15 +5339,28 @@ export function formItemProperties(
 			...(buttonLabel ? { buttonLabel } : {}),
 			...(pickerAction ? { pickerAction } : {}),
 			...(typePayload !== undefined ? { typePayload } : {}),
-			...(adopted
+			...(isOwnExtension
 				? {
 						state: {
-							label: written[spec.name] !== undefined ? 'Изменено' : 'Заимствовано',
-							hint: written[spec.name] !== undefined ? 'Свойство изменено в расширении' : 'Свойство заимствовано из основной конфигурации',
-							changed: written[spec.name] !== undefined,
+							label: 'Собственное',
+							hint: 'Собственный элемент расширения CFE',
+							changed: true,
 						},
 					}
-				: {}),
+				: adopted
+					? (() => {
+							const isChanged = changedSet ? changedSet.has(spec.name) : written[spec.name] !== undefined;
+							return {
+								state: {
+									label: isChanged ? 'Изменено' : 'Заимствовано',
+									hint: isChanged
+										? 'Свойство изменено в расширении'
+										: 'Свойство заимствовано из основной конфигурации',
+									changed: isChanged,
+								},
+							};
+						})()
+					: {}),
 			hint: lockedByAdoption
 				? `${spec.name}, заимствован из расширяемой конфигурации`
 				: written[spec.name] === undefined
@@ -4689,28 +5373,56 @@ export function formItemProperties(
 	}
 
 	const handlerByEvent = new Map<string, string>();
+	const callTypeByEvent = new Map<string, string>();
 	for (const ev of item.events ?? []) {
 		if (ev.name) {
 			handlerByEvent.set(ev.name, ev.handler ?? '');
+			if (ev.callType) {
+				callTypeByEvent.set(ev.name, ev.callType);
+			}
 		}
 	}
 	const handlerOptions = (options?.moduleHandlers ?? []).map((h) => ({ value: h, label: h }));
+	const showCallType = Boolean(options?.isExtensionForm || adopted);
+	const CALL_TYPE_OPTIONS = [
+		{ value: '', label: '(не задан)' },
+		{ value: 'Before', label: 'Перед (&Перед)' },
+		{ value: 'After', label: 'После (&После)' },
+		{ value: 'Override', label: 'Вместо (&Вместо)' },
+		{ value: 'ChangeAndValidate', label: 'Изменение и контроль (&ИзменениеИКонтроль)' },
+	];
 
 	if (options?.showAllEvents) {
 		const seen = new Set<string>();
 		for (const evSpec of allowedEventsForItemType(item.type)) {
 			seen.add(evSpec.name);
 			const paramsText = evSpec.params.length > 0 ? `(${evSpec.params.join(', ')})` : '()';
+			const hVal = handlerByEvent.get(evSpec.name);
+			const ctVal = callTypeByEvent.get(evSpec.name);
 			const row: PropertyRow = {
 				key: `event.${evSpec.name}`,
 				label: evSpec.label,
 				kind: 'event',
-				value: handlerByEvent.get(evSpec.name),
+				value: hVal,
 				readonly: false,
 				hint: `${evSpec.name}${paramsText}`,
 				options: handlerOptions,
 			};
 			byGroup.set('События', [...(byGroup.get('События') ?? []), row]);
+			if ((showCallType && hVal) || ctVal) {
+				byGroup.set('События', [
+					...(byGroup.get('События') ?? []),
+					{
+						key: `eventCallType.${evSpec.name}`,
+						label: `↳ ${evSpec.label} (тип вызова CFE)`,
+						kind: 'select',
+						value: ctVal ?? '',
+						options: CALL_TYPE_OPTIONS,
+						readonly: false,
+						hint: `Аннотация перехвата события ${evSpec.name} в расширении CFE`,
+					},
+				]);
+			}
 		}
 		for (const event of item.events ?? []) {
 			if (!event.name || seen.has(event.name)) {
@@ -4726,6 +5438,20 @@ export function formItemProperties(
 				options: handlerOptions,
 			};
 			byGroup.set('События', [...(byGroup.get('События') ?? []), row]);
+			if ((showCallType && event.handler) || event.callType) {
+				byGroup.set('События', [
+					...(byGroup.get('События') ?? []),
+					{
+						key: `eventCallType.${event.name}`,
+						label: `↳ ${formEventLabel(event.name)} (тип вызова CFE)`,
+						kind: 'select',
+						value: event.callType ?? '',
+						options: CALL_TYPE_OPTIONS,
+						readonly: false,
+						hint: `Аннотация перехвата события ${event.name} в расширении CFE`,
+					},
+				]);
+			}
 		}
 	} else {
 		for (const event of item.events ?? []) {
@@ -4846,6 +5572,8 @@ interface FormViewerViewModel {
 	qlFunctions?: unknown;
 	/** Режим открытия конструктора запросов (`modal` | `tab` | `beside`). */
 	qbOpenMode?: QueryBuilderOpenMode;
+	/** Допустимые типы сравнения СКД для условного оформления и отбора. */
+	caComparisonTypes?: readonly string[];
 	/** Причина, по которой форма открыта только на просмотр; пусто - правка доступна. */
 	readonlyReason?: string;
 }

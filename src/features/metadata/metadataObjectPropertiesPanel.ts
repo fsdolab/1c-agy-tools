@@ -19,6 +19,7 @@ import {
 	moduleFileOf,
 	type ModuleKind,
 } from '../../shared/objectPaths';
+import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
 import { logger } from '../../shared/logger';
@@ -86,6 +87,57 @@ import {
 import { notifyQuiet } from '../../shared/notify';
 import { isAdopted } from './objectBelonging';
 import { extendableOf, propertyStatesOf, withPropertyStates } from './metadataObjectEditSpec';
+import {
+	buildEdtSubsystemTree,
+	readEdtConfigurationLanguageCode,
+	readEdtConfigurationProperties,
+	readEdtExchangePlanContent,
+	readEdtObjectProperties,
+	readEdtObjectStructure,
+	type EdtChildCollectionKind,
+	type EdtTypeDescriptionDto,
+} from './edtMdoParser';
+import {
+	listAllEdtConfigurationObjectsMap,
+	listEdtConfigurationObjectsByTag,
+} from './metadataBoilerplateNames';
+import {
+	addEdtMdChildNode,
+	addEdtObjectForm,
+	deleteEdtMdChildNode,
+	deleteEdtObjectForm,
+	renameEdtMdChildNode,
+	reorderEdtMdChildNodes,
+	writeEdtConfigurationProperties,
+	writeEdtExchangePlanContent,
+	writeEdtExternalArtifactProperties,
+	writeEdtObjectProperties,
+} from './edtMdoMutator';
+import { findEdtSourceRoot, readEdtObjectSupport } from './edtSupportRules';
+import { getEdtEnumLabels, getEdtObjectEnums, toConstantName, toEdtEnumLiteral } from './edtEnumCatalog';
+import {
+	readEdtSubsystemCmi,
+	writeEdtSubsystemCmiGroupsOrder,
+	writeEdtSubsystemCmiOrder,
+	writeEdtSubsystemCmiPlacement,
+	writeEdtSubsystemCmiSubsystemsOrder,
+	writeEdtSubsystemCmiVisibility,
+	type SubsystemCmiCommandEntry,
+} from './edtSubsystemCmi';
+import {
+	parseRoleRightsXml,
+	resolveRoleRightsFilePath,
+	serializeRoleRightsXml,
+	type RoleObjectRights,
+	type RoleRightsDocument,
+} from './roleRightsXml';
+import {
+	applyRightDependencyChange,
+	getRightsForObjectKind,
+	parseObjectKindFromFullName,
+	RIGHT_LABELS_RU,
+	RIGHTS_BY_OBJECT_KIND,
+} from './roleRightsSpec';
 
 const log = logger.scope('metadata');
 
@@ -529,13 +581,13 @@ export function mdObjectKindLabels(): Readonly<Record<string, string>> {
  * открывается и без панели свойств, а вид объекта подписан в обеих.
  */
 export async function ensureMdObjectKindLabels(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	cwd: string
 ): Promise<void> {
 	if (Object.keys(objectKindLabels).length > 0) {
 		return;
 	}
-	await loadValueLabels(runtime, cwd);
+	await loadValueLabels(runtime, cwd, !runtime);
 }
 
 function normalizeObjectType(type: string): string {
@@ -918,6 +970,1003 @@ async function resolveSchemaFlag(params: OpenMetadataObjectPropertiesParams): Pr
 	throw new Error('Не удалось определить схему XSD для чтения свойств объекта.');
 }
 
+const EDT_PRIMITIVE_TO_XS: Readonly<Record<string, string>> = {
+	String: 'xs:string',
+	Number: 'xs:decimal',
+	Date: 'xs:dateTime',
+	Boolean: 'xs:boolean',
+	ValueStorage: 'v8:ValueStorage',
+	UUID: 'v8:UUID',
+	Null: 'v8:Null',
+};
+
+const XS_TO_EDT_PRIMITIVE: Readonly<Record<string, string>> = Object.fromEntries(
+	Object.entries(EDT_PRIMITIVE_TO_XS).map(([k, v]) => [v, k])
+);
+
+const EDT_REF_PREFIX_BY_TAG: Readonly<Record<string, string>> = {
+	Catalog: 'CatalogRef',
+	Document: 'DocumentRef',
+	Enum: 'EnumRef',
+	ChartOfCharacteristicTypes: 'ChartOfCharacteristicTypesRef',
+	ChartOfAccounts: 'ChartOfAccountsRef',
+	ChartOfCalculationTypes: 'ChartOfCalculationTypesRef',
+	ExchangePlan: 'ExchangePlanRef',
+	BusinessProcess: 'BusinessProcessRef',
+	Task: 'TaskRef',
+	DefinedType: 'DefinedType',
+};
+
+const EDT_OBJECT_LOCAL_STRING_KEYS = new Set<string>([
+	'synonym',
+	'objectPresentation',
+	'extendedObjectPresentation',
+	'listPresentation',
+	'extendedListPresentation',
+	'recordPresentation',
+	'extendedRecordPresentation',
+	'explanation',
+	'toolTip',
+	'briefInformation',
+	'detailedInformation',
+	'copyright',
+	'vendorInformationAddress',
+	'configurationInformationAddress',
+]);
+
+const EDT_NON_ENUM_SCALAR_KEYS = new Set<string>([
+	'name',
+	'synonym',
+	'comment',
+	'format',
+	'editFormat',
+	'mask',
+	'rootURL',
+	'namespace',
+	'version',
+	'vendor',
+	'updateCatalogAddress',
+	'descriptorFileName',
+	'objectPresentation',
+	'extendedObjectPresentation',
+	'listPresentation',
+	'extendedListPresentation',
+	'recordPresentation',
+	'extendedRecordPresentation',
+	'explanation',
+	'toolTip',
+	'objectBelonging',
+	'namePrefix',
+]);
+
+const EDT_COMMAND_GROUP_LABELS: Readonly<Record<string, string>> = {
+	NavigationPanelImportant: 'Панель навигации.Важное',
+	NavigationPanelOrdinary: 'Панель навигации.Обычное',
+	NavigationPanelSeeAlso: 'Панель навигации.См. также',
+	ActionsPanelCreate: 'Панель действий.Создать',
+	ActionsPanelTools: 'Панель действий.Сервис',
+	ActionsPanelReports: 'Панель действий.Отчёты',
+	FormNavigationPanelGoTo: 'Панель навигации формы.Перейти',
+	FormCommandBarImportant: 'Командная панель формы.Важное',
+	FormCommandBarCreateBasedOn: 'Командная панель формы.Создать на основании',
+};
+
+const EDT_STANDARD_COMMAND_LABELS: Readonly<Record<string, string>> = {
+	OpenList: 'Открыть список',
+	Open: 'Открыть',
+	Create: 'Создать',
+	CreateFolder: 'Создать группу',
+	Copy: 'Скопировать',
+	Change: 'Изменить',
+	Delete: 'Удалить',
+	MarkForDeletion: 'Пометить на удаление',
+	Write: 'Записать',
+	Post: 'Провести',
+	UndoPosting: 'Отмена проведения',
+	Print: 'Печать',
+};
+
+let cachedEdtEnumLabels: EnumValueLabels | undefined;
+
+/** Нативные подписи значений, прав и видов объектов для проектов EDT без md-sparrow. */
+export function getEdtEnumValueLabels(): EnumValueLabels {
+	if (cachedEdtEnumLabels) {
+		return cachedEdtEnumLabels;
+	}
+	const enumLabels = getEdtEnumLabels();
+	const objectKinds: Record<string, string> = {};
+	for (const [kind, objectType] of Object.entries(OBJECT_TYPE_BY_KIND)) {
+		const ru = KIND_LABELS[kind];
+		if (ru && objectType) {
+			objectKinds[objectType] = ru;
+		}
+	}
+	objectKinds.Configuration = 'Конфигурация';
+	objectKinds.CatalogRef = 'Справочник';
+	objectKinds.DocumentRef = 'Документ';
+	objectKinds.EnumRef = 'Перечисление';
+	objectKinds.ChartOfCharacteristicTypesRef = 'План видов характеристик';
+	objectKinds.ChartOfAccountsRef = 'План счетов';
+	objectKinds.ChartOfCalculationTypesRef = 'План видов расчёта';
+	objectKinds.ExchangePlanRef = 'План обмена';
+	objectKinds.BusinessProcessRef = 'Бизнес-процесс';
+	objectKinds.TaskRef = 'Задача';
+
+	const rightsByKind: Record<string, string[]> = {};
+	for (const [kind, specs] of Object.entries(RIGHTS_BY_OBJECT_KIND)) {
+		rightsByKind[kind] = specs.map((s) => s.name);
+	}
+
+	cachedEdtEnumLabels = {
+		values: enumLabels.all,
+		byProperty: enumLabels.byProperty,
+		rights: { ...RIGHT_LABELS_RU },
+		rightsByKind,
+		commandGroups: { ...EDT_COMMAND_GROUP_LABELS },
+		objectStandardCommands: { ...EDT_STANDARD_COMMAND_LABELS },
+		objectKinds,
+	};
+	return cachedEdtEnumLabels;
+}
+
+export function edtLiteralToConst(value: string): string {
+	const trimmed = value.trim();
+	if (!trimmed) {
+		return '';
+	}
+	const verMdo = /^Version(\d+)_(\d+)(?:_(\d+))?$/.exec(trimmed);
+	if (verMdo) {
+		return verMdo[3]
+			? `VERSION_${verMdo[1]}_${verMdo[2]}_${verMdo[3]}`
+			: `VERSION_${verMdo[1]}_${verMdo[2]}`;
+	}
+	return toConstantName(trimmed);
+}
+
+export function constToEdtLiteral(value: string, existingRaw?: unknown): string {
+	const trimmed = value.trim();
+	if (!trimmed) {
+		return '';
+	}
+	const verConst = /^VERSION_(\d+)_(\d+)(?:_(\d+))?$/.exec(trimmed);
+	if (verConst) {
+		if (typeof existingRaw === 'string' && existingRaw.startsWith('Version')) {
+			return verConst[3]
+				? `Version${verConst[1]}_${verConst[2]}_${verConst[3]}`
+				: `Version${verConst[1]}_${verConst[2]}`;
+		}
+		return toEdtEnumLiteral(trimmed);
+	}
+	if (/^[A-Z][A-Z0-9_]*$/.test(trimmed)) {
+		return toEdtEnumLiteral(trimmed);
+	}
+	return trimmed;
+}
+
+function isEdtEnumProperty(
+	kind: string,
+	propKey: string,
+	enumDict: Readonly<Record<string, readonly string[]>>,
+	rawMeta?: Readonly<Record<string, { kind?: string }>>
+): boolean {
+	if (EDT_NON_ENUM_SCALAR_KEYS.has(propKey)) {
+		return false;
+	}
+	const lowerKey = propKey.charAt(0).toLowerCase() + propKey.slice(1);
+	if (kind === 'commonCommand' && lowerKey === 'group') {
+		return false;
+	}
+	if (rawMeta?.[propKey]?.kind === 'enum') {
+		return true;
+	}
+	if (
+		`${kind}.${lowerKey}` in enumDict ||
+		(kind === 'enum' && `enumeration.${lowerKey}` in enumDict) ||
+		`attribute.${lowerKey}` in enumDict ||
+		`command.${lowerKey}` in enumDict
+	) {
+		return true;
+	}
+	return (
+		lowerKey === 'compatibilityMode' ||
+		lowerKey === 'configurationExtensionCompatibilityMode' ||
+		lowerKey === 'configurationExtensionPurpose' ||
+		lowerKey === 'usePurposes' ||
+		lowerKey === 'defaultRunMode' ||
+		lowerKey === 'scriptVariant' ||
+		lowerKey === 'dataLockControlMode' ||
+		lowerKey === 'objectAutonumerationMode' ||
+		lowerKey === 'modalityUseMode' ||
+		lowerKey === 'synchronousPlatformExtensionAndAddInCallUseMode' ||
+		lowerKey === 'interfaceCompatibilityMode'
+	);
+}
+
+export function edtTypeToUiType(rawType: unknown): Record<string, unknown> | undefined {
+	if (!isRecord(rawType)) {
+		return undefined;
+	}
+	const types = Array.isArray(rawType.types)
+		? rawType.types.filter((t): t is string => typeof t === 'string' && t.length > 0).map((t) => {
+				if (EDT_PRIMITIVE_TO_XS[t]) {
+					return EDT_PRIMITIVE_TO_XS[t];
+				}
+				if (t.includes(':') || !t.includes('.')) {
+					return t;
+				}
+				return `cfg:${t}`;
+			})
+		: [];
+	const out: Record<string, unknown> = { types };
+	if (isRecord(rawType.stringQualifiers)) {
+		const sq = rawType.stringQualifiers;
+		out.stringQualifiers = {
+			length: typeof sq.length === 'number' ? sq.length : Number(sq.length ?? 10),
+			allowedLength: typeof sq.allowedLength === 'string' && sq.allowedLength
+				? edtLiteralToConst(sq.allowedLength)
+				: 'VARIABLE',
+		};
+	}
+	if (isRecord(rawType.numberQualifiers)) {
+		const nq = rawType.numberQualifiers;
+		out.numberQualifiers = {
+			digits: typeof nq.precision === 'number' ? nq.precision : Number(nq.digits ?? nq.precision ?? 10),
+			fractionDigits: typeof nq.scale === 'number' ? nq.scale : Number(nq.fractionDigits ?? nq.scale ?? 0),
+			allowedSign: nq.nonNegative === true || String(nq.allowedSign ?? '').toUpperCase() === 'NONNEGATIVE'
+				? 'NONNEGATIVE'
+				: 'ANY',
+		};
+	}
+	if (isRecord(rawType.dateQualifiers)) {
+		const dq = rawType.dateQualifiers;
+		out.dateQualifiers = {
+			dateFractions: typeof dq.dateFractions === 'string' && dq.dateFractions
+				? edtLiteralToConst(dq.dateFractions)
+				: 'DATE_TIME',
+		};
+	}
+	return out;
+}
+
+export function uiTypeToEdtType(uiType: unknown): EdtTypeDescriptionDto {
+	if (!isRecord(uiType)) {
+		return { types: [] };
+	}
+	const types = Array.isArray(uiType.types)
+		? uiType.types.filter((t): t is string => typeof t === 'string' && t.length > 0).map((t) => {
+				if (XS_TO_EDT_PRIMITIVE[t]) {
+					return XS_TO_EDT_PRIMITIVE[t];
+				}
+				return t.startsWith('cfg:') ? t.slice(4) : t;
+			})
+		: [];
+	const out: EdtTypeDescriptionDto = { types };
+	if (isRecord(uiType.stringQualifiers)) {
+		const sq = uiType.stringQualifiers;
+		out.stringQualifiers = {
+			length: typeof sq.length === 'number' ? sq.length : Number(sq.length ?? 10),
+			allowedLength: typeof sq.allowedLength === 'string' && sq.allowedLength
+				? constToEdtLiteral(sq.allowedLength)
+				: 'Variable',
+		};
+	}
+	if (isRecord(uiType.numberQualifiers)) {
+		const nq = uiType.numberQualifiers;
+		out.numberQualifiers = {
+			precision: typeof nq.digits === 'number' ? nq.digits : Number(nq.precision ?? nq.digits ?? 10),
+			scale: typeof nq.fractionDigits === 'number' ? nq.fractionDigits : Number(nq.scale ?? nq.fractionDigits ?? 0),
+			nonNegative: String(nq.allowedSign ?? '').toUpperCase() === 'NONNEGATIVE' || nq.nonNegative === true,
+		};
+	}
+	if (isRecord(uiType.dateQualifiers)) {
+		const dq = uiType.dateQualifiers;
+		out.dateQualifiers = {
+			dateFractions: typeof dq.dateFractions === 'string' && dq.dateFractions
+				? constToEdtLiteral(dq.dateFractions)
+				: 'DateTime',
+		};
+	}
+	return out;
+}
+
+function adaptEdtRecordValuesToUi(
+	record: Record<string, unknown>,
+	kind: string,
+	enumDict: Readonly<Record<string, readonly string[]>>,
+	rawMeta?: Readonly<Record<string, { kind?: string }>>
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(record)) {
+		if (k === 'type' && isRecord(v)) {
+			out[k] = edtTypeToUiType(v);
+			continue;
+		}
+		if (typeof v === 'string' && isEdtEnumProperty(kind, k, enumDict, rawMeta)) {
+			out[k] = edtLiteralToConst(v);
+			continue;
+		}
+		if (Array.isArray(v) && isEdtEnumProperty(kind, k, enumDict, rawMeta)) {
+			out[k] = v.map((item) => (typeof item === 'string' ? edtLiteralToConst(item) : item));
+			continue;
+		}
+		out[k] = v;
+	}
+	return out;
+}
+
+function adaptEdtChildRowsToUi(
+	rows: unknown,
+	childKind: string,
+	enumDict: Readonly<Record<string, readonly string[]>>
+): unknown[] | undefined {
+	if (!Array.isArray(rows)) {
+		return undefined;
+	}
+	return rows.map((row) => {
+		if (!isRecord(row)) {
+			return row;
+		}
+		const adapted = adaptEdtRecordValuesToUi(row, childKind, enumDict);
+		if (isRecord(row.scalars)) {
+			adapted.scalars = adaptEdtRecordValuesToUi(row.scalars, childKind, enumDict);
+		}
+		if (Array.isArray(row.attributes)) {
+			adapted.attributes = adaptEdtChildRowsToUi(row.attributes, 'attribute', enumDict);
+		}
+		return adapted;
+	});
+}
+
+function pascalKey(key: string): string {
+	return key ? key.charAt(0).toUpperCase() + key.slice(1) : key;
+}
+
+function camelKey(key: string): string {
+	return key ? key.charAt(0).toLowerCase() + key.slice(1) : key;
+}
+
+export async function readEdtObjectPropertiesAdapted(mdoPath: string): Promise<MdObjectPropertiesDto> {
+	const raw = (await readEdtObjectProperties(mdoPath)) as unknown as Record<string, unknown>;
+	const kind = String(raw.kind ?? '');
+	const enumDict = getEdtObjectEnums();
+	const rawMeta = isRecord(raw.scalarMeta)
+		? (raw.scalarMeta as Record<string, { kind?: string; enumValues?: string[] }>)
+		: undefined;
+
+	const out: Record<string, unknown> = { ...raw };
+	if (isRecord(raw.localStringProperties)) {
+		out.localStringProperties = Object.keys(raw.localStringProperties);
+	}
+	// Свои объекты конфигурации не имеют objectBelonging; для заимствованных остаётся маркер Adopted
+	out.extendable = undefined;
+
+	if (isRecord(raw.type)) {
+		out.type = edtTypeToUiType(raw.type);
+	}
+
+	if (isRecord(raw.scalars)) {
+		const pascalScalars: Record<string, unknown> = {};
+		const pascalMeta: Record<string, ScalarPropertyMeta> = {};
+		const adaptedScalars = adaptEdtRecordValuesToUi(raw.scalars, kind, enumDict, rawMeta);
+		for (const [k, val] of Object.entries(adaptedScalars)) {
+			const pk = pascalKey(k);
+			pascalScalars[pk] = val;
+		}
+		if (rawMeta) {
+			for (const [k, desc] of Object.entries(rawMeta)) {
+				const pk = pascalKey(k);
+				const lk = camelKey(k);
+				if (desc.kind === 'boolean') {
+					pascalMeta[pk] = { type: 'boolean' };
+				} else if (desc.kind === 'number') {
+					pascalMeta[pk] = { type: 'number' };
+				} else if (
+					!(kind === 'commonCommand' && lk === 'group') &&
+					(desc.kind === 'enum' || `${kind}.${lk}` in enumDict || (kind === 'enum' && `enumeration.${lk}` in enumDict))
+				) {
+					const allowed =
+						enumDict[`${kind}.${lk}`] ??
+						(kind === 'enum' ? enumDict[`enumeration.${lk}`] : undefined) ??
+						(desc.enumValues ?? []).map(edtLiteralToConst);
+					pascalMeta[pk] = { type: 'enum', allowed };
+				} else {
+					pascalMeta[pk] = { type: 'string' };
+				}
+			}
+		}
+		out.scalars = pascalScalars;
+		out.scalarMeta = pascalMeta;
+	}
+
+	const bridgeKeys = [
+		'catalog', 'document', 'enumeration', 'constant', 'commonModule', 'register',
+		'report', 'documentJournal', 'exchangePlan', 'chartOfCharacteristicTypes', 'task',
+		'businessProcess', 'chartOfAccounts', 'chartOfCalculationTypes', 'sessionParameter',
+		'documentNumerator', 'eventSubscription', 'scheduledJob', 'commonCommand',
+		'commonAttribute', 'commonPicture', 'role', 'externalDataSource',
+	];
+	for (const bk of bridgeKeys) {
+		const bridge = raw[bk];
+		if (isRecord(bridge)) {
+			out[bk] = adaptEdtRecordValuesToUi(bridge, kind, enumDict, rawMeta);
+		}
+	}
+
+	if (Array.isArray(raw.contentMembers)) {
+		out.contentMembers = raw.contentMembers.filter(isRecord).map((m) => ({
+			ref: String(m.mdObject ?? m.ref ?? ''),
+			mode: edtLiteralToConst(String(m.use ?? m.mode ?? 'Use')),
+			conditionalSeparation: '',
+		}));
+	}
+
+	for (const listKey of [
+		'attributes', 'tabularSections', 'enumValues', 'dimensions', 'resources', 'commands',
+		'columns', 'accountingFlags', 'extDimensionAccountingFlags', 'addressingAttributes',
+		'recalculations', 'operations', 'urlTemplates', 'channels', 'tables', 'cubes', 'functions',
+	]) {
+		if (Array.isArray(raw[listKey])) {
+			const childKind = listKey === 'commands' ? 'command' : 'attribute';
+			out[listKey] = adaptEdtChildRowsToUi(raw[listKey], childKind, enumDict);
+		}
+	}
+
+	return out as unknown as MdObjectPropertiesDto;
+}
+
+function adaptUiRecordValuesToEdt(
+	record: Record<string, unknown>,
+	kind: string,
+	enumDict: Readonly<Record<string, readonly string[]>>,
+	existingRaw?: Record<string, unknown>
+): Record<string, unknown> {
+	const out: Record<string, unknown> = {};
+	for (const [k, v] of Object.entries(record)) {
+		if (k === 'type' && isRecord(v)) {
+			out[k] = uiTypeToEdtType(v);
+			continue;
+		}
+		if (typeof v === 'string' && isEdtEnumProperty(kind, k, enumDict)) {
+			out[k] = constToEdtLiteral(v, existingRaw?.[k]);
+			continue;
+		}
+		if (Array.isArray(v) && isEdtEnumProperty(kind, k, enumDict)) {
+			out[k] = v.map((item) => (typeof item === 'string' ? constToEdtLiteral(item) : item));
+			continue;
+		}
+		out[k] = v;
+	}
+	return out;
+}
+
+const NON_CHILD_SCALAR_KEYS = new Set([
+	'name',
+	'synonym',
+	'comment',
+	'type',
+	'localStringProperties',
+	'scalars',
+	'attributes',
+	'propertyStates',
+	'extendable',
+	'uuid',
+]);
+
+function adaptUiChildRowsToEdt(
+	rows: unknown,
+	childKind: string,
+	enumDict: Readonly<Record<string, readonly string[]>>
+): unknown[] | undefined {
+	if (!Array.isArray(rows)) {
+		return undefined;
+	}
+	return rows.map((row) => {
+		if (!isRecord(row)) {
+			return row;
+		}
+		const adapted = adaptUiRecordValuesToEdt(row, childKind, enumDict);
+		// Палитра свойств редактирует скалярные свойства прямо на верхнем уровне row:
+		// синхронизируем adapted.scalars из обновлённых полей row, чтобы stale scalars не затирали правки.
+		const baseScalars = isRecord(row.scalars) ? adaptUiRecordValuesToEdt(row.scalars, childKind, enumDict) : {};
+		const syncedScalars: Record<string, unknown> = { ...baseScalars };
+		for (const [k, v] of Object.entries(adapted)) {
+			if (!NON_CHILD_SCALAR_KEYS.has(k)) {
+				syncedScalars[k] = v;
+			}
+		}
+		if (Object.keys(syncedScalars).length > 0) {
+			adapted.scalars = syncedScalars;
+		} else {
+			delete adapted.scalars;
+		}
+		if (Array.isArray(row.attributes)) {
+			adapted.attributes = adaptUiChildRowsToEdt(row.attributes, 'attribute', enumDict);
+		}
+		return adapted;
+	});
+}
+
+async function writeCommonAttributeContentXml(
+	mdoPath: string,
+	members: Array<{ ref?: string; mode?: string }>
+): Promise<void> {
+	const xmlText = await fs.readFile(mdoPath, 'utf8');
+	const eol = xmlText.includes('\r\n') ? '\r\n' : '\n';
+	const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+	const blocks = members
+		.filter((m) => typeof m.ref === 'string' && m.ref.trim().length > 0)
+		.map((m) => {
+			const useVal = constToEdtLiteral(String(m.mode ?? 'USE')) || 'Use';
+			return `  <content>${eol}    <metadata>${esc(m.ref!.trim())}</metadata>${eol}    <use>${esc(useVal)}</use>${eol}  </content>`;
+		})
+		.join(eol);
+	const withoutContent = xmlText.replace(/^[ \t]*<content\b[^>]*>[\s\S]*?<\/content>\r?\n?/gm, '');
+	let next = withoutContent;
+	if (blocks) {
+		const closeMatch = /<\/mdclass:CommonAttribute>\s*$/.exec(withoutContent);
+		if (closeMatch) {
+			next = `${withoutContent.slice(0, closeMatch.index)}${blocks}${eol}${withoutContent.slice(closeMatch.index)}`;
+		}
+	}
+	await fs.writeFile(mdoPath, next, 'utf8');
+}
+
+export async function writeEdtObjectPropertiesAdapted(mdoPath: string, uiDto: Record<string, unknown>): Promise<void> {
+	const kind = String(uiDto.kind ?? '');
+	const enumDict = getEdtObjectEnums();
+	const rawBefore = (await readEdtObjectProperties(mdoPath)) as unknown as Record<string, unknown>;
+	const rawScalars = isRecord(rawBefore.scalars) ? rawBefore.scalars : {};
+	const languageCode =
+		typeof uiDto.languageCode === 'string' && uiDto.languageCode.trim()
+			? uiDto.languageCode.trim()
+			: await readEdtConfigurationLanguageCode(mdoPath);
+
+	const patch: Record<string, unknown> = { ...uiDto, languageCode };
+	delete patch.localStringProperties;
+	delete patch.extendable;
+	delete patch.propertyStates;
+	delete patch.scalarMeta;
+
+	const localStringMap: Record<string, Array<{ key: string; value: string }>> = {};
+	const extractLocalStrings = (source: Record<string, unknown>): Record<string, unknown> => {
+		const cleaned: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(source)) {
+			const lk = camelKey(k);
+			if (lk !== 'synonym' && EDT_OBJECT_LOCAL_STRING_KEYS.has(lk) && typeof v === 'string') {
+				localStringMap[lk] = v ? [{ key: languageCode, value: v }] : [];
+				continue;
+			}
+			cleaned[k] = v;
+		}
+		return cleaned;
+	};
+
+	if (isRecord(uiDto.type)) {
+		patch.type = uiTypeToEdtType(uiDto.type);
+	}
+
+	if (isRecord(uiDto.scalars)) {
+		const camelScalars: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(uiDto.scalars)) {
+			camelScalars[camelKey(k)] = v;
+		}
+		patch.scalars = adaptUiRecordValuesToEdt(extractLocalStrings(camelScalars), kind, enumDict, rawScalars);
+	}
+
+	const bridgeKeys = [
+		'catalog', 'document', 'enumeration', 'constant', 'commonModule', 'register',
+		'report', 'documentJournal', 'exchangePlan', 'chartOfCharacteristicTypes', 'task',
+		'businessProcess', 'chartOfAccounts', 'chartOfCalculationTypes', 'sessionParameter',
+		'documentNumerator', 'eventSubscription', 'scheduledJob', 'commonCommand',
+		'commonAttribute', 'commonPicture', 'role', 'externalDataSource',
+	];
+	for (const bk of bridgeKeys) {
+		const sub = uiDto[bk];
+		if (isRecord(sub)) {
+			patch[bk] = adaptUiRecordValuesToEdt(extractLocalStrings(sub), kind, enumDict, rawScalars);
+		}
+	}
+
+	if (isRecord(patch.document) && Array.isArray(patch.document.registerRecords)) {
+		patch.registerRecords = patch.document.registerRecords;
+	}
+	if (isRecord(patch.documentJournal) && Array.isArray(patch.documentJournal.registeredDocuments)) {
+		patch.documents = patch.documentJournal.registeredDocuments;
+	}
+
+	for (const listKey of [
+		'attributes', 'tabularSections', 'enumValues', 'dimensions', 'resources', 'commands',
+		'columns', 'accountingFlags', 'extDimensionAccountingFlags', 'addressingAttributes',
+		'recalculations', 'operations', 'urlTemplates', 'channels', 'tables', 'cubes', 'functions',
+	]) {
+		if (Array.isArray(uiDto[listKey])) {
+			const childKind = listKey === 'commands' ? 'command' : 'attribute';
+			patch[listKey] = adaptUiChildRowsToEdt(uiDto[listKey], childKind, enumDict);
+		}
+	}
+
+	if (Object.keys(localStringMap).length > 0) {
+		patch.localStringProperties = localStringMap;
+	}
+
+	if (kind === 'externalReport' || kind === 'externalDataProcessor') {
+		await writeEdtExternalArtifactProperties(mdoPath, patch);
+		return;
+	}
+
+	await writeEdtObjectProperties(mdoPath, patch);
+
+	if (kind === 'commonAttribute' && Array.isArray(uiDto.contentMembers)) {
+		await writeCommonAttributeContentXml(
+			mdoPath,
+			uiDto.contentMembers.filter(isRecord).map((m) => ({
+				ref: typeof m.ref === 'string' ? m.ref : undefined,
+				mode: typeof m.mode === 'string' ? m.mode : undefined,
+			}))
+		);
+	}
+}
+
+export async function readEdtConfigurationPropertiesAdapted(configMdoPath: string): Promise<Record<string, unknown>> {
+	const raw = (await readEdtConfigurationProperties(configMdoPath)) as unknown as Record<string, unknown>;
+	const enumDict = getEdtObjectEnums();
+	const out = adaptEdtRecordValuesToUi(raw, 'configuration', enumDict);
+	if (isRecord(raw.localStringProperties)) {
+		out.localStringProperties = Object.keys(raw.localStringProperties);
+	}
+	out.usePurposeOptions = Array.isArray(raw.usePurposeOptions)
+		? raw.usePurposeOptions.map((v) => edtLiteralToConst(String(v)))
+		: ['PLATFORM_APPLICATION', 'MOBILE_PLATFORM_APPLICATION'];
+	out.managedApplicationModule = raw.managedApplicationModule ? 'ManagedApplicationModule.bsl' : '';
+	out.sessionModule = raw.sessionModule ? 'SessionModule.bsl' : '';
+	out.externalConnectionModule = raw.externalConnectionModule ? 'ExternalConnectionModule.bsl' : '';
+	return out;
+}
+
+export async function writeEdtConfigurationPropertiesAdapted(
+	configMdoPath: string,
+	uiPatch: Record<string, unknown>
+): Promise<void> {
+	const raw = (await readEdtConfigurationProperties(configMdoPath)) as unknown as Record<string, unknown>;
+	const enumDict = getEdtObjectEnums();
+	const converted = adaptUiRecordValuesToEdt(uiPatch, 'configuration', enumDict, raw);
+	delete converted.usePurposeOptions;
+	delete converted.managedApplicationModule;
+	delete converted.sessionModule;
+	delete converted.externalConnectionModule;
+	delete converted.localStringProperties;
+	await writeEdtConfigurationProperties(configMdoPath, converted);
+}
+
+export async function readEdtRefTypesDictionary(configurationMdoPath: string): Promise<MetadataRefTypeDictionary> {
+	if (!configurationMdoPath) {
+		return {};
+	}
+	const allObjects = await listAllEdtConfigurationObjectsMap(configurationMdoPath);
+	const out: Record<string, string[]> = {};
+	for (const [tag, prefix] of Object.entries(EDT_REF_PREFIX_BY_TAG)) {
+		const names = allObjects[tag];
+		if (Array.isArray(names) && names.length > 0) {
+			out[prefix] = names.map((name) => `cfg:${prefix}.${name}`);
+		}
+	}
+	return out;
+}
+
+const EDT_OP_TO_CHILD_KIND: Readonly<Record<string, EdtChildCollectionKind>> = {
+	'cf-md-attribute': 'attribute',
+	'cf-md-tabular-section': 'tabularSection',
+	'cf-md-tabular-attribute': 'tabularAttribute',
+	'cf-md-enum-value': 'enumValue',
+	'cf-md-dimension': 'dimension',
+	'cf-md-resource': 'resource',
+	'cf-md-command': 'command',
+	'cf-md-accounting-flag': 'accountingFlag',
+	'cf-md-ext-dimension-accounting-flag': 'extDimensionAccountingFlag',
+	'cf-md-recalculation': 'recalculation',
+	'cf-md-addressing-attribute': 'addressingAttribute',
+	'cf-md-column': 'column',
+	'cf-md-operation': 'operation',
+	'cf-md-url-template': 'urlTemplate',
+	'cf-md-channel': 'channel',
+	'cf-md-table': 'table',
+	'cf-md-cube': 'cube',
+	'cf-md-function': 'function',
+};
+
+function emptyRoleRightsDoc(): RoleRightsDocument {
+	return {
+		setForNewObjects: false,
+		setForAttributesByDefault: false,
+		independentRightsOfChildObjects: false,
+		objects: [],
+		restrictionTemplates: [],
+	};
+}
+
+async function readEdtRoleRightsDoc(roleMdoPath: string): Promise<{ filePath: string; doc: RoleRightsDocument }> {
+	const { filePath } = resolveRoleRightsFilePath(roleMdoPath);
+	try {
+		const xml = await fs.readFile(filePath, 'utf8');
+		return { filePath, doc: parseRoleRightsXml(xml) };
+	} catch {
+		return { filePath, doc: emptyRoleRightsDoc() };
+	}
+}
+
+async function saveEdtRoleRights(
+	roleMdoPath: string,
+	payload: { edits?: Array<{ object: string; right: string; value: boolean }>; flags?: Record<string, boolean> }
+): Promise<void> {
+	const { filePath, doc } = await readEdtRoleRightsDoc(roleMdoPath);
+	const flags = payload.flags ?? {};
+	if (typeof flags.setForNewObjects === 'boolean') {
+		doc.setForNewObjects = flags.setForNewObjects;
+	}
+	if (typeof flags.setForAttributesByDefault === 'boolean') {
+		doc.setForAttributesByDefault = flags.setForAttributesByDefault;
+	}
+	if (typeof flags.independentRightsOfChildObjects === 'boolean') {
+		doc.independentRightsOfChildObjects = flags.independentRightsOfChildObjects;
+	}
+	for (const edit of payload.edits ?? []) {
+		let obj: RoleObjectRights | undefined = doc.objects.find((o) => o.name === edit.object);
+		if (!obj) {
+			obj = { name: edit.object, rights: [] };
+			doc.objects.push(obj);
+		}
+		const currentMap = new Map<string, boolean>(obj.rights.map((r) => [r.name, r.value]));
+		const nextMap = applyRightDependencyChange(
+			currentMap,
+			parseObjectKindFromFullName(edit.object),
+			edit.right,
+			edit.value
+		);
+		const byName = new Map(obj.rights.map((r) => [r.name, r]));
+		for (const [rName, rVal] of nextMap.entries()) {
+			const existing = byName.get(rName);
+			if (existing) {
+				existing.value = rVal;
+			} else {
+				const entry = { name: rName, value: rVal, restrictionsByCondition: [] };
+				obj.rights.push(entry);
+				byName.set(rName, entry);
+			}
+		}
+	}
+	await fs.mkdir(path.dirname(filePath), { recursive: true });
+	await fs.writeFile(filePath, serializeRoleRightsXml(doc), 'utf8');
+}
+
+async function resolveEdtObjectFullName(objectMdoPath: string): Promise<{ objectType: string; fullName: string; srcRoot: string | undefined }> {
+	const raw = await readEdtObjectProperties(objectMdoPath);
+	const objectType = objectTypeFromKind(raw.kind) || '';
+	const fullName = objectType === 'Configuration'
+		? 'Configuration'
+		: `${objectType}.${raw.internalName}`;
+	const srcRoot = await findEdtSourceRoot(objectMdoPath);
+	return { objectType, fullName, srcRoot };
+}
+
+async function loadEdtObjectRightsModel(
+	objectMdoPath: string,
+	cfgPath: string | undefined
+): Promise<MetadataPanelObjectRightsModel> {
+	const { objectType, fullName, srcRoot } = await resolveEdtObjectFullName(objectMdoPath);
+	const specs = getRightsForObjectKind(objectType);
+	const rights = specs.map((s) => s.name);
+	const requires: Record<string, string[]> = {};
+	for (const spec of specs) {
+		if (spec.parentRights.length > 0) {
+			requires[spec.name] = [...spec.parentRights];
+		}
+	}
+	const resolvedSrc = srcRoot ?? (cfgPath ? path.dirname(path.dirname(cfgPath)) : undefined);
+	const rolesDir = resolvedSrc ? path.join(resolvedSrc, 'Roles') : undefined;
+	const roleNames: string[] = [];
+	if (rolesDir) {
+		try {
+			const entries = await fs.readdir(rolesDir, { withFileTypes: true });
+			for (const entry of entries) {
+				if (entry.isDirectory()) {
+					roleNames.push(entry.name);
+				}
+			}
+		} catch {
+			// Нет каталога Roles
+		}
+	}
+	roleNames.sort((a, b) => a.localeCompare(b, 'ru'));
+
+	const roles: MetadataPanelObjectRightsModel['roles'] = [];
+	for (const roleName of roleNames) {
+		const roleMdo = path.join(rolesDir!, roleName, `${roleName}.mdo`);
+		let synonym: string | undefined;
+		let readonlyReason: string | undefined;
+		try {
+			const roleProps = await readEdtObjectProperties(roleMdo);
+			synonym = roleProps.synonym || undefined;
+			if (supportEnabled()) {
+				const sup = await readEdtObjectSupport(roleMdo);
+				if (sup.editable === false) {
+					readonlyReason = sup.reason ?? 'Изменение роли запрещено правилами поддержки.';
+				}
+			}
+		} catch {
+			// Игнорируем ошибку чтения роли
+		}
+		const { doc } = await readEdtRoleRightsDoc(roleMdo);
+		const objEntry = doc.objects.find((o) => o.name === fullName);
+		const granted: string[] = [];
+		const restrictions: Record<string, Array<{ fields: string[]; condition: string }>> = {};
+		if (objEntry) {
+			for (const r of objEntry.rights) {
+				if (r.value) {
+					granted.push(r.name);
+				}
+				if (r.restrictionsByCondition.length > 0) {
+					restrictions[r.name] = r.restrictionsByCondition.map((c) => ({
+						fields: [...c.fields],
+						condition: c.condition,
+					}));
+				}
+			}
+		}
+		const prefix = `${fullName}.`;
+		const children = doc.objects
+			.filter((o) => o.name.startsWith(prefix))
+			.map((o) => ({
+				name: o.name.slice(prefix.length),
+				rights: Object.fromEntries(o.rights.map((r) => [r.name, r.value])),
+			}));
+		roles.push({
+			name: roleName,
+			synonym,
+			setForNewObjects: doc.setForNewObjects,
+			granted,
+			restrictions,
+			children,
+			readonlyReason,
+		});
+	}
+
+	return {
+		object: fullName,
+		kind: objectType,
+		rights,
+		requires,
+		editable: true,
+		roles,
+	};
+}
+
+async function saveEdtObjectRights(
+	objectMdoPath: string,
+	cfgPath: string | undefined,
+	edits: Array<{ role: string; right: string; value: boolean }>
+): Promise<void> {
+	const { fullName, srcRoot } = await resolveEdtObjectFullName(objectMdoPath);
+	const resolvedSrc = srcRoot ?? (cfgPath ? path.dirname(path.dirname(cfgPath)) : undefined);
+	if (!resolvedSrc) {
+		throw new Error('Не найден каталог src проекта EDT для сохранения прав ролей.');
+	}
+	const byRole = new Map<string, Array<{ right: string; value: boolean }>>();
+	for (const edit of edits) {
+		const list = byRole.get(edit.role) ?? [];
+		list.push({ right: edit.right, value: edit.value });
+		byRole.set(edit.role, list);
+	}
+	for (const [roleName, roleEdits] of byRole.entries()) {
+		const roleMdo = path.join(resolvedSrc, 'Roles', roleName, `${roleName}.mdo`);
+		await saveEdtRoleRights(roleMdo, {
+			edits: roleEdits.map((e) => ({ object: fullName, right: e.right, value: e.value })),
+		});
+	}
+}
+
+async function executeEdtMutationOp(opParams: MdSparrowParams, cfgPath: string | undefined): Promise<string | null> {
+	try {
+		const op = opParams.op;
+		const objectXml = String(opParams.objectXml ?? '');
+		if (op === 'cf-md-object-set') {
+			const payload = JSON.parse(String(opParams.payloadJson ?? '{}')) as Record<string, unknown>;
+			await writeEdtObjectPropertiesAdapted(objectXml, payload);
+			return null;
+		}
+		if (op === 'cf-md-exchange-plan-content-set') {
+			const items = JSON.parse(String(opParams.payloadJson ?? '[]')) as Array<{ ref: string; mode: string }>;
+			await writeEdtExchangePlanContent(
+				objectXml,
+				items.map((item) => ({ mdObject: item.ref, autoRecord: item.mode }))
+			);
+			return null;
+		}
+		if (op === 'cf-role-rights-set') {
+			const payload = JSON.parse(String(opParams.payloadJson ?? '{}')) as {
+				edits?: Array<{ object: string; right: string; value: boolean }>;
+				flags?: Record<string, boolean>;
+			};
+			await saveEdtRoleRights(objectXml, payload);
+			return null;
+		}
+		if (op === 'cf-object-rights-set') {
+			const payload = JSON.parse(String(opParams.payloadJson ?? '{}')) as {
+				edits?: Array<{ role: string; right: string; value: boolean }>;
+			};
+			await saveEdtObjectRights(objectXml, cfgPath, payload.edits ?? []);
+			return null;
+		}
+		if (op === 'cf-md-subsystem-command-visibility-set') {
+			const entries = JSON.parse(String(opParams.payloadJson ?? '[]')) as SubsystemCmiCommandEntry[];
+			await writeEdtSubsystemCmiVisibility(objectXml, entries);
+			return null;
+		}
+		if (op === 'cf-md-subsystem-command-placement-set') {
+			const entries = JSON.parse(String(opParams.payloadJson ?? '[]')) as SubsystemCmiCommandEntry[];
+			await writeEdtSubsystemCmiPlacement(
+				objectXml,
+				entries.map((e) => ({ ...e, place: e.value || e.place || '' }))
+			);
+			return null;
+		}
+		if (op === 'cf-md-subsystem-command-order-set') {
+			const entries = JSON.parse(String(opParams.payloadJson ?? '[]')) as SubsystemCmiCommandEntry[];
+			await writeEdtSubsystemCmiOrder(
+				objectXml,
+				entries.map((e) => ({ ...e, place: e.value || e.place || '' }))
+			);
+			return null;
+		}
+		if (op === 'cf-md-subsystem-subsystems-order-set') {
+			const refs = JSON.parse(String(opParams.payloadJson ?? '[]')) as string[];
+			await writeEdtSubsystemCmiSubsystemsOrder(objectXml, refs);
+			return null;
+		}
+		if (op === 'cf-md-subsystem-groups-order-set') {
+			const refs = JSON.parse(String(opParams.payloadJson ?? '[]')) as string[];
+			await writeEdtSubsystemCmiGroupsOrder(objectXml, refs);
+			return null;
+		}
+		if (op === 'cf-form-add') {
+			await addEdtObjectForm(objectXml, String(opParams.name ?? ''));
+			return null;
+		}
+		if (op === 'cf-md-form-delete') {
+			await deleteEdtObjectForm(objectXml, String(opParams.name ?? ''));
+			return null;
+		}
+		for (const [prefix, childKind] of Object.entries(EDT_OP_TO_CHILD_KIND)) {
+			const tabularName = typeof opParams.tabularSection === 'string' ? opParams.tabularSection : undefined;
+			if (op === `${prefix}-add`) {
+				await addEdtMdChildNode(objectXml, childKind, String(opParams.name ?? ''), { tabularName });
+				return null;
+			}
+			if (op === `${prefix}-rename`) {
+				await renameEdtMdChildNode(
+					objectXml,
+					childKind,
+					String(opParams.oldName ?? ''),
+					String(opParams.newName ?? ''),
+					tabularName
+				);
+				return null;
+			}
+			if (op === `${prefix}-delete`) {
+				await deleteEdtMdChildNode(objectXml, childKind, String(opParams.name ?? ''), tabularName);
+				return null;
+			}
+			if (op === `${prefix}-reorder`) {
+				const order = JSON.parse(String(opParams.payloadJson ?? '[]')) as string[];
+				await reorderEdtMdChildNodes(objectXml, childKind, order, tabularName);
+				return null;
+			}
+		}
+		return `Операция ${op} не поддерживается для формата EDT.`;
+	} catch (error) {
+		return (error instanceof Error ? error.message : String(error)).slice(0, ERR_PREVIEW);
+	}
+}
+
 export async function runMdSparrowJson<T>(
 	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
 	params: MdSparrowParams,
@@ -950,8 +1999,16 @@ const refTypesCache = new Map<string, MetadataRefTypeDictionary>();
  * @param cwd - Рабочий каталог запуска
  * @returns Вид объекта -> тексты ссылочных типов; при ошибке пусто
  */
+async function runEdtSafe<T>(fn: () => Promise<T> | T): Promise<{ ok: true; value: T } | { ok: false; error: string }> {
+	try {
+		return { ok: true, value: await fn() };
+	} catch (error) {
+		return { ok: false, error: error instanceof Error ? error.message : String(error) };
+	}
+}
+
 async function readRefTypes(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	configurationXml: string,
 	schema: string,
 	cwd: string
@@ -964,6 +2021,15 @@ async function readRefTypes(
 	const cached = refTypesCache.get(cacheKey);
 	if (cached) {
 		return cached;
+	}
+	if (isEdtObjectFile(configurationXml) || !runtime) {
+		const res = await runEdtSafe(() => readEdtRefTypesDictionary(configurationXml));
+		if (!res.ok) {
+			log.warn(`ссылочные типы конфигурации EDT: ${res.error}`);
+			return {};
+		}
+		refTypesCache.set(cacheKey, res.value);
+		return res.value;
 	}
 	const res = await runMdSparrowJson<MetadataRefTypeDictionary>(
 		runtime,
@@ -986,9 +2052,16 @@ let valueLabels: EnumValueLabels = {};
 
 /** Читает подписи значений; они зависят от библиотеки, а не от версии формата. */
 async function loadValueLabels(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
-	cwd: string
+	runtime: MdSparrowRuntime | undefined,
+	cwd: string,
+	isEdt = false
 ): Promise<void> {
+	if (isEdt || !runtime) {
+		const labels = getEdtEnumValueLabels();
+		valueLabels = labels;
+		objectKindLabels = labels.objectKinds ?? {};
+		return;
+	}
 	const res = await runMdSparrowJson<EnumValueLabels>(runtime, { op: 'cf-enum-labels' }, cwd);
 	if (res.ok) {
 		valueLabels = res.value;
@@ -1003,10 +2076,14 @@ async function loadValueLabels(
  * Если md-sparrow ответить не смог, словарь пустой: панель покажет варианты как в спеке.
  */
 async function loadEnumDictionary(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	cwd: string,
-	schema: string
+	schema: string,
+	isEdt = false
 ): Promise<MetadataEnumDictionary> {
+	if (isEdt || !runtime) {
+		return getEdtObjectEnums();
+	}
 	const cacheKey = `${runtime.jarPath}|${schema}`;
 	const cached = enumDictionaryCache.get(cacheKey);
 	if (cached) {
@@ -2070,7 +3147,7 @@ const STRUCT_LIST_BY_SOURCE: Partial<
  * перечитывается, и списки обновляются под новый регистр.
  */
 async function withScheduleFieldOptions(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	props: MdObjectPropertiesDto | null,
@@ -2081,12 +3158,18 @@ async function withScheduleFieldOptions(
 	if (!match || !params.cfgPath) {
 		return candidates;
 	}
-	const registerXml = path.join(path.dirname(params.cfgPath), 'InformationRegisters', `${match[1]}.xml`);
-	const res = await runMdSparrowJson<MdObjectStructureDto>(
-		runtime,
-		{ op: 'cf-md-object-structure-get', objectXml: registerXml, schemaVersion: schema },
-		params.cwd
-	);
+	const isEdt = isEdtObjectFile(params.cfgPath);
+	const registerXml = isEdt
+		? path.join(path.dirname(path.dirname(params.cfgPath)), 'InformationRegisters', match[1], `${match[1]}.mdo`)
+		: path.join(path.dirname(params.cfgPath), 'InformationRegisters', `${match[1]}.xml`);
+	const res =
+		isEdt || !runtime
+			? await runEdtSafe(() => readEdtObjectStructure(registerXml))
+			: await runMdSparrowJson<MdObjectStructureDto>(
+					runtime,
+					{ op: 'cf-md-object-structure-get', objectXml: registerXml, schemaVersion: schema },
+					params.cwd
+				);
 	if (!res.ok) {
 		log.warn(`поля графика: ${res.error.slice(0, ERR_PREVIEW)}`);
 		return candidates;
@@ -2201,7 +3284,7 @@ const REF_CONTENT_BY_KIND: Readonly<Record<string, { title: string; sections: re
  * что уже входит. Ссылки на реквизиты показываются отдельно.
  */
 async function loadRefContentModel(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	props: MdObjectPropertiesDto | null
@@ -2210,11 +3293,15 @@ async function loadRefContentModel(
 	if (!spec || !params.cfgPath) {
 		return undefined;
 	}
-	const res = await runMdSparrowJson<Record<string, string[]>>(
-		runtime,
-		{ op: 'cf-list-all-child-objects', configurationXml: params.cfgPath, schemaVersion: schema },
-		params.cwd
-	);
+	const isEdt = isEdtObjectFile(params.cfgPath) || isEdtObjectFile(params.objectXmlFsPath);
+	const res =
+		isEdt || !runtime
+			? await runEdtSafe(() => listAllEdtConfigurationObjectsMap(params.cfgPath!))
+			: await runMdSparrowJson<Record<string, string[]>>(
+					runtime,
+					{ op: 'cf-list-all-child-objects', configurationXml: params.cfgPath, schemaVersion: schema },
+					params.cwd
+				);
 	if (!res.ok) {
 		log.warn(`состав конфигурации: ${res.error.slice(0, ERR_PREVIEW)}`);
 		return undefined;
@@ -2225,11 +3312,19 @@ async function loadRefContentModel(
 		let rawRefs: unknown = raw[section.key];
 		if (section.key === 'exchangeContent') {
 			// Состав плана обмена лежит отдельным файлом и читается своей операцией
-			const membersRes = await runMdSparrowJson<Array<{ ref: string; mode: string }>>(
-				runtime,
-				{ op: 'cf-md-exchange-plan-content-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-				params.cwd
-			);
+			const membersRes =
+				isEdt || !runtime
+					? await runEdtSafe(() =>
+							readEdtExchangePlanContent(params.objectXmlFsPath).map((item) => ({
+								ref: item.mdObject,
+								mode: item.autoRecord,
+							}))
+						)
+					: await runMdSparrowJson<Array<{ ref: string; mode: string }>>(
+							runtime,
+							{ op: 'cf-md-exchange-plan-content-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+							params.cwd
+						);
 			if (!membersRes.ok) {
 				log.warn(`состав плана обмена: ${membersRes.error.slice(0, ERR_PREVIEW)}`);
 				continue;
@@ -2302,7 +3397,7 @@ export function buildRefContentSectionsForTest(
 
 /** Командный интерфейс подсистемы: видимость команд правится, размещение показывается. */
 async function loadCommandInterfaceModel(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	props: MdObjectPropertiesDto | null
@@ -2310,18 +3405,22 @@ async function loadCommandInterfaceModel(
 	if (props?.kind !== 'subsystem') {
 		return undefined;
 	}
-	const res = await runMdSparrowJson<{
-		visibility?: Array<{ command: string; value: string }>;
-		placement?: Array<{ command: string; value: string; place?: string }>;
-		order?: Array<{ command: string; value: string }>;
-		subsystemsOrder?: string[];
-		groupsOrder?: string[];
-		contentCommands?: string[];
-	}>(
-		runtime,
-		{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-		params.cwd
-	);
+	const isEdt = isEdtObjectFile(params.objectXmlFsPath);
+	const res =
+		isEdt || !runtime
+			? await runEdtSafe(() => readEdtSubsystemCmi(params.objectXmlFsPath))
+			: await runMdSparrowJson<{
+					visibility?: Array<{ command: string; value: string }>;
+					placement?: Array<{ command: string; value: string; place?: string }>;
+					order?: Array<{ command: string; value: string; place?: string }>;
+					subsystemsOrder?: string[];
+					groupsOrder?: string[];
+					contentCommands?: string[];
+				}>(
+					runtime,
+					{ op: 'cf-md-subsystem-command-interface-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				);
 	if (!res.ok) {
 		log.warn(`командный интерфейс: ${res.error.slice(0, ERR_PREVIEW)}`);
 		return undefined;
@@ -2331,7 +3430,7 @@ async function loadCommandInterfaceModel(
 		common: entry.value === 'true',
 		stored: true,
 	}));
-	// Стандартные команды состава видны и без файла настроек: их даёт md-sparrow
+	// Стандартные команды состава видны и без файла настроек
 	const known = new Set(visibility.map((entry) => entry.command));
 	for (const command of res.value.contentCommands ?? []) {
 		if (!known.has(command)) {
@@ -2342,10 +3441,10 @@ async function loadCommandInterfaceModel(
 		visibility,
 		placement: (res.value.placement ?? []).map((entry) => ({
 			command: entry.command,
-			group: entry.value,
+			group: entry.value || entry.place || '',
 			place: entry.place ?? '',
 		})),
-		order: (res.value.order ?? []).map((entry) => ({ command: entry.command, group: entry.value })),
+		order: (res.value.order ?? []).map((entry) => ({ command: entry.command, group: entry.value || entry.place || '' })),
 		subsystemsOrder: res.value.subsystemsOrder ?? [],
 		groupsOrder: res.value.groupsOrder ?? [],
 	};
@@ -2356,7 +3455,7 @@ async function loadCommandInterfaceModel(
  * правил поставки выгрузки. Без правил и заимствования модель пустая.
  */
 async function loadOriginModel(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	props: MdObjectPropertiesDto | null
 ): Promise<MetadataPanelOriginModel | undefined> {
@@ -2364,13 +3463,17 @@ async function loadOriginModel(
 	if (!supportEnabled()) {
 		return adopted ? { adopted: true } : undefined;
 	}
-	const objectState = await runMdSparrowJson<{
-		editable?: boolean;
-		reason?: string;
-		state?: string;
-		vendor?: string;
-		version?: string;
-	}>(runtime, { op: 'cf-support-object-get', objectXml: params.objectXmlFsPath }, params.cwd);
+	const isEdt = isEdtObjectFile(params.objectXmlFsPath);
+	const objectState =
+		isEdt || !runtime
+			? await runEdtSafe(() => readEdtObjectSupport(params.objectXmlFsPath))
+			: await runMdSparrowJson<{
+					editable?: boolean;
+					reason?: string;
+					state?: string;
+					vendor?: string;
+					version?: string;
+				}>(runtime, { op: 'cf-support-object-get', objectXml: params.objectXmlFsPath }, params.cwd);
 	let support: 'locked' | 'editable' | undefined;
 	let readonlyReason: string | undefined;
 	let vendor: string | undefined;
@@ -2392,13 +3495,33 @@ async function loadOriginModel(
 
 /** Права роли: файл хранит только выданные, пустой файл даёт вкладку с флагами. */
 async function loadRoleRightsModel(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	props: MdObjectPropertiesDto | null
 ): Promise<MetadataPanelRoleRightsModel | undefined> {
 	if (props?.kind !== 'role') {
 		return undefined;
+	}
+	const isEdt = isEdtObjectFile(params.objectXmlFsPath);
+	if (isEdt || !runtime) {
+		const docRes = await runEdtSafe(() => readEdtRoleRightsDoc(params.objectXmlFsPath));
+		if (!docRes.ok) {
+			log.warn(`права роли EDT: ${docRes.error.slice(0, ERR_PREVIEW)}`);
+			return undefined;
+		}
+		const doc = docRes.value.doc;
+		const allObjects = params.cfgPath ? await listAllEdtConfigurationObjectsMap(params.cfgPath) : {};
+		return {
+			setForNewObjects: doc.setForNewObjects,
+			setForAttributesByDefault: doc.setForAttributesByDefault,
+			independentRightsOfChildObjects: doc.independentRightsOfChildObjects,
+			objects: doc.objects.map((o) => ({
+				name: o.name,
+				rights: o.rights.map((r) => ({ name: r.name, value: r.value })),
+			})),
+			allObjects,
+		};
 	}
 	const res = await runMdSparrowJson<MetadataPanelRoleRightsModel>(
 		runtime,
@@ -2432,16 +3555,20 @@ async function loadRoleRightsModel(
 
 /** Права всех ролей на объект: ответ webview на открытие вкладки «Права». */
 async function loadObjectRights(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams
 ): Promise<{ type: 'objectRights'; model?: MetadataPanelObjectRightsModel; error?: string }> {
 	let error: string;
 	try {
-		const res = await runMdSparrowJson<MetadataPanelObjectRightsModel>(
-			runtime,
-			{ op: 'cf-object-rights-get', objectXml: params.objectXmlFsPath },
-			params.cwd
-		);
+		const isEdt = isEdtObjectFile(params.objectXmlFsPath);
+		const res =
+			isEdt || !runtime
+				? await runEdtSafe(() => loadEdtObjectRightsModel(params.objectXmlFsPath, params.cfgPath))
+				: await runMdSparrowJson<MetadataPanelObjectRightsModel>(
+						runtime,
+						{ op: 'cf-object-rights-get', objectXml: params.objectXmlFsPath },
+						params.cwd
+					);
 		if (res.ok) {
 			return { type: 'objectRights', model: res.value };
 		}
@@ -2480,12 +3607,20 @@ interface SubsystemTreeNodeDto {
  * оставляет панель без вкладки, а не без свойств.
  */
 async function loadSubsystemNodes(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string
 ): Promise<SubsystemTreeNodeDto[] | null> {
 	if (!params.cfgPath) {
 		return null;
+	}
+	if (isEdtObjectFile(params.cfgPath) || !runtime) {
+		const res = await runEdtSafe(() => buildEdtSubsystemTree(params.cfgPath!));
+		if (!res.ok) {
+			log.warn(`дерево подсистем EDT: ${res.error.slice(0, ERR_PREVIEW)}`);
+			return null;
+		}
+		return res.value;
 	}
 	const res = await runMdSparrowJson<SubsystemTreeNodeDto[]>(
 		runtime,
@@ -2689,26 +3824,31 @@ async function openMetadataObjectPropertiesEditorInner(
 		return;
 	}
 
-	const runtime = await ensureMdSparrowRuntime(context);
+	const isEdt = isEdtObjectFile(params.objectXmlFsPath);
+	const runtime = isEdt ? undefined : await ensureMdSparrowRuntime(context);
 	const editableType = normalizeObjectType(params.objectType ?? '');
 	const wantsCandidates = Boolean(params.cfgPath) && EDITABLE_CANDIDATE_TYPES.includes(editableType);
 	const version = await metadataFileVersion(params.objectXmlFsPath);
 	const [propsResult, structureResult, candidates, enums] = await Promise.all([
-		runMdSparrowJson<MdObjectPropertiesDto>(
-			runtime,
-			{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-			params.cwd
-		),
-		runMdSparrowJson<MdObjectStructureDto>(
-			runtime,
-			{ op: 'cf-md-object-structure-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-			params.cwd
-		),
+		isEdt || !runtime
+			? runEdtSafe(() => readEdtObjectPropertiesAdapted(params.objectXmlFsPath))
+			: runMdSparrowJson<MdObjectPropertiesDto>(
+					runtime,
+					{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				),
+		isEdt || !runtime
+			? runEdtSafe(() => readEdtObjectStructure(params.objectXmlFsPath))
+			: runMdSparrowJson<MdObjectStructureDto>(
+					runtime,
+					{ op: 'cf-md-object-structure-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+					params.cwd
+				),
 		wantsCandidates
 			? loadEditCandidates(runtime, params, schema, editableType)
 			: Promise.resolve(EMPTY_CANDIDATES),
-		loadEnumDictionary(runtime, params.cwd, schema),
-		loadValueLabels(runtime, params.cwd),
+		loadEnumDictionary(runtime, params.cwd, schema, isEdt),
+		loadValueLabels(runtime, params.cwd, isEdt),
 	]);
 	const subsystemNodes = await loadSubsystemNodes(runtime, params, schema);
 
@@ -2862,62 +4002,15 @@ const REGISTER_TAG_LABEL: Record<string, string> = {
 
 /** Читает списки конфигурации для подбора в редактируемых полях панели. */
 async function loadEditCandidates(
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	params: OpenMetadataObjectPropertiesParams,
 	schema: string,
 	editableType: string
 ): Promise<MetadataEditCandidates> {
 	const listByTag = async (tag: string): Promise<string[]> => {
 		const cfgPath = params.cfgPath;
-		if (cfgPath?.toLowerCase().endsWith('.mdo')) {
-			const found = new Set<string>();
-			try {
-				const mdoText = await fs.readFile(cfgPath, 'utf8');
-				const re = new RegExp(`>${tag}\\.([^<]+)<`, 'g');
-				let m: RegExpExecArray | null;
-				while ((m = re.exec(mdoText)) !== null) {
-					const name = m[1]?.trim();
-					if (name) {
-						found.add(name);
-					}
-				}
-			} catch {
-				/* ignore */
-			}
-			const subdirMap: Record<string, string> = {
-				CommonForm: 'CommonForms',
-				Catalog: 'Catalogs',
-				Document: 'Documents',
-				Constant: 'Constants',
-				InformationRegister: 'InformationRegisters',
-				AccumulationRegister: 'AccumulationRegisters',
-				AccountingRegister: 'AccountingRegisters',
-				CalculationRegister: 'CalculationRegisters',
-				ChartOfAccounts: 'ChartsOfAccounts',
-				ChartOfCharacteristicTypes: 'ChartsOfCharacteristicTypes',
-				ChartOfCalculationTypes: 'ChartsOfCalculationTypes',
-				BusinessProcess: 'BusinessProcesses',
-				Task: 'Tasks',
-				DocumentNumerator: 'DocumentNumerators',
-				SettingsStorage: 'SettingsStorages',
-				SessionParameter: 'SessionParameters',
-				ExchangePlan: 'ExchangePlans',
-			};
-			const subdir = subdirMap[tag];
-			if (subdir) {
-				const dir = path.join(path.dirname(path.dirname(cfgPath)), subdir);
-				try {
-					const entries = await fs.readdir(dir, { withFileTypes: true });
-					for (const e of entries) {
-						if (e.isDirectory()) {
-							found.add(e.name);
-						}
-					}
-				} catch {
-					/* ignore */
-				}
-			}
-			return [...found].sort((a, b) => a.localeCompare(b, 'ru'));
+		if (cfgPath?.toLowerCase().endsWith('.mdo') || !runtime) {
+			return cfgPath ? listEdtConfigurationObjectsByTag(cfgPath, tag) : [];
 		}
 		const res = await runMdSparrowJson<string[]>(
 			runtime,
@@ -3627,7 +4720,7 @@ function registerEditableSaveHandler(
 	context: vscode.ExtensionContext,
 	panel: vscode.WebviewPanel,
 	params: OpenMetadataObjectPropertiesParams,
-	runtime: Awaited<ReturnType<typeof ensureMdSparrowRuntime>>,
+	runtime: MdSparrowRuntime | undefined,
 	schema: string,
 	editable: MetadataPanelEditableModel,
 	candidates: MetadataEditCandidates,
@@ -3636,6 +4729,7 @@ function registerEditableSaveHandler(
 	subsystemsModel?: MetadataPanelSubsystemsModel
 ): void {
 	const enqueue = params.enqueueMutation ?? (<T,>(fn: () => Promise<T>): Promise<T> => fn());
+	const isEdt = isEdtObjectFile(params.objectXmlFsPath);
 	let saving = false;
 	let queue: Promise<unknown> = Promise.resolve();
 
@@ -3653,16 +4747,20 @@ function registerEditableSaveHandler(
 	async function rereadAndPushModel(): Promise<string | undefined> {
 		await watch.remember();
 		const [propsResult, structureResult, subsystemNodes] = await Promise.all([
-			runMdSparrowJson<MdObjectPropertiesDto>(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-				params.cwd
-			),
-			runMdSparrowJson<MdObjectStructureDto>(
-				runtime,
-				{ op: 'cf-md-object-structure-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-				params.cwd
-			),
+			isEdt || !runtime
+				? runEdtSafe(() => readEdtObjectPropertiesAdapted(params.objectXmlFsPath))
+				: runMdSparrowJson<MdObjectPropertiesDto>(
+						runtime,
+						{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+						params.cwd
+					),
+			isEdt || !runtime
+				? runEdtSafe(() => readEdtObjectStructure(params.objectXmlFsPath))
+				: runMdSparrowJson<MdObjectStructureDto>(
+						runtime,
+						{ op: 'cf-md-object-structure-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+						params.cwd
+					),
 			subsystemsModel ? loadSubsystemNodes(runtime, params, schema) : Promise.resolve(null),
 		]);
 		if (!propsResult.ok) {
@@ -3743,6 +4841,10 @@ function registerEditableSaveHandler(
 	}
 
 	async function runOneMutation(opParams: MdSparrowParams): Promise<string | null> {
+		const targetFile = typeof opParams.objectXml === 'string' ? opParams.objectXml : params.objectXmlFsPath;
+		if (isEdtObjectFile(targetFile) || !runtime) {
+			return enqueue(() => executeEdtMutationOp(opParams, params.cfgPath));
+		}
 		const res = await enqueue(() => runMdSparrowParamsMutation(runtime, opParams, { cwd: params.cwd }));
 		if (res.exitCode !== 0) {
 			const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, ERR_PREVIEW);
@@ -3757,11 +4859,14 @@ function registerEditableSaveHandler(
 		if (!subsystemsModel) {
 			return 'вкладка подсистем не загружена';
 		}
-		const read = await runMdSparrowJson<MdObjectPropertiesDto>(
-			runtime,
-			{ op: 'cf-md-object-get', objectXml: edit.xmlPath, schemaVersion: schema },
-			params.cwd
-		);
+		const read =
+			isEdtObjectFile(edit.xmlPath) || !runtime
+				? await runEdtSafe(() => readEdtObjectPropertiesAdapted(edit.xmlPath))
+				: await runMdSparrowJson<MdObjectPropertiesDto>(
+						runtime,
+						{ op: 'cf-md-object-get', objectXml: edit.xmlPath, schemaVersion: schema },
+						params.cwd
+					);
 		if (!read.ok) {
 			return read.error.slice(0, ERR_PREVIEW);
 		}
@@ -3786,11 +4891,19 @@ function registerEditableSaveHandler(
 	async function applyExchangeContentEdits(
 		edits: Array<{ ref: string; member: boolean; mode?: string }>
 	): Promise<string | null> {
-		const read = await runMdSparrowJson<Array<{ ref: string; mode: string }>>(
-			runtime,
-			{ op: 'cf-md-exchange-plan-content-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-			params.cwd
-		);
+		const read =
+			isEdt || !runtime
+				? await runEdtSafe(() =>
+						readEdtExchangePlanContent(params.objectXmlFsPath).map((item) => ({
+							ref: item.mdObject,
+							mode: item.autoRecord,
+						}))
+					)
+				: await runMdSparrowJson<Array<{ ref: string; mode: string }>>(
+						runtime,
+						{ op: 'cf-md-exchange-plan-content-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+						params.cwd
+					);
 		if (!read.ok) {
 			return read.error.slice(0, ERR_PREVIEW);
 		}
@@ -3812,11 +4925,14 @@ function registerEditableSaveHandler(
 
 	/** Свойства объекта в том виде, в каком они сейчас в файле. */
 	async function readCurrent(): Promise<{ dto?: Record<string, unknown>; error?: string }> {
-		const read = await runMdSparrowJson<MdObjectPropertiesDto>(
-			runtime,
-			{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
-			params.cwd
-		);
+		const read =
+			isEdt || !runtime
+				? await runEdtSafe(() => readEdtObjectPropertiesAdapted(params.objectXmlFsPath))
+				: await runMdSparrowJson<MdObjectPropertiesDto>(
+						runtime,
+						{ op: 'cf-md-object-get', objectXml: params.objectXmlFsPath, schemaVersion: schema },
+						params.cwd
+					);
 		return read.ok
 			? { dto: read.value as unknown as Record<string, unknown> }
 			: { error: toUserFacingReadError(read.error).slice(0, ERR_PREVIEW) };

@@ -11,6 +11,7 @@ import type { ExternalKind, SourceFormat } from '../../shared/projectLayout';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsRead, type MdSparrowParams } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
+import { readEdtConfigurationProperties, readEdtExternalArtifactProperties } from './edtMdoParser';
 
 /** Строковое свойство из ответа md-sparrow либо текст ошибки. */
 async function readProperty(
@@ -59,6 +60,15 @@ export async function readSourceProperty(
 		name: '',
 		isExtension: false,
 	});
+	if (root.format === 'edt') {
+		try {
+			const dto = await readEdtConfigurationProperties(descriptor);
+			const value = dto[property];
+			return { value: typeof value === 'string' ? value.trim() : '' };
+		} catch (error) {
+			return { error: (error as Error).message };
+		}
+	}
 	return readProperty(
 		context,
 		workspaceRoot,
@@ -82,6 +92,14 @@ export async function readExternalName(
 	root: { dir: string; format: SourceFormat; kind: ExternalKind; file: string }
 ): Promise<{ value: string } | { error: string }> {
 	const descriptor = externalDescriptorFile({ ...root, dir: path.resolve(workspaceRoot, root.dir) });
+	if (root.format === 'edt') {
+		try {
+			const dto = await readEdtExternalArtifactProperties(descriptor);
+			return { value: dto.name.trim() };
+		} catch (error) {
+			return { error: (error as Error).message };
+		}
+	}
 	return readProperty(
 		context,
 		workspaceRoot,

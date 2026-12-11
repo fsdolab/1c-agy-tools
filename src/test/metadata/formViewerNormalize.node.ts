@@ -45,10 +45,15 @@ NodeModule._load = function patchedLoad(request: string, parent: unknown, isMain
 	return originalLoad.call(this, request, parent, isMain);
 };
 
-const { normalizeFormContent, layoutDefaults, formItemProperties, buildOwnerAttributeTree } = require('../../features/metadata/formViewerPanel') as typeof import('../../features/metadata/formViewerPanel');
+const { normalizeFormContent, layoutDefaults, formItemProperties, buildOwnerAttributeTree, mainAttributeKind } = require('../../features/metadata/formViewerPanel') as typeof import('../../features/metadata/formViewerPanel');
 const { propertyLabel, propertyGroupName, enumValueLabel } = require('../../features/metadata/formItemPropertySpec') as typeof import('../../features/metadata/formItemPropertySpec');
+const { updateEdtFormItemProperties, readEdtFormItemOwnProperties } = require('../../features/metadata/edtFormPropertyMutator') as typeof import('../../features/metadata/edtFormPropertyMutator');
+const { getEdtFormItemPropertyDict } = require('../../features/metadata/edtFormPropertyDict') as typeof import('../../features/metadata/edtFormPropertyDict');
+const { DATA_COMPOSITION_COMPARISON_TYPES } = require('../../features/metadata/edtConditionalAppearance') as typeof import('../../features/metadata/edtConditionalAppearance');
 
-const ROOT = path.resolve(__dirname, '../../..');
+const ROOT = fs.existsSync(path.resolve(__dirname, '../../..', 'resources', 'webview'))
+	? path.resolve(__dirname, '../../..')
+	: process.cwd();
 const WEBVIEW_ROOT = path.join(ROOT, 'resources', 'webview');
 
 function readWebview(name: string): string {
@@ -373,4 +378,169 @@ test('formItemPropertySpec: локализует DynamicList и дополнит
 	assert.equal(propertyLabel('ModifiesStoredData'), 'Изменяет сохраняемые данные');
 	assert.equal(enumValueLabel('KeyType', 'FieldValue'), 'Значение поля');
 	assert.equal(enumValueLabel('OnFormWindowOpenLockMode', 'LockWholeInterface'), 'Блокировать весь интерфейс');
+});
+
+test('mainAttributeKind: корректно работает и с cfg:-префиксом, и с EDT-форматом без префикса', () => {
+	assert.equal(
+		mainAttributeKind({ attributes: [{ name: 'Объект', main: true, type: { types: ['cfg:CatalogObject.Товары'] } }] }),
+		'CatalogObject'
+	);
+	assert.equal(
+		mainAttributeKind({ attributes: [{ name: 'Объект', main: true, type: { types: ['CatalogObject.Товары'] } }] }),
+		'CatalogObject'
+	);
+	assert.equal(
+		mainAttributeKind({ attributes: [{ name: 'Список', main: true, type: { types: ['v8:DynamicList'] } }] }),
+		'DynamicList'
+	);
+	assert.equal(
+		mainAttributeKind({ attributes: [{ name: 'Список', main: true, type: { types: ['DynamicList'] } }] }),
+		'DynamicList'
+	);
+	assert.equal(mainAttributeKind({ attributes: [] }), '');
+});
+
+test('edtFormPropertyMutator: нативно обрабатывает Shortcut, Border, TypeLink, RowFilter, ChoiceList, ValuesPicture без unhandledEdits', () => {
+	const sampleXml = `<?xml version="1.0" encoding="UTF-8"?>
+<form:Form xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:form="http://g5.1c.ru/v8/dt/form">
+  <items xsi:type="form:Button">
+    <name>КнопкаТест</name>
+    <id>10</id>
+    <type>UsualButton</type>
+  </items>
+  <items xsi:type="form:FormField">
+    <name>ПолеТест</name>
+    <id>11</id>
+    <type>InputField</type>
+  </items>
+</form:Form>`;
+	const btnRes = updateEdtFormItemProperties(sampleXml, { itemName: 'КнопкаТест' }, {
+		Shortcut: 'Ctrl+Shift+A',
+		Border: 'Single (2)',
+	});
+	assert.deepEqual(btnRes.unhandledEdits, {});
+	assert.ok(btnRes.updatedXml.includes('<shortcut>Ctrl+Shift+A</shortcut>'));
+	assert.ok(!btnRes.updatedXml.includes('<key>A</key>'));
+	assert.ok(btnRes.updatedXml.includes('xsi:type="core:BorderDef"'));
+	const btnProps = readEdtFormItemOwnProperties(btnRes.updatedXml, { itemName: 'КнопкаТест' });
+	assert.equal(btnProps.Shortcut, 'Ctrl+Shift+A');
+	assert.equal(btnProps.Border, 'Single (2)');
+	assert.equal(btnProps.Width, undefined);
+
+	const fieldRes = updateEdtFormItemProperties(btnRes.updatedXml, { itemName: 'ПолеТест' }, {
+		TypeLink: 'Объект.ВидНоменклатуры (1)',
+		RowFilter: 'ПометкаУдаления=false',
+		ChoiceList: 'A=Первый; B=Второй',
+		ValuesPicture: 'StdPicture.Refresh',
+		TypeRestriction: 'CatalogRef.Контрагенты',
+		InputHint: 'Цена $& $1 $\'',
+	});
+	assert.deepEqual(fieldRes.unhandledEdits, {});
+	assert.ok(fieldRes.updatedXml.includes('<typeRestriction>'));
+	assert.ok(!fieldRes.updatedXml.includes('<availableTypes>'));
+	assert.equal((fieldRes.updatedXml.match(/<choiceList>/g) ?? []).length, 2);
+	assert.ok(!/<choiceList>[\s\S]*?<items>/.test(fieldRes.updatedXml));
+	const fieldProps = readEdtFormItemOwnProperties(fieldRes.updatedXml, { itemName: 'ПолеТест' });
+	assert.equal(fieldProps.TypeLink, 'Объект.ВидНоменклатуры (1)');
+	assert.equal(fieldProps.RowFilter, 'ПометкаУдаления=false');
+	assert.equal(fieldProps.ChoiceList, 'A=Первый; B=Второй');
+	assert.equal(fieldProps.ValuesPicture, 'StdPicture.Refresh');
+	assert.equal(fieldProps.TypeRestriction, 'CatalogRef.Контрагенты');
+	assert.equal(fieldProps.InputHint, 'Цена $& $1 $\'');
+
+	// Проверка самозакрывающегося <userVisible/>: чтение 'false' и обновление без дубликата
+	const uvSelfClosingXml = sampleXml.replace(
+		'<type>UsualButton</type>',
+		'<type>UsualButton</type>\n    <userVisible/>'
+	);
+	assert.equal(readEdtFormItemOwnProperties(uvSelfClosingXml, { itemName: 'КнопкаТест' }).UserVisible, 'false');
+	const uvUpdated = updateEdtFormItemProperties(uvSelfClosingXml, { itemName: 'КнопкаТест' }, { UserVisible: 'true' });
+	assert.equal((uvUpdated.updatedXml.match(/<userVisible\b/g) ?? []).length, 1);
+	assert.equal(readEdtFormItemOwnProperties(uvUpdated.updatedXml, { itemName: 'КнопкаТест' }).UserVisible, 'true');
+
+	// Регрессия <choiceList>: <presentation> перед <value> не должен подменять value
+	const choicePresFirstXml = `<?xml version="1.0" encoding="UTF-8"?>
+<form:Form xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:core="http://g5.1c.ru/v8/dt/mcore" xmlns:form="http://g5.1c.ru/v8/dt/form">
+  <items xsi:type="form:FormField">
+    <name>СостояниеЗаказа</name>
+    <id>12</id>
+    <type>InputField</type>
+    <extInfo xsi:type="form:InputFieldExtInfo">
+      <choiceList>
+        <presentation>
+          <key>ru</key>
+          <value>В работе</value>
+        </presentation>
+        <value xsi:type="core:ReferenceValue">
+          <value>Enum.СостоянияЗаказов.EnumValue.ВРаботе</value>
+        </value>
+      </choiceList>
+    </extInfo>
+  </items>
+</form:Form>`;
+	assert.equal(
+		readEdtFormItemOwnProperties(choicePresFirstXml, { itemName: 'СостояниеЗаказа' }).ChoiceList,
+		'Enum.СостоянияЗаказов.EnumValue.ВРаботе=В работе'
+	);
+});
+
+test('formItemProperties CFE: отображает состояние строки и селектор <callType> для событий расширения', () => {
+	const dict = getEdtFormItemPropertyDict();
+	const state = formItemProperties(
+		{
+			type: 'InputField',
+			name: 'ПолеКонтрагент',
+			cfeState: 'adopted-modified',
+			userChangedProperties: ['Title'],
+			properties: { Title: 'Новый заголовок' },
+			events: [{ name: 'OnChange', handler: 'Расш_ПриИзменении', callType: 'After' }],
+		},
+		dict,
+		{ showAllEvents: true, isEdtForm: true, isExtensionForm: true, moduleHandlers: ['Расш_ПриИзменении'] }
+	);
+	assert.ok(state.subtitle?.includes('Заимствован'));
+	const titleRow = state.groups.flatMap((g) => g.rows).find((r) => r.key === 'Title');
+	assert.equal(titleRow?.state?.label, 'Изменено');
+	assert.equal(titleRow?.state?.changed, true);
+	const widthRow = state.groups.flatMap((g) => g.rows).find((r) => r.key === 'Width');
+	assert.equal(widthRow?.state?.label, 'Заимствовано');
+	assert.equal(widthRow?.state?.changed, false);
+	const ctRow = state.groups.flatMap((g) => g.rows).find((r) => r.key === 'eventCallType.OnChange');
+	assert.equal(ctRow?.kind, 'select');
+	assert.equal(ctRow?.value, 'After');
+	assert.equal(ctRow?.options?.some((o) => o.value === 'ChangeAndValidate'), true);
+});
+
+test('webview 3A/3B/3C: содержатся модалка УО, подвкладки ДС, командный интерфейс, CFE-баннер и все 20 comparisonType', () => {
+	const html = readWebview('form-viewer.html');
+	const js = readWebview('form-viewer.js');
+	const css = readWebview('form-viewer.css');
+
+	for (const id of [
+		'conditionalAppearanceModal',
+		'caRulesList',
+		'caTabAppearance',
+		'caTabFilter',
+		'caTabSelection',
+		'dlSubTabs',
+		'dlSubTabContent',
+		'leftTabElements',
+		'leftTabCmdInterface',
+		'cmdInterfacePane',
+		'cmiTree',
+		'cmiAvailList',
+		'cfeBanner',
+		'cfeFilterModifiedOnly',
+		'cfeShowBaseItems',
+		'cfeOpenBaseFormBtn',
+	]) {
+		assert.ok(html.includes(`id="${id}"`), `в form-viewer.html отсутствует #${id}`);
+	}
+	for (const cls of ['.pv-nav-panel', '.pv-ca-badge', '.cfe-banner', '.cmi-pane']) {
+		assert.ok(css.includes(cls), `в form-viewer.css отсутствует ${cls}`);
+	}
+	for (const cmp of DATA_COMPOSITION_COMPARISON_TYPES) {
+		assert.ok(js.includes(`'${cmp}'`), `в form-viewer.js отсутствует comparisonType ${cmp}`);
+	}
+	assert.ok(js.includes('MarkIncomplete') && js.includes('MarkNegatives'), 'MarkIncomplete и MarkNegatives должны быть раздельными');
 });
