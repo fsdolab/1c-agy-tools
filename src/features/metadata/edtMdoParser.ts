@@ -130,7 +130,9 @@ export interface MdObjectPropertiesDto {
 	enumValues: EdtMdChildItemDto[];
 	dimensions: EdtMdChildItemDto[];
 	resources: EdtMdChildItemDto[];
+	forms: EdtMdChildItemDto[];
 	commands: EdtMdChildItemDto[];
+	templates: EdtMdChildItemDto[];
 	columns: EdtMdChildItemDto[];
 	accountingFlags: EdtMdChildItemDto[];
 	extDimensionAccountingFlags: EdtMdChildItemDto[];
@@ -262,6 +264,7 @@ export type EdtChildCollectionKind =
 const MDO_ARRAY_TAGS = new Set<string>([
 	'synonym',
 	'explanation',
+	'extendedPresentation',
 	'toolTip',
 	'inputHint',
 	'briefInformation',
@@ -800,6 +803,7 @@ function collectLocalStringProperties(
 	keys: string[] = [
 		'synonym',
 		'explanation',
+		'extendedPresentation',
 		'toolTip',
 		'inputHint',
 		'briefInformation',
@@ -1224,6 +1228,128 @@ function buildChildItems(nodes: unknown, languageCode: string): EdtMdChildItemDt
 	return items;
 }
 
+function buildFormItems(nodes: unknown, languageCode: string): EdtMdChildItemDto[] {
+	const items: EdtMdChildItemDto[] = [];
+	for (const node of asArray<unknown>(nodes)) {
+		if (!isRecord(node)) {
+			continue;
+		}
+		const name = asString(node.name).trim();
+		if (!name) {
+			continue;
+		}
+		const formType = asString(node.formType).trim() || 'Managed';
+		const usePurposes = asArray<unknown>(node.usePurposes)
+			.map((x) => asString(x).trim())
+			.filter(Boolean)
+			.join(', ');
+		const extendedPresentation = pickLocalizedText(node.extendedPresentation, languageCode);
+		const explanation = pickLocalizedText(node.explanation, languageCode);
+		const item: EdtMdChildItemDto = {
+			name,
+			synonym: pickLocalizedText(node.synonym, languageCode),
+			comment: asString(node.comment),
+			formType,
+			usePurposes,
+			extendedPresentation,
+			explanation,
+		};
+		const objectBelonging = asString(node.objectBelonging).trim() || undefined;
+		if (objectBelonging) {
+			item.objectBelonging = objectBelonging;
+		}
+		const localStrings = collectLocalStringProperties(node, ['synonym', 'extendedPresentation', 'explanation']);
+		if (Object.keys(localStrings).length > 0) {
+			item.localStringProperties = localStrings;
+		}
+		const scalars: Record<string, unknown> = {
+			formType,
+			usePurposes,
+		};
+		if (node.includeHelpInContents !== undefined) {
+			const inc = toBoolean(node.includeHelpInContents, false);
+			item.includeHelpInContents = inc;
+			scalars.includeHelpInContents = inc;
+		}
+		for (const [k, v] of Object.entries(node)) {
+			if (
+				k.startsWith('@_') ||
+				k === 'name' ||
+				k === 'synonym' ||
+				k === 'comment' ||
+				k === 'objectBelonging' ||
+				k === 'formType' ||
+				k === 'usePurposes' ||
+				k === 'includeHelpInContents' ||
+				k === 'extendedPresentation' ||
+				k === 'explanation' ||
+				k === 'help'
+			) {
+				continue;
+			}
+			const norm = normalizeScalarValue(v, languageCode);
+			if (norm !== undefined) {
+				scalars[k] = norm;
+				item[k] = norm;
+			}
+		}
+		item.scalars = scalars;
+		items.push(item);
+	}
+	return items;
+}
+
+function buildTemplateItems(nodes: unknown, languageCode: string): EdtMdChildItemDto[] {
+	const items: EdtMdChildItemDto[] = [];
+	for (const node of asArray<unknown>(nodes)) {
+		if (!isRecord(node)) {
+			continue;
+		}
+		const name = asString(node.name).trim();
+		if (!name) {
+			continue;
+		}
+		const templateType = asString(node.templateType).trim() || 'SpreadsheetDocument';
+		const item: EdtMdChildItemDto = {
+			name,
+			synonym: pickLocalizedText(node.synonym, languageCode),
+			comment: asString(node.comment),
+			templateType,
+		};
+		const objectBelonging = asString(node.objectBelonging).trim() || undefined;
+		if (objectBelonging) {
+			item.objectBelonging = objectBelonging;
+		}
+		const localStrings = collectLocalStringProperties(node, ['synonym']);
+		if (Object.keys(localStrings).length > 0) {
+			item.localStringProperties = localStrings;
+		}
+		const scalars: Record<string, unknown> = {
+			templateType,
+		};
+		for (const [k, v] of Object.entries(node)) {
+			if (
+				k.startsWith('@_') ||
+				k === 'name' ||
+				k === 'synonym' ||
+				k === 'comment' ||
+				k === 'objectBelonging' ||
+				k === 'templateType'
+			) {
+				continue;
+			}
+			const norm = normalizeScalarValue(v, languageCode);
+			if (norm !== undefined) {
+				scalars[k] = norm;
+				item[k] = norm;
+			}
+		}
+		item.scalars = scalars;
+		items.push(item);
+	}
+	return items;
+}
+
 export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto {
 	const xmlText = fs.readFileSync(mdoPath, 'utf8');
 	const { kind, root } = parseMdoXml(xmlText);
@@ -1333,7 +1459,9 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 		enumValues: buildChildItems(root.enumValues, languageCode),
 		dimensions: buildChildItems(root.dimensions, languageCode),
 		resources: buildChildItems(root.resources, languageCode),
+		forms: buildFormItems(root.forms, languageCode),
 		commands: buildChildItems(root.commands, languageCode),
+		templates: buildTemplateItems(root.templates, languageCode),
 		columns: buildChildItems(root.columns, languageCode),
 		accountingFlags: buildChildItems(root.accountingFlags, languageCode),
 		extDimensionAccountingFlags: buildChildItems(root.extDimensionAccountingFlags, languageCode),

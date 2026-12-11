@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
+<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
 <style>
 	body {
 		margin: 0;
@@ -132,7 +133,7 @@
 	}
 </style>
 </head>
-<body>
+<body class="agy-native-filters" data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="search">
 		<input id="q" type="text" placeholder="Поиск подсистем…" autocomplete="off" />
 		<button id="clearSearch" class="search-clear hidden" type="button" title="Очистить">×</button>
@@ -158,6 +159,14 @@
 		let checked = new Set();
 		let collapsed = new Set();
 		let query = '';
+
+		function applyAgyUiTheme(uiTheme) {
+			if (!uiTheme) {
+				return;
+			}
+			document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+			document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		}
 
 		function matches(node) {
 			if (!query) {
@@ -290,6 +299,9 @@
 			if (msg.type === 'clearChecked') {
 				checked = new Set();
 				render();
+			}
+			if (msg.type === 'agyThemeChanged') {
+				applyAgyUiTheme(msg.uiTheme);
 			}
 		});
 

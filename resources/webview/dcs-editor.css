@@ -416,3 +416,24 @@ body {
 .save-status-dirty {
 	color: var(--vscode-gitDecoration-modifiedResourceForeground, var(--vscode-charts-blue));
 }
+
+body[data-agy-style="agy-studio"] .dcs-pane,
+body[data-agy-style="agy-studio"] .dcs-add-card {
+	border-radius: var(--agy-radius-md, 8px);
+	border-color: var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, var(--vscode-editor-background));
+	box-shadow: var(--agy-shadow-sm, none);
+}
+
+body[data-agy-style="agy-studio"] .dcs-ds-item.is-selected {
+	border-left: 3px solid var(--agy-accent, #14b8a6);
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.14));
+}
+
+body[data-agy-style="agy-studio"] #dcsOpenQbBtn {
+	background: var(--agy-accent-gradient, var(--vscode-button-background));
+	color: var(--agy-accent-fg, var(--vscode-button-foreground));
+	border-color: transparent;
+	font-weight: 600;
+}
+

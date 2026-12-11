@@ -1,0 +1,523 @@
+/*
+ * 1C-AGY Studio UI — единая дизайн-система панелей метаданных, форм, СКД и конструктора запросов.
+ * Работает поверх тем VS Code (Dark / Light / High Contrast), поддерживает два стиля
+ * (`data-agy-style="agy-studio" | "classic"`) и два цветовых акцента (`data-agy-accent="teal-indigo" | "amber-1c"`).
+ */
+
+:root {
+	color-scheme: light dark;
+	--agy-radius-xs: 4px;
+	--agy-radius-sm: 6px;
+	--agy-radius-md: 8px;
+	--agy-radius-lg: 12px;
+	--agy-radius-pill: 999px;
+
+	--agy-bg: var(--vscode-editor-background);
+	--agy-surface-1: var(--vscode-sideBar-background, rgba(128, 128, 128, 0.08));
+	--agy-surface-2: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.13));
+	--agy-surface-elevated: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
+	--agy-border: var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
+	--agy-border-subtle: rgba(128, 128, 128, 0.16);
+	--agy-text: var(--vscode-foreground);
+	--agy-muted: var(--vscode-descriptionForeground);
+	--agy-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.16);
+	--agy-shadow-md: 0 10px 30px rgba(0, 0, 0, 0.28);
+
+	/* Акцент по умолчанию: Изумрудно-бирюзовый / Техно-индиго (Dark) */
+	--agy-accent: #14b8a6;
+	--agy-accent-secondary: #6366f1;
+	--agy-accent-strong: #0d9488;
+	--agy-accent-soft: rgba(20, 184, 166, 0.15);
+	--agy-accent-border: rgba(20, 184, 166, 0.45);
+	--agy-accent-fg: #ffffff;
+	--agy-accent-gradient: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%);
+
+	--agy-success: var(--vscode-testing-iconPassed, #3fb950);
+	--agy-success-soft: rgba(63, 185, 80, 0.14);
+	--agy-warning: var(--vscode-editorWarning-foreground, #e0a82e);
+	--agy-warning-soft: rgba(224, 168, 46, 0.15);
+	--agy-danger: var(--vscode-errorForeground, #f44747);
+	--agy-danger-soft: rgba(244, 71, 71, 0.15);
+}
+
+body[data-agy-accent="teal-indigo"] {
+	--agy-accent: #14b8a6;
+	--agy-accent-secondary: #6366f1;
+	--agy-accent-strong: #0d9488;
+	--agy-accent-soft: rgba(20, 184, 166, 0.15);
+	--agy-accent-border: rgba(20, 184, 166, 0.45);
+	--agy-accent-fg: #ffffff;
+	--agy-accent-gradient: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%);
+}
+
+body.vscode-light[data-agy-accent="teal-indigo"],
+body.vscode-light {
+	--agy-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+	--agy-shadow-md: 0 12px 28px rgba(15, 23, 42, 0.14);
+	--agy-accent: #0f766e;
+	--agy-accent-secondary: #4f46e5;
+	--agy-accent-strong: #115e59;
+	--agy-accent-soft: rgba(15, 118, 110, 0.11);
+	--agy-accent-border: rgba(15, 118, 110, 0.38);
+	--agy-accent-fg: #ffffff;
+	--agy-accent-gradient: linear-gradient(135deg, #0d9488 0%, #4f46e5 100%);
+}
+
+body[data-agy-accent="amber-1c"] {
+	--agy-accent: #f59e0b;
+	--agy-accent-secondary: #d97706;
+	--agy-accent-strong: #d97706;
+	--agy-accent-soft: rgba(245, 158, 11, 0.16);
+	--agy-accent-border: rgba(245, 158, 11, 0.48);
+	--agy-accent-fg: #111827;
+	--agy-accent-gradient: linear-gradient(135deg, #f59e0b 0%, #d97706 100%);
+}
+
+body.vscode-light[data-agy-accent="amber-1c"] {
+	--agy-accent: #b45309;
+	--agy-accent-secondary: #d97706;
+	--agy-accent-strong: #92400e;
+	--agy-accent-soft: rgba(217, 119, 6, 0.12);
+	--agy-accent-border: rgba(217, 119, 6, 0.42);
+	--agy-accent-fg: #ffffff;
+	--agy-accent-gradient: linear-gradient(135deg, #d97706 0%, #b45309 100%);
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+	--agy-accent: var(--vscode-focusBorder);
+	--agy-accent-secondary: var(--vscode-focusBorder);
+	--agy-accent-strong: var(--vscode-focusBorder);
+	--agy-accent-soft: transparent;
+	--agy-accent-border: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+	--agy-accent-gradient: var(--vscode-button-background);
+	--agy-shadow-sm: none;
+	--agy-shadow-md: none;
+}
+
+body[data-agy-style="classic"] {
+	--agy-radius-xs: 2px;
+	--agy-radius-sm: 2px;
+	--agy-radius-md: 3px;
+	--agy-radius-lg: 4px;
+	--agy-shadow-sm: none;
+	--agy-shadow-md: 0 4px 12px rgba(0, 0, 0, 0.24);
+	--agy-accent-gradient: var(--vscode-button-background);
+	--agy-accent-fg: var(--vscode-button-foreground);
+}
+
+/* Векторные иконки */
+.agy-ico {
+	width: 14px;
+	height: 14px;
+	stroke: currentColor;
+	fill: none;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+	flex-shrink: 0;
+	display: inline-block;
+	vertical-align: middle;
+}
+
+.agy-ico-sm {
+	width: 12px;
+	height: 12px;
+}
+
+.agy-ico-lg {
+	width: 16px;
+	height: 16px;
+}
+
+/* Workbench Header */
+.agy-workbench-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+}
+
+body[data-agy-style="agy-studio"] .agy-workbench-header {
+	padding: 8px 12px;
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	border: 1px solid var(--agy-border-subtle);
+	box-shadow: var(--agy-shadow-sm);
+}
+
+.agy-brand-group {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	min-width: 0;
+	position: relative;
+}
+
+.agy-brand-icon {
+	width: 28px;
+	height: 28px;
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-accent-soft);
+	border: 1px solid var(--agy-accent-border);
+	color: var(--agy-accent);
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+body[data-agy-style="classic"] .agy-brand-icon {
+	background: transparent;
+	border-color: var(--agy-border);
+	color: var(--agy-text);
+}
+
+.agy-brand-titles {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+/* Бейдж нативного движка и телеметрии */
+.agy-engine-wrap {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+}
+
+.agy-engine-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 2px 9px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1.45;
+	cursor: pointer;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+	white-space: nowrap;
+	transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.agy-engine-badge.is-native {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+}
+
+.agy-engine-badge.is-native:hover {
+	border-color: var(--agy-accent);
+}
+
+.agy-engine-badge.is-legacy {
+	color: var(--agy-muted);
+}
+
+.agy-engine-popover {
+	position: absolute;
+	top: calc(100% + 6px);
+	left: 0;
+	z-index: 2600;
+	min-width: 290px;
+	max-width: 380px;
+	padding: 10px 12px;
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-elevated);
+	border: 1px solid var(--agy-accent-border);
+	box-shadow: var(--agy-shadow-md);
+	font-size: 12px;
+	line-height: 1.45;
+	color: var(--agy-text);
+}
+
+.agy-engine-popover.hidden {
+	display: none !important;
+}
+
+.agy-engine-popover-title {
+	font-weight: 600;
+	margin-bottom: 6px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.agy-engine-popover-row {
+	display: flex;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 3px 0;
+	border-top: 1px solid var(--agy-border-subtle);
+}
+
+.agy-engine-popover-key {
+	color: var(--agy-muted);
+}
+
+.agy-engine-popover-val {
+	font-weight: 600;
+	text-align: right;
+}
+
+.agy-engine-popover-list {
+	margin: 6px 0 0 14px;
+	padding: 0;
+	color: var(--agy-muted);
+	font-size: 11px;
+}
+
+/* Унифицированные кнопки и пиллы */
+.agy-btn,
+body[data-agy-style="agy-studio"] .data-tool-btn,
+body[data-agy-style="agy-studio"] .pv-theme-btn {
+	border-radius: var(--agy-radius-sm);
+	transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.agy-btn-primary,
+body[data-agy-style="agy-studio"] .primary-btn {
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-accent-gradient);
+	color: var(--agy-accent-fg);
+	border: 1px solid transparent;
+	font-weight: 600;
+	box-shadow: var(--agy-shadow-sm);
+}
+
+body[data-agy-style="agy-studio"] .primary-btn:hover:not(:disabled),
+.agy-btn-primary:hover:not(:disabled) {
+	filter: brightness(1.07);
+}
+
+.agy-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	font-weight: 600;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+}
+
+.agy-pill.is-accent {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+}
+
+.agy-pill.is-ok {
+	border-color: rgba(63, 185, 80, 0.45);
+	background: var(--agy-success-soft);
+	color: var(--agy-success);
+}
+
+.agy-pill.is-warn {
+	border-color: rgba(224, 168, 46, 0.5);
+	background: var(--agy-warning-soft);
+	color: var(--agy-warning);
+}
+
+.agy-pill.is-error {
+	border-color: rgba(244, 71, 71, 0.5);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+}
+
+.agy-kbd {
+	display: inline-block;
+	padding: 1px 5px;
+	border-radius: 3px;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 10px;
+	line-height: 1.3;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	color: var(--agy-muted);
+}
+
+/* Нижний Status Bar */
+.agy-status-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	padding: 5px 10px;
+	margin-top: 6px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+body[data-agy-style="classic"] .agy-status-bar {
+	border-radius: 2px;
+	background: transparent;
+}
+
+.agy-status-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.agy-status-sep {
+	width: 1px;
+	height: 12px;
+	background: var(--agy-border);
+}
+
+.agy-status-pill-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 1px 8px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	font-weight: 600;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+	cursor: pointer;
+}
+
+.agy-status-pill-btn.is-ok {
+	border-color: rgba(63, 185, 80, 0.45);
+	background: var(--agy-success-soft);
+	color: var(--agy-success);
+}
+
+.agy-status-pill-btn.is-warn {
+	border-color: rgba(244, 71, 71, 0.45);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+}
+
+/* Хлебные крошки холста */
+.agy-breadcrumbs {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	padding: 4px 10px;
+	border-top: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.agy-crumb-btn {
+	border: none;
+	background: transparent;
+	color: var(--agy-muted);
+	font: inherit;
+	padding: 1px 5px;
+	border-radius: var(--agy-radius-xs);
+	cursor: pointer;
+}
+
+.agy-crumb-btn:hover {
+	background: var(--agy-accent-soft);
+	color: var(--agy-text);
+}
+
+.agy-crumb-btn.is-current {
+	color: var(--agy-accent);
+	font-weight: 600;
+	background: var(--agy-accent-soft);
+}
+
+.agy-crumb-sep {
+	opacity: 0.55;
+}
+
+/* Сегментированные вкладки и левые док-табы */
+body[data-agy-style="agy-studio"] .pv-theme-btn.is-active,
+body[data-agy-style="agy-studio"] .data-tab.is-active,
+body[data-agy-style="agy-studio"] .cmd-subtab.is-active,
+body[data-agy-style="agy-studio"] .tree-subtab.is-active,
+body[data-agy-style="agy-studio"] .dl-tab.is-active,
+body[data-agy-style="agy-studio"] .tab.active {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+	font-weight: 600;
+}
+
+/* Скроллбары */
+body[data-agy-style="agy-studio"] ::-webkit-scrollbar {
+	width: 8px;
+	height: 8px;
+}
+
+body[data-agy-style="agy-studio"] ::-webkit-scrollbar-thumb {
+	background: rgba(128, 128, 128, 0.3);
+	border-radius: 999px;
+}
+
+body[data-agy-style="agy-studio"] ::-webkit-scrollbar-thumb:hover {
+	background: rgba(128, 128, 128, 0.5);
+}
+
+/* Native-mode панели поиска и фильтров подсистем */
+body.agy-native-search[data-agy-style="agy-studio"],
+body.agy-native-filters[data-agy-style="agy-studio"] {
+	color: var(--agy-text);
+}
+
+body.agy-native-search[data-agy-style="agy-studio"] {
+	padding: 5px 8px 4px 8px;
+}
+
+body.agy-native-search[data-agy-style="agy-studio"] input,
+body.agy-native-filters[data-agy-style="agy-studio"] .search input {
+	height: 24px;
+	border-radius: var(--agy-radius-xs);
+	border-color: var(--vscode-input-border, var(--agy-border));
+	transition: border-color 0.14s ease;
+}
+
+body.agy-native-search[data-agy-style="agy-studio"] input:focus,
+body.agy-native-filters[data-agy-style="agy-studio"] .search input:focus {
+	outline: 1px solid var(--agy-accent);
+	border-color: var(--agy-accent);
+}
+
+body.agy-native-search[data-agy-style="agy-studio"] .clear,
+body.agy-native-filters[data-agy-style="agy-studio"] .search-clear {
+	border-radius: var(--agy-radius-xs);
+	color: var(--agy-muted);
+}
+
+body.agy-native-search[data-agy-style="agy-studio"] .clear:hover,
+body.agy-native-filters[data-agy-style="agy-studio"] .search-clear:hover {
+	color: var(--agy-text);
+	background: var(--vscode-list-hoverBackground);
+}
+
+body.agy-native-filters[data-agy-style="agy-studio"] .row {
+	border-radius: var(--agy-radius-xs);
+}
+
+body.agy-native-filters[data-agy-style="agy-studio"] input[type="checkbox"] {
+	accent-color: var(--agy-accent);
+}
+
+body.agy-native-filters[data-agy-style="agy-studio"] .options {
+	margin-top: 6px;
+	padding: 7px 8px 4px 8px;
+	border-top-color: var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+}

@@ -52,7 +52,13 @@ import {
 	childNodeTabs,
 	findChildNode,
 } from './childNodePropertiesSpec';
-import type { PropertyPaletteState, PropertyPaletteViewProvider } from './propertyPaletteView';
+import type {
+	PropertyHeaderActionHandler,
+	PropertyPaletteHeaderAction,
+	PropertyPaletteState,
+	PropertyPaletteViewProvider,
+} from './propertyPaletteView';
+import { readAgyUiThemeConfig, type PropertyPaletteMode } from '../../shared/agyUiTheme';
 import { formDescriptorFileOf, templateDescriptorFileOf } from '../../shared/objectPaths';
 
 const log = logger.scope('metadata');
@@ -92,6 +98,12 @@ export interface MetadataPaletteSourceParams {
 	metadataTreeProvider: MetadataTreeDataProvider;
 	metadataTreeView: vscode.TreeView<vscode.TreeItem>;
 	propertyPaletteProvider: PropertyPaletteViewProvider;
+	/** Событие смены выделения в новом Webview-навигаторе Studio. */
+	navigatorSelectionChanges?: vscode.Event<vscode.TreeItem | undefined>;
+	/** Текущий выделенный узел активного навигатора/дерева. */
+	getActiveSelection?: () => vscode.TreeItem | undefined;
+	/** Режим отображения палитры свойств (`beside` | `sidebar` | `disabled`). */
+	getPaletteMode?: () => PropertyPaletteMode;
 	/** Смена текущего проекта; по умолчанию событие проектов рабочей области. */
 	projectChanges?: vscode.Event<unknown>;
 }
@@ -291,11 +303,17 @@ export async function showItemInPropertyPalette(
 		const shown = state(target, tabs, dto);
 		const editable =
 			!target.locked && shown.groups.some((group) => group.rows.some((row) => row.readonly !== true));
+		const onHeaderAction = headerActionHandlerFor(target, item);
 		propertyPaletteProvider.show(
 			PALETTE_OWNER,
 			shown,
 			editable ? (edits) => writeProperties(context, target, tabs, schema, edits) : undefined,
-			editable ? (edits) => previewProperties(context, target, edits) : undefined
+			editable ? (edits) => previewProperties(context, target, edits) : undefined,
+			undefined,
+			undefined,
+			undefined,
+			undefined,
+			onHeaderAction
 		);
 		return true;
 	} catch (e) {
@@ -311,7 +329,14 @@ export async function showItemInPropertyPalette(
  * впустую. Сама панель не открывается и фокус не забирает.
  */
 export function registerMetadataPaletteSource(params: MetadataPaletteSourceParams): vscode.Disposable[] {
-	const { context, metadataTreeView, propertyPaletteProvider } = params;
+	const {
+		context,
+		metadataTreeView,
+		propertyPaletteProvider,
+		navigatorSelectionChanges,
+		getActiveSelection,
+		getPaletteMode,
+	} = params;
 	const projectChanges = params.projectChanges ?? onDidChangeCurrentProject;
 	let timer: NodeJS.Timeout | undefined;
 	/** Номер последнего запроса: ответ на устаревшее выделение показывать нельзя. */
@@ -345,6 +370,10 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 	 *   иначе свойства выделенного элемента формы подменились бы объектом из дерева.
 	 */
 	async function showSelection(byUser: boolean): Promise<void> {
+		const paletteMode = getPaletteMode?.() ?? readAgyUiThemeConfig().propertyPaletteMode;
+		if (paletteMode === 'disabled' && !propertyPaletteProvider.visible) {
+			return;
+		}
 		if (!propertyPaletteProvider.visible) {
 			return;
 		}
@@ -352,9 +381,9 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 		if (!byUser && foreign) {
 			return;
 		}
-		const selected = metadataTreeView.selection[0];
+		const selected = getActiveSelection ? getActiveSelection() : metadataTreeView.selection[0];
 		const target = selected ? targetFor(selected) : undefined;
-		if (!target) {
+		if (!target || !selected) {
 			if (!foreign) {
 				propertyPaletteProvider.clear(PALETTE_OWNER);
 			}
@@ -370,11 +399,17 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 			// Панель сохранения незачем показывать там, где править нечего: форма, команда, макет.
 			const editable =
 				!target.locked && shown.groups.some((group) => group.rows.some((row) => row.readonly !== true));
+			const onHeaderAction = headerActionHandlerFor(target, selected);
 			propertyPaletteProvider.show(
 				PALETTE_OWNER,
 				shown,
 				editable ? (edits) => writeProperties(context, target, tabs, schema, edits) : undefined,
-				editable ? (edits) => previewProperties(context, target, edits) : undefined
+				editable ? (edits) => previewProperties(context, target, edits) : undefined,
+				undefined,
+				undefined,
+				undefined,
+				undefined,
+				onHeaderAction
 			);
 		} catch (e) {
 			if (mine !== generation) {
@@ -387,6 +422,7 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 
 	return [
 		metadataTreeView.onDidChangeSelection(() => schedule(true)),
+		...(navigatorSelectionChanges ? [navigatorSelectionChanges(() => schedule(true))] : []),
 		propertyPaletteProvider.onDidChangeVisibility(() => schedule(false)),
 		// Свойства прежнего проекта гаснут, начатое чтение в панель уже не попадёт
 		projectChanges(() => {
@@ -406,10 +442,43 @@ export function registerMetadataPaletteSource(params: MetadataPaletteSourceParam
 	];
 }
 
+function headerActionsFor(target: PaletteTarget): readonly PropertyPaletteHeaderAction[] | undefined {
+	if (target.child?.nodeKind === 'form' || (target.child === undefined && target.objectType === 'Form')) {
+		return [{ id: 'openForm', label: 'Открыть форму', primary: true }];
+	}
+	if (target.child?.nodeKind === 'template' || (target.child === undefined && target.objectType === 'Template')) {
+		return [{ id: 'openTemplate', label: 'Открыть макет / СКД', primary: true }];
+	}
+	return undefined;
+}
+
+function headerActionHandlerFor(
+	target: PaletteTarget,
+	item: vscode.TreeItem
+): PropertyHeaderActionHandler | undefined {
+	if (target.child?.nodeKind === 'form' || (target.child === undefined && target.objectType === 'Form')) {
+		return async (actionId) => {
+			if (actionId === 'openForm') {
+				await vscode.commands.executeCommand('1c-agy-tools.metadata.openForm', item);
+			}
+		};
+	}
+	if (target.child?.nodeKind === 'template' || (target.child === undefined && target.objectType === 'Template')) {
+		return async (actionId) => {
+			if (actionId === 'openTemplate') {
+				await vscode.commands.executeCommand('1c-agy-tools.metadata.openTemplate', item);
+			}
+		};
+	}
+	return undefined;
+}
+
 function state(target: PaletteTarget, tabs: readonly MetadataEditTabSpec[], dto: Record<string, unknown>): PropertyPaletteState {
+	const headerActions = headerActionsFor(target);
 	return {
 		title: target.title,
 		subtitle: target.subtitle,
+		...(headerActions ? { headerActions } : {}),
 		groups: paletteGroupsFromSpec(tabs, dto),
 		emptyText: 'Свойства этого вида объекта палитра пока не показывает',
 	};

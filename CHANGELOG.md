@@ -5,6 +5,32 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.72] - 2026-12-11
+
+### Новые возможности и улучшения
+- **Единый Studio Webview-навигатор метаданных (`metadataNavigatorCore.ts`, `metadataNavigatorView.ts`, `metadata-navigator.*`, `agyUiThemeCore.ts`, `package.json`):**
+  - Добавлена настройка `1c-agy-tools.metadata.navigatorMode` (`studio` по умолчанию | `native`) и команда быстрого переключения `1c-agy-tools.metadata.toggleNavigatorMode` в заголовке панели **«1С: Метаданные»**.
+  - Реализован компактный Webview-навигатор `1C-AGY Studio` поверх `MetadataTreeDataProvider` (без дублирования парсеров и с ленивой подгрузкой узлов): всегда видимый поиск (`Ctrl+F`/`Esc`), быстрые фильтры-чипы по категориям (`Все`, `Справочники`, `Документы`, `Регистры`, `Отчёты и обработки`, `Общие`, `Расширения (CFE)`), встроенная выдвижная панель подсистем, цветные векторные SVG-иконки, hover-действия, контекстное меню, клавиатурная навигация и `Ctrl+Alt+T` (`revealInTree`).
+  - В классическом режиме `native` панели поиска и фильтров (`metadata-search.html`, `metadata-filters.html`) приведены к единому стилю `agy-studio-ui.css` с живой синхронизацией темы.
+- **Настраиваемая внешняя палитра свойств (`registerPropertiesFlow.ts`, `propertyPaletteView.ts`, `property-palette.html`, `metadataPaletteSource.ts`, `formViewerPanel.ts`):**
+  - Добавлена настройка `1c-agy-tools.ui.propertyPaletteMode` (`beside` по умолчанию | `sidebar` | `disabled`) с условным отображением контейнера в Activity Bar.
+  - Исправлен жизненный цикл `openBeside()` (`visible`, `Ctrl+S` через `registerFocusedSave`, `PROPERTY_PALETTE_FOCUSED`, `_onDidChangeVisibility`, заголовок панели) и добавлены `headerActions` («Открыть форму», «Открыть макет / СКД») в шапке палитры для форм и макетов.
+  - В режиме `disabled` фоновое чтение отключено, а команда «Свойства» открывает визуальный редактор формы/макета или свойства объекта-владельца.
+- **Свойства `<forms>` и `<templates>` в формате 1C:EDT (`.mdo`) (`edtMdoParser.ts`, `edtMdoMutator.ts`, `edtEnumCatalog.ts`, `metadataObjectPropertiesPanel.ts`, `childNodePropertiesSpec.ts`):**
+  - Добавлены чтение и точечная мутация свойств форм (`formType`, `usePurposes`, `includeHelpInContents`, `extendedPresentation`, `explanation`) и макетов (`templateType`) прямо в `.mdo` объекта-владельца с сохранением `uuid`, `<help>` и без навязывания значений по умолчанию.
+
+## [0.9.71] - 2026-12-11
+
+### Новые возможности и улучшения
+- **Дизайн-система `1C-AGY Studio UI` и живое переключение тем (`agyUiThemeCore.ts`, `agyUiTheme.ts`, `agy-studio-ui.css`, `package.json`):**
+  - Введён единый слой визуального оформления `1C-AGY Studio UI` с поддержкой тёмной, светлой и высококонтрастной тем VS Code и live-обновлением панелей (`agyThemeChanged`) без переоткрытия.
+  - Добавлены 3 настройки в раздел параметров расширения: `1c-agy-tools.ui.visualStyle` (`agy-studio` | `classic`), `1c-agy-tools.ui.accentTheme` (`teal-indigo` — Изумрудно-бирюзовый / Техно-индиго по умолчанию | `amber-1c` — 1С-Янтарный) и `1c-agy-tools.formEditor.layoutPreset` (`studio` | `edt-classic`).
+- **Редактор форм `Studio` и Палитра свойств (`formViewerPanel.ts`, `form-viewer.*`, `propertyPaletteView.ts`, `property-palette.html`):**
+  - Новая 4-колоночная раскладка `studio` по умолчанию: левый 52px док-рейл (`#studioDockRail`), перестраиваемый левый док со сплиттером (`--studio-dock-w`) и spring-loaded Drag & Drop на вкладке элементов, центральный холст Такси и правая Палитра свойств — с переключением в `edt-classic` в 1 клик (`#layoutPresetBtn`).
+  - Добавлены живой телеметрический бейдж и поповер `⚡ · Native EDT · <X> мс · Без JRE` (`#engineBadge`/`#enginePopover`), строка навигации (`#formBreadcrumbs`), нижняя статус-панель (`#formStatusBar`) и фильтры инспектора (`All`/`Modified`/`Events`) при 100% сохранении существующих DOM `#id` и классов `pv-*`.
+- **Единый Workbench Header и Studio UI во всех визуальных редакторах:**
+  - Обновлены Редактор СКД (`dcsEditorPanel.ts`, `dcs-editor.*`), Конструктор запросов (`queryBuilderHost.ts`, `query-builder.*`), Свойства объекта метаданных с адаптивной вертикальной навигацией `.mo-workspace` 220px (`metadataObjectPropertiesPanel.ts`, `metadata-object.*`), Редактор прав ролей (`roleRightsPanel.ts`, `role-rights.*`) и Редактор предопределённых элементов (`predefinedEditorPanel.ts`, `predefined-editor.*`).
+
 ## [0.9.70] - 2026-12-11
 
 ### Новые возможности и улучшения

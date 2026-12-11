@@ -6,19 +6,26 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Права роли: {{ROLE_NAME}}</title>
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="rr-page">
-		<header class="rr-header">
-			<div class="rr-header-main">
-				<div class="rr-header-top">
-					<span class="kind-badge">Роль</span>
-					<span id="dirtyBadge" class="rr-dirty-badge hidden">Есть несохранённые изменения</span>
-					<span id="saveStatus" class="rr-status"></span>
+		<header class="rr-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+				</span>
+				<div class="rr-header-main">
+					<div class="rr-header-top">
+						<span class="kind-badge">Роль</span>
+						<span class="agy-engine-badge is-native">⚡ Native EDT · Без JRE</span>
+						<span id="dirtyBadge" class="rr-dirty-badge hidden">Есть несохранённые изменения</span>
+						<span id="saveStatus" class="rr-status"></span>
+					</div>
+					<h1 class="rr-title">{{ROLE_NAME}}</h1>
+					<div class="rr-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
 				</div>
-				<h1 class="rr-title">{{ROLE_NAME}}</h1>
-				<div class="rr-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
 			</div>
 			<div class="rr-header-actions">
 				<button type="button" id="saveBtn" class="primary-btn" disabled>Сохранить</button>

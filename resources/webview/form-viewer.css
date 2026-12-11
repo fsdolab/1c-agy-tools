@@ -3619,3 +3619,241 @@ body.vscode-high-contrast {
 	font-size: 11px;
 }
 
+/* ============================================================================
+ * 1C-AGY Studio UI: раскладка Studio / EDT Классика, левый док, фильтры палитры
+ * ============================================================================ */
+
+.agy-icon-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.agy-btn-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 16px;
+	height: 16px;
+	padding: 0 4px;
+	border-radius: 999px;
+	font-size: 10px;
+	font-weight: 700;
+	background: var(--agy-danger, #f44747);
+	color: #fff;
+}
+
+.agy-btn-badge.hidden {
+	display: none;
+}
+
+.studio-dock-rail {
+	display: none;
+	grid-area: rail;
+	flex-direction: column;
+	align-items: center;
+	gap: 4px;
+	padding: 6px 3px;
+	border: 1px solid var(--agy-border, var(--vscode-panel-border));
+	border-radius: var(--agy-radius-md, 8px);
+	background: var(--agy-surface-1, var(--vscode-sideBar-background));
+	margin-right: 6px;
+	overflow-y: auto;
+}
+
+.studio-rail-btn {
+	position: relative;
+	width: 38px;
+	min-height: 44px;
+	padding: 4px 2px;
+	border: 1px solid transparent;
+	border-radius: var(--agy-radius-sm, 6px);
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	justify-content: center;
+	gap: 2px;
+	cursor: pointer;
+	font-family: inherit;
+	transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.studio-rail-btn:hover {
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.12));
+	color: var(--agy-text, var(--vscode-foreground));
+}
+
+.studio-rail-btn.is-active {
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.16));
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+	color: var(--agy-accent, var(--vscode-foreground));
+}
+
+.studio-rail-btn.is-drag-over {
+	outline: 2px dashed var(--agy-accent, var(--vscode-focusBorder));
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.2));
+}
+
+.studio-rail-label {
+	font-size: 9px;
+	line-height: 1.1;
+	font-weight: 600;
+	letter-spacing: -0.01em;
+}
+
+.studio-rail-count {
+	position: absolute;
+	top: 2px;
+	right: 2px;
+	min-width: 13px;
+	height: 13px;
+	padding: 0 3px;
+	border-radius: 999px;
+	font-size: 9px;
+	line-height: 13px;
+	font-weight: 700;
+	background: var(--agy-surface-2, rgba(128, 128, 128, 0.25));
+	color: var(--agy-text, var(--vscode-foreground));
+	text-align: center;
+}
+
+.studio-rail-count:empty {
+	display: none;
+}
+
+.studio-rail-sep {
+	width: 24px;
+	height: 1px;
+	background: var(--agy-border-subtle, var(--vscode-panel-border));
+	margin: 2px 0;
+}
+
+body[data-agy-layout="studio"] .studio-dock-rail {
+	display: flex;
+}
+
+body[data-agy-layout="studio"] .form-layout {
+	grid-template-columns: 52px minmax(230px, var(--studio-dock-w, 290px)) 8px minmax(320px, 1fr) 8px minmax(250px, var(--split-props, 300px));
+	grid-template-rows: minmax(0, 1fr);
+	grid-template-areas: "rail dock vsplit preview propssplit props";
+}
+
+body[data-agy-layout="studio"] .form-layout.is-props-collapsed {
+	grid-template-columns: 52px minmax(230px, var(--studio-dock-w, 290px)) 8px minmax(320px, 1fr);
+	grid-template-areas: "rail dock vsplit preview";
+}
+
+body[data-agy-layout="studio"] .pane-split-h {
+	display: none;
+}
+
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="elements"] .pane-tree,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="cmdInterface"] .pane-tree {
+	grid-area: dock;
+	display: flex;
+}
+
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="elements"] .pane-data,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="cmdInterface"] .pane-data {
+	display: none;
+}
+
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="attributes"] .pane-data,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="commands"] .pane-data,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="parameters"] .pane-data,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="events"] .pane-data {
+	grid-area: dock;
+	display: flex;
+}
+
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="attributes"] .pane-tree,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="commands"] .pane-tree,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="parameters"] .pane-tree,
+body[data-agy-layout="studio"] .form-layout[data-studio-dock="events"] .pane-tree {
+	display: none;
+}
+
+body[data-agy-layout="studio"] .pane-tree > .pane-tabs-bottom,
+body[data-agy-layout="studio"] #dataTabs {
+	display: none;
+}
+
+body[data-agy-style="agy-studio"] .pane {
+	border-radius: var(--agy-radius-md, 8px);
+	border-color: var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, var(--vscode-editorWidget-background));
+	box-shadow: var(--agy-shadow-sm, none);
+	overflow: hidden;
+}
+
+body[data-agy-style="agy-studio"] .pane-preview .pane-body {
+	background:
+		radial-gradient(circle at 1px 1px, var(--agy-border-subtle, rgba(128, 128, 128, 0.16)) 1px, transparent 0) 0 0 / 16px 16px,
+		var(--agy-bg, var(--vscode-editor-background));
+}
+
+body[data-agy-style="agy-studio"] .pp-row.is-changed {
+	box-shadow: inset 3px 0 0 var(--agy-accent, #14b8a6);
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.08));
+}
+
+body[data-agy-style="agy-studio"] .pp-save-bar button:not(:disabled) {
+	background: var(--agy-accent-gradient, var(--vscode-button-background));
+	color: var(--agy-accent-fg, var(--vscode-button-foreground));
+	border-radius: var(--agy-radius-sm, 6px);
+	font-weight: 600;
+}
+
+.pp-filter-pills {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	padding: 0 8px 6px 8px;
+	border-bottom: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+}
+
+.pp-filter-pill {
+	flex: 1;
+	padding: 2px 6px;
+	border-radius: 999px;
+	border: 1px solid var(--agy-border, var(--vscode-panel-border));
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-size: 11px;
+	cursor: pointer;
+	font-family: inherit;
+}
+
+.pp-filter-pill.is-active {
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.14));
+	color: var(--agy-accent, var(--vscode-foreground));
+	font-weight: 600;
+}
+
+.pp-row-value input[type="number"] {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 1px 3px;
+	border: 1px solid transparent;
+	border-radius: 2px;
+	background: transparent;
+	color: inherit;
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.pp-row-value input[type="number"]:hover {
+	border-color: var(--vscode-input-border, var(--vscode-panel-border));
+}
+
+.pp-row-value input[type="number"]:focus {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+

@@ -4,6 +4,7 @@
  * @module metadataSearchView
  */
 import * as vscode from 'vscode';
+import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 export const METADATA_SEARCH_VIEW_ID = '1c-agy-tools-metadata-search';
@@ -27,7 +28,10 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 	async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
 		this._view = view;
 		view.webview.options = { enableScripts: true, localResourceRoots: [this._extensionUri] };
-		view.webview.html = await this.html();
+		view.webview.html = await this.html(view.webview);
+		const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+			void this._view?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
 		view.webview.onDidReceiveMessage((msg: unknown) => {
 			const type = typeof msg === 'object' && msg !== null ? (msg as { type?: string }).type : undefined;
 			if (type === 'ready') {
@@ -38,8 +42,14 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 				this._onQueryChanged(typeof query === 'string' ? query : '');
 			}
 		});
+		view.onDidChangeVisibility?.(() => {
+			if (view.visible) {
+				void view.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
+			}
+		});
 		view.onDidDispose(() => {
 			this._view = undefined;
+			themeSubscription.dispose();
 		});
 	}
 
@@ -54,8 +64,14 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 		this._view?.webview.postMessage({ type: 'setQuery', query });
 	}
 
-	private async html(): Promise<string> {
+	private async html(webview: vscode.Webview): Promise<string> {
 		const template = await loadWebviewTemplate(this._extensionUri, 'metadata-search.html');
-		return fillWebviewTemplate(template, { DEBOUNCE_MS: String(INPUT_DEBOUNCE_MS) });
+		const uiTheme = readAgyUiThemeConfig();
+		return fillWebviewTemplate(template, {
+			DEBOUNCE_MS: String(INPUT_DEBOUNCE_MS),
+			AGY_UI_CSS_URI: agyUiCssUri(webview, this._extensionUri),
+			AGY_UI_STYLE: uiTheme.visualStyle,
+			AGY_UI_ACCENT: uiTheme.accentTheme,
+		});
 	}
 }

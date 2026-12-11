@@ -6,21 +6,28 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Предопределённые элементы: {{OBJECT_NAME}} ({{KIND_LABEL}})</title>
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="pe-page">
-		<header class="pe-header">
-			<div class="pe-header-main">
-				<div class="pe-header-top">
-					<span class="kind-badge">{{KIND_LABEL}}</span>
-					<span id="countBadge" class="pe-count-badge">Элементов: 0</span>
-					<span id="dirtyBadge" class="pe-dirty-badge hidden">Есть несохранённые изменения</span>
-					<span id="saveStatus" class="pe-status"></span>
+		<header class="pe-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+				</span>
+				<div class="pe-header-main">
+					<div class="pe-header-top">
+						<span class="kind-badge">{{KIND_LABEL}}</span>
+						<span class="agy-engine-badge is-native">⚡ Native EDT · Без JRE</span>
+						<span id="countBadge" class="pe-count-badge">Элементов: 0</span>
+						<span id="dirtyBadge" class="pe-dirty-badge hidden">Есть несохранённые изменения</span>
+						<span id="saveStatus" class="pe-status"></span>
+					</div>
+					<h1 class="pe-title">Предопределённые элементы: {{OBJECT_NAME}} ({{KIND_LABEL}})</h1>
+					<div id="constraintsBar" class="pe-constraints"></div>
+					<div class="pe-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
 				</div>
-				<h1 class="pe-title">Предопределённые элементы: {{OBJECT_NAME}} ({{KIND_LABEL}})</h1>
-				<div id="constraintsBar" class="pe-constraints"></div>
-				<div class="pe-file-path" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
 			</div>
 			<div class="pe-header-actions">
 				<button type="button" id="addItemBtn" class="ghost-btn">+ Элемент</button>

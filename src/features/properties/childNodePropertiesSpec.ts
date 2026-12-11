@@ -46,6 +46,12 @@ export interface ChildNodeDto extends Record<string, unknown> {
 	choiceParametersText?: string;
 	/** Связи параметров выбора строкой: правятся на вкладке объекта. */
 	choiceParameterLinksText?: string;
+	formType?: string;
+	usePurposes?: string;
+	includeHelpInContents?: string;
+	extendedPresentation?: string;
+	explanation?: string;
+	templateType?: string;
 }
 
 /**
@@ -56,7 +62,7 @@ export interface ChildNodeDto extends Record<string, unknown> {
 const PALETTE_FIELDS: readonly {
 	path: string;
 	label: string;
-	control: 'text' | 'select';
+	control: 'text' | 'select' | 'check';
 	readonly?: boolean;
 }[] = [
 	{ path: 'toolTip', label: 'Подсказка', control: 'text' },
@@ -71,16 +77,38 @@ const PALETTE_FIELDS: readonly {
 	{ path: 'choiceForm', label: 'Форма выбора', control: 'text' },
 	{ path: 'choiceParametersText', label: 'Параметры выбора', control: 'text', readonly: true },
 	{ path: 'choiceParameterLinksText', label: 'Связи параметров выбора', control: 'text', readonly: true },
+	{ path: 'formType', label: 'Тип формы', control: 'select' },
+	{ path: 'usePurposes', label: 'Назначение использования', control: 'text' },
+	{ path: 'includeHelpInContents', label: 'Включать справку в содержание', control: 'check' },
+	{ path: 'extendedPresentation', label: 'Расширенное представление', control: 'text' },
+	{ path: 'explanation', label: 'Пояснение', control: 'text' },
+	{ path: 'templateType', label: 'Тип макета', control: 'select' },
 ];
+
+const FORM_PALETTE_KEYS = new Set<string>([
+	'formType',
+	'usePurposes',
+	'includeHelpInContents',
+	'extendedPresentation',
+	'explanation',
+]);
 
 /** Свойства палитры, которые узел этого вида действительно несёт. */
 export function childNodePaletteFields(node: ChildNodeDto | undefined): readonly string[] {
 	if (!node) {
 		return [];
 	}
+	const isFormNode = node.formType !== undefined;
+	const isTemplateNode = node.templateType !== undefined;
 	return PALETTE_FIELDS.filter((field) => {
+		if (isFormNode && FORM_PALETTE_KEYS.has(field.path)) {
+			return true;
+		}
+		if (isTemplateNode && field.path === 'templateType') {
+			return true;
+		}
 		const value = node[field.path];
-		return typeof value === 'string' && value !== '';
+		return typeof value === 'boolean' || (typeof value === 'string' && value !== '');
 	}).map((field) => field.path);
 }
 
@@ -98,7 +126,9 @@ const DTO_LIST_BY_NODE_KIND: Readonly<Record<string, string>> = {
 	value: 'enumValues',
 	dimension: 'dimensions',
 	resource: 'resources',
+	form: 'forms',
 	command: 'commands',
+	template: 'templates',
 	column: 'columns',
 	accountingFlag: 'accountingFlags',
 	extDimensionAccountingFlag: 'extDimensionAccountingFlags',
@@ -275,7 +305,9 @@ function nodeFrom(
 	}
 	for (const field of PALETTE_FIELDS) {
 		const value = found[field.path];
-		if (typeof value === 'string' && value !== '') {
+		if (typeof value === 'boolean') {
+			node[field.path] = value ? 'true' : 'false';
+		} else if (typeof value === 'string' && value !== '') {
 			node[field.path] = value;
 		}
 	}
@@ -457,10 +489,16 @@ export function applyChildNodeEdits(
 	if (!found) {
 		return undefined;
 	}
-	const writable = PALETTE_FIELDS.filter((field) => !field.readonly).map((field) => field.path);
-	for (const key of ['synonym', 'comment', ...writable]) {
+	const writable = PALETTE_FIELDS.filter((field) => !field.readonly);
+	for (const key of ['synonym', 'comment'] as const) {
 		if (edits[key] !== undefined) {
 			found[key] = edits[key];
+		}
+	}
+	for (const field of writable) {
+		const incoming = edits[field.path];
+		if (incoming !== undefined) {
+			found[field.path] = field.control === 'check' ? incoming === 'true' : incoming;
 		}
 	}
 	const currentTypes = typeList(found.type);

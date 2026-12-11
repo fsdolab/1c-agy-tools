@@ -2,7 +2,7 @@
 
 > Адаптер отладки скачивается сам при первом запуске.
 
-Расширение регистрирует отладчик **1C-AGY: Enterprise Debugger** (тип `1c-agy-tools`) и работает через [onec-debug-adapter](https://github.com/yellow-hammer/onec-debug-adapter) — адаптер скачивается и обновляется автоматически при первом запуске отладки.
+Расширение регистрирует отладчик **1C-AGY: Enterprise Debugger** (тип `1c-agy-tools`) и работает по протоколу RDBG HTTP через адаптер `onec-debug-adapter` — адаптер скачивается и обновляется автоматически при первом запуске отладки.
 
 ![1С: Отладка в VS Code](../walkthrough/images/step7.png)
 

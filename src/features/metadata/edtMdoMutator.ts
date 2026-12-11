@@ -111,7 +111,9 @@ const NON_SCALAR_PATCH_KEYS = new Set<string>([
 	'enumValues',
 	'dimensions',
 	'resources',
+	'forms',
 	'commands',
+	'templates',
 	'columns',
 	'accountingFlags',
 	'extDimensionAccountingFlags',
@@ -496,36 +498,82 @@ function findDirectChildBlocks(containerXml: string, tag: string): XmlTagBlock[]
 	return results;
 }
 
+function extractDirectLocalStringEntries(sectionXml: string, tag: string): EdtLocalStringEntry[] {
+	const { openTagEnd, closeTagStart } = getContainerBodyBounds(sectionXml);
+	const spans = findDirectChildSpans(sectionXml, openTagEnd, closeTagStart, tag);
+	const entries: EdtLocalStringEntry[] = [];
+	const unescape = (s: string): string =>
+		s.replace(/&quot;/g, '"').replace(/&gt;/g, '>').replace(/&lt;/g, '<').replace(/&amp;/g, '&');
+	for (const sp of spans) {
+		if (sp.selfClosing || sp.innerStart < 0 || sp.innerEnd < sp.innerStart) {
+			continue;
+		}
+		const inner = sectionXml.slice(sp.innerStart, sp.innerEnd);
+		const keyMatch = /<key>([\s\S]*?)<\/key>/.exec(inner);
+		const valMatch = /<value>([\s\S]*?)<\/value>/.exec(inner);
+		if (keyMatch || valMatch) {
+			entries.push({
+				key: keyMatch ? unescape(keyMatch[1].trim()) : 'ru',
+				value: valMatch ? unescape(valMatch[1]) : '',
+			});
+		}
+	}
+	return entries;
+}
+
+function mergeLocalStringEntries(
+	existingEntries: readonly EdtLocalStringEntry[],
+	languageCode: string,
+	val: string,
+): EdtLocalStringEntry[] {
+	const lowerLang = languageCode.toLowerCase();
+	const merged: EdtLocalStringEntry[] = [];
+	let replaced = false;
+	for (const entry of existingEntries) {
+		if (entry.key.toLowerCase() === lowerLang) {
+			if (!replaced && val) {
+				merged.push({ key: entry.key, value: val });
+			}
+			replaced = true;
+		} else {
+			merged.push({ key: entry.key, value: entry.value });
+		}
+	}
+	if (!replaced && val && (existingEntries.length === 0 || val !== existingEntries[0].value)) {
+		merged.push({ key: languageCode, value: val });
+	}
+	return merged;
+}
+
 function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, languageCode: string, indent: string, eol: string): string {
 	let updated = blockXml;
 	const childIndent = indent;
-	if (typeof patch.synonym === 'string') {
-		updated = replaceOrInsertAllBlocks(
-			updated,
-			'synonym',
-			patch.synonym ? serializeLocalStringBlock('synonym', [{ key: languageCode, value: patch.synonym }], childIndent, eol) : '',
-			childIndent,
-			eol,
-		);
-	}
-	for (const lsKey of ['toolTip', 'inputHint'] as const) {
+	const lsProps = (patch.localStringProperties && typeof patch.localStringProperties === 'object')
+		? patch.localStringProperties as Record<string, unknown>
+		: undefined;
+	for (const lsKey of ['synonym', 'toolTip', 'inputHint', 'extendedPresentation', 'explanation'] as const) {
 		if (typeof patch[lsKey] === 'string') {
 			const val = patch[lsKey] as string;
+			const rawEntries = lsProps?.[lsKey];
+			const baseEntries = Array.isArray(rawEntries)
+				? (rawEntries as EdtLocalStringEntry[])
+				: extractDirectLocalStringEntries(updated, lsKey);
+			const merged = mergeLocalStringEntries(baseEntries, languageCode, val);
 			updated = replaceOrInsertAllBlocks(
 				updated,
 				lsKey,
-				val ? serializeLocalStringBlock(lsKey, [{ key: languageCode, value: val }], childIndent, eol) : '',
+				merged.length > 0 ? serializeLocalStringBlock(lsKey, merged, childIndent, eol) : '',
 				childIndent,
 				eol,
 			);
 		}
 	}
-	if (patch.localStringProperties && typeof patch.localStringProperties === 'object') {
-		for (const [lsKey, entries] of Object.entries(patch.localStringProperties as Record<string, unknown>)) {
-			if (lsKey === 'synonym' && typeof patch.synonym === 'string') {
-				continue;
-			}
-			if ((lsKey === 'toolTip' || lsKey === 'inputHint') && typeof patch[lsKey] === 'string') {
+	if (lsProps) {
+		for (const [lsKey, entries] of Object.entries(lsProps)) {
+			if (
+				(lsKey === 'synonym' || lsKey === 'toolTip' || lsKey === 'inputHint' || lsKey === 'extendedPresentation' || lsKey === 'explanation') &&
+				typeof patch[lsKey] === 'string'
+			) {
 				continue;
 			}
 			if (Array.isArray(entries)) {
@@ -535,7 +583,9 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 		}
 	}
 	if (typeof patch.comment === 'string') {
-		updated = setScalarTagInSection(updated, 'comment', patch.comment, childIndent, eol);
+		if (patch.comment !== '' || /<comment\b/i.test(updated)) {
+			updated = setScalarTagInSection(updated, 'comment', patch.comment, childIndent, eol);
+		}
 	}
 	if (patch.type && typeof patch.type === 'object') {
 		const typeBlock = serializeTypeDescriptionBlock(patch.type as EdtTypeDescriptionDto, childIndent, eol);
@@ -553,11 +603,33 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 			k === 'type' ||
 			k === 'toolTip' ||
 			k === 'inputHint' ||
+			k === 'extendedPresentation' ||
+			k === 'explanation' ||
+			k === 'help' ||
+			k === 'objectBelonging' ||
+			k === 'propertyStates' ||
+			k === 'extendable' ||
+			k === 'uuid' ||
 			k === 'localStringProperties' ||
 			k === 'scalars' ||
 			k === 'attributes' ||
 			!VALID_XML_TAG_RE.test(k)
 		) {
+			continue;
+		}
+		if (k === 'formType' && v === 'Managed' && !/<formType\b/i.test(updated)) {
+			continue;
+		}
+		if (k === 'templateType' && v === 'SpreadsheetDocument' && !/<templateType\b/i.test(updated)) {
+			continue;
+		}
+		if (k === 'usePurposes') {
+			const purposes = typeof v === 'string'
+				? v.split(',').map((s) => s.trim()).filter(Boolean)
+				: Array.isArray(v)
+					? v.map((item) => String(item).trim()).filter(Boolean)
+					: [];
+			updated = setScalarTagInSection(updated, 'usePurposes', purposes, childIndent, eol);
 			continue;
 		}
 		updated = setScalarTagInSection(updated, k, v, childIndent, eol);
@@ -716,7 +788,9 @@ export function writeEdtObjectProperties(mdoPath: string, patch: Record<string, 
 		['enumValues', 'enumValues'],
 		['dimensions', 'dimensions'],
 		['resources', 'resources'],
+		['forms', 'forms'],
 		['commands', 'commands'],
+		['templates', 'templates'],
 		['columns', 'columns'],
 		['accountingFlags', 'accountingFlags'],
 		['extDimensionAccountingFlags', 'extDimensionAccountingFlags'],

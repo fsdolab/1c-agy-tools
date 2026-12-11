@@ -1084,6 +1084,11 @@
 		if (!msg || typeof msg !== 'object') {
 			return;
 		}
+		if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
+			document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+			document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			return;
+		}
 		if (msg.type === 'saveRequested') {
 			requestSave();
 			return;

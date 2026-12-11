@@ -7,6 +7,7 @@ import {
 import { OneScriptGroupTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
 import { METADATA_SEARCH_VIEW_ID, MetadataSearchViewProvider } from './metadataSearchView';
 import { METADATA_FILTERS_VIEW_ID, MetadataFilterViewProvider, type FilterSelection } from './metadataFilterView';
+import { METADATA_NAVIGATOR_VIEW_ID, MetadataNavigatorViewProvider } from './metadataNavigatorView';
 import { computeSubsystemFilter } from './metadataSubsystemFilter';
 import { bindProjectDescription } from '../projects/projectViewDescription';
 
@@ -49,6 +50,7 @@ export interface MetadataViewRegistration {
 	metadataTreeView: vscode.TreeView<vscode.TreeItem>;
 	metadataSearchProvider: MetadataSearchViewProvider;
 	metadataFilterProvider: MetadataFilterViewProvider;
+	metadataNavigatorProvider: MetadataNavigatorViewProvider;
 }
 
 /** Идентификатор узла верхнего уровня, чьё раскрытие запоминается. */
@@ -116,8 +118,16 @@ export function registerMetadataView(
 		})
 	);
 
-	const syncMetadataCatalogSelectionContext = (): void => {
-		const has = metadataTreeView.selection.some(
+	const metadataNavigatorProvider = new MetadataNavigatorViewProvider(context, metadataTreeProvider);
+	context.subscriptions.push(
+		metadataNavigatorProvider,
+		vscode.window.registerWebviewViewProvider(METADATA_NAVIGATOR_VIEW_ID, metadataNavigatorProvider, {
+			webviewOptions: { retainContextWhenHidden: true },
+		})
+	);
+
+	const syncMetadataSelectionContext = (items: readonly vscode.TreeItem[]): void => {
+		const has = items.some(
 			(selection) =>
 				selection instanceof MetadataLeafTreeItem &&
 				selection.objectType === 'Catalog'
@@ -128,7 +138,7 @@ export function registerMetadataView(
 			has
 		);
 
-		const hasSubsystem = metadataTreeView.selection.some(
+		const hasSubsystem = items.some(
 			(selection) =>
 				selection instanceof MetadataLeafTreeItem &&
 				selection.objectType === 'Subsystem'
@@ -157,8 +167,17 @@ export function registerMetadataView(
 	);
 
 	context.subscriptions.push(
-		metadataTreeView.onDidChangeSelection(syncMetadataCatalogSelectionContext)
+		metadataTreeView.onDidChangeSelection(() => syncMetadataSelectionContext(metadataTreeView.selection)),
+		metadataNavigatorProvider.onDidChangeSelection((selection) =>
+			syncMetadataSelectionContext(selection ? [selection] : [])
+		)
 	);
 
-	return { metadataTreeProvider, metadataTreeView, metadataSearchProvider, metadataFilterProvider };
+	return {
+		metadataTreeProvider,
+		metadataTreeView,
+		metadataSearchProvider,
+		metadataFilterProvider,
+		metadataNavigatorProvider,
+	};
 }

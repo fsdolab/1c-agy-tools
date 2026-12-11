@@ -5,14 +5,21 @@
 	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Конструктор запроса</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{QB_CSS_URI}}">
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="qb-standalone-page" id="queryBuilderModal">
-		<div class="qb-standalone-header">
-			<div>
-				<div class="qb-standalone-title" id="qbTitle">{{QB_TITLE}}</div>
-				<div class="qb-standalone-subtitle" id="qbSubtitle">{{QB_SUBTITLE}}</div>
+		<div class="qb-standalone-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.35-4.35"/></svg>
+				</span>
+				<div class="agy-brand-titles">
+					<div class="qb-standalone-title" id="qbTitle">{{QB_TITLE}}</div>
+					<div class="qb-standalone-subtitle" id="qbSubtitle">{{QB_SUBTITLE}}</div>
+				</div>
+				<span class="agy-pill is-accent" id="qbModePill">1C-AGY Studio</span>
 			</div>
 			<div class="qb-batch-bar" id="qbBatchBar">
 				<label class="qb-batch-label">
@@ -65,6 +72,12 @@
 				document.body.classList.add('is-modal-frame');
 				if (modalEl) { modalEl.classList.add('is-modal-frame'); }
 			}
+			const modePill = document.getElementById('qbModePill');
+			if (modePill) {
+				const modeParts = [isModalFrame ? 'Модальный' : 'Вкладка'];
+				if (init.isDcsMode) { modeParts.push('СКД'); }
+				modePill.textContent = modeParts.join(' · ');
+			}
 			function element(tag, cls, text) {
 				const el = document.createElement(tag);
 				if (cls) { el.className = cls; }
@@ -84,6 +97,11 @@
 			window.addEventListener('message', (event) => {
 				const msg = event.data;
 				if (!msg) { return; }
+				if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
+					document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+					document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+					return;
+				}
 				if (msg.type === 'queryDbCatalogLoaded') {
 					controller.setDbCatalog(msg.catalog || []);
 				} else if (msg.type === 'queryDbTableFieldsLoaded') {

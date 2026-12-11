@@ -5,6 +5,7 @@
  * @module metadataFilterView
  */
 import * as vscode from 'vscode';
+import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { loadSubsystemTrees, type SubsystemNode } from './metadataSubsystemFilter';
 import type { MetadataTreeDataProvider } from './metadataTreeView';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
@@ -65,14 +66,18 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, 'resources')],
 		};
 		view.webview.html = await this.html(view.webview);
+		const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+			void this._view?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
 		view.webview.onDidReceiveMessage((msg: unknown) => this.onMessage(msg));
-		view.onDidChangeVisibility(() => {
+		view.onDidChangeVisibility?.(() => {
 			if (view.visible) {
 				void this.reload();
 			}
 		});
 		view.onDidDispose(() => {
 			this._view = undefined;
+			themeSubscription.dispose();
 		});
 		void this.reload();
 	}
@@ -191,7 +196,8 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	private iconUri(webview: vscode.Webview, ...parts: string[]): string {
-		return webview.asWebviewUri(vscode.Uri.joinPath(this._context.extensionUri, 'resources', ...parts)).toString();
+		const uri = vscode.Uri.joinPath(this._context.extensionUri, 'resources', ...parts);
+		return typeof webview?.asWebviewUri === 'function' ? webview.asWebviewUri(uri).toString() : uri.toString();
 	}
 
 	private async html(webview: vscode.Webview): Promise<string> {
@@ -199,6 +205,13 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 		const iconLight = this.iconUri(webview, 'metadata-tree-icons', 'subsystem.svg');
 		const iconDark = this.iconUri(webview, 'metadata-tree-icons', 'dark', 'subsystem.svg');
 		const template = await loadWebviewTemplate(this._context.extensionUri, 'metadata-filters.html');
-		return fillWebviewTemplate(template, { ICON_LIGHT: iconLight, ICON_DARK: iconDark });
+		const uiTheme = readAgyUiThemeConfig();
+		return fillWebviewTemplate(template, {
+			ICON_LIGHT: iconLight,
+			ICON_DARK: iconDark,
+			AGY_UI_CSS_URI: agyUiCssUri(webview, this._context.extensionUri),
+			AGY_UI_STYLE: uiTheme.visualStyle,
+			AGY_UI_ACCENT: uiTheme.accentTheme,
+		});
 	}
 }

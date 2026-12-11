@@ -1,8 +1,8 @@
 # Внешние компоненты
 
-> **1C-AGY Tools работает полностью нативно без OneScript, OVM и vrunner.** Обычно расширение загружает нужные компоненты само; когда доступа к сети нет, их можно подключить локально.
+> **1C-AGY Tools работает нативно на TypeScript для проектов 1C:EDT (без Java/`md-sparrow`, OneScript, OVM и `vrunner`).** Обычно расширение загружает опциональные внешние компоненты только тогда, когда они действительно нужны (отладка RDBG, BDD-тестирование или legacy-форматы `.xml`/`.mxl`); когда доступа к сети нет, их можно подключить локально.
 
-Отладчик [onec-debug-adapter](https://github.com/yellow-hammer/onec-debug-adapter), дерево метаданных [md-sparrow](https://github.com/yellow-hammer/md-sparrow) с [Portable JRE](https://adoptium.net/temurin/releases/?package=jre), [Vanessa Automation 1.2.043.1](https://github.com/Pr-Mex/vanessa-automation), [VanessaExt](https://github.com/lintest/VanessaExt) и [Allure](https://github.com/allure-framework/allure2) (опционально) не входят в VSIX: расширение загружает их из релизов в свой кэш при первом обращении и обновляет автоматически.
+Отладчик `onec-debug-adapter`, [Vanessa Automation 1.2.043.1](https://github.com/Pr-Mex/vanessa-automation), [VanessaExt](https://github.com/lintest/VanessaExt), опциональные [Allure](https://github.com/allure-framework/allure2) и legacy-парсер `md-sparrow` с [Portable JRE](https://adoptium.net/temurin/releases/?package=jre) (только для XML-выгрузок Конфигуратора и `.mxl`) не входят в VSIX: расширение загружает их в свой кэш при первом обращении и обновляет автоматически.
 
 По умолчанию используется публичный источник (`1c-agy-tools.components.source = "github"`). Для закрытых корпоративных контуров можно переключить источник на собственный GitLab (`"gitlab"`) и указать `1c-agy-tools.components.gitlabBaseUrl` (см. [Модульная архитектура](modules-architecture.md)).
 
@@ -10,9 +10,9 @@
 
 | Компонент | Назначение | Что скачать вручную | Путь к своему файлу | Загрузка |
 |-----------|------------|---------------------|---------------------|----------|
-| **onec-debug-adapter** | Отладка RDBG по HTTP | архив [onec-debug-adapter](https://github.com/yellow-hammer/onec-debug-adapter/releases) для своей системы (`win-x64`, `linux-x64`, `osx-arm64`, `osx-x64`); внутри `OnecDebugAdapter.exe` | `components.path.adapter` | `components.autoload.adapter` |
-| **md-sparrow** | Дерево метаданных, формы, СКД и ER-диаграммы для 1C:EDT и Конфигуратора | файл `md-sparrow-*-all.jar` из [релизов](https://github.com/yellow-hammer/md-sparrow/releases) | `components.path.metadataJar` | `components.autoload.metadataJar` |
-| **Portable JRE** | Java (Temurin) для `md-sparrow` и Allure | [Temurin JRE](https://adoptium.net/temurin/releases/?package=jre) нужной версии для своей системы; внутри `bin/java` | `components.path.java` | `components.autoload.java` |
+| **onec-debug-adapter** | Отладка RDBG по HTTP | архив `OnecDebugAdapter` для своей системы (`win-x64`, `linux-x64`, `osx-arm64`, `osx-x64`) | `components.path.adapter` | `components.autoload.adapter` |
+| **md-sparrow** *(legacy fallback)* | Только выгрузки Конфигуратора (`.xml`) и табличные документы (`.mxl`); для **1C:EDT не требуется** | файл `md-sparrow-*-all.jar` | `components.path.metadataJar` | `components.autoload.metadataJar` |
+| **Portable JRE** *(опционально)* | Java (Temurin) только для legacy `md-sparrow` и Allure | [Temurin JRE](https://adoptium.net/temurin/releases/?package=jre) нужной версии; внутри `bin/java` | `components.path.java` | `components.autoload.java` |
 | **Vanessa Automation 1.2.043.1** | Сценарное BDD-тестирование (Gherkin) | релиз `1.2.043.1` из [Pr-Mex/vanessa-automation](https://github.com/Pr-Mex/vanessa-automation/releases) | `components.path.vanessaAutomation` | `components.autoload.vanessaAutomation` |
 | **VanessaExt** | Внешняя компонента UI-автоматизации для Vanessa Automation | релиз из [lintest/VanessaExt](https://github.com/lintest/VanessaExt/releases) | `components.path.vanessaExt` | `components.autoload.vanessaExt` |
 | **Allure** *(опционально)* | Генерация отчётов о тестировании | архив `allure-<версия>.zip` из [релизов](https://github.com/allure-framework/allure2/releases); внутри `bin/allure.bat` | `components.path.allure` | `components.autoload.allure` |

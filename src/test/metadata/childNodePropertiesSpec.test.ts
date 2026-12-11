@@ -23,7 +23,8 @@ suite('Свойства узлов состава объекта', () => {
 		assert.strictEqual(childNodeDtoList('attribute'), 'attributes');
 		assert.strictEqual(childNodeDtoList('tabularSection'), 'tabularSections');
 		assert.strictEqual(childNodeDtoList('value'), 'enumValues');
-		assert.strictEqual(childNodeDtoList('form'), undefined, 'у формы своих свойств в DTO объекта нет');
+		assert.strictEqual(childNodeDtoList('form'), 'forms');
+		assert.strictEqual(childNodeDtoList('template'), 'templates');
 		assert.strictEqual(childNodeKindLabel('attribute'), 'Реквизит');
 		assert.strictEqual(childNodeKindLabel('tabularAttribute'), 'Реквизит табличной части');
 	});
@@ -92,5 +93,62 @@ suite('Свойства узлов состава объекта', () => {
 	test('пропавший узел даёт пустой результат, а не порчу DTO', () => {
 		assert.strictEqual(applyChildNodeEdits(objectDto, 'attributes', 'Нету', { synonym: 'X' }), undefined);
 		assert.strictEqual(applyChildNodeEdits(objectDto, 'enumValues', 'Наценка', { synonym: 'X' }), undefined);
+	});
+
+	test('форма и макет читаются и редактируются через палитру узла', () => {
+		const dto = {
+			forms: [
+				{
+					name: 'ФормаЭлемента',
+					synonym: 'Форма элемента',
+					comment: '',
+					formType: 'MANAGED',
+					usePurposes: '',
+					extendedPresentation: '',
+					explanation: '',
+				},
+			],
+			templates: [
+				{
+					name: 'ОсновнаяСхемаКомпоновкиДанных',
+					synonym: 'СКД',
+					comment: '',
+					templateType: 'DATA_COMPOSITION_SCHEMA',
+				},
+			],
+		};
+
+		const formNode = findChildNode(dto, 'forms', 'ФормаЭлемента');
+		assert.strictEqual(formNode?.formType, 'MANAGED');
+		const formTabs = childNodeTabs(true, formNode);
+		const formFields = formTabs[0].groups.flatMap((g) => g.fields);
+		assert.ok(formFields.some((f) => f.path === 'formType' && f.control === 'select'));
+		assert.ok(formFields.some((f) => f.path === 'usePurposes' && f.control === 'text'));
+		assert.ok(formFields.some((f) => f.path === 'includeHelpInContents' && f.control === 'check'));
+		assert.ok(formFields.some((f) => f.path === 'extendedPresentation' && f.control === 'text'));
+		assert.ok(formFields.some((f) => f.path === 'explanation' && f.control === 'text'));
+
+		const nextForm = applyChildNodeEdits(dto, 'forms', 'ФормаЭлемента', {
+			formType: 'ORDINARY',
+			usePurposes: 'PersonalComputer, MobileDevice',
+			includeHelpInContents: 'true',
+			extendedPresentation: 'Расш. представление',
+			explanation: 'Пояснение формы',
+		}) as typeof dto;
+		assert.strictEqual(nextForm.forms[0].formType, 'ORDINARY');
+		assert.strictEqual(nextForm.forms[0].usePurposes, 'PersonalComputer, MobileDevice');
+		assert.strictEqual((nextForm.forms[0] as Record<string, unknown>).includeHelpInContents, true);
+		assert.strictEqual(nextForm.forms[0].extendedPresentation, 'Расш. представление');
+		assert.strictEqual(nextForm.forms[0].explanation, 'Пояснение формы');
+
+		const tplNode = findChildNode(dto, 'templates', 'ОсновнаяСхемаКомпоновкиДанных');
+		assert.strictEqual(tplNode?.templateType, 'DATA_COMPOSITION_SCHEMA');
+		const tplFields = childNodeTabs(true, tplNode)[0].groups.flatMap((g) => g.fields);
+		assert.ok(tplFields.some((f) => f.path === 'templateType' && f.control === 'select'));
+
+		const nextTpl = applyChildNodeEdits(dto, 'templates', 'ОсновнаяСхемаКомпоновкиДанных', {
+			templateType: 'HTML_DOCUMENT',
+		}) as typeof dto;
+		assert.strictEqual(nextTpl.templates[0].templateType, 'HTML_DOCUMENT');
 	});
 });

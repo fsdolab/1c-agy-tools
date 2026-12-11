@@ -6,19 +6,51 @@
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
 	<title>Форма</title>
 	<link rel="stylesheet" href="{{QB_CSS_URI}}">
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-layout="{{AGY_FORM_LAYOUT}}">
 	<div class="form-page">
-		<header class="form-header">
-			<h1 class="form-title">{{FORM_TITLE}}</h1>
+		<header class="form-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>
+				</span>
+				<div class="agy-brand-titles">
+					<h1 class="form-title">{{FORM_TITLE}}</h1>
+				</div>
+				<div class="agy-engine-wrap">
+					<button type="button" id="engineBadge" class="agy-engine-badge is-native" title="Телеметрия движка парсинга">⚡ Native EDT</button>
+					<div id="enginePopover" class="agy-engine-popover hidden" role="dialog" aria-label="Сведения о движке"></div>
+				</div>
+			</div>
 			<div class="form-header-actions">
 				<div id="readonlyNotice" class="form-readonly-notice hidden"></div>
-				<button type="button" class="pv-theme-btn" id="undoBtn" title="Отменить (Ctrl+Z)" disabled>↶ Отменить</button>
-				<button type="button" class="pv-theme-btn" id="redoBtn" title="Повторить (Ctrl+Y)" disabled>↷ Повторить</button>
-				<button type="button" class="pv-theme-btn" id="validateFormBtn" title="Проверить структуру и обработчики формы">✓ Проверить</button>
-				<button type="button" class="pv-theme-btn" id="conditionalAppearanceBtn" title="Настройка условного оформления формы">Условное оформление</button>
-				<button type="button" class="pv-theme-btn is-active" id="togglePropsBtn" title="Показать/скрыть встроенную панель свойств">Свойства</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn" id="undoBtn" title="Отменить (Ctrl+Z)" disabled>
+					<svg class="agy-ico" viewBox="0 0 24 24"><path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>
+					<span>Отменить</span>
+				</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn" id="redoBtn" title="Повторить (Ctrl+Y)" disabled>
+					<svg class="agy-ico" viewBox="0 0 24 24"><path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>
+					<span>Повторить</span>
+				</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn" id="validateFormBtn" title="Проверить структуру и обработчики формы">
+					<svg class="agy-ico" viewBox="0 0 24 24"><path d="M20 6L9 17l-5-5"/></svg>
+					<span>Проверить</span>
+					<span id="validateBadgeCount" class="agy-btn-badge hidden">0</span>
+				</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn" id="conditionalAppearanceBtn" title="Настройка условного оформления формы">
+					<svg class="agy-ico" viewBox="0 0 24 24"><path d="M12 3l1.9 3.9L18 8.8l-3 2.9.7 4.2L12 13.9l-3.7 2 .7-4.2-3-2.9 4.1-1.9z"/></svg>
+					<span>Условное оформление</span>
+				</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn" id="layoutPresetBtn" title="Переключить раскладку: 1C-AGY Studio ↔ Классика EDT">
+					<svg class="agy-ico" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M8 3v18M17 3v18"/></svg>
+					<span id="layoutPresetLabel">Раскладка: Studio</span>
+				</button>
+				<button type="button" class="pv-theme-btn agy-icon-btn is-active" id="togglePropsBtn" title="Показать/скрыть встроенную панель свойств">
+					<svg class="agy-ico" viewBox="0 0 24 24"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.77 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+					<span>Свойства</span>
+				</button>
 			</div>
 		</header>
 		<div id="validationBanner" class="fv-validation-banner hidden" role="status">
@@ -40,7 +72,40 @@
 			</div>
 		</div>
 
-		<div class="form-layout" id="layout">
+		<div class="form-layout" id="layout" data-studio-dock="elements">
+			<nav id="studioDockRail" class="studio-dock-rail" aria-label="Разделы формы">
+				<button type="button" class="studio-rail-btn is-active" data-dock-target="elements" title="Элементы формы">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><path d="M3 6h18M8 12h13M8 18h13M3 12h2M3 18h2"/></svg>
+					<span class="studio-rail-label">Элем.</span>
+					<span class="studio-rail-count" data-rail-count="elements"></span>
+				</button>
+				<button type="button" class="studio-rail-btn" data-dock-target="cmdInterface" title="Командный интерфейс">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M3 10h6"/></svg>
+					<span class="studio-rail-label">КИ</span>
+					<span class="studio-rail-count" data-rail-count="cmdInterface"></span>
+				</button>
+				<div class="studio-rail-sep"></div>
+				<button type="button" class="studio-rail-btn" data-dock-target="attributes" title="Реквизиты формы">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
+					<span class="studio-rail-label">Рекв.</span>
+					<span class="studio-rail-count" data-rail-count="attributes"></span>
+				</button>
+				<button type="button" class="studio-rail-btn" data-dock-target="commands" title="Команды">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+					<span class="studio-rail-label">Ком.</span>
+					<span class="studio-rail-count" data-rail-count="commands"></span>
+				</button>
+				<button type="button" class="studio-rail-btn" data-dock-target="parameters" title="Параметры формы">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+					<span class="studio-rail-label">Парам.</span>
+					<span class="studio-rail-count" data-rail-count="parameters"></span>
+				</button>
+				<button type="button" class="studio-rail-btn" data-dock-target="events" title="События формы">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+					<span class="studio-rail-label">Соб.</span>
+					<span class="studio-rail-count" data-rail-count="events"></span>
+				</button>
+			</nav>
 			<div class="pane-split pane-split-v" id="splitV" role="separator" aria-orientation="vertical"
 				title="Потяните, чтобы изменить ширину"></div>
 			<div class="pane-split pane-split-h" id="splitH" role="separator" aria-orientation="horizontal"
@@ -121,6 +186,7 @@
 					</div>
 				</div>
 				<div class="pane-body" id="preview"></div>
+				<nav id="formBreadcrumbs" class="agy-breadcrumbs" aria-label="Путь к выбранному элементу"></nav>
 			</section>
 
 			<section class="pane pane-data">
@@ -166,6 +232,11 @@
 					<input id="propsSearch" type="text" placeholder="Поиск свойства" />
 					<button id="propsSortToggle" type="button" title="По алфавиту">А-Я</button>
 				</div>
+				<div class="pp-filter-pills" id="propsFilterBar" role="group" aria-label="Фильтр свойств">
+					<button type="button" id="propsFilterAll" class="pp-filter-pill is-active">Все</button>
+					<button type="button" id="propsFilterModified" class="pp-filter-pill">Изменённые</button>
+					<button type="button" id="propsFilterEvents" class="pp-filter-pill">События</button>
+				</div>
 				<div id="propsHeader" class="pp-header"></div>
 				<div id="propsList" class="pp-list"><div class="empty-note">Выберите элемент формы</div></div>
 				<div id="propsHint" class="pp-hint"></div>
@@ -175,6 +246,22 @@
 				</div>
 			</aside>
 
+		</div>
+
+		<div id="formStatusBar" class="agy-status-bar">
+			<div class="agy-status-group">
+				<span id="statusCounts">Элементов: 0 · Реквизитов: 0 · Команд: 0</span>
+				<span class="agy-status-sep"></span>
+				<button type="button" id="statusValidationPill" class="agy-status-pill-btn is-ok" title="Нажмите для проверки формы">✓ Форма корректна</button>
+			</div>
+			<div class="agy-status-group">
+				<span id="statusShortcutsHint">
+					<span class="agy-kbd">F2</span> имя ·
+					<span class="agy-kbd">Del</span> удалить ·
+					<span class="agy-kbd">Ctrl+Z</span> откат ·
+					<span class="agy-kbd">Ctrl+F</span> поиск
+				</span>
+			</div>
 		</div>
 
 		<footer class="form-tabs">

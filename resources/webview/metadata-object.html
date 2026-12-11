@@ -8,17 +8,27 @@
 	/>
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
 	<title>Свойства объекта</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
 	<link rel="stylesheet" href="{{CSS_URI}}" />
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="page">
-		<header class="page-header">
-			<div class="header-main">
-				<div class="badges">
-					<span class="kind-badge">{{KIND_LABEL}}</span>
-					<span id="originBadges" class="origin-badges"></span>
+		<header class="page-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>
+				</span>
+				<div class="header-main">
+					<div class="badges">
+						<span class="kind-badge">{{KIND_LABEL}}</span>
+						<span id="originBadges" class="origin-badges"></span>
+						<div class="agy-engine-wrap">
+							<button type="button" id="engineBadge" class="agy-engine-badge is-native" title="Телеметрия парсинга объекта">⚡ Native EDT</button>
+							<div id="enginePopover" class="agy-engine-popover hidden" role="dialog" aria-label="Сведения о движке"></div>
+						</div>
+					</div>
+					<h1 class="title">{{OBJECT_NAME}}</h1>
 				</div>
-				<h1 class="title">{{OBJECT_NAME}}</h1>
 			</div>
 		</header>
 
@@ -30,8 +40,10 @@
 
 		<section id="warnings" class="warnings hidden"></section>
 
-		<nav id="tabs" class="tabs"></nav>
-		<section id="content" class="content"></section>
+		<div class="mo-workspace">
+			<nav id="tabs" class="tabs"></nav>
+			<section id="content" class="content"></section>
+		</div>
 	</div>
 
 	<footer id="saveBar" class="save-bar hidden">

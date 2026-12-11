@@ -7,14 +7,24 @@
 	<title>Схема компоновки данных</title>
 	<link rel="stylesheet" href="{{BASE_CSS_URI}}">
 	<link rel="stylesheet" href="{{QB_CSS_URI}}">
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="page dcs-page">
-		<header class="page-header">
-			<div class="header-main">
-				<div class="kind-badge">Схема компоновки данных</div>
-				<h1 class="title" id="dcsPageTitle">{{TITLE}}</h1>
+		<header class="page-header agy-workbench-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5"/><path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6"/></svg>
+				</span>
+				<div class="header-main">
+					<div class="kind-badge">Схема компоновки данных</div>
+					<h1 class="title" id="dcsPageTitle">{{TITLE}}</h1>
+				</div>
+				<div class="agy-engine-wrap">
+					<button type="button" id="engineBadge" class="agy-engine-badge is-native" title="Телеметрия нативного редактора СКД">⚡ Native DCS</button>
+					<div id="enginePopover" class="agy-engine-popover hidden" role="dialog" aria-label="Сведения о движке"></div>
+				</div>
 			</div>
 			<div class="dcs-header-actions">
 				<button type="button" id="dcsValidateBtn" class="ghost-btn" title="Проверить схему компоновки данных">Проверить</button>

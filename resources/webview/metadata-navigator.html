@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Навигатор метаданных</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
+	<div class="nav-shell">
+		<header class="nav-header">
+			<div class="nav-header-left">
+				<div class="agy-engine-wrap">
+					<button
+						type="button"
+						id="engineBadge"
+						class="agy-engine-badge is-native nav-engine-badge"
+						title="Сведения о движке чтения метаданных"
+					>⚡ Native EDT</button>
+					<div id="enginePopover" class="agy-engine-popover hidden" role="dialog" aria-label="Сведения о движке"></div>
+				</div>
+				<span id="objectCountPill" class="agy-pill nav-count-pill" title="Всего объектов метаданных">0</span>
+			</div>
+			<div class="nav-header-actions">
+				<button
+					type="button"
+					id="subsystemsBtn"
+					class="nav-tool-btn"
+					title="Фильтр по подсистемам"
+					aria-expanded="false"
+					aria-controls="subsystemsDrawer"
+				>
+					<svg class="agy-ico agy-ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+						<polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />
+					</svg>
+					<span class="nav-tool-label">Подсистемы</span>
+					<span id="subsystemsCountBadge" class="nav-btn-badge hidden">0</span>
+				</button>
+				<button
+					type="button"
+					id="collapseAllBtn"
+					class="nav-tool-btn nav-icon-only"
+					title="Свернуть всё"
+					aria-label="Свернуть всё"
+				>
+					<svg class="agy-ico agy-ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+						<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M10 14l-7 7" />
+					</svg>
+				</button>
+				<button
+					type="button"
+					id="toggleModeBtn"
+					class="nav-tool-btn nav-icon-only"
+					title="Переключить в классическое дерево VS Code"
+					aria-label="Переключить в классическое дерево"
+				>
+					<svg class="agy-ico agy-ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+						<rect x="3" y="3" width="18" height="18" rx="2" />
+						<path d="M9 3v18M9 9h12" />
+					</svg>
+				</button>
+			</div>
+		</header>
+
+		<div class="nav-search-bar">
+			<div class="nav-search-wrap">
+				<svg class="nav-search-ico agy-ico agy-ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+					<circle cx="11" cy="11" r="7" />
+					<path d="M21 21l-4.35-4.35" />
+				</svg>
+				<input
+					id="searchInput"
+					type="text"
+					class="nav-search-input"
+					placeholder="Поиск по метаданным… (Ctrl+F)"
+					autocomplete="off"
+					spellcheck="false"
+					aria-label="Поиск по метаданным"
+				/>
+				<button
+					type="button"
+					id="searchClearBtn"
+					class="nav-search-clear hidden"
+					title="Очистить поиск (Esc)"
+					aria-label="Очистить поиск"
+				>×</button>
+			</div>
+		</div>
+
+		<div id="categoryChipsBar" class="nav-chips-bar" role="group" aria-label="Категории метаданных"></div>
+
+		<div id="subsystemFilterStrip" class="nav-filter-strip hidden" role="status">
+			<span id="subsystemFilterCaption" class="nav-filter-caption"></span>
+			<button
+				type="button"
+				id="subsystemFilterClearBtn"
+				class="nav-filter-clear"
+				title="Сбросить фильтр по подсистемам"
+				aria-label="Сбросить фильтр по подсистемам"
+			>×</button>
+		</div>
+
+		<div class="nav-main">
+			<div
+				id="treeRoot"
+				class="nav-tree"
+				role="tree"
+				tabindex="0"
+				aria-label="Дерево метаданных"
+			></div>
+
+			<aside
+				id="subsystemsDrawer"
+				class="nav-drawer hidden"
+				role="dialog"
+				aria-label="Фильтр по подсистемам"
+			>
+				<div class="nav-drawer-header">
+					<span class="nav-drawer-title">Фильтр по подсистемам</span>
+					<button
+						type="button"
+						id="subsystemsCloseBtn"
+						class="nav-drawer-close"
+						title="Закрыть (Esc)"
+						aria-label="Закрыть панель подсистем"
+					>×</button>
+				</div>
+				<div class="nav-drawer-search">
+					<input
+						id="subsystemsSearchInput"
+						type="text"
+						class="nav-search-input nav-drawer-search-input"
+						placeholder="Поиск подсистем…"
+						autocomplete="off"
+						spellcheck="false"
+					/>
+					<button
+						type="button"
+						id="subsystemsSearchClear"
+						class="nav-search-clear hidden"
+						title="Очистить"
+						aria-label="Очистить поиск подсистем"
+					>×</button>
+				</div>
+				<div id="subsystemsTree" class="nav-drawer-tree"></div>
+				<div class="nav-drawer-options">
+					<label class="nav-drawer-opt">
+						<input id="subsystemsIncludeNested" type="checkbox" checked />
+						<span>Включать объекты из подчинённых подсистем</span>
+					</label>
+					<label class="nav-drawer-opt">
+						<input id="subsystemsIncludeParents" type="checkbox" />
+						<span>Включать объекты из родительских подсистем</span>
+					</label>
+				</div>
+				<div class="nav-drawer-footer">
+					<button type="button" id="subsystemsApplyBtn" class="agy-btn-primary nav-drawer-btn">Применить</button>
+					<button type="button" id="subsystemsResetBtn" class="nav-tool-btn nav-drawer-btn">Сбросить</button>
+				</div>
+			</aside>
+		</div>
+	</div>
+
+	<div id="contextMenu" class="nav-ctx-menu hidden" role="menu"></div>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

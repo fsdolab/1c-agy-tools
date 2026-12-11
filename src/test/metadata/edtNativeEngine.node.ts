@@ -77,6 +77,7 @@ import {
 } from '../../features/metadata/edtMdoMutator';
 import { buildEdtProjectMetadataTree } from '../../features/metadata/edtMetadataTree';
 import { buildEdtErGraph } from '../../features/metadata/edtErGraph';
+import { applyChildNodeEdits } from '../../features/properties/childNodePropertiesSpec';
 
 const DEMO_ROOT = path.resolve('d:/DEV/AI/1C-AGY-TOOLS/DEMOAI27');
 const DEMO_CFG_SRC = path.join(DEMO_ROOT, 'cfg', 'DEMOAI27', 'src');
@@ -174,6 +175,17 @@ test('edtEnumCatalog provides enums, Russian labels, and bidirectional naming', 
 
 	assert.equal(toConstantName('PlatformApplication'), 'PLATFORM_APPLICATION');
 	assert.equal(toEdtEnumLiteral('PLATFORM_APPLICATION'), 'PlatformApplication');
+
+	assert.deepEqual(allEnums['form.formType'], ['MANAGED', 'ORDINARY']);
+	assert.ok(Array.isArray(allEnums['template.templateType']));
+	assert.ok(allEnums['template.templateType'].includes('HTML_DOCUMENT'));
+	assert.ok(allEnums['template.templateType'].includes('DATA_COMPOSITION_SCHEMA'));
+	assert.equal(toConstantName('HTMLDocument'), 'HTML_DOCUMENT');
+	assert.equal(toEdtEnumLiteral('HTML_DOCUMENT'), 'HTMLDocument');
+	assert.equal(getEdtEnumValueLabel('formType', 'MANAGED'), 'Управляемая');
+	assert.equal(getEdtEnumValueLabel('formType', 'ORDINARY'), 'Обычная');
+	assert.equal(getEdtEnumValueLabel('form.formType', 'MANAGED'), 'Управляемая');
+	assert.equal(getEdtEnumValueLabel('template.templateType', 'HTML_DOCUMENT'), 'HTML-документ');
 });
 
 test('edtFormParser parses Form.form XML keeping aux nodes and DynamicListExtInfo', () => {
@@ -715,4 +727,373 @@ test('DEMOAI27 real corpus benchmark: 74 Form.form files, metadata tree, ER grap
 	console.log(
 		`[M1 DEMOAI27 Benchmark] forms=${formFiles.length}, median=${medianMs.toFixed(2)}ms, total=${totalMs.toFixed(2)}ms, tree=${treeMs.toFixed(2)}ms, er=${erMs.toFixed(2)}ms (nodes=${er.nodeCount}, edges=${er.edgeCount})`,
 	);
+});
+
+test('edtMdoParser and edtMdoMutator handle <forms> and <templates> preserving uuid, <help>, and omitted defaults', () => {
+	const tmp = makeTempDir('edt-forms-templates-');
+	try {
+		const { srcDir } = createSampleEdtProject(tmp);
+		const catDir = path.join(srcDir, 'Catalogs', 'Номенклатура');
+		fs.mkdirSync(catDir, { recursive: true });
+		const mdoPath = path.join(catDir, 'Номенклатура.mdo');
+		const form1Uuid = 'aaaaaaaa-1111-2222-3333-444444444441';
+		const form2Uuid = 'aaaaaaaa-1111-2222-3333-444444444442';
+		const tpl1Uuid = 'bbbbbbbb-1111-2222-3333-444444444441';
+		const tpl2Uuid = 'bbbbbbbb-1111-2222-3333-444444444442';
+
+		fs.writeFileSync(
+			mdoPath,
+			[
+				`<?xml version="1.0" encoding="UTF-8"?>`,
+				`<mdclass:Catalog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="cccccccc-1111-2222-3333-444444444441">`,
+				`  <name>Номенклатура</name>`,
+				`  <synonym>`,
+				`    <key>ru</key>`,
+				`    <value>Номенклатура</value>`,
+				`  </synonym>`,
+				`  <forms uuid="${form1Uuid}">`,
+				`    <name>ФормаЭлемента</name>`,
+				`    <synonym>`,
+				`      <key>ru</key>`,
+				`      <value>Форма элемента</value>`,
+				`    </synonym>`,
+				`    <objectBelonging>Adopted</objectBelonging>`,
+				`    <includeHelpInContents>true</includeHelpInContents>`,
+				`    <help>`,
+				`      <pages>`,
+				`        <lang>ru</lang>`,
+				`      </pages>`,
+				`    </help>`,
+				`    <usePurposes>PersonalComputer</usePurposes>`,
+				`    <usePurposes>MobileDevice</usePurposes>`,
+				`    <extendedPresentation>`,
+				`      <key>ru</key>`,
+				`      <value>Карточка товара</value>`,
+				`    </extendedPresentation>`,
+				`    <explanation>`,
+				`      <key>ru</key>`,
+				`      <value>Подробное пояснение</value>`,
+				`    </explanation>`,
+				`  </forms>`,
+				`  <forms uuid="${form2Uuid}">`,
+				`    <name>ФормаСписка</name>`,
+				`    <synonym>`,
+				`      <key>ru</key>`,
+				`      <value>Форма списка</value>`,
+				`    </synonym>`,
+				`  </forms>`,
+				`  <templates uuid="${tpl1Uuid}">`,
+				`    <name>Этикетка</name>`,
+				`    <synonym>`,
+				`      <key>ru</key>`,
+				`      <value>Этикетка</value>`,
+				`    </synonym>`,
+				`  </templates>`,
+				`  <templates uuid="${tpl2Uuid}">`,
+				`    <name>МакетHTML</name>`,
+				`    <synonym>`,
+				`      <key>ru</key>`,
+				`      <value>Макет HTML</value>`,
+				`    </synonym>`,
+				`    <templateType>HTMLDocument</templateType>`,
+				`  </templates>`,
+				`</mdclass:Catalog>`,
+				``,
+			].join('\n'),
+			'utf8',
+		);
+
+		const props = readEdtObjectProperties(mdoPath);
+		assert.equal(props.forms.length, 2);
+		assert.equal(props.forms[0].name, 'ФормаЭлемента');
+		assert.equal(props.forms[0].synonym, 'Форма элемента');
+		assert.equal(props.forms[0].objectBelonging, 'Adopted');
+		assert.equal(props.forms[0].formType, 'Managed');
+		assert.equal(props.forms[0].usePurposes, 'PersonalComputer, MobileDevice');
+		assert.equal(props.forms[0].scalars?.usePurposes, 'PersonalComputer, MobileDevice');
+		assert.equal(props.forms[0].includeHelpInContents, true);
+		assert.equal(props.forms[0].extendedPresentation, 'Карточка товара');
+		assert.equal(props.forms[0].explanation, 'Подробное пояснение');
+		assert.equal(props.forms[0].localStringProperties?.extendedPresentation?.[0]?.value, 'Карточка товара');
+		assert.equal(props.forms[0].localStringProperties?.explanation?.[0]?.value, 'Подробное пояснение');
+
+		assert.equal(props.forms[1].name, 'ФормаСписка');
+		assert.equal(props.forms[1].formType, 'Managed');
+		assert.equal(props.forms[1].usePurposes, '');
+		assert.equal(props.forms[1].includeHelpInContents, undefined);
+
+		assert.equal(props.templates.length, 2);
+		assert.equal(props.templates[0].name, 'Этикетка');
+		assert.equal(props.templates[0].templateType, 'SpreadsheetDocument');
+		assert.equal(props.templates[1].name, 'МакетHTML');
+		assert.equal(props.templates[1].templateType, 'HTMLDocument');
+
+		writeEdtObjectProperties(mdoPath, {
+			forms: [
+				{
+					name: 'ФормаЭлемента',
+					synonym: 'Форма карточки',
+					comment: 'Комментарий формы',
+					formType: 'Managed',
+					usePurposes: 'PersonalComputer',
+					includeHelpInContents: false,
+					extendedPresentation: 'Новое представление',
+					explanation: '',
+					localStringProperties: {
+						extendedPresentation: [{ key: 'ru', value: 'Старое представление' }],
+						explanation: [{ key: 'ru', value: 'Старое пояснение' }],
+					},
+				},
+			],
+			templates: [
+				{
+					name: 'Этикетка',
+					synonym: 'Ценник',
+					templateType: 'SpreadsheetDocument',
+				},
+				{
+					name: 'МакетHTML',
+					templateType: 'DataCompositionSchema',
+				},
+			],
+		});
+
+		const updatedXml = fs.readFileSync(mdoPath, 'utf8');
+		assert.ok(updatedXml.includes(`<forms uuid="${form1Uuid}">`));
+		assert.ok(updatedXml.includes(`<forms uuid="${form2Uuid}">`));
+		assert.ok(updatedXml.includes(`<templates uuid="${tpl1Uuid}">`));
+		assert.ok(updatedXml.includes(`<templates uuid="${tpl2Uuid}">`));
+		assert.ok(updatedXml.includes('<help>\n      <pages>\n        <lang>ru</lang>\n      </pages>\n    </help>'));
+		assert.ok(!updatedXml.includes('<formType>Managed</formType>'), 'default Managed must not be injected when omitted');
+		assert.ok(!updatedXml.includes('<templateType>SpreadsheetDocument</templateType>'), 'default SpreadsheetDocument must not be injected when omitted');
+		assert.ok(!updatedXml.includes('Старое представление'));
+		assert.ok(!updatedXml.includes('<explanation>'), 'empty explanation must be removed cleanly');
+		assert.ok(!updatedXml.includes('<usePurposes>MobileDevice</usePurposes>'));
+
+		const afterProps = readEdtObjectProperties(mdoPath);
+		assert.equal(afterProps.forms[0].synonym, 'Форма карточки');
+		assert.equal(afterProps.forms[0].comment, 'Комментарий формы');
+		assert.equal(afterProps.forms[0].usePurposes, 'PersonalComputer');
+		assert.equal(afterProps.forms[0].includeHelpInContents, false);
+		assert.equal(afterProps.forms[0].extendedPresentation, 'Новое представление');
+		assert.equal(afterProps.forms[0].explanation, '');
+		assert.equal(afterProps.forms[0].objectBelonging, 'Adopted');
+		assert.equal(afterProps.templates[0].synonym, 'Ценник');
+		assert.equal(afterProps.templates[0].templateType, 'SpreadsheetDocument');
+		assert.equal(afterProps.templates[1].templateType, 'DataCompositionSchema');
+
+		// Clearing all usePurposes removes all <usePurposes> tags
+		writeEdtObjectProperties(mdoPath, {
+			forms: [{ name: 'ФормаЭлемента', usePurposes: '' }],
+		});
+		const clearedXml = fs.readFileSync(mdoPath, 'utf8');
+		assert.ok(!clearedXml.includes('<usePurposes>'));
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+function loadPropertiesPanelAdapterForNode(): {
+	readEdtObjectPropertiesAdapted: (mdoPath: string) => Promise<Record<string, unknown>>;
+	writeEdtObjectPropertiesAdapted: (mdoPath: string, uiDto: Record<string, unknown>) => Promise<void>;
+} {
+	const Module = require('node:module') as {
+		_load: (request: string, parent: unknown, isMain: boolean) => unknown;
+	};
+	const originalLoad = Module._load;
+	const vscodeStub = {
+		EventEmitter: class {
+			event = () => ({ dispose: () => undefined });
+			fire(): void {}
+			dispose(): void {}
+		},
+		Uri: {
+			file: (fsPath: string) => ({ fsPath, toString: () => fsPath }),
+			joinPath: (...parts: unknown[]) => ({ fsPath: parts.join('/'), toString: () => parts.join('/') }),
+		},
+		workspace: {
+			getConfiguration: () => ({ get: (_k: string, def: unknown) => def }),
+			onDidChangeConfiguration: () => ({ dispose: () => undefined }),
+			createFileSystemWatcher: () => ({
+				onDidChange: () => ({ dispose: () => undefined }),
+				onDidCreate: () => ({ dispose: () => undefined }),
+				onDidDelete: () => ({ dispose: () => undefined }),
+				dispose: () => undefined,
+			}),
+			workspaceFolders: [],
+		},
+		window: {
+			createOutputChannel: () => ({
+				error: () => undefined,
+				warn: () => undefined,
+				info: () => undefined,
+				debug: () => undefined,
+				trace: () => undefined,
+				show: () => undefined,
+				dispose: () => undefined,
+			}),
+			showWarningMessage: async () => undefined,
+			showInformationMessage: async () => undefined,
+			showErrorMessage: async () => undefined,
+		},
+		commands: {
+			executeCommand: async () => undefined,
+			getCommands: async () => [],
+		},
+		RelativePattern: class {
+			constructor(public base: unknown, public pattern: string) {}
+		},
+		ViewColumn: { Beside: -2, Active: -1, One: 1 },
+		ConfigurationTarget: { Global: 1, Workspace: 2 },
+	};
+	Module._load = function (request: string, parent: unknown, isMain: boolean): unknown {
+		if (request === 'vscode') {
+			return vscodeStub;
+		}
+		return originalLoad.call(this, request, parent, isMain);
+	};
+	try {
+		return require('../../features/metadata/metadataObjectPropertiesPanel') as {
+			readEdtObjectPropertiesAdapted: (mdoPath: string) => Promise<Record<string, unknown>>;
+			writeEdtObjectPropertiesAdapted: (mdoPath: string, uiDto: Record<string, unknown>) => Promise<void>;
+		};
+	} finally {
+		Module._load = originalLoad;
+	}
+}
+
+test('Gate 2 Regression: multi-language <forms> LocalString entries survive adapted roundtrip', async () => {
+	const tmp = makeTempDir('edt-forms-multilang-');
+	try {
+		const { srcDir } = createSampleEdtProject(tmp);
+		const catDir = path.join(srcDir, 'Catalogs', 'Товары');
+		fs.mkdirSync(catDir, { recursive: true });
+		const mdoPath = path.join(catDir, 'Товары.mdo');
+
+		fs.writeFileSync(
+			mdoPath,
+			[
+				`<?xml version="1.0" encoding="UTF-8"?>`,
+				`<mdclass:Catalog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="dddddddd-1111-2222-3333-444444444441">`,
+				`  <name>Товары</name>`,
+				`  <forms uuid="eeeeeeee-1111-2222-3333-444444444441">`,
+				`    <name>ФормаЭлемента</name>`,
+				`    <synonym>`,
+				`      <key>ru</key>`,
+				`      <value>Форма элемента</value>`,
+				`    </synonym>`,
+				`    <synonym>`,
+				`      <key>en</key>`,
+				`      <value>Item form</value>`,
+				`    </synonym>`,
+				`    <extendedPresentation>`,
+				`      <key>ru</key>`,
+				`      <value>Расширенное</value>`,
+				`    </extendedPresentation>`,
+				`    <extendedPresentation>`,
+				`      <key>en</key>`,
+				`      <value>Extended item</value>`,
+				`    </extendedPresentation>`,
+				`    <explanation>`,
+				`      <key>en</key>`,
+				`      <value>English explanation only</value>`,
+				`    </explanation>`,
+				`  </forms>`,
+				`</mdclass:Catalog>`,
+				``,
+			].join('\n'),
+			'utf8',
+		);
+
+		const adapter = loadPropertiesPanelAdapterForNode();
+
+		// 1. Edit unrelated property (comment) only via adapted roundtrip
+		const uiDto1 = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
+		const edited1 = applyChildNodeEdits(uiDto1, 'forms', 'ФормаЭлемента', { comment: 'Только комментарий' });
+		assert.ok(edited1);
+		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited1);
+
+		const rawAfterComment = readEdtObjectProperties(mdoPath);
+		assert.equal(rawAfterComment.forms[0].comment, 'Только комментарий');
+		assert.deepEqual(rawAfterComment.forms[0].localStringProperties?.synonym, [
+			{ key: 'ru', value: 'Форма элемента' },
+			{ key: 'en', value: 'Item form' },
+		]);
+		assert.deepEqual(rawAfterComment.forms[0].localStringProperties?.extendedPresentation, [
+			{ key: 'ru', value: 'Расширенное' },
+			{ key: 'en', value: 'Extended item' },
+		]);
+		assert.deepEqual(rawAfterComment.forms[0].localStringProperties?.explanation, [
+			{ key: 'en', value: 'English explanation only' },
+		]);
+
+		// 2. Edit ru text via adapted roundtrip and verify en entries remain intact
+		const uiDto2 = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
+		const edited2 = applyChildNodeEdits(uiDto2, 'forms', 'ФормаЭлемента', {
+			synonym: 'Форма карточки',
+			extendedPresentation: 'Карточка',
+			explanation: 'Пояснение на русском',
+		});
+		assert.ok(edited2);
+		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited2);
+
+		const rawAfterRuEdit = readEdtObjectProperties(mdoPath);
+		assert.deepEqual(rawAfterRuEdit.forms[0].localStringProperties?.synonym, [
+			{ key: 'ru', value: 'Форма карточки' },
+			{ key: 'en', value: 'Item form' },
+		]);
+		assert.deepEqual(rawAfterRuEdit.forms[0].localStringProperties?.extendedPresentation, [
+			{ key: 'ru', value: 'Карточка' },
+			{ key: 'en', value: 'Extended item' },
+		]);
+		assert.deepEqual(rawAfterRuEdit.forms[0].localStringProperties?.explanation, [
+			{ key: 'en', value: 'English explanation only' },
+			{ key: 'ru', value: 'Пояснение на русском' },
+		]);
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test('Gate 2 Regression: updating Ordinary formType back to MANAGED writes Managed without injecting into sibling form', async () => {
+	const tmp = makeTempDir('edt-forms-ordinary-to-managed-');
+	try {
+		const { srcDir } = createSampleEdtProject(tmp);
+		const catDir = path.join(srcDir, 'Catalogs', 'Номенклатура');
+		fs.mkdirSync(catDir, { recursive: true });
+		const mdoPath = path.join(catDir, 'Номенклатура.mdo');
+
+		fs.writeFileSync(
+			mdoPath,
+			[
+				`<?xml version="1.0" encoding="UTF-8"?>`,
+				`<mdclass:Catalog xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="dddddddd-1111-2222-3333-444444444442">`,
+				`  <name>Номенклатура</name>`,
+				`  <forms uuid="eeeeeeee-1111-2222-3333-444444444442">`,
+				`    <name>ОбычнаяФорма</name>`,
+				`    <formType>Ordinary</formType>`,
+				`  </forms>`,
+				`  <forms uuid="eeeeeeee-1111-2222-3333-444444444443">`,
+				`    <name>УправляемаяПоУмолчанию</name>`,
+				`  </forms>`,
+				`</mdclass:Catalog>`,
+				``,
+			].join('\n'),
+			'utf8',
+		);
+
+		const adapter = loadPropertiesPanelAdapterForNode();
+		const uiDto = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
+		const edited = applyChildNodeEdits(uiDto, 'forms', 'ОбычнаяФорма', { formType: 'MANAGED' });
+		assert.ok(edited);
+		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited);
+
+		const updatedXml = fs.readFileSync(mdoPath, 'utf8');
+		const blocks = updatedXml.match(/<forms\b[\s\S]*?<\/forms>/g) ?? [];
+		assert.equal(blocks.length, 2);
+		assert.ok(blocks[0].includes('<formType>Managed</formType>'));
+		assert.ok(!blocks[1].includes('<formType>'), 'sibling form without <formType> must not get <formType>Managed</formType>');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
 });

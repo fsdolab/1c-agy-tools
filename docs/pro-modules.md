@@ -9,7 +9,7 @@
 ## Что входит в бесплатное Open-Source ядро
 
 - Расширение **1C-AGY Tools** для VS Code и Antigravity IDE (MIT).
-- Дерево метаданных 1C:EDT и Конфигуратора (`md-sparrow`), визуальный редактор форм `Form.form`, палитра свойств, Конструктор запросов BSL, редактор СКД, ER-диаграммы.
+- Дизайн-система **`1C-AGY Studio UI`**, `Studio` Навигатор метаданных и 100% нативный TypeScript-движок для 1C:EDT (визуальный редактор форм `Form.form` с УО/КИ/CFE `AdoptedFormEditorPage`, настраиваемая Палитра свойств, Конструктор запросов BSL и `QlDcs`, нативный редактор СКД, права ролей, предопределённые, ER-диаграммы).
 - Отладка BSL по RDBG HTTP (`onec-debug-adapter`) и замер производительности.
 - Тестирование на Vanessa Automation `1.2.043.1` + `VanessaExt` (`direct` / `element`), YAxUnit, xUnit, интеграция с 1С:СППР.
 - Встроенный плагин **`1c-agy-plugin`**: 6 агентов фабрики 1С, скиллы стандартов `v8std`, парсер EDT → Markdown (`full_edt_project_parser.py`), исходники MCP-коннекторов (`rag_1c`, `data_1c`, `techlog_ch`), CFE-коннектор `AGY_DataConnector` и схема БД `init_rag_1c_db.sql`.

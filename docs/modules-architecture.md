@@ -40,7 +40,7 @@
 
 ## 3. Источники загрузки внешних компонентов (`GitHub` / `GitLab`)
 
-Внешние инструменты (`onec-debug-adapter`, `md-sparrow`, `portable JRE`, `Vanessa Automation`, `VanessaExt`, `Allure`, `OVM`, `YAxUnit`) поддерживают переключение источника:
+Опциональные внешние инструменты (`onec-debug-adapter`, `Vanessa Automation`, `VanessaExt`, `Allure`, `YAxUnit`, а также legacy `md-sparrow`/`portable JRE` для XML Конфигуратора и `.mxl`) поддерживают переключение источника:
 
 - **`1c-agy-tools.components.source = "github"`** *(по умолчанию)* — загрузка из публичных GitHub Releases и Adoptium. Работает «из коробки» на любой машине с выходом в интернет.
 - **`1c-agy-tools.components.source = "gitlab"`** — загрузка из вашего корпоративного GitLab (Releases API v4) для закрытых контуров. Необходимо задать `1c-agy-tools.components.gitlabBaseUrl` (например, `https://gitlab.example.com`) или переменную окружения `AGY_GITLAB_BASE_URL` (и опционально `AGY_GITLAB_TOKEN` для приватных проектов).

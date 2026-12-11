@@ -258,6 +258,19 @@ const EDT_OBJECT_ENUMS: Readonly<Record<string, readonly string[]>> = {
 	'resource.indexing': INDEXING,
 	'resource.fullTextSearch': USE_DONT_USE,
 	'resource.dataHistory': USE_DONT_USE,
+	'form.formType': ['MANAGED', 'ORDINARY'],
+	'template.templateType': [
+		'SPREADSHEET_DOCUMENT',
+		'BINARY_DATA',
+		'ACTIVE_DOCUMENT',
+		'HTML_DOCUMENT',
+		'TEXT_DOCUMENT',
+		'GEOGRAPHICAL_SCHEMA',
+		'GRAPHICAL_SCHEMA',
+		'DATA_COMPOSITION_SCHEMA',
+		'DATA_COMPOSITION_APPEARANCE_TEMPLATE',
+		'ADD_IN',
+	],
 };
 
 const ENUM_LABELS: Readonly<Record<string, string>> = {
@@ -433,6 +446,14 @@ const ENUM_LABELS_BY_PROPERTY: Readonly<Record<string, Readonly<Record<string, s
 		PERSONAL_COMPUTER: 'Персональный компьютер',
 		MOBILE_DEVICE: 'Мобильное устройство',
 	},
+	'formType': {
+		MANAGED: 'Управляемая',
+		ORDINARY: 'Обычная',
+	},
+	'form.formType': {
+		MANAGED: 'Управляемая',
+		ORDINARY: 'Обычная',
+	},
 };
 
 export interface EdtEnumLabelsResult {
@@ -455,6 +476,7 @@ const SPECIAL_CONSTANT_NAMES: Readonly<Record<string, string>> = {
 	TaxiEnableVersion8_2: 'TAXI_ENABLE_VERSION_8_2',
 	Version8_2EnableTaxi: 'VERSION_8_2_ENABLE_TAXI',
 	Version8_2: 'VERSION_8_2',
+	HTMLDocument: 'HTML_DOCUMENT',
 };
 
 const CONSTANT_TO_EDT_SPECIAL: Readonly<Record<string, string>> = Object.fromEntries(

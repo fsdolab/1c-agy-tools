@@ -48,7 +48,9 @@ import {
 import { createMdSparrowMutationRunner } from './mdSparrowMutationQueue';
 import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
+import { METADATA_NAVIGATOR_VIEW_ID, type MetadataNavigatorViewProvider } from './metadataNavigatorView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
+import { readAgyUiThemeConfig, updateMetadataNavigatorMode } from '../../shared/agyUiTheme';
 import { computeSubsystemFilter, findSubsystemByName, loadSubsystemTrees } from './metadataSubsystemFilter';
 import {
 	getEdtEnumValueLabels,
@@ -169,6 +171,7 @@ export interface RegisterMetadataFeatureParams {
 	metadataTreeView: vscode.TreeView<vscode.TreeItem>;
 	metadataSearchProvider: MetadataSearchViewProvider;
 	metadataFilterProvider: MetadataFilterViewProvider;
+	metadataNavigatorProvider?: MetadataNavigatorViewProvider;
 	propertyPaletteProvider: PropertyPaletteViewProvider;
 }
 
@@ -292,11 +295,26 @@ export function registerMetadataFeature(
 		metadataTreeView,
 		metadataSearchProvider,
 		metadataFilterProvider,
+		metadataNavigatorProvider,
 		propertyPaletteProvider,
 	} = params;
 
 	const registerMetadataCommand = (id: string, handler: CommandHandler): vscode.Disposable =>
 		registerTreeCommand(id, handler, () => metadataTreeProvider.projectRoot);
+
+	function getActiveMetadataSelection(item?: vscode.TreeItem): vscode.TreeItem | undefined {
+		if (item) {
+			return item;
+		}
+		if (
+			metadataNavigatorProvider &&
+			readAgyUiThemeConfig().metadataNavigatorMode !== 'native' &&
+			(metadataNavigatorProvider.selectedItem !== undefined || metadataNavigatorProvider.visible)
+		) {
+			return metadataNavigatorProvider.selectedItem ?? metadataTreeView.selection[0];
+		}
+		return metadataTreeView.selection[0];
+	}
 
 	const MD_SPARROW_CLI_ERR_PREVIEW = 500;
 	const artifactCommands = new ArtifactCommands();
@@ -307,6 +325,9 @@ export function registerMetadataFeature(
 		metadataTreeProvider,
 		metadataTreeView,
 		propertyPaletteProvider,
+		navigatorSelectionChanges: metadataNavigatorProvider?.onDidChangeSelection,
+		getActiveSelection: () => getActiveMetadataSelection(),
+		getPaletteMode: () => readAgyUiThemeConfig().propertyPaletteMode,
 	});
 
 	/**
@@ -347,6 +368,12 @@ export function registerMetadataFeature(
 			}
 			metadataSearchProvider.clear();
 			metadataFilterProvider.clear();
+			metadataNavigatorProvider?.resetFilters();
+		}
+		if (readAgyUiThemeConfig().metadataNavigatorMode !== 'native' && metadataNavigatorProvider) {
+			await vscode.commands.executeCommand(`${METADATA_NAVIGATOR_VIEW_ID}.focus`);
+			await metadataNavigatorProvider.revealItem(leaf);
+			return;
 		}
 		await vscode.commands.executeCommand('1c-agy-tools-metadata-tree.focus');
 		await metadataTreeView.reveal(leaf, { select: true, focus: true, expand: false });
@@ -359,7 +386,7 @@ export function registerMetadataFeature(
 
 	/** Конфигурация для команды дерева: по узлу или выделению, из палитры команд основная. */
 	function resolveCfPathsFromMetadataTree(commandArgs: readonly unknown[] = []): { cfgPath: string; cfRoot: string } | undefined {
-		const fromTree = metadataCommandConfiguration(commandArgs, metadataTreeView.selection[0]);
+		const fromTree = metadataCommandConfiguration(commandArgs, getActiveMetadataSelection());
 		if (fromTree) {
 			return fromTree;
 		}
@@ -424,10 +451,7 @@ export function registerMetadataFeature(
 		if (item instanceof MetadataLeafTreeItem) {
 			return item;
 		}
-		if (metadataTreeView.selection.length === 0) {
-			return undefined;
-		}
-		const selected = metadataTreeView.selection[0];
+		const selected = getActiveMetadataSelection();
 		if (selected instanceof MetadataLeafTreeItem) {
 			return selected;
 		}
@@ -438,10 +462,7 @@ export function registerMetadataFeature(
 		if (item instanceof MetadataSourceTreeItem) {
 			return item;
 		}
-		if (metadataTreeView.selection.length === 0) {
-			return undefined;
-		}
-		const selected = metadataTreeView.selection[0];
+		const selected = getActiveMetadataSelection();
 		if (selected instanceof MetadataSourceTreeItem) {
 			return selected;
 		}
@@ -844,7 +865,7 @@ async function duplicateEdtExternalArtifact(
 	}
 
 	async function openFormModuleFromTree(item?: MetadataLeafTreeItem | MetadataObjectNodeTreeItem): Promise<void> {
-		const node = item ?? metadataTreeView.selection[0];
+		const node = getActiveMetadataSelection(item);
 		if (node instanceof MetadataObjectNodeTreeItem && node.nodeKind === 'form') {
 			const owner = node.owner;
 			if (!owner.resourceUri) {
@@ -1512,7 +1533,7 @@ async function duplicateEdtExternalArtifact(
 		item: MetadataObjectNodeTreeItem | undefined,
 		unsupportedMessage: string
 	): MutatableChildNode | undefined {
-		const node = item ?? metadataTreeView.selection[0];
+		const node = getActiveMetadataSelection(item);
 		if (!(node instanceof MetadataObjectNodeTreeItem)) {
 			void vscode.window.showInformationMessage('Выберите узел метаданных.');
 			return undefined;
@@ -2016,6 +2037,14 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand('1c-agy-tools.metadata.revealInTree', async (uri?: vscode.Uri) => {
 			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri);
 		}),
+		registerMetadataCommand('1c-agy-tools.metadata.toggleNavigatorMode', async () => {
+			const current = readAgyUiThemeConfig().metadataNavigatorMode;
+			const next = current === 'native' ? 'studio' : 'native';
+			await updateMetadataNavigatorMode(next);
+			await vscode.commands.executeCommand(
+				next === 'native' ? `${METADATA_TREE_VIEW_ID}.focus` : `${METADATA_NAVIGATOR_VIEW_ID}.focus`
+			);
+		}),
 		registerMetadataCommand('1c-agy-tools.properties.openForEditor', async (uri?: vscode.Uri) => {
 			const targetUri = uri ?? vscode.window.activeTextEditor?.document.uri;
 			if (!targetUri || targetUri.scheme !== 'file') {
@@ -2040,15 +2069,20 @@ async function duplicateEdtExternalArtifact(
 				return;
 			}
 			if (!metadataTreeProvider.isHiddenByFilter(location.node)) {
-				await metadataTreeView.reveal(location.node, { select: true, focus: false, expand: false });
+				if (readAgyUiThemeConfig().metadataNavigatorMode !== 'native' && metadataNavigatorProvider) {
+					await metadataNavigatorProvider.revealItem(location.node);
+				} else {
+					await metadataTreeView.reveal(location.node, { select: true, focus: false, expand: false });
+				}
 			}
-			await vscode.commands.executeCommand('1c-agy-tools-properties-palette.focus');
 			const shown = await showItemInPropertyPalette(context, propertyPaletteProvider, location.node);
 			if (!shown) {
 				void vscode.window.showInformationMessage(
 					`Свойства для выбранного объекта недоступны: ${path.basename(targetUri.fsPath)}`
 				);
+				return;
 			}
+			await vscode.commands.executeCommand('1c-agy-tools.properties.show');
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.filters.reset', () => {
 			metadataFilterProvider.clear();
@@ -2573,7 +2607,7 @@ async function duplicateEdtExternalArtifact(
 			'1c-agy-tools.metadata.addChildNode',
 			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem) => {
 				await runMdSparrowMutation(async () => {
-					const selected = item ?? metadataTreeView.selection[0];
+					const selected = getActiveMetadataSelection(item);
 					// Добавляют внутрь раздела; табличная часть - тоже раздел, для своих реквизитов
 					let leaf: MetadataLeafTreeItem | undefined;
 					let kind: MutatableChildKind | undefined;
@@ -2685,7 +2719,7 @@ async function duplicateEdtExternalArtifact(
 			'1c-agy-tools.metadata.deleteChildNode',
 			async (item?: MetadataObjectNodeTreeItem) => {
 				await runMdSparrowMutation(async () => {
-					const selectedNode = item ?? (metadataTreeView.selection[0] as MetadataObjectNodeTreeItem | undefined);
+					const selectedNode = getActiveMetadataSelection(item);
 					if (selectedNode instanceof MetadataObjectNodeTreeItem && selectedNode.nodeKind === 'form') {
 						await deleteObjectFormFromTree(selectedNode);
 						return;
@@ -2865,7 +2899,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openHttpMethodHandler',
 			async (item?: MetadataObjectNodeTreeItem) => {
-				const node = item ?? metadataTreeView.selection[0];
+				const node = getActiveMetadataSelection(item);
 				if (!(node instanceof MetadataObjectNodeTreeItem) || node.nodeKind !== 'httpMethod' || !node.owner.resourceUri) {
 					return;
 				}
@@ -2971,7 +3005,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openForm',
 			async (item?: MetadataObjectNodeTreeItem | MetadataLeafTreeItem) => {
-				const node = item ?? metadataTreeView.selection[0];
+				const node = getActiveMetadataSelection(item);
 				if (node instanceof MetadataLeafTreeItem) {
 					if (!isMetadataCommonForm(node.objectType)) {
 						void vscode.window.showInformationMessage('Выберите форму в дереве метаданных.');
@@ -3013,7 +3047,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openProperties',
 			async (item?: vscode.TreeItem) => {
-				const selected = item ?? metadataTreeView.selection[0];
+				const selected = getActiveMetadataSelection(item);
 				// У формы и макета свойства лежат в своём файле описания: их
 				// показывает та же вкладка, что у объекта. Остальной состав - палитра
 				if (selected instanceof MetadataObjectNodeTreeItem) {
@@ -3031,7 +3065,25 @@ async function duplicateEdtExternalArtifact(
 						});
 						return;
 					}
-					await vscode.commands.executeCommand('1c-agy-tools.properties.show');
+					const paletteMode = readAgyUiThemeConfig().propertyPaletteMode;
+					if (paletteMode === 'disabled') {
+						if (selected.nodeKind === 'form') {
+							await vscode.commands.executeCommand('1c-agy-tools.metadata.openForm', selected);
+							return;
+						}
+						if (selected.nodeKind === 'template') {
+							await vscode.commands.executeCommand('1c-agy-tools.metadata.openTemplate', selected);
+							return;
+						}
+						await openObjectPropertiesTab(selected.owner);
+						return;
+					}
+					await showItemInPropertyPalette(context, propertyPaletteProvider, selected);
+					if (paletteMode === 'beside') {
+						await propertyPaletteProvider.openBeside();
+					} else {
+						await vscode.commands.executeCommand('1c-agy-tools.properties.show');
+					}
 					return;
 				}
 				const source = resolveSelectedMetadataSource(
@@ -3139,7 +3191,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openFormContentXml',
 			async (item?: MetadataObjectNodeTreeItem | MetadataLeafTreeItem) => {
-				const selected = item ?? metadataTreeView.selection[0];
+				const selected = getActiveMetadataSelection(item);
 				if (selected instanceof MetadataLeafTreeItem && isMetadataCommonForm(selected.objectType)) {
 					if (!selected.resourceUri) {
 						void vscode.window.showInformationMessage('У формы нет файла в выгрузке.');
@@ -3177,7 +3229,7 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 				}
-				const selected = item ?? metadataTreeView.selection[0];
+				const selected = getActiveMetadataSelection(item);
 				if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'form') {
 					const owner = selected.owner;
 					if (!owner.resourceUri) {
@@ -3383,7 +3435,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openTemplate',
 			async (item?: vscode.TreeItem) => {
-				const selected = item ?? metadataTreeView.selection[0];
+				const selected = getActiveMetadataSelection(item);
 				let objectFile: string | undefined;
 				let templateName: string | undefined;
 				let title = '';
@@ -3446,7 +3498,9 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openDcs',
 			async (item?: vscode.TreeItem | vscode.Uri) => {
-				const selected = item ?? metadataTreeView.selection[0] ?? vscode.window.activeTextEditor?.document.uri;
+				const selected =
+					(item instanceof vscode.Uri ? item : getActiveMetadataSelection(item)) ??
+					vscode.window.activeTextEditor?.document.uri;
 				let candidatePath: string | undefined;
 				let title = '';
 				let cwd: string | undefined;
@@ -3571,7 +3625,7 @@ async function duplicateEdtExternalArtifact(
 				await runMdSparrowMutation(async () => {
 					// Правило поддержки ставится любому субъекту: конфигурации, объекту,
 					// его формам, макетам и элементам
-					const selected = item ?? metadataTreeView.selection[0];
+					const selected = getActiveMetadataSelection(item);
 					const sourceNode = selected instanceof MetadataSourceTreeItem ? selected : undefined;
 					if (sourceNode) {
 						await setSupportRuleForConfiguration(sourceNode);
@@ -3655,7 +3709,7 @@ async function duplicateEdtExternalArtifact(
 			}
 		),
 		registerMetadataCommand('1c-agy-tools.metadata.deleteExtension', async (item?: vscode.TreeItem) => {
-			const selected = item instanceof MetadataSourceTreeItem ? item : metadataTreeView.selection[0];
+			const selected = item instanceof MetadataSourceTreeItem ? item : getActiveMetadataSelection();
 			const source = selected instanceof MetadataSourceTreeItem ? selected : undefined;
 			if (!source || source.sourceKind !== 'extension') {
 				void vscode.window.showInformationMessage('Выберите расширение в дереве.');
@@ -3825,7 +3879,7 @@ async function duplicateEdtExternalArtifact(
 			});
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.registerEdtProject', async (item?: vscode.TreeItem) => {
-			const selected = item instanceof MetadataSourceTreeItem ? item : metadataTreeView.selection[0];
+			const selected = item instanceof MetadataSourceTreeItem ? item : getActiveMetadataSelection();
 			const source = selected instanceof MetadataSourceTreeItem ? selected : undefined;
 			if (!source || source.sourceKind !== 'extension') {
 				void vscode.window.showInformationMessage('Выберите расширение в дереве.');
@@ -3847,7 +3901,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.compile',
 			async (item?: vscode.TreeItem) => {
-				const node = item ?? metadataTreeView.selection[0];
+				const node = getActiveMetadataSelection(item);
 				// Группа внешних файлов собирает всё содержимое разом
 				if (
 					node instanceof MetadataSourceTreeItem &&
@@ -4100,7 +4154,10 @@ async function duplicateEdtExternalArtifact(
 				'1c-agy-tools.components.autoload.java',
 			];
 			const componentsChanged = components.some((section) => e.affectsConfiguration(section));
-			if (!componentsChanged && !e.affectsConfiguration('1c-agy-tools.metadata')) {
+			const metadataChanged =
+				e.affectsConfiguration('1c-agy-tools.metadata') &&
+				!e.affectsConfiguration('1c-agy-tools.metadata.navigatorMode');
+			if (!componentsChanged && !metadataChanged) {
 				return;
 			}
 			// Дерево перечитывается уже процессом новой сборки
@@ -4111,7 +4168,12 @@ async function duplicateEdtExternalArtifact(
 		onDidChangeCurrentProject(() => {
 			const refreshing = metadataTreeProvider.refreshForCurrentProject();
 			metadataFilterProvider.resetForProject();
-			void vscode.window.withProgress({ location: { viewId: METADATA_TREE_VIEW_ID } }, () => refreshing);
+			metadataNavigatorProvider?.resetForProject();
+			const viewId =
+				readAgyUiThemeConfig().metadataNavigatorMode !== 'native' && metadataNavigatorProvider
+					? METADATA_NAVIGATOR_VIEW_ID
+					: METADATA_TREE_VIEW_ID;
+			void vscode.window.withProgress({ location: { viewId } }, () => refreshing);
 		}),
 		onDidChangeProjectLayout(() => void metadataTreeProvider.syncWithProjectLayout()),
 		// Выделение подпроекта меняет раскладку родителя без события раскладки

@@ -726,3 +726,35 @@ body.is-modal-frame {
 .dl-tabs {
 	flex-wrap: wrap;
 }
+
+/* 1C-AGY Studio UI: модальный оверлей и акценты Конструктора запросов */
+body[data-agy-style="agy-studio"] .te-backdrop {
+	background: rgba(0, 0, 0, 0.56);
+	backdrop-filter: blur(2px);
+}
+
+body[data-agy-style="agy-studio"] .te-dialog,
+body[data-agy-style="agy-studio"] .qb-standalone-page.is-modal-frame {
+	border-radius: var(--agy-radius-lg, 12px);
+	border: 1px solid var(--agy-accent-border, var(--vscode-panel-border));
+	box-shadow: var(--agy-shadow-md, 0 12px 32px rgba(0, 0, 0, 0.32));
+}
+
+body[data-agy-style="agy-studio"] .qb-pane {
+	border-radius: var(--agy-radius-md, 8px);
+	border-color: var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, var(--vscode-sideBar-background));
+}
+
+body[data-agy-style="agy-studio"] .te-btn-primary {
+	background: var(--agy-accent-gradient, var(--vscode-button-background));
+	color: var(--agy-accent-fg, var(--vscode-button-foreground));
+	border: 1px solid transparent;
+	border-radius: var(--agy-radius-sm, 6px);
+	font-weight: 600;
+}
+
+body[data-agy-style="agy-studio"] .dl-tab {
+	border-radius: var(--agy-radius-xs, 4px) var(--agy-radius-xs, 4px) 0 0;
+}
+

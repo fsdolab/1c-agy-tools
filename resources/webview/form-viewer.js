@@ -651,14 +651,42 @@
 		if (key === '__form__') {
 			renderTree();
 			renderPreview();
+			renderBreadcrumbs();
 			vscode.postMessage({ type: 'selectFormRoot' });
 			return;
 		}
 		revealPage(key);
 		renderTree();
 		renderPreview();
+		renderBreadcrumbs();
 		const node = findNode(tree, key);
 		vscode.postMessage({ type: 'select', item: node ? itemProperties(node.item) : undefined });
+	}
+
+	function renderBreadcrumbs() {
+		const host = document.getElementById('formBreadcrumbs');
+		if (!host) { return; }
+		host.textContent = '';
+		const formBtn = element('button', 'agy-crumb-btn' + (!state.selected || state.selected === '__form__' ? ' is-current' : ''), 'Форма');
+		formBtn.type = 'button';
+		formBtn.addEventListener('click', () => select('__form__'));
+		host.append(formBtn);
+		if (!state.selected || state.selected === '__form__') {
+			return;
+		}
+		const chain = nodeChain(state.selected);
+		for (let i = 0; i < chain.length; i += 1) {
+			const node = chain[i];
+			const sep = element('span', 'agy-crumb-sep', '›');
+			host.append(sep);
+			const label = (node.item && (node.item.name || typeLabel(node.item.type))) || '?';
+			const isLast = i === chain.length - 1;
+			const btn = element('button', 'agy-crumb-btn' + (isLast ? ' is-current' : ''), label);
+			btn.type = 'button';
+			btn.title = node.item && node.item.type ? typeLabel(node.item.type) : '';
+			btn.addEventListener('click', () => select(node.key));
+			host.append(btn);
+		}
 	}
 
 	/** Выделенный элемент должен быть виден: закладки по пути к нему открываются на его странице. */
@@ -3816,8 +3844,19 @@
 			for (const other of document.querySelectorAll('.pane-tab')) {
 				other.classList.toggle('is-active', other === tab);
 			}
+			syncStudioDock(state.dataTab);
 			renderData();
 		});
+	}
+
+	function syncStudioDock(dockName) {
+		const layoutEl = document.getElementById('layout');
+		if (layoutEl && dockName) {
+			layoutEl.dataset.studioDock = dockName;
+		}
+		for (const btn of document.querySelectorAll('#studioDockRail .studio-rail-btn')) {
+			btn.classList.toggle('is-active', btn.dataset.dockTarget === dockName);
+		}
 	}
 
 	function switchLeftTab(tabName) {
@@ -3835,6 +3874,7 @@
 		if (cmiPane) { cmiPane.classList.toggle('hidden', !isCmi); }
 		if (elToolbar) { elToolbar.classList.toggle('hidden', isCmi || !canEditAttributes); }
 		if (elSearch && isCmi) { elSearch.classList.add('hidden'); }
+		syncStudioDock(isCmi ? 'cmdInterface' : 'elements');
 		if (isCmi) { renderCommandInterface(); }
 	}
 	const leftTabElementsBtn = document.getElementById('leftTabElements');
@@ -3845,6 +3885,171 @@
 	if (leftTabCmdInterfaceBtn) {
 		leftTabCmdInterfaceBtn.addEventListener('click', () => switchLeftTab('cmdInterface'));
 	}
+
+	// Левый док Studio UI + spring-loaded переключение при Drag & Drop
+	let dockSpringTimer = null;
+	for (const railBtn of document.querySelectorAll('#studioDockRail .studio-rail-btn')) {
+		const target = railBtn.dataset.dockTarget;
+		railBtn.addEventListener('click', () => {
+			if (!target) { return; }
+			if (target === 'elements' || target === 'cmdInterface') {
+				switchLeftTab(target);
+			} else {
+				state.dataTab = target;
+				for (const other of document.querySelectorAll('.pane-tab')) {
+					other.classList.toggle('is-active', other.dataset.tab === target);
+				}
+				syncStudioDock(target);
+				renderData();
+			}
+		});
+		if (target === 'elements') {
+			railBtn.addEventListener('dragenter', (ev) => {
+				if (!draggingDataAttr && !draggingCommand) { return; }
+				ev.preventDefault();
+				railBtn.classList.add('is-drag-over');
+				if (dockSpringTimer) { clearTimeout(dockSpringTimer); }
+				dockSpringTimer = setTimeout(() => {
+					switchLeftTab('elements');
+					railBtn.classList.remove('is-drag-over');
+				}, 320);
+			});
+			railBtn.addEventListener('dragover', (ev) => {
+				if (!draggingDataAttr && !draggingCommand) { return; }
+				ev.preventDefault();
+			});
+			railBtn.addEventListener('dragleave', () => {
+				railBtn.classList.remove('is-drag-over');
+				if (dockSpringTimer) {
+					clearTimeout(dockSpringTimer);
+					dockSpringTimer = null;
+				}
+			});
+		}
+	}
+
+	function applyAgyUiTheme(uiTheme) {
+		const t = uiTheme || data.uiTheme || {};
+		const style = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		const accent = t.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		const layoutPreset = t.formLayoutPreset === 'edt-classic' ? 'edt-classic' : 'studio';
+		document.body.dataset.agyStyle = style;
+		document.body.dataset.agyAccent = accent;
+		document.body.dataset.agyLayout = layoutPreset;
+		const presetLabel = document.getElementById('layoutPresetLabel');
+		if (presetLabel) {
+			presetLabel.textContent = layoutPreset === 'studio' ? 'Раскладка: Studio' : 'Раскладка: EDT Классика';
+		}
+		const presetBtn = document.getElementById('layoutPresetBtn');
+		if (presetBtn) {
+			presetBtn.classList.toggle('is-active', layoutPreset === 'studio');
+		}
+	}
+
+	function renderEngineBadgeAndCounts() {
+		const meta = data.engineMeta || { isNative: true, badgeText: '⚡ Native EDT · Без JRE', jreText: 'Не требуется', details: [] };
+		const badgeBtn = document.getElementById('engineBadge');
+		const popover = document.getElementById('enginePopover');
+		if (badgeBtn) {
+			badgeBtn.textContent = meta.badgeText || '⚡ Native EDT';
+			badgeBtn.classList.toggle('is-native', Boolean(meta.isNative));
+			badgeBtn.classList.toggle('is-legacy', !meta.isNative);
+		}
+		const countItems = (list) => {
+			let n = 0;
+			for (const it of list || []) {
+				n += 1 + countItems(it.items);
+			}
+			return n;
+		};
+		const itemsTotal = countItems(content.items);
+		const attrsTotal = (content.attributes || []).length;
+		const cmdsTotal = (content.commands || []).length;
+		const paramsTotal = (content.parameters || []).length;
+		const eventsTotal = Object.keys(content.events || {}).length;
+		const cmiTotal = (content.commandInterface && Array.isArray(content.commandInterface.items) ? content.commandInterface.items.length : 0);
+		const caTotal = (content.conditionalAppearance && Array.isArray(content.conditionalAppearance.items) ? content.conditionalAppearance.items.length : 0);
+
+		const setRailCount = (k, v) => {
+			const el = document.querySelector(`[data-rail-count="${k}"]`);
+			if (el) { el.textContent = v > 0 ? String(v) : ''; }
+		};
+		setRailCount('elements', itemsTotal);
+		setRailCount('cmdInterface', cmiTotal);
+		setRailCount('attributes', attrsTotal);
+		setRailCount('commands', cmdsTotal);
+		setRailCount('parameters', paramsTotal);
+		setRailCount('events', eventsTotal);
+
+		const statusCounts = document.getElementById('statusCounts');
+		if (statusCounts) {
+			statusCounts.textContent = `Элементов: ${itemsTotal} · Реквизитов: ${attrsTotal} · Команд: ${cmdsTotal} · УО: ${caTotal}`;
+		}
+
+		if (popover) {
+			popover.textContent = '';
+			const title = element('div', 'agy-engine-popover-title');
+			title.append(element('span', null, meta.isNative ? 'Нативный движок 1C-AGY Studio' : 'Режим совместимости (Legacy XML)'));
+			title.append(element('span', 'agy-pill ' + (meta.isNative ? 'is-accent' : ''), meta.isNative ? 'Без JVM' : 'md-sparrow'));
+			popover.append(title);
+			const addRow = (k, v) => {
+				const row = element('div', 'agy-engine-popover-row');
+				row.append(element('span', 'agy-engine-popover-key', k));
+				row.append(element('span', 'agy-engine-popover-val', v));
+				popover.append(row);
+			};
+			addRow('Движок', meta.isNative ? 'Native TypeScript Parser' : 'md-sparrow XML');
+			addRow('Java / JRE', meta.jreText || (meta.isNative ? 'Не требуется' : 'Требуется'));
+			addRow('Время чтения', typeof meta.parseMs === 'number' ? (meta.parseMs < 1 ? '<1 мс' : meta.parseMs.toFixed(1) + ' мс') : '—');
+			addRow('Узлы формы', `${itemsTotal} эл. / ${attrsTotal} рекв. / ${cmdsTotal} ком.`);
+			if (Array.isArray(meta.details) && meta.details.length > 0) {
+				const ul = element('ul', 'agy-engine-popover-list');
+				for (const d of meta.details) {
+					ul.append(element('li', null, String(d)));
+				}
+				popover.append(ul);
+			}
+		}
+	}
+
+	const engineBadgeBtn = document.getElementById('engineBadge');
+	const enginePopoverEl = document.getElementById('enginePopover');
+	if (engineBadgeBtn && enginePopoverEl) {
+		engineBadgeBtn.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			enginePopoverEl.classList.toggle('hidden');
+		});
+		document.addEventListener('click', (ev) => {
+			if (!enginePopoverEl.classList.contains('hidden') && !enginePopoverEl.contains(ev.target)) {
+				enginePopoverEl.classList.add('hidden');
+			}
+		});
+	}
+
+	const layoutPresetBtn = document.getElementById('layoutPresetBtn');
+	if (layoutPresetBtn) {
+		layoutPresetBtn.addEventListener('click', () => {
+			const nextPreset = document.body.dataset.agyLayout === 'edt-classic' ? 'studio' : 'edt-classic';
+			applyAgyUiTheme({
+				visualStyle: document.body.dataset.agyStyle,
+				accentTheme: document.body.dataset.agyAccent,
+				formLayoutPreset: nextPreset,
+			});
+			vscode.postMessage({ type: 'setFormLayoutPreset', preset: nextPreset });
+		});
+	}
+
+	const statusValidationPill = document.getElementById('statusValidationPill');
+	if (statusValidationPill) {
+		statusValidationPill.addEventListener('click', () => {
+			vscode.postMessage({ type: 'validateForm' });
+		});
+	}
+
+	applyAgyUiTheme(data.uiTheme);
+	renderEngineBadgeAndCounts();
+	renderBreadcrumbs();
+	syncStudioDock(state.leftTab === 'cmdInterface' ? 'cmdInterface' : 'elements');
 
 	const caOpenBtn = document.getElementById('conditionalAppearanceBtn');
 	if (caOpenBtn) {
@@ -4179,6 +4384,17 @@
 	function renderValidationResult(res) {
 		if (!validationBanner || !validationSummary || !validationList) { return; }
 		const issues = Array.isArray(res && res.issues) ? res.issues : [];
+		const badgeCountEl = document.getElementById('validateBadgeCount');
+		const statusPillEl = document.getElementById('statusValidationPill');
+		if (badgeCountEl) {
+			badgeCountEl.textContent = String(issues.length);
+			badgeCountEl.classList.toggle('hidden', issues.length === 0);
+		}
+		if (statusPillEl) {
+			statusPillEl.classList.toggle('is-ok', issues.length === 0);
+			statusPillEl.classList.toggle('is-warn', issues.length > 0);
+			statusPillEl.textContent = issues.length === 0 ? '✓ Форма корректна' : `⚠ Замечаний: ${issues.length}`;
+		}
 		validationBanner.classList.remove('hidden', 'is-ok', 'is-error');
 		validationList.textContent = '';
 		if (issues.length === 0) {
@@ -4464,6 +4680,10 @@
 			handlePaletteMessage(event.data);
 			return;
 		}
+		if (event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
+			applyAgyUiTheme(event.data.uiTheme);
+			return;
+		}
 		if (event.data.type === 'commandPickerData') {
 			commandPickerModal.open(event.data);
 			return;
@@ -4676,6 +4896,8 @@
 					renderData();
 					renderCommandInterface();
 					renderFormSearchResults();
+					renderEngineBadgeAndCounts();
+					renderBreadcrumbs();
 					vscode.postMessage({ type: 'select', item: itemProperties(matched.item) });
 					return;
 				}
@@ -4688,6 +4910,8 @@
 			renderData();
 			renderCommandInterface();
 			renderFormSearchResults();
+			renderEngineBadgeAndCounts();
+			renderBreadcrumbs();
 		}
 	});
 
@@ -4795,9 +5019,29 @@
 		let currentState;
 		let canEdit = false;
 		let alphabetical = false;
+		let propsFilterMode = 'all';
 		let selectedRowKey;
 		const draft = new Map();
 		const collapsedPropGroups = new Set();
+
+		const filterButtons = [
+			{ id: 'propsFilterAll', mode: 'all' },
+			{ id: 'propsFilterModified', mode: 'modified' },
+			{ id: 'propsFilterEvents', mode: 'events' },
+		];
+		for (const fb of filterButtons) {
+			const el = document.getElementById(fb.id);
+			if (el) {
+				el.addEventListener('click', () => {
+					propsFilterMode = fb.mode;
+					for (const other of filterButtons) {
+						const oe = document.getElementById(other.id);
+						if (oe) { oe.classList.toggle('is-active', other.mode === propsFilterMode); }
+					}
+					render();
+				});
+			}
+		}
 
 		if (toggleBtn && layout) {
 			toggleBtn.addEventListener('click', () => {
@@ -5485,7 +5729,14 @@
 				list.append(banner);
 			}
 			const query = (search ? search.value : '').trim().toLowerCase();
-			const matches = (row) => !query || (row.label + ' ' + displayText(row)).toLowerCase().includes(query);
+			const matchesFilter = (row) => {
+				if (propsFilterMode === 'events') { return row.kind === 'event'; }
+				if (propsFilterMode === 'modified') {
+					return draft.has(row.key) || (row.state && (typeof row.state === 'object' ? row.state.changed : row.state === 'extended'));
+				}
+				return true;
+			};
+			const matches = (row) => matchesFilter(row) && (!query || (row.label + ' ' + displayText(row)).toLowerCase().includes(query));
 			if (alphabetical) {
 				const rows = (currentState.groups || [])
 					.flatMap((g) => g.rows)
@@ -6049,6 +6300,9 @@
 		if (saved.props) {
 			layout.style.setProperty('--split-props', saved.props);
 		}
+		if (saved.studioDockW) {
+			layout.style.setProperty('--studio-dock-w', saved.studioDockW);
+		}
 		drag(document.getElementById('splitV'), 'x');
 		drag(document.getElementById('splitH'), 'y');
 		const splitProps = document.getElementById('splitProps');
@@ -6091,6 +6345,12 @@
 				const thickness = axis === 'x' ? grabbed.width : grabbed.height;
 				const move = (moveEvent) => {
 					const box = layout.getBoundingClientRect();
+					if (axis === 'x' && document.body.dataset.agyLayout === 'studio') {
+						const railOffset = 52;
+						const w = Math.min(520, Math.max(230, moveEvent.clientX - box.left - railOffset - grab));
+						layout.style.setProperty('--studio-dock-w', Math.round(w) + 'px');
+						return;
+					}
 					// Разделитель занимает своё место в раскладке, поэтому доли делят остаток.
 					const whole = (axis === 'x' ? box.width : box.height) - thickness;
 					const pointer = axis === 'x' ? moveEvent.clientX - box.left : moveEvent.clientY - box.top;
@@ -6106,6 +6366,7 @@
 					writeSplit(key, {
 						x: layout.style.getPropertyValue('--split-x'),
 						y: layout.style.getPropertyValue('--split-y'),
+						studioDockW: layout.style.getPropertyValue('--studio-dock-w'),
 					});
 				};
 				window.addEventListener('pointermove', move);

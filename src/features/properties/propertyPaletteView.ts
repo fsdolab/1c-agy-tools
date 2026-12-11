@@ -10,7 +10,8 @@
 
 import * as vscode from 'vscode';
 import { registerFocusedSave, SAVE_REQUEST_MESSAGE } from '../editors/formPanels';
-import { loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 export const PROPERTY_PALETTE_VIEW_ID = '1c-agy-tools-properties-palette';
 
@@ -114,12 +115,24 @@ export interface PropertyPaletteBanner {
 	readonly actionKey?: string;
 }
 
+/** Действие в шапке палитры свойств (например, переход к форме или макету/СКД). */
+export interface PropertyPaletteHeaderAction {
+	readonly id: string;
+	readonly label: string;
+	readonly primary?: boolean;
+}
+
+/** Обработчик нажатия кнопки действия в шапке палитры свойств. */
+export type PropertyHeaderActionHandler = (actionId: string) => void | Promise<void>;
+
 /** Состояние панели: что выделено и какие у него свойства. */
 export interface PropertyPaletteState {
 	/** Кто выделен: имя элемента, объекта, реквизита. */
 	readonly title: string;
 	/** Вид выделенного: тип элемента формы, вид объекта метаданных. */
 	readonly subtitle?: string;
+	/** Кнопки быстрых действий в шапке палитры. */
+	readonly headerActions?: readonly PropertyPaletteHeaderAction[];
 	/** Предупреждение или кнопка быстрого ремонта (например, для сломанного DynamicList). */
 	readonly banner?: PropertyPaletteBanner;
 	readonly groups: readonly PropertyGroup[];
@@ -139,11 +152,13 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	private _onTypePicker: PropertyTypePickerHandler | undefined;
 	private _onDataPathPicker: PropertyDataPathPickerHandler | undefined;
 	private _onSaveShortcut: (() => void | Promise<void>) | undefined;
+	private _onHeaderAction: PropertyHeaderActionHandler | undefined;
 	private readonly _onDidChangeVisibility = new vscode.EventEmitter<void>();
 	/** Фокус в этой панели. */
 	private _inputFocused = false;
 	private _besideFocused = false;
 	private _focusedSave: vscode.Disposable | undefined;
+	private _themeSubscription: vscode.Disposable | undefined;
 
 	/** Панель открыта: пока она закрыта, источникам незачем читать свойства. */
 	readonly onDidChangeVisibility = this._onDidChangeVisibility.event;
@@ -151,7 +166,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	constructor(private readonly _extensionUri: vscode.Uri) {}
 
 	get visible(): boolean {
-		return this._view?.visible === true;
+		return this._view?.visible === true || this._besidePanel?.visible === true;
 	}
 
 	/** Кто сейчас показан: источник не должен перебивать чужое выделение без действия пользователя. */
@@ -161,26 +176,29 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 
 	async resolveWebviewView(view: vscode.WebviewView): Promise<void> {
 		this._view = view;
-		this._focusedSave?.dispose();
-		this._focusedSave = registerFocusedSave(
-			() => this._inputFocused || this._besideFocused,
-			() => this.requestSave()
-		);
+		this.ensureFocusedSave();
+		this.ensureThemeSubscription();
 		view.onDidChangeVisibility(() => this._onDidChangeVisibility.fire());
 		view.webview.options = {
 			enableScripts: true,
 			localResourceRoots: [vscode.Uri.joinPath(this._extensionUri, 'resources')],
 		};
-		view.webview.html = await this.html();
+		view.webview.html = await this.html(view.webview);
 		view.webview.onDidReceiveMessage((message: unknown) => {
 			this.handleMessage(message);
 		});
 		view.onDidDispose(() => {
 			this._view = undefined;
-			this._focusedSave?.dispose();
-			this._focusedSave = undefined;
+			if (!this._besidePanel) {
+				this._focusedSave?.dispose();
+				this._focusedSave = undefined;
+				this._themeSubscription?.dispose();
+				this._themeSubscription = undefined;
+			}
 			this.setInputFocused(false);
+			this._onDidChangeVisibility.fire();
 		});
+		this.syncHeader();
 		this.push();
 		this._onDidChangeVisibility.fire();
 	}
@@ -189,6 +207,8 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 	async openBeside(): Promise<void> {
 		if (this._besidePanel) {
 			this._besidePanel.reveal(vscode.ViewColumn.Beside, true);
+			this.syncHeader();
+			this._onDidChangeVisibility.fire();
 			return;
 		}
 		const panel = vscode.window.createWebviewPanel(
@@ -202,22 +222,60 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			}
 		);
 		this._besidePanel = panel;
-		panel.webview.html = await this.html();
+		this.ensureFocusedSave();
+		this.ensureThemeSubscription();
+		panel.webview.html = await this.html(panel.webview);
 		panel.webview.onDidReceiveMessage((message: unknown) => {
 			this.handleMessage(message, true);
 		});
 		panel.onDidChangeViewState((e) => {
-			this._besideFocused = e.webviewPanel.active;
+			this.setBesideFocused(e.webviewPanel.active);
+			this._onDidChangeVisibility.fire();
 		});
 		panel.onDidDispose(() => {
 			this._besidePanel = undefined;
-			this._besideFocused = false;
+			this.setBesideFocused(false);
+			if (!this._view) {
+				this._focusedSave?.dispose();
+				this._focusedSave = undefined;
+				this._themeSubscription?.dispose();
+				this._themeSubscription = undefined;
+			}
+			this._onDidChangeVisibility.fire();
 		});
+		this.syncHeader();
 		this.push();
+		this._onDidChangeVisibility.fire();
+	}
+
+	private ensureFocusedSave(): void {
+		if (this._focusedSave) {
+			return;
+		}
+		this._focusedSave = registerFocusedSave(
+			() => this._inputFocused || this._besideFocused,
+			() => this.requestSave()
+		);
+	}
+
+	private ensureThemeSubscription(): void {
+		if (this._themeSubscription) {
+			return;
+		}
+		this._themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+			this.postToAll({ type: 'agyThemeChanged', uiTheme });
+		});
 	}
 
 	private handleMessage(message: unknown, fromBeside = false): void {
-		const msg = message as { type?: string; edits?: PropertyEdits; key?: string; handler?: string; currentValue?: string } | null;
+		const msg = message as {
+			type?: string;
+			edits?: PropertyEdits;
+			key?: string;
+			id?: string;
+			handler?: string;
+			currentValue?: string;
+		} | null;
 		if (msg?.type === 'ready') {
 			this.push();
 		} else if (msg?.type === 'apply') {
@@ -230,17 +288,19 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 			void this.triggerTypePickerAction(msg.key);
 		} else if (msg?.type === 'pickDataPath' && typeof msg.key === 'string') {
 			void this._onDataPathPicker?.(msg.key, msg.currentValue ?? '');
+		} else if (msg?.type === 'headerAction' && typeof msg.id === 'string') {
+			void this._onHeaderAction?.(msg.id);
 		} else if (msg?.type === 'saveShortcut') {
 			void this._onSaveShortcut?.();
 		} else if (msg?.type === 'focus') {
 			if (fromBeside) {
-				this._besideFocused = true;
+				this.setBesideFocused(true);
 			} else {
 				this.setInputFocused(true);
 			}
 		} else if (msg?.type === 'blur') {
 			if (fromBeside) {
-				this._besideFocused = false;
+				this.setBesideFocused(false);
 			} else {
 				this.setInputFocused(false);
 			}
@@ -262,7 +322,8 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		onEventAction?: PropertyEventActionHandler,
 		onTypePicker?: PropertyTypePickerHandler,
 		onDataPathPicker?: PropertyDataPathPickerHandler,
-		onSaveShortcut?: () => void | Promise<void>
+		onSaveShortcut?: () => void | Promise<void>,
+		onHeaderAction?: PropertyHeaderActionHandler
 	): void {
 		this._ownerId = ownerId;
 		this._state = state;
@@ -272,6 +333,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onTypePicker = onTypePicker;
 		this._onDataPathPicker = onDataPathPicker;
 		this._onSaveShortcut = onSaveShortcut;
+		this._onHeaderAction = onHeaderAction;
 		this.push();
 		this.syncHeader();
 	}
@@ -299,9 +361,22 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this.postToAll(SAVE_REQUEST_MESSAGE);
 	}
 
+	private syncFocusContext(): void {
+		void vscode.commands.executeCommand(
+			'setContext',
+			PROPERTY_PALETTE_FOCUSED,
+			this._inputFocused || this._besideFocused
+		);
+	}
+
 	private setInputFocused(focused: boolean): void {
 		this._inputFocused = focused;
-		void vscode.commands.executeCommand('setContext', PROPERTY_PALETTE_FOCUSED, focused);
+		this.syncFocusContext();
+	}
+
+	private setBesideFocused(focused: boolean): void {
+		this._besideFocused = focused;
+		this.syncFocusContext();
 	}
 
 	/** Убирает свойства, чьи бы они ни были: так панель гаснет при смене проекта. */
@@ -314,6 +389,7 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		this._onTypePicker = undefined;
 		this._onDataPathPicker = undefined;
 		this._onSaveShortcut = undefined;
+		this._onHeaderAction = undefined;
 		this.push();
 		this.syncHeader();
 	}
@@ -425,7 +501,13 @@ export class PropertyPaletteViewProvider implements vscode.WebviewViewProvider {
 		});
 	}
 
-	private async html(): Promise<string> {
-		return loadWebviewTemplate(this._extensionUri, 'property-palette.html');
+	private async html(webview: vscode.Webview): Promise<string> {
+		const tpl = await loadWebviewTemplate(this._extensionUri, 'property-palette.html');
+		const uiTheme = readAgyUiThemeConfig();
+		return fillWebviewTemplate(tpl, {
+			AGY_UI_CSS_URI: agyUiCssUri(webview, this._extensionUri),
+			AGY_UI_STYLE: uiTheme.visualStyle,
+			AGY_UI_ACCENT: uiTheme.accentTheme,
+		});
 	}
 }

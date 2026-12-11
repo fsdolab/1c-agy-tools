@@ -6,6 +6,7 @@
 
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
+import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
 import { type BslQueryResultKind, type BslQueryWizardMode } from './bslQueryWizard';
 import { listEdtQueryDbCatalog, readEdtQueryTableFields, type EdtQueryDbCategory } from './edtFormTypeCatalog';
@@ -185,9 +186,11 @@ async function renderStandaloneQueryBuilderHtml(
 	request: QueryBuilderHostOpenRequest
 ): Promise<string> {
 	const template = await loadWebviewTemplateWithFragments(extensionUri, 'query-builder.html');
+	const agyCssUri = agyUiCssUri(webview, extensionUri);
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.css'));
 	const qbJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.js'));
 	const nonce = createNonce();
+	const uiTheme = readAgyUiThemeConfig();
 	const isDcsMode = Boolean(request.isDcsMode || request.sourceKind === 'dcs');
 	const initialJson = JSON.stringify({
 		queryText: request.queryText,
@@ -199,11 +202,15 @@ async function renderStandaloneQueryBuilderHtml(
 		presentation,
 		showOpenInTab: presentation === 'modal-frame',
 		qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
+		uiTheme,
 	}).replaceAll('<', String.raw`\u003c`);
 
 	return fillWebviewTemplate(template, {
 		CSP_SOURCE: webview.cspSource,
 		NONCE: nonce,
+		AGY_UI_CSS_URI: agyCssUri,
+		AGY_UI_STYLE: uiTheme.visualStyle,
+		AGY_UI_ACCENT: uiTheme.accentTheme,
 		QB_CSS_URI: cssUri.toString(),
 		QB_JS_URI: qbJsUri.toString(),
 		QB_TITLE: escapeHtml(request.title),
@@ -256,6 +263,11 @@ export async function openQueryBuilderStandalonePanel(
 	let settled = false;
 	let transferredToTab = false;
 	const disposables: vscode.Disposable[] = [];
+	disposables.push(
+		onDidChangeAgyUiTheme((nextTheme) => {
+			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
+		})
+	);
 
 	panel.onDidDispose(
 		() => {

@@ -2,6 +2,7 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8" />
+<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
 <style>
 	body {
 		margin: 0;
@@ -61,6 +62,43 @@
 	.subtitle {
 		font-size: 11px;
 		opacity: 0.7;
+	}
+	.pp-header-actions {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 6px;
+		margin-top: 6px;
+	}
+	.pp-header-action-btn {
+		padding: 3px 9px;
+		border-radius: 3px;
+		border: 1px solid var(--agy-border, var(--vscode-button-border, var(--vscode-panel-border)));
+		background: var(--vscode-button-secondaryBackground, transparent);
+		color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
+		font-family: inherit;
+		font-size: 11px;
+		font-weight: 500;
+		cursor: pointer;
+	}
+	.pp-header-action-btn:hover {
+		background: var(--vscode-button-secondaryHoverBackground, var(--vscode-list-hoverBackground));
+	}
+	.pp-header-action-btn.is-primary {
+		border-color: transparent;
+		background: var(--vscode-button-background);
+		color: var(--vscode-button-foreground);
+		font-weight: 600;
+	}
+	.pp-header-action-btn.is-primary:hover {
+		background: var(--vscode-button-hoverBackground, var(--vscode-button-background));
+	}
+	body[data-agy-style="agy-studio"] .pp-header-action-btn.is-primary {
+		border-radius: var(--agy-radius-sm, 6px);
+		background: var(--agy-accent-gradient, var(--vscode-button-background));
+		color: var(--agy-accent-fg, var(--vscode-button-foreground));
+	}
+	body[data-agy-style="agy-studio"] .pp-header-action-btn.is-primary:hover {
+		filter: brightness(1.07);
 	}
 	.list {
 		flex: 1;
@@ -355,12 +393,58 @@
 		font-size: 11px;
 		cursor: pointer;
 	}
+	.pp-filter-pills {
+		display: flex;
+		align-items: center;
+		gap: 4px;
+		padding: 0 8px 6px 8px;
+		border-bottom: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+	}
+	.pp-filter-pill {
+		flex: 1;
+		padding: 2px 6px;
+		border-radius: 999px;
+		border: 1px solid var(--agy-border, var(--vscode-panel-border));
+		background: transparent;
+		color: var(--agy-muted, var(--vscode-descriptionForeground));
+		font-size: 11px;
+		cursor: pointer;
+		font-family: inherit;
+	}
+	.pp-filter-pill.is-active {
+		border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+		background: var(--agy-accent-soft, rgba(20, 184, 166, 0.14));
+		color: var(--agy-accent, var(--vscode-foreground));
+		font-weight: 600;
+	}
+	body[data-agy-style="agy-studio"] .header {
+		margin: 6px 8px 4px 8px;
+		padding: 8px 10px;
+		border-radius: var(--agy-radius-sm, 6px);
+		border: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+		background: var(--agy-surface-1, rgba(128, 128, 128, 0.08));
+	}
+	body[data-agy-style="agy-studio"] .row.is-changed {
+		box-shadow: inset 3px 0 0 var(--agy-accent, #14b8a6);
+		background: var(--agy-accent-soft, rgba(20, 184, 166, 0.08));
+	}
+	body[data-agy-style="agy-studio"] .save-bar button:not(:disabled) {
+		background: var(--agy-accent-gradient, var(--vscode-button-background));
+		color: var(--agy-accent-fg, var(--vscode-button-foreground));
+		border-radius: var(--agy-radius-sm, 6px);
+		font-weight: 600;
+	}
 </style>
 </head>
-<body>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
 	<div class="toolbar">
 		<input id="search" type="text" placeholder="Поиск свойства" />
 		<button id="sortToggle" type="button" title="По алфавиту">А-Я</button>
+	</div>
+	<div class="pp-filter-pills" id="propsFilterBar" role="group" aria-label="Фильтр свойств">
+		<button type="button" id="propsFilterAll" class="pp-filter-pill is-active">Все</button>
+		<button type="button" id="propsFilterModified" class="pp-filter-pill">Изменённые</button>
+		<button type="button" id="propsFilterEvents" class="pp-filter-pill">События</button>
 	</div>
 	<div id="header" class="header"></div>
 	<div id="list" class="list"><div class="empty">Ничего не выделено</div></div>
@@ -383,9 +467,29 @@
 		let editable = false;
 		let selectedKey;
 		let alphabetical = false;
+		let filterMode = 'all';
 		// Правки копятся до кнопки: в конфигураторе свойство тоже применяется не по каждому нажатию.
 		const draft = new Map();
 		const collapsedGroups = new Set();
+
+		const filterButtons = [
+			{ id: 'propsFilterAll', mode: 'all' },
+			{ id: 'propsFilterModified', mode: 'modified' },
+			{ id: 'propsFilterEvents', mode: 'events' },
+		];
+		for (const fb of filterButtons) {
+			const el = document.getElementById(fb.id);
+			if (el) {
+				el.addEventListener('click', () => {
+					filterMode = fb.mode;
+					for (const other of filterButtons) {
+						const oe = document.getElementById(other.id);
+						if (oe) { oe.classList.toggle('is-active', other.mode === filterMode); }
+					}
+					render();
+				});
+			}
+		}
 
 		function element(tag, className, text) {
 			const el = document.createElement(tag);
@@ -408,6 +512,11 @@
 		}
 
 		function matches(row, query) {
+			if (filterMode === 'events' && row.kind !== 'event') { return false; }
+			if (filterMode === 'modified') {
+				const isModified = draft.has(row.key) || (row.state && (typeof row.state === 'object' ? row.state.changed : row.state === 'extended'));
+				if (!isModified) { return false; }
+			}
 			if (!query) { return true; }
 			return (row.label + ' ' + displayText(row)).toLowerCase().includes(query);
 		}
@@ -1029,6 +1138,25 @@
 			}
 			header.append(element('div', 'title', current.title));
 			if (current.subtitle) { header.append(element('div', 'subtitle', current.subtitle)); }
+			if (Array.isArray(current.headerActions) && current.headerActions.length > 0) {
+				const actionsBar = element('div', 'pp-header-actions');
+				for (const action of current.headerActions) {
+					if (!action || !action.id || !action.label) { continue; }
+					const btn = element(
+						'button',
+						'pp-header-action-btn' + (action.primary ? ' is-primary' : ''),
+						action.label
+					);
+					btn.type = 'button';
+					btn.addEventListener('click', () => {
+						vscode.postMessage({ type: 'headerAction', id: action.id });
+					});
+					actionsBar.append(btn);
+				}
+				if (actionsBar.childElementCount > 0) {
+					header.append(actionsBar);
+				}
+			}
 			if (current.banner && current.banner.text) {
 				const banner = element('div', 'banner' + (current.banner.severity === 'error' ? ' is-error' : ''));
 				banner.append(element('div', null, current.banner.text));
@@ -1110,6 +1238,11 @@
 		window.addEventListener('message', (event) => {
 			const message = event.data;
 			if (!message) { return; }
+			if (message.type === 'agyThemeChanged' && message.uiTheme) {
+				document.body.dataset.agyStyle = message.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+				document.body.dataset.agyAccent = message.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+				return;
+			}
 			if (message.type === 'state') {
 				reset(message.state, message.editable === true);
 				saveStatus.textContent = '';

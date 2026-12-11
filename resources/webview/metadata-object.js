@@ -3771,6 +3771,83 @@
 			.replaceAll("'", '&#39;');
 	}
 
+	function applyAgyTheme(uiTheme) {
+		const t = uiTheme || model.uiTheme || {};
+		document.body.dataset.agyStyle = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		document.body.dataset.agyAccent = t.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+	}
+
+	function renderEngineBadge() {
+		const meta = model.engineMeta || { isNative: true, badgeText: '⚡ Native EDT · Без JRE', jreText: 'Не требуется', details: [] };
+		const badgeBtn = document.getElementById('engineBadge');
+		const popover = document.getElementById('enginePopover');
+		if (badgeBtn) {
+			badgeBtn.textContent = meta.badgeText || '⚡ Native EDT';
+			badgeBtn.classList.toggle('is-native', Boolean(meta.isNative));
+			badgeBtn.classList.toggle('is-legacy', !meta.isNative);
+		}
+		if (popover) {
+			popover.textContent = '';
+			const title = document.createElement('div');
+			title.className = 'agy-engine-popover-title';
+			const titleLabel = document.createElement('span');
+			titleLabel.textContent = meta.isNative ? 'Нативный движок 1C-AGY Studio' : 'Режим совместимости (Legacy XML)';
+			const pill = document.createElement('span');
+			pill.className = 'agy-pill ' + (meta.isNative ? 'is-accent' : '');
+			pill.textContent = meta.isNative ? 'Без JVM' : 'md-sparrow';
+			title.append(titleLabel, pill);
+			popover.append(title);
+			const addRow = (k, v) => {
+				const row = document.createElement('div');
+				row.className = 'agy-engine-popover-row';
+				const kEl = document.createElement('span');
+				kEl.className = 'agy-engine-popover-key';
+				kEl.textContent = k;
+				const vEl = document.createElement('span');
+				vEl.className = 'agy-engine-popover-val';
+				vEl.textContent = v;
+				row.append(kEl, vEl);
+				popover.append(row);
+			};
+			addRow('Движок', meta.isNative ? 'Native TypeScript MDO Parser' : 'md-sparrow XML');
+			addRow('Java / JRE', meta.jreText || (meta.isNative ? 'Не требуется' : 'Требуется'));
+			addRow('Время чтения', typeof meta.parseMs === 'number' ? (meta.parseMs < 1 ? '<1 мс' : meta.parseMs.toFixed(1) + ' мс') : '—');
+			if (Array.isArray(meta.details) && meta.details.length > 0) {
+				const ul = document.createElement('ul');
+				ul.className = 'agy-engine-popover-list';
+				for (const d of meta.details) {
+					const li = document.createElement('li');
+					li.textContent = String(d);
+					ul.append(li);
+				}
+				popover.append(ul);
+			}
+		}
+	}
+
+	const engineBadgeBtn = document.getElementById('engineBadge');
+	const enginePopoverEl = document.getElementById('enginePopover');
+	if (engineBadgeBtn && enginePopoverEl) {
+		engineBadgeBtn.addEventListener('click', function (ev) {
+			ev.stopPropagation();
+			enginePopoverEl.classList.toggle('hidden');
+		});
+		document.addEventListener('click', function (ev) {
+			if (!enginePopoverEl.classList.contains('hidden') && !enginePopoverEl.contains(ev.target)) {
+				enginePopoverEl.classList.add('hidden');
+			}
+		});
+	}
+
+	window.addEventListener('message', function (event) {
+		const msg = event.data;
+		if (msg && msg.type === 'agyThemeChanged' && msg.uiTheme) {
+			applyAgyTheme(msg.uiTheme);
+		}
+	});
+
+	applyAgyTheme(model.uiTheme);
+	renderEngineBadge();
 	renderOriginBadges();
 	renderWarnings();
 	renderReadonlyNotice();

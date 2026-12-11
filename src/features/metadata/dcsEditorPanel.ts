@@ -3,6 +3,14 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import {
+	agyUiCssUri,
+	buildAgyEngineBadgeMeta,
+	onDidChangeAgyUiTheme,
+	readAgyUiThemeConfig,
+	type AgyEngineBadgeMeta,
+	type AgyUiThemeConfig,
+} from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
 import { revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
@@ -393,7 +401,20 @@ export async function openDcsEditorPanel(
 	const hasBom = rawFile.startsWith('\ufeff');
 	let currentXmlText = hasBom ? rawFile.slice(1) : rawFile;
 	const format = detectDcsFormat(input.templateXmlFsPath, rawFile);
+	const parseStart = performance.now();
 	let currentSchema = parseDcsXml(currentXmlText, format);
+	const parseMs = performance.now() - parseStart;
+	const uiTheme = readAgyUiThemeConfig();
+	const engineMeta = buildAgyEngineBadgeMeta({
+		engine: 'native-edt',
+		parseMs,
+		label: 'Native DCS',
+		details: [
+			`Формат: ${format === 'edt-dcs' ? '1C:EDT Template.dcs' : 'Конфигуратор Template.xml'}`,
+			`Наборов данных: ${currentSchema.dataSets.length}`,
+			`Вычисляемых полей: ${currentSchema.calculatedFields.length}, параметров: ${currentSchema.parameters.length}`,
+		],
+	});
 	const edtSrcRoot = input.edtSrcRoot ?? (await detectEdtSrcRoot(input.templateXmlFsPath, input.cwd));
 
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
@@ -408,8 +429,14 @@ export async function openDcsEditorPanel(
 
 	let panelDisposed = false;
 	let webviewDirty = false;
+	const themeDisposable = onDidChangeAgyUiTheme((nextTheme) => {
+		if (!panelDisposed) {
+			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
+		}
+	});
 	panel.onDidDispose(() => {
 		panelDisposed = true;
+		themeDisposable.dispose();
 	});
 
 	panel.webview.html = await loadHtml(
@@ -417,7 +444,9 @@ export async function openDcsEditorPanel(
 		context.extensionUri,
 		currentSchema,
 		input.templateXmlFsPath,
-		input.title
+		input.title,
+		uiTheme,
+		engineMeta
 	);
 
 	async function persistXml(nextXml: string): Promise<{ ok: boolean; error?: string }> {
@@ -703,9 +732,12 @@ async function loadHtml(
 	extensionUri: vscode.Uri,
 	schema: DcsSchemaDto,
 	fsPath: string,
-	title: string
+	title: string,
+	uiTheme: AgyUiThemeConfig,
+	engineMeta: AgyEngineBadgeMeta
 ): Promise<string> {
 	const template = await loadWebviewTemplateWithFragments(extensionUri, 'dcs-editor.html');
+	const agyCssUri = agyUiCssUri(webview, extensionUri);
 	const baseCssUri = webview.asWebviewUri(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css')
 	);
@@ -724,11 +756,16 @@ async function loadHtml(
 		title,
 		qbOpenMode: getQueryBuilderOpenMode(),
 		qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
+		uiTheme,
+		engineMeta,
 	}).replaceAll('<', String.raw`\u003c`);
 
 	return fillWebviewTemplate(template, {
 		CSP_SOURCE: webview.cspSource,
 		NONCE: nonce,
+		AGY_UI_CSS_URI: agyCssUri,
+		AGY_UI_STYLE: uiTheme.visualStyle,
+		AGY_UI_ACCENT: uiTheme.accentTheme,
 		BASE_CSS_URI: baseCssUri.toString(),
 		QB_CSS_URI: qbCssUri.toString(),
 		CSS_URI: cssUri.toString(),

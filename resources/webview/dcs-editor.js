@@ -1432,9 +1432,68 @@
 		}
 	});
 
+	function applyAgyTheme(uiTheme) {
+		const t = uiTheme || initData.uiTheme || {};
+		document.body.dataset.agyStyle = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		document.body.dataset.agyAccent = t.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+	}
+
+	function renderEngineBadge() {
+		const meta = initData.engineMeta || { isNative: true, badgeText: '⚡ Native DCS · Без JRE', jreText: 'Не требуется', details: [] };
+		const badgeBtn = document.getElementById('engineBadge');
+		const popover = document.getElementById('enginePopover');
+		if (badgeBtn) {
+			badgeBtn.textContent = meta.badgeText || '⚡ Native DCS';
+			badgeBtn.classList.toggle('is-native', Boolean(meta.isNative));
+		}
+		if (popover) {
+			popover.textContent = '';
+			const title = element('div', 'agy-engine-popover-title');
+			title.append(element('span', null, 'Нативный редактор СКД 1C-AGY Studio'));
+			title.append(element('span', 'agy-pill is-accent', 'Без JVM'));
+			popover.append(title);
+			const addRow = (k, v) => {
+				const row = element('div', 'agy-engine-popover-row');
+				row.append(element('span', 'agy-engine-popover-key', k));
+				row.append(element('span', 'agy-engine-popover-val', v));
+				popover.append(row);
+			};
+			addRow('Движок', 'Native TypeScript DCS Parser');
+			addRow('Java / JRE', meta.jreText || 'Не требуется');
+			addRow('Время чтения', typeof meta.parseMs === 'number' ? (meta.parseMs < 1 ? '<1 мс' : meta.parseMs.toFixed(1) + ' мс') : '—');
+			if (Array.isArray(meta.details) && meta.details.length > 0) {
+				const ul = element('ul', 'agy-engine-popover-list');
+				for (const d of meta.details) {
+					ul.append(element('li', null, String(d)));
+				}
+				popover.append(ul);
+			}
+		}
+	}
+
+	const engineBadgeBtn = document.getElementById('engineBadge');
+	const enginePopoverEl = document.getElementById('enginePopover');
+	if (engineBadgeBtn && enginePopoverEl) {
+		engineBadgeBtn.addEventListener('click', function (ev) {
+			ev.stopPropagation();
+			enginePopoverEl.classList.toggle('hidden');
+		});
+		document.addEventListener('click', function (ev) {
+			if (!enginePopoverEl.classList.contains('hidden') && !enginePopoverEl.contains(ev.target)) {
+				enginePopoverEl.classList.add('hidden');
+			}
+		});
+	}
+	applyAgyTheme(initData.uiTheme);
+	renderEngineBadge();
+
 	window.addEventListener('message', function (event) {
 		const msg = event.data;
 		if (!msg || typeof msg !== 'object') {
+			return;
+		}
+		if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
+			applyAgyTheme(msg.uiTheme);
 			return;
 		}
 		if (msg.type === 'init') {

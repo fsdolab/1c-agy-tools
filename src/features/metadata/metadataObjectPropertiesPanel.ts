@@ -23,6 +23,14 @@ import type { MdSparrowRuntime } from './mdSparrowBootstrap';
 import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { metadataFileVersion, watchMetadataFile, type MetadataFileWatch } from './metadataFileChanges';
 import { logger } from '../../shared/logger';
+import {
+	agyUiCssUri,
+	buildAgyEngineBadgeMeta,
+	onDidChangeAgyUiTheme,
+	readAgyUiThemeConfig,
+	type AgyEngineBadgeMeta,
+	type AgyUiThemeConfig,
+} from '../../shared/agyUiTheme';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import {
 	runMdSparrowParamsMutation,
@@ -392,6 +400,10 @@ interface MetadataPanelViewModel {
 	origin?: MetadataPanelOriginModel;
 	/** Подписи платформы от md-sparrow: права, группы команд, виды объектов. */
 	labels?: MetadataPanelLabels;
+	/** Активные настройки дизайн-системы 1C-AGY Studio UI. */
+	uiTheme?: AgyUiThemeConfig;
+	/** Телеметрия нативного движка. */
+	engineMeta?: AgyEngineBadgeMeta;
 }
 
 /** Словари подписей для вкладок: своих копий панель не держит. */
@@ -1156,6 +1168,9 @@ function isEdtEnumProperty(
 	if (kind === 'commonCommand' && lowerKey === 'group') {
 		return false;
 	}
+	if (kind === 'form' && lowerKey === 'usePurposes') {
+		return false;
+	}
 	if (rawMeta?.[propKey]?.kind === 'enum') {
 		return true;
 	}
@@ -1402,11 +1417,19 @@ export async function readEdtObjectPropertiesAdapted(mdoPath: string): Promise<M
 
 	for (const listKey of [
 		'attributes', 'tabularSections', 'enumValues', 'dimensions', 'resources', 'commands',
+		'forms', 'templates',
 		'columns', 'accountingFlags', 'extDimensionAccountingFlags', 'addressingAttributes',
 		'recalculations', 'operations', 'urlTemplates', 'channels', 'tables', 'cubes', 'functions',
 	]) {
 		if (Array.isArray(raw[listKey])) {
-			const childKind = listKey === 'commands' ? 'command' : 'attribute';
+			const childKind =
+				listKey === 'forms'
+					? 'form'
+					: listKey === 'templates'
+						? 'template'
+						: listKey === 'commands'
+							? 'command'
+							: 'attribute';
 			out[listKey] = adaptEdtChildRowsToUi(raw[listKey], childKind, enumDict);
 		}
 	}
@@ -1447,6 +1470,11 @@ const NON_CHILD_SCALAR_KEYS = new Set([
 	'localStringProperties',
 	'scalars',
 	'attributes',
+	'objectBelonging',
+	'extendedPresentation',
+	'explanation',
+	'toolTip',
+	'inputHint',
 	'propertyStates',
 	'extendable',
 	'uuid',
@@ -1576,11 +1604,19 @@ export async function writeEdtObjectPropertiesAdapted(mdoPath: string, uiDto: Re
 
 	for (const listKey of [
 		'attributes', 'tabularSections', 'enumValues', 'dimensions', 'resources', 'commands',
+		'forms', 'templates',
 		'columns', 'accountingFlags', 'extDimensionAccountingFlags', 'addressingAttributes',
 		'recalculations', 'operations', 'urlTemplates', 'channels', 'tables', 'cubes', 'functions',
 	]) {
 		if (Array.isArray(uiDto[listKey])) {
-			const childKind = listKey === 'commands' ? 'command' : 'attribute';
+			const childKind =
+				listKey === 'forms'
+					? 'form'
+					: listKey === 'templates'
+						? 'template'
+						: listKey === 'commands'
+							? 'command'
+							: 'attribute';
 			patch[listKey] = adaptUiChildRowsToEdt(uiDto[listKey], childKind, enumDict);
 		}
 	}
@@ -3829,6 +3865,7 @@ async function openMetadataObjectPropertiesEditorInner(
 	const editableType = normalizeObjectType(params.objectType ?? '');
 	const wantsCandidates = Boolean(params.cfgPath) && EDITABLE_CANDIDATE_TYPES.includes(editableType);
 	const version = await metadataFileVersion(params.objectXmlFsPath);
+	const parseStart = performance.now();
 	const [propsResult, structureResult, candidates, enums] = await Promise.all([
 		isEdt || !runtime
 			? runEdtSafe(() => readEdtObjectPropertiesAdapted(params.objectXmlFsPath))
@@ -3881,6 +3918,18 @@ async function openMetadataObjectPropertiesEditorInner(
 		origin,
 		refTypes
 	);
+	const parseMs = performance.now() - parseStart;
+	viewModel.uiTheme = readAgyUiThemeConfig();
+	viewModel.engineMeta = buildAgyEngineBadgeMeta({
+		engine: isEdt ? 'native-edt' : 'legacy-xml',
+		parseMs,
+		label: isEdt ? 'Native EDT' : 'Legacy XML',
+		details: [
+			`Формат: ${isEdt ? '1C:EDT .mdo' : 'Конфигуратор XML'}`,
+			`Объект: ${viewModel.objectKindLabel} «${viewModel.internalName}»`,
+			`Разделов: ${viewModel.tabs.length}`,
+		],
+	});
 	const title = panelTitleForKind(viewModel.objectKind, viewModel.internalName);
 	const webviewRoot = vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview');
 	const panel = vscode.window.createWebviewPanel('1cMetadataObjectProperties', title, vscode.ViewColumn.Active, {
@@ -3890,6 +3939,10 @@ async function openMetadataObjectPropertiesEditorInner(
 	});
 	registerFormPanel(panel);
 	trackOpenPanel('objectProperties', params.objectXmlFsPath, panel);
+	const themeDisposable = onDidChangeAgyUiTheme((nextTheme) => {
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
+	});
+	panel.onDidDispose(() => themeDisposable.dispose());
 	panel.webview.onDidReceiveMessage(
 		async (msg: { type?: string } | null) => {
 			if (msg?.type === 'loadObjectRights') {
@@ -5260,11 +5313,16 @@ async function loadMetadataObjectHtml(
 	const templateUri = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.html');
 	const bytes = await vscode.workspace.fs.readFile(templateUri);
 	const template = new TextDecoder('utf-8').decode(bytes);
+	const agyCssUri = agyUiCssUri(webview, extensionUri);
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.js'));
+	const uiTheme = viewModel.uiTheme ?? readAgyUiThemeConfig();
 	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
+		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyCssUri)
+		.replaceAll('{{AGY_UI_STYLE}}', () => uiTheme.visualStyle)
+		.replaceAll('{{AGY_UI_ACCENT}}', () => uiTheme.accentTheme)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)

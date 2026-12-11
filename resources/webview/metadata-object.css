@@ -1461,3 +1461,70 @@ body.split-view .content > .list-filter {
 .warning-item-readonly {
 	color: var(--vscode-descriptionForeground);
 }
+
+/* 1C-AGY Studio UI: боковая вертикальная навигация для карточки объекта метаданных */
+body[data-agy-style="agy-studio"] .mo-workspace {
+	display: grid;
+	grid-template-columns: 220px minmax(0, 1fr);
+	gap: 14px;
+	align-items: start;
+	margin-top: 12px;
+}
+
+body[data-agy-style="agy-studio"] .mo-workspace > .tabs {
+	position: sticky;
+	top: 10px;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	gap: 4px;
+	margin-bottom: 0;
+	padding: 8px;
+	border-radius: var(--agy-radius-md, 8px);
+	border: 1px solid var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, rgba(128, 128, 128, 0.08));
+}
+
+body[data-agy-style="agy-studio"] .mo-workspace > .tabs > .tab {
+	width: 100%;
+	text-align: left;
+	border-radius: var(--agy-radius-sm, 6px);
+	border: 1px solid transparent;
+	padding: 7px 10px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+body[data-agy-style="agy-studio"] .mo-workspace > .tabs > .tab:hover:not(.active) {
+	background: var(--agy-surface-2, rgba(128, 128, 128, 0.12));
+}
+
+body[data-agy-style="agy-studio"] .mo-workspace > .tabs > .tab.active {
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.14));
+	color: var(--agy-accent, var(--vscode-foreground));
+	outline: none;
+}
+
+body[data-agy-style="agy-studio"] .mo-workspace > .content {
+	border-radius: var(--agy-radius-md, 8px);
+	border-color: var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, var(--vscode-editor-background));
+	box-shadow: var(--agy-shadow-sm, none);
+}
+
+@media (max-width: 760px) {
+	body[data-agy-style="agy-studio"] .mo-workspace {
+		grid-template-columns: 1fr;
+	}
+	body[data-agy-style="agy-studio"] .mo-workspace > .tabs {
+		position: static;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+	body[data-agy-style="agy-studio"] .mo-workspace > .tabs > .tab {
+		width: auto;
+	}
+}
+

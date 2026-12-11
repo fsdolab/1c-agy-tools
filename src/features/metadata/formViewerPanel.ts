@@ -15,6 +15,16 @@ import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
 import { runMdSparrowParamsMutation, runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
 import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { logger } from '../../shared/logger';
+import {
+	agyUiCssUri,
+	buildAgyEngineBadgeMeta,
+	onDidChangeAgyUiTheme,
+	readAgyUiThemeConfig,
+	updateFormLayoutPreset,
+	type AgyEngineBadgeMeta,
+	type AgyUiThemeConfig,
+	type FormEditorLayoutPreset,
+} from '../../shared/agyUiTheme';
 import { loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
 import { ensureBslModuleFile } from './bslModuleFile';
 import type {
@@ -627,6 +637,7 @@ export async function openFormViewer(
 
 	const runtime = isEdtForm ? undefined : await ensureMdSparrowRuntime(context);
 	log.info(`форма: открываем ${params.formXmlFsPath}`);
+	const parseStart = performance.now();
 	let content: FormContentDto;
 	let dictionary: FormItemPropertyDictionary | undefined;
 	try {
@@ -641,6 +652,18 @@ export async function openFormViewer(
 		endOpenPanel('form', params.formXmlFsPath);
 		return;
 	}
+	const parseMs = performance.now() - parseStart;
+	const uiTheme = readAgyUiThemeConfig();
+	const engineMeta = buildAgyEngineBadgeMeta({
+		engine: isEdtForm ? 'native-edt' : 'legacy-xml',
+		parseMs,
+		label: isEdtForm ? 'Native EDT' : 'Legacy XML',
+		details: [
+			`Формат: ${isEdtForm ? '1C:EDT Form.form' : 'Конфигуратор Ext/Form.xml'}`,
+			`Элементов верхнего уровня: ${(content.items ?? []).length}`,
+			`Реквизитов: ${(content.attributes ?? []).length}, команд: ${(content.commands ?? []).length}`,
+		],
+	});
 
 	const titles = await loadTitles(runtime, params, schema, content, isEdtForm);
 
@@ -2420,6 +2443,7 @@ export async function openFormViewer(
 			targetName?: string;
 			eventOrAction?: string;
 			callType?: CfeCallType;
+			preset?: string;
 		}) => {
 			if (message?.type === 'openHandler' || message?.type === 'openModule') {
 				const rawHandler = message.handler?.trim() ?? '';
@@ -4343,7 +4367,7 @@ export async function openFormViewer(
 				if (message.item) {
 					showProperties(message.item);
 				}
-				await vscode.commands.executeCommand('1c-agy-tools-properties-palette.focus');
+				await vscode.commands.executeCommand('1c-agy-tools.properties.show');
 				return;
 			}
 			if (message?.type === 'openConditionalAppearanceModal') {
@@ -4513,6 +4537,11 @@ export async function openFormViewer(
 				});
 				return;
 			}
+			if (message?.type === 'setFormLayoutPreset') {
+				const preset: FormEditorLayoutPreset = message.preset === 'edt-classic' ? 'edt-classic' : 'studio';
+				await updateFormLayoutPreset(preset);
+				return;
+			}
 			if (message?.type === 'copyName') {
 				if (message.name) {
 					await vscode.env.clipboard.writeText(message.name);
@@ -4522,7 +4551,13 @@ export async function openFormViewer(
 		undefined,
 		context.subscriptions
 	);
-	panel.onDidDispose(() => params.propertyPalette?.clear(paletteOwner), undefined, context.subscriptions);
+	const themeDisposable = onDidChangeAgyUiTheme((nextTheme) => {
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
+	});
+	panel.onDidDispose(() => {
+		themeDisposable.dispose();
+		params.propertyPalette?.clear(paletteOwner);
+	}, undefined, context.subscriptions);
 
 	try {
 		panel.webview.html = await loadFormViewerHtml(panel.webview, context.extensionUri, {
@@ -4550,6 +4585,8 @@ export async function openFormViewer(
 			qlFunctions: QUERY_LANGUAGE_FUNCTIONS,
 			qbOpenMode: getQueryBuilderOpenMode(),
 			caComparisonTypes: DATA_COMPOSITION_COMPARISON_TYPES,
+			uiTheme,
+			engineMeta,
 			readonlyReason,
 		});
 	} catch (e) {
@@ -5574,6 +5611,10 @@ interface FormViewerViewModel {
 	qbOpenMode?: QueryBuilderOpenMode;
 	/** Допустимые типы сравнения СКД для условного оформления и отбора. */
 	caComparisonTypes?: readonly string[];
+	/** Активные настройки дизайн-системы 1C-AGY Studio UI. */
+	uiTheme?: AgyUiThemeConfig;
+	/** Телеметрия нативного движка (без JRE / md-sparrow). */
+	engineMeta?: AgyEngineBadgeMeta;
 	/** Причина, по которой форма открыта только на просмотр; пусто - правка доступна. */
 	readonlyReason?: string;
 }
@@ -5801,15 +5842,21 @@ async function loadFormViewerHtml(
 	viewModel: FormViewerViewModel
 ): Promise<string> {
 	const template = await loadWebviewTemplateWithFragments(extensionUri, 'form-viewer.html');
+	const agyCssUri = agyUiCssUri(webview, extensionUri);
 	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.css'));
 	const qbCssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.css'));
 	const qbJsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.js'));
 	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'form-viewer.js'));
 	const nonce = createNonce();
+	const uiTheme = viewModel.uiTheme ?? readAgyUiThemeConfig();
 	const initialJson = JSON.stringify(viewModel).replaceAll('<', String.raw`\u003c`);
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
+		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyCssUri)
+		.replaceAll('{{AGY_UI_STYLE}}', () => uiTheme.visualStyle)
+		.replaceAll('{{AGY_UI_ACCENT}}', () => uiTheme.accentTheme)
+		.replaceAll('{{AGY_FORM_LAYOUT}}', () => uiTheme.formLayoutPreset)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{QB_CSS_URI}}', () => qbCssUri.toString())
 		.replaceAll('{{QB_JS_URI}}', () => qbJsUri.toString())

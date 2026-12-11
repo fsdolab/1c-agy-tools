@@ -18,6 +18,7 @@ import * as path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { registerFormPanel } from '../editors/formPanels';
 import {
 	metadataFileVersion,
@@ -1133,10 +1134,14 @@ export async function openRoleRightsPanel(
 	});
 
 	let messageSubscription: vscode.Disposable | undefined;
+	const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+	});
 	panel.onDidDispose(() => {
 		if (openPanelsByFile.get(key) === panel) {
 			openPanelsByFile.delete(key);
 		}
+		themeSubscription.dispose();
 		messageSubscription?.dispose();
 		watcherSubscription.dispose();
 		watcher.dispose();
@@ -1204,6 +1209,8 @@ async function loadHtml(
 	const templateUri = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'role-rights.html');
 	const bytes = await vscode.workspace.fs.readFile(templateUri);
 	const template = new TextDecoder('utf-8').decode(bytes);
+	const agyCssUri = agyUiCssUri(webview, extensionUri);
+	const uiTheme = readAgyUiThemeConfig();
 	const baseCssUri = webview.asWebviewUri(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css')
 	);
@@ -1214,10 +1221,13 @@ async function loadHtml(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'role-rights.js')
 	);
 	const nonce = randomUUID();
-	const initialJson = JSON.stringify(initialData).replaceAll('<', String.raw`\u003c`);
+	const initialJson = JSON.stringify({ ...initialData, uiTheme }).replaceAll('<', String.raw`\u003c`);
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
+		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyCssUri)
+		.replaceAll('{{AGY_UI_STYLE}}', () => uiTheme.visualStyle)
+		.replaceAll('{{AGY_UI_ACCENT}}', () => uiTheme.accentTheme)
 		.replaceAll('{{BASE_CSS_URI}}', () => baseCssUri.toString())
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
