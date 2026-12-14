@@ -5,7 +5,7 @@
 	"hostname": "dev-host",
 	"app": "Visual Studio Code",
 	"name": "erp (Рабочая область)",
-	"pipe": "/tmp/1cpt-Ab12Cd/channel.sock",
+	"pipe": "/tmp/agt-Ab12Cd/channel.sock",
 	"token": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
 	"trusted": true,
 	"folders": ["/home/dev/erp", "/home/dev/retail"],

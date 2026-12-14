@@ -151,7 +151,7 @@ export async function runMutationTesting(
 			name: title,
 			command: () => {
 				startedAt = Date.now();
-				const tempDir = path.join(os.tmpdir(), `1cpt-mutatos-${randomBytes(4).toString('hex')}`);
+				const tempDir = path.join(os.tmpdir(), `agt-mutatos-${randomBytes(4).toString('hex')}`);
 				prepareRun(reports, tempDir);
 				return {
 					command: call,

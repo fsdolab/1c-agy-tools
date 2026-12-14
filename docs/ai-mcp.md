@@ -41,9 +41,9 @@ MCP-сервер `runtime_1c` предоставляет 9 инструмент�
 | `runtime_1c_run_yaxunit` | Прямой запуск тестов YAxUnit через `1cv8c` / `xvfb-run -a` с JUnit XML отчётом. |
 | `runtime_1c_run_vanessa` | Прямой запуск BDD-сценариев Vanessa Automation + VanessaExt через `1cv8c` и `VAParams.json`. |
 | `runtime_1c_build_artifact` | Сборка `.cf` / `.cfe` во временной изолированной файловой ИБ и публикация с SHA-256. |
-| `runtime_1c_read_debug_snapshot` | Чтение актуального снимка отладки из `.1cpt/debug-snapshot.json`. |
+| `runtime_1c_read_debug_snapshot` | Чтение актуального снимка отладки из `.agt/debug-snapshot.json`. |
 
-Межпроцессная координация с IDE выполняется через эксклюзивные блокировки `.1cpt/locks/ib-<key>.lock.json`. Доступ к базам ограничен правилами `*-STR`, `SYNC_IB_CONNECTION`, `PROTECTED_IB_PATTERNS` и опциональным белым списком `RUNTIME_1C_ALLOWED_DBS`.
+Межпроцессная координация с IDE выполняется через эксклюзивные блокировки `.agt/locks/ib-<key>.lock.json`. Доступ к базам ограничен правилами `*-STR`, `SYNC_IB_CONNECTION`, `PROTECTED_IB_PATTERNS` и опциональным белым списком `RUNTIME_1C_ALLOWED_DBS`.
 
 ## 4. Подключение собственной базы знаний RAG (опционально)
 

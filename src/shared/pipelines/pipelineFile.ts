@@ -1,5 +1,5 @@
 /**
- * Чтение и запись `.1cpt/pipelines.json`.
+ * Чтение и запись `.agt/pipelines.json`.
  *
  * Файл - источник истины: и визуальный редактор, и правки руками работают с
  * одним и тем же JSON, поэтому запись идёт целиком и в том же формате, в каком
@@ -9,6 +9,7 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { logger } from '../logger';
+import { projectStatePath } from '../projectStateDir';
 import { PIPELINES_SCHEMA } from '../../features/serviceFiles/schemaUrls';
 import {
 	Pipeline,
@@ -25,10 +26,10 @@ const log = logger.scope('pipelines');
  * Путь к файлу пайплайнов проекта.
  *
  * @param workspaceRoot - Корень проекта
- * @returns Абсолютный путь к `.1cpt/pipelines.json`
+ * @returns Абсолютный путь к `.agt/pipelines.json`
  */
 export function pipelinesFilePath(workspaceRoot: string): string {
-	return path.join(workspaceRoot, ...PIPELINES_FILE_REL_PATH.split('/'));
+	return projectStatePath(workspaceRoot, 'pipelines.json');
 }
 
 /**

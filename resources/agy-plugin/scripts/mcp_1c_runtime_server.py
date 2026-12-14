@@ -4,8 +4,8 @@
 Production-grade runtime orchestration for 1C:Enterprise 8.3.27+ and 1C:EDT 2026.2+:
 - Strict IB safety guardrails (`*-STR`, `SYNC_IB_CONNECTION`, `PROTECTED_IB_PATTERNS`,
   optional `RUNTIME_1C_ALLOWED_DBS` allowlist).
-- Cross-process exclusive IB locks in `.1cpt/locks/` compatible with TypeScript IDE runner.
-- Generation tracking (`/GetConfigGenerationID`) in `.1cpt/ib-state/<ibKey>.json`.
+- Cross-process exclusive IB locks in `.agt/locks/` compatible with TypeScript IDE runner.
+- Generation tracking (`/GetConfigGenerationID`) in `.agt/ib-state/<ibKey>.json`.
 - Headless execution on Windows & Linux (`xvfb-run -a`), process-tree termination on timeout.
 - Persistent `1cedtcli` interactive session actor (`RUNTIME_1C_EDT_PERSISTENT`) with auto-recovery.
 - Direct execution of incremental XML load (`-partial -listFile -Format Hierarchical`) +
@@ -60,6 +60,7 @@ except ImportError:
                 raise RuntimeError("Python package 'mcp' is not installed. Install mcp to run the MCP server.")
 
 
+PROJECT_STATE_DIR = ".agt"
 _DOTENV_CACHE: dict[str, str] | None = None
 _AUDIT_LOCK = threading.Lock()
 _DEFAULT_MAX_TIMEOUT_SEC = 900
@@ -421,7 +422,7 @@ def _is_local_pid_alive(pid: int) -> bool:
 
 
 class FileLock:
-    """Exclusive cross-process lock file in `.1cpt/locks/ib-<key>.lock.json`."""
+    """Exclusive cross-process lock file in `.agt/locks/ib-<key>.lock.json`."""
 
     def __init__(
         self,
@@ -435,7 +436,7 @@ class FileLock:
         self.operation = operation
         self.wait_timeout_sec = max(0.0, float(wait_timeout_sec))
         self.target_label = mask_secrets(_extract_db_identifier(connection))
-        self.lock_path = project_root / ".1cpt" / "locks" / f"ib-{self.ib_key}.lock.json"
+        self.lock_path = project_root / PROJECT_STATE_DIR / "locks" / f"ib-{self.ib_key}.lock.json"
         self._acquired = False
         self._payload: dict[str, Any] | None = None
 
@@ -773,7 +774,7 @@ def _append_audit_log(
     details: dict[str, Any] | None = None,
     secrets_to_mask: Iterable[str] = (),
 ) -> None:
-    log_path = project_root / ".1cpt" / "logs" / "runtime-1c-audit.jsonl"
+    log_path = project_root / PROJECT_STATE_DIR / "logs" / "runtime-1c-audit.jsonl"
     record = {
         "ts": datetime.now(timezone.utc).isoformat(),
         "pid": os.getpid(),
@@ -804,7 +805,7 @@ def generation_target_key(extension_name: str | None = None) -> str:
 
 def read_ib_state(project_root: Path, connection: str) -> dict[str, Any]:
     ib_key = canonical_ib_key(connection)
-    state_path = project_root / ".1cpt" / "ib-state" / f"{ib_key}.json"
+    state_path = project_root / PROJECT_STATE_DIR / "ib-state" / f"{ib_key}.json"
     if not state_path.is_file():
         return {"version": 1, "ibKey": ib_key, "targets": {}}
     try:
@@ -825,7 +826,7 @@ def write_ib_state(
     source: str = "mcp",
 ) -> Path:
     ib_key = canonical_ib_key(connection)
-    state_dir = project_root / ".1cpt" / "ib-state"
+    state_dir = project_root / PROJECT_STATE_DIR / "ib-state"
     state_dir.mkdir(parents=True, exist_ok=True)
     state_path = state_dir / f"{ib_key}.json"
     state = read_ib_state(project_root, connection)
@@ -1539,7 +1540,7 @@ def _discover_git_roots(project_root: Path, env: dict[str, str] | None = None) -
             _add(cand)
             _add(cand.parent)
 
-    skip_dirs = {".git", "node_modules", ".1cpt", "backups", "out", "dist", "__pycache__"}
+    skip_dirs = {".git", "node_modules", PROJECT_STATE_DIR, "backups", "out", "dist", "__pycache__"}
     root_depth = len(project_root.resolve().parts)
     if project_root.is_dir():
         for cur, dirs, _ in os.walk(project_root):
@@ -1557,7 +1558,7 @@ def _discover_git_roots(project_root: Path, env: dict[str, str] | None = None) -
 
 
 def _parse_changed_files_list(project_root: Path) -> list[dict[str, Any]]:
-    list_path = project_root / ".1cpt" / "changed-files.txt"
+    list_path = project_root / PROJECT_STATE_DIR / "changed-files.txt"
     if not list_path.is_file():
         return []
     entries: list[dict[str, Any]] = []
@@ -1761,7 +1762,7 @@ def runtime_1c_status(workspace_root: str | None = None) -> dict[str, Any]:
     edt_cli = resolve_edt_cli(env)
     conn = (env.get("DEV_IB_CONNECTION") or "").strip()
 
-    locks_dir = root / ".1cpt" / "locks"
+    locks_dir = root / PROJECT_STATE_DIR / "locks"
     active_locks: list[dict[str, Any]] = []
     if locks_dir.is_dir():
         for lf in sorted(locks_dir.glob("ib-*.lock.json")):
@@ -1871,7 +1872,7 @@ def runtime_1c_validate_edt(
     edt_dir = _resolve_edt_project_dir(env, root, edt_project_path)
     proj_name = _read_edt_project_name(edt_dir)
     persistent = _env_flag_enabled(env, "RUNTIME_1C_EDT_PERSISTENT", default=True)
-    edt_ws = root / ".1cpt" / "edt-mcp-workspace"
+    edt_ws = root / PROJECT_STATE_DIR / "edt-mcp-workspace"
     report_dir = Path(tempfile.mkdtemp(prefix="edt-validate-"))
     # 1cedtcli validate требует, чтобы целевой --file НЕ существовал до запуска
     report_path = report_dir / "report.tsv"
@@ -2047,7 +2048,7 @@ def _resolve_xml_and_edt_roots(
         return (p.resolve() if p.is_absolute() else (root / p).resolve()), edt_cfg_src, edt_ext_src, False
 
     staging_sub = f"ext-{re.sub(r'[^A-Za-z0-9._-]', '_', extension_name.strip())}" if target_is_ext else "cfg"
-    return (root / ".1cpt" / "xml-staging" / staging_sub).resolve(), edt_cfg_src, edt_ext_src, True
+    return (root / PROJECT_STATE_DIR / "xml-staging" / staging_sub).resolve(), edt_cfg_src, edt_ext_src, True
 
 
 _ALLOWED_1C_EXTENSIONS = {
@@ -2067,7 +2068,7 @@ _ALLOWED_1C_EXTENSIONS = {
     ".png",
 }
 _EXCLUDED_1C_FILENAMES = {"configdumpinfo.xml", ".project", "project.pmf", ".gitlab-ci.yml"}
-_EXCLUDED_1C_SEGMENTS = {".git", ".1cpt", "node_modules", ".vscode", ".settings"}
+_EXCLUDED_1C_SEGMENTS = {".git", PROJECT_STATE_DIR, "node_modules", ".vscode", ".settings"}
 
 
 def _is_1c_metadata_source_file(raw_path: str) -> bool:
@@ -2184,7 +2185,7 @@ def runtime_1c_load_changes(
         if is_staging_xml and xml_root.exists():
             shutil.rmtree(xml_root, ignore_errors=True)
         xml_root.mkdir(parents=True, exist_ok=True)
-        edt_ws = root / ".1cpt" / "edt-mcp-workspace"
+        edt_ws = root / PROJECT_STATE_DIR / "edt-mcp-workspace"
         persistent = _env_flag_enabled(env, "RUNTIME_1C_EDT_PERSISTENT", default=True)
         eff_t = _clamp_timeout(timeout_sec, env, default_sec=420)
 
@@ -2449,7 +2450,7 @@ def runtime_1c_run_yaxunit(
 
     eff_timeout = _clamp_timeout(timeout_sec, env, default_sec=300)
     run_id = uuid.uuid4().hex[:8]
-    reports_dir = root / ".1cpt" / "reports" / f"yaxunit-{run_id}"
+    reports_dir = root / PROJECT_STATE_DIR / "reports" / f"yaxunit-{run_id}"
     reports_dir.mkdir(parents=True, exist_ok=True)
     junit_path = reports_dir / "junit.xml"
     exit_code_path = reports_dir / "exitCode.txt"
@@ -2614,7 +2615,7 @@ def runtime_1c_run_vanessa(
 
     eff_timeout = _clamp_timeout(timeout_sec, env, default_sec=600)
     run_id = uuid.uuid4().hex[:8]
-    reports_dir = root / ".1cpt" / "reports" / f"vanessa-{run_id}"
+    reports_dir = root / PROJECT_STATE_DIR / "reports" / f"vanessa-{run_id}"
     junit_dir = reports_dir / "junit"
     junit_dir.mkdir(parents=True, exist_ok=True)
     va_log_path = reports_dir / "vanessa.log"
@@ -2757,7 +2758,7 @@ def runtime_1c_build_artifact(
         raise RuntimeGuardError("not_configured", f"Каталог XML-исходников не найден: {xml_root}")
 
     default_name = f"{extension_name.strip() if extension_name else 'configuration'}.{kind}"
-    target_out = Path(output_path) if output_path else (root / ".1cpt" / "artifacts" / default_name)
+    target_out = Path(output_path) if output_path else (root / PROJECT_STATE_DIR / "artifacts" / default_name)
     if not target_out.is_absolute():
         target_out = (root / target_out).resolve()
     target_out.parent.mkdir(parents=True, exist_ok=True)
@@ -2835,7 +2836,7 @@ def runtime_1c_read_debug_snapshot(snapshot_path: str | None = None, workspace_r
         p = Path(snapshot_path.strip())
         candidates.append(p if p.is_absolute() else (root / p).resolve())
     candidates.extend([
-        root / ".1cpt" / "debug-snapshot.json",
+        root / PROJECT_STATE_DIR / "debug-snapshot.json",
         Path(tempfile.gettempdir()) / "1c-agy-debug-snapshot.json",
     ])
     for cand in candidates:

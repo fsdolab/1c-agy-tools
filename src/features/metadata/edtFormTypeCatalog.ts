@@ -5,6 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import type { CompactCatalogSnapshot } from '../../shared/metadataIndexContract';
 import type { MetadataRefTypeDictionary } from './edtObjectFieldTypes';
 import {
 	DYNAMIC_LIST_STATIC_SUB_NODES,
@@ -143,13 +144,138 @@ export function qualifierKindForType(rawType: string): EdtTypeQualifierKind | un
 	return EDT_PRIMITIVE_TYPES.find((p) => p.value === cleaned)?.qualifierKind;
 }
 
+export interface BuildEdtFormTypeCatalogOptions {
+	readonly catalogSnapshot?: CompactCatalogSnapshot;
+}
+
+const DIR_TO_OBJECT_TYPE: Readonly<Record<string, string>> = {
+	Catalogs: 'Catalog',
+	Documents: 'Document',
+	Enums: 'Enum',
+	ChartsOfCharacteristicTypes: 'ChartOfCharacteristicTypes',
+	ChartsOfAccounts: 'ChartOfAccounts',
+	ChartsOfCalculationTypes: 'ChartOfCalculationTypes',
+	BusinessProcesses: 'BusinessProcess',
+	Tasks: 'Task',
+	ExchangePlans: 'ExchangePlan',
+	DefinedTypes: 'DefinedType',
+	InformationRegisters: 'InformationRegister',
+	AccumulationRegisters: 'AccumulationRegister',
+	AccountingRegisters: 'AccountingRegister',
+	CalculationRegisters: 'CalculationRegister',
+	DataProcessors: 'DataProcessor',
+	Reports: 'Report',
+};
+
+const TYPE_CATALOG_CONCURRENCY = 32;
+const MAX_TYPE_CATALOG_CACHE_ENTRIES = 16;
+
+interface CachedDirScanEntry {
+	readonly size: number;
+	readonly mtimeMs: number;
+	readonly dirCache: ReadonlyMap<string, readonly string[]>;
+}
+
+const typeCatalogDirCache = new Map<string, CachedDirScanEntry>();
+
+function normalizeTypeCatalogRootKey(edtSrcRoot: string): string {
+	const resolved = path.resolve(edtSrcRoot);
+	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/** Сбрасывает кэш сканирования каталога типов для `edtSrcRoot` или всех корней. */
+export function invalidateEdtFormTypeCatalogCache(edtSrcRoot?: string): void {
+	if (edtSrcRoot) {
+		typeCatalogDirCache.delete(normalizeTypeCatalogRootKey(edtSrcRoot));
+		return;
+	}
+	typeCatalogDirCache.clear();
+}
+
+async function runWithConcurrency<T>(
+	items: readonly T[],
+	concurrency: number,
+	worker: (item: T, index: number) => Promise<void>
+): Promise<void> {
+	if (items.length === 0) {
+		return;
+	}
+	const limit = Math.max(1, Math.min(concurrency, items.length));
+	let nextIdx = 0;
+	const runners = Array.from({ length: limit }, async () => {
+		while (true) {
+			const idx = nextIdx;
+			nextIdx += 1;
+			if (idx >= items.length) {
+				return;
+			}
+			await worker(items[idx], idx);
+		}
+	});
+	await Promise.all(runners);
+}
+
+async function scanEdtTypeDirsFromDisk(edtSrcRoot: string): Promise<Map<string, string[]>> {
+	const dirCache = new Map<string, string[]>();
+	const uniqueDirs = [...new Set(CATEGORY_ORDER.map((c) => c.edtDir).filter((d): d is string => Boolean(d)))];
+	await runWithConcurrency(uniqueDirs, TYPE_CATALOG_CONCURRENCY, async (edtDir) => {
+		try {
+			const dirents = await fs.readdir(path.join(edtSrcRoot, edtDir), { withFileTypes: true });
+			dirCache.set(
+				edtDir,
+				dirents.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name)
+			);
+		} catch {
+			dirCache.set(edtDir, []);
+		}
+	});
+	return dirCache;
+}
+
+async function loadEdtTypeDirsCached(edtSrcRoot: string): Promise<ReadonlyMap<string, readonly string[]>> {
+	const rootKey = normalizeTypeCatalogRootKey(edtSrcRoot);
+	const configMdoPath = path.join(edtSrcRoot, 'Configuration', 'Configuration.mdo');
+	let cfgStat: { size: number; mtimeMs: number } | undefined;
+	try {
+		const st = await fs.stat(configMdoPath);
+		cfgStat = { size: st.size, mtimeMs: st.mtimeMs };
+	} catch {
+		cfgStat = undefined;
+	}
+
+	if (cfgStat) {
+		const cached = typeCatalogDirCache.get(rootKey);
+		if (cached && cached.size === cfgStat.size && cached.mtimeMs === cfgStat.mtimeMs) {
+			return cached.dirCache;
+		}
+	}
+
+	const dirCache = await scanEdtTypeDirsFromDisk(edtSrcRoot);
+	if (cfgStat) {
+		if (typeCatalogDirCache.size >= MAX_TYPE_CATALOG_CACHE_ENTRIES) {
+			const firstKey = typeCatalogDirCache.keys().next().value;
+			if (firstKey !== undefined) {
+				typeCatalogDirCache.delete(firstKey);
+			}
+		}
+		typeCatalogDirCache.set(rootKey, {
+			size: cfgStat.size,
+			mtimeMs: cfgStat.mtimeMs,
+			dirCache,
+		});
+	}
+	return dirCache;
+}
+
 /**
- * Собирает каталог типов для UI выбора типов из словаря `cf-list-ref-types`
+ * Собирает каталог типов для UI выбора типов из словаря `cf-list-ref-types`,
+ * предзагруженного `CompactCatalogSnapshot` (без чтения диска)
  * и/или прямого сканирования каталога `src/` проекта EDT.
  */
 export async function buildEdtFormTypeCatalog(
 	edtSrcRoot?: string,
-	refTypes?: MetadataRefTypeDictionary
+	refTypes?: MetadataRefTypeDictionary,
+	options?: BuildEdtFormTypeCatalogOptions
 ): Promise<EdtFormTypeCatalog> {
 	const byPrefix = new Map<string, Map<string, string>>();
 
@@ -181,22 +307,43 @@ export async function buildEdtFormTypeCatalog(
 		}
 	}
 
-	if (edtSrcRoot) {
-		const dirCache = new Map<string, string[]>();
-		const uniqueDirs = [...new Set(CATEGORY_ORDER.map((c) => c.edtDir).filter((d): d is string => Boolean(d)))];
-		await Promise.all(
-			uniqueDirs.map(async (edtDir) => {
-				try {
-					const dirents = await fs.readdir(path.join(edtSrcRoot, edtDir), { withFileTypes: true });
-					dirCache.set(
-						edtDir,
-						dirents.filter((d) => d.isDirectory() && !d.name.startsWith('.')).map((d) => d.name)
-					);
-				} catch {
-					dirCache.set(edtDir, []);
+	if (options?.catalogSnapshot) {
+		const snapshot = options.catalogSnapshot;
+		const nonExternal = snapshot.sources.filter((s) => s.kind !== 'external');
+		let targetSources = nonExternal;
+		if (edtSrcRoot) {
+			const targetKey = normalizeTypeCatalogRootKey(edtSrcRoot);
+			const matched = nonExternal.find(
+				(s) =>
+					s.metadataRootRelativePath &&
+					normalizeTypeCatalogRootKey(path.resolve(snapshot.projectRoot, s.metadataRootRelativePath)) === targetKey
+			);
+			if (matched) {
+				if (matched.kind === 'main') {
+					targetSources = [matched];
+				} else {
+					const mainSrc = nonExternal.find((s) => s.kind === 'main');
+					targetSources = mainSrc && mainSrc !== matched ? [mainSrc, matched] : [matched];
 				}
-			})
-		);
+			}
+		}
+		for (const src of targetSources) {
+			for (const cat of CATEGORY_ORDER) {
+				if (!cat.edtDir) {
+					continue;
+				}
+				const objType = DIR_TO_OBJECT_TYPE[cat.edtDir];
+				const items = objType ? src.itemsByType[objType] : undefined;
+				if (!items) {
+					continue;
+				}
+				for (const item of items) {
+					registerType(`${cat.prefix}.${item.name}`);
+				}
+			}
+		}
+	} else if (edtSrcRoot) {
+		const dirCache = await loadEdtTypeDirsCached(edtSrcRoot);
 		for (const cat of CATEGORY_ORDER) {
 			if (!cat.edtDir) {
 				continue;

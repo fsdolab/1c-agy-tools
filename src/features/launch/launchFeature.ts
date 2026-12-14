@@ -752,7 +752,7 @@ function watchProjectFiles(
 	const watcher = vscode.workspace.createFileSystemWatcher(
 		new vscode.RelativePattern(
 			root,
-			'{env*.json,autumn-properties*.json,.env,.env.*,.gitignore,.gitattributes,tools/**,.1cpt/**}'
+			'{env*.json,autumn-properties*.json,.env,.env.*,.gitignore,.gitattributes,tools/**,.agt/**}'
 		)
 	);
 	const onFsChange = () => {

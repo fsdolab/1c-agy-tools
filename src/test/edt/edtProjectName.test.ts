@@ -6,7 +6,7 @@ import { edtProjectName } from '../../features/edt/edtRunner';
 
 /** Каталог проекта с описанием Eclipse. */
 function project(name?: string): string {
-	const dir = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-проект-'));
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-проект-'));
 	if (name !== undefined) {
 		fs.writeFileSync(
 			path.join(dir, '.project'),

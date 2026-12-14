@@ -202,10 +202,10 @@ suite('commandUtils', () => {
 	});
 
 	test('buildDockerCommand даёт контейнеру имя: по нему его останавливают при отмене', () => {
-		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa'], '/home/ws', 'sh', { containerName: '1cpt-run-test' });
+		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa'], '/home/ws', 'sh', { containerName: 'agt-run-test' });
 		assert.strictEqual(
 			result,
-			`${shPrefix}docker run --rm --name 1cpt-run-test -v /home/ws:/workspace -w /workspace vrunner:8.3.27 vanessa`
+			`${shPrefix}docker run --rm --name agt-run-test -v /home/ws:/workspace -w /workspace vrunner:8.3.27 vanessa`
 		);
 	});
 
@@ -216,15 +216,15 @@ suite('commandUtils', () => {
 
 	test('dockerRunArgs отдаёт путь проекта одним аргументом без кавычек', () => {
 		assert.deepStrictEqual(
-			dockerRunArgs('vrunner:8.3.27', ['vanessa', '--settings', 'env one.json'], String.raw`C:\ws & dir`, { containerName: '1cpt-run-test' }),
-			['run', '--rm', '--name', '1cpt-run-test', '-v', String.raw`C:\ws & dir:/workspace`, '-w', '/workspace', 'vrunner:8.3.27', 'vanessa', '--settings', 'env one.json']
+			dockerRunArgs('vrunner:8.3.27', ['vanessa', '--settings', 'env one.json'], String.raw`C:\ws & dir`, { containerName: 'agt-run-test' }),
+			['run', '--rm', '--name', 'agt-run-test', '-v', String.raw`C:\ws & dir:/workspace`, '-w', '/workspace', 'vrunner:8.3.27', 'vanessa', '--settings', 'env one.json']
 		);
 	});
 
 	test('buildDockerCommandSequence тоже именует контейнер', () => {
-		const result = buildDockerCommandSequence('vrunner:8.3.27', [['compile']], '/home/ws', 'sh', { containerName: '1cpt-run-test' });
+		const result = buildDockerCommandSequence('vrunner:8.3.27', [['compile']], '/home/ws', 'sh', { containerName: 'agt-run-test' });
 		assert.ok(
-			result.startsWith(`${shPrefix}docker run --rm --name 1cpt-run-test -v /home/ws:/workspace`),
+			result.startsWith(`${shPrefix}docker run --rm --name agt-run-test -v /home/ws:/workspace`),
 			`имя контейнера не попало в команду: ${result}`
 		);
 	});
@@ -233,7 +233,7 @@ suite('commandUtils', () => {
 		const names = new Set(Array.from({ length: 50 }, () => dockerContainerName()));
 		assert.strictEqual(names.size, 50, 'имена контейнеров повторяются');
 		for (const name of names) {
-			assert.match(name, /^1cpt-run-[a-z0-9]+-[a-z0-9]+$/);
+			assert.match(name, /^agt-run-[a-z0-9]+-[a-z0-9]+$/);
 		}
 	});
 

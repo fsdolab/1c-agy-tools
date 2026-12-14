@@ -25,8 +25,28 @@
 	// Дерево полей основного реквизита и ссылочных реквизитов формы.
 	let ownerAttributeTree = data.ownerAttributeTree || {};
 	const canEditAttributes = Boolean(data.canEditAttributes);
-	const typeCatalog = data.typeCatalog || { primitives: [], categories: [] };
-	const globalCommands = data.globalCommands || { independentSubsystems: [], parameterizedObject: [], parameterizedItems: [] };
+	const normalizeTypeCatalog = (raw) => ({
+		primitives: Array.isArray(raw && raw.primitives) ? raw.primitives : [],
+		categories: Array.isArray(raw && raw.categories) ? raw.categories : [],
+	});
+	const normalizeGlobalCommands = (raw) => ({
+		independentSubsystems: Array.isArray(raw && raw.independentSubsystems) ? raw.independentSubsystems : [],
+		parameterizedObject: Array.isArray(raw && raw.parameterizedObject) ? raw.parameterizedObject : [],
+		parameterizedItems: Array.isArray(raw && raw.parameterizedItems) ? raw.parameterizedItems : [],
+	});
+	let typeCatalog = normalizeTypeCatalog(data.typeCatalog);
+	let globalCommands = normalizeGlobalCommands(data.globalCommands);
+	let globalCommandsLoaded = Boolean(data.globalCommands);
+	let typeCatalogRequested = false;
+	let globalCommandsRequested = false;
+	let commandInterfaceAvailableRequested = false;
+	let commandInterfaceAvailableLoaded = Boolean(
+		data.content &&
+		data.content.commandInterface &&
+		Array.isArray(data.content.commandInterface.availableCommands) &&
+		data.content.commandInterface.availableCommands.length > 0
+	);
+	let refreshOpenTypeEditorModal = null;
 	const formEventsSpec = data.formEventsSpec || [];
 	// Кнопку без заголовка платформа подписывает синонимом команды, на которую та ссылается.
 	let commandTitles = data.commandTitles || {};
@@ -3520,6 +3540,12 @@
 						}
 					}
 				}
+			} else if (!globalCommandsLoaded) {
+				if (!globalCommandsRequested) {
+					globalCommandsRequested = true;
+					vscode.postMessage({ type: 'requestGlobalCommands' });
+				}
+				list.append(element('div', 'empty-note', 'Загрузка глобальных команд...'));
 			} else {
 				// Глобальные команды: Независимые (по подсистемам) и Параметризуемые (Объект, Элементы)
 				const renderGlobalCmd = (gc) => {
@@ -3874,7 +3900,16 @@
 		if (elToolbar) { elToolbar.classList.toggle('hidden', isCmi || !canEditAttributes); }
 		if (elSearch && isCmi) { elSearch.classList.add('hidden'); }
 		syncStudioDock(isCmi ? 'cmdInterface' : 'elements');
-		if (isCmi) { renderCommandInterface(); }
+		if (isCmi) {
+			const ciAvail = content && content.commandInterface && Array.isArray(content.commandInterface.availableCommands)
+				? content.commandInterface.availableCommands
+				: [];
+			if (ciAvail.length === 0 && !commandInterfaceAvailableLoaded && !commandInterfaceAvailableRequested) {
+				commandInterfaceAvailableRequested = true;
+				vscode.postMessage({ type: 'requestCommandInterfaceAvailable' });
+			}
+			renderCommandInterface();
+		}
 	}
 	const leftTabElementsBtn = document.getElementById('leftTabElements');
 	const leftTabCmdInterfaceBtn = document.getElementById('leftTabCmdInterface');
@@ -4248,6 +4283,10 @@
 			state.commandSubtab = sub.dataset.subtab;
 			for (const other of document.querySelectorAll('.pane-subtab')) {
 				other.classList.toggle('is-active', other === sub);
+			}
+			if (state.commandSubtab === 'global' && !globalCommandsLoaded && !globalCommandsRequested) {
+				globalCommandsRequested = true;
+				vscode.postMessage({ type: 'requestGlobalCommands' });
 			}
 			renderData();
 		});
@@ -4735,6 +4774,38 @@
 		}
 		if (event.data.type === 'mainTableCatalogLoaded') {
 			mainTableModal.setCatalog(event.data.catalog || []);
+			return;
+		}
+		if (event.data.type === 'typeCatalogLoaded') {
+			typeCatalogRequested = false;
+			if (event.data.typeCatalog) {
+				typeCatalog = normalizeTypeCatalog(event.data.typeCatalog);
+			}
+			if (typeof refreshOpenTypeEditorModal === 'function') {
+				refreshOpenTypeEditorModal();
+			}
+			return;
+		}
+		if (event.data.type === 'globalCommandsLoaded') {
+			globalCommandsLoaded = true;
+			globalCommandsRequested = false;
+			if (event.data.globalCommands) {
+				globalCommands = normalizeGlobalCommands(event.data.globalCommands);
+			}
+			if (state.dataTab === 'commands' && state.commandSubtab === 'global') {
+				renderData();
+			}
+			return;
+		}
+		if (event.data.type === 'commandInterfaceAvailableLoaded') {
+			commandInterfaceAvailableLoaded = true;
+			commandInterfaceAvailableRequested = false;
+			if (event.data.commandInterface) {
+				content = { ...content, commandInterface: event.data.commandInterface };
+			}
+			if (state.leftTab === 'cmdInterface') {
+				renderCommandInterface();
+			}
 			return;
 		}
 		if (event.data.type === 'openDynamicListModal' && event.data.payload) {
@@ -5987,6 +6058,11 @@
 				syncQualifiers();
 			};
 
+			if ((typeCatalog.primitives || []).length === 0 && (typeCatalog.categories || []).length === 0 && typeCatalogRequested) {
+				treeHost.append(element('div', 'empty-note', 'Загрузка каталога типов...'));
+				return;
+			}
+
 			for (const p of typeCatalog.primitives || []) {
 				if (query && !p.label.toLowerCase().includes(query) && !p.value.toLowerCase().includes(query)) {
 					continue;
@@ -6106,8 +6182,18 @@
 			});
 		}
 
+		refreshOpenTypeEditorModal = () => {
+			if (!modal || modal.classList.contains('hidden')) { return; }
+			renderTypeTree();
+			syncQualifiers();
+		};
+
 		return (payload) => {
 			activePayload = payload;
+			if ((typeCatalog.categories || []).length === 0 && !typeCatalogRequested) {
+				typeCatalogRequested = true;
+				vscode.postMessage({ type: 'requestTypeCatalog' });
+			}
 			const rawTypes = Array.isArray(payload.types) ? payload.types : [];
 			selectedTypes = new Set(rawTypes.map((t) => String(t).replace(/^cfg:/, '')).filter(Boolean));
 			focusedType = [...selectedTypes][0] || '';
@@ -8780,7 +8866,16 @@
 		syncButtons();
 
 		const q = (availSearch ? availSearch.value : '').trim().toLowerCase();
-		const avail = (ci.availableCommands || []).filter((c) =>
+		const rawAvail = ci.availableCommands || [];
+		if (rawAvail.length === 0 && !commandInterfaceAvailableLoaded) {
+			if (!commandInterfaceAvailableRequested) {
+				commandInterfaceAvailableRequested = true;
+				vscode.postMessage({ type: 'requestCommandInterfaceAvailable' });
+			}
+			availHost.append(element('div', 'empty-note', 'Загрузка доступных команд...'));
+			return;
+		}
+		const avail = rawAvail.filter((c) =>
 			!q || ((c.title || '') + ' ' + (c.command || '') + ' ' + (c.ownerTitle || '')).toLowerCase().includes(q)
 		);
 		if (avail.length === 0) {

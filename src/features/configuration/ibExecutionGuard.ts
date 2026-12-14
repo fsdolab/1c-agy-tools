@@ -1,6 +1,6 @@
 /**
  * Производственные межпроцессные блокировки ИБ/EDT и контроль поколения конфигурации (GetConfigGenerationID).
- * Состояние хранится в `<projectRoot>/.1cpt/` в формате, совместимом с MCP-сервером `runtime_1c`.
+ * Состояние хранится в `<projectRoot>/.agt/` в формате, совместимом с MCP-сервером `runtime_1c`.
  * Чистый модуль без зависимости от VS Code API.
  *
  * @module ibExecutionGuard
@@ -12,6 +12,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { parseIbConnectionArgs } from '../repoSync/repoSyncCore';
+import { projectStatePath } from '../../shared/projectStateDir';
 
 export interface LockMetadata {
 	operation: string;
@@ -75,11 +76,11 @@ export function canonicalIbLockKey(connectionString: string): string {
 }
 
 /**
- * Возвращает путь к lock-файлу ИБ внутри `<projectRoot>/.1cpt/locks/`.
+ * Возвращает путь к lock-файлу ИБ внутри `<projectRoot>/.agt/locks/`.
  */
 export function resolveIbLockPath(projectRoot: string, connectionString: string): string {
 	const key = canonicalIbLockKey(connectionString);
-	return path.join(projectRoot, '.1cpt', 'locks', `ib-${key}.lock.json`);
+	return projectStatePath(projectRoot, 'locks', `ib-${key}.lock.json`);
 }
 
 /**
@@ -239,7 +240,7 @@ export function generationTargetKey(extensionName?: string): string {
 }
 
 function ibStateFilePath(projectRoot: string, ibKey: string): string {
-	return path.join(projectRoot, '.1cpt', 'ib-state', `${ibKey}.json`);
+	return projectStatePath(projectRoot, 'ib-state', `${ibKey}.json`);
 }
 
 /**
@@ -270,7 +271,7 @@ export async function readIbGenerationState(
 }
 
 /**
- * Атомарно сохраняет идентификатор поколения для цели (`cfg` или `ext:<name>`) внутри `.1cpt/ib-state/<ibKey>.json`.
+ * Атомарно сохраняет идентификатор поколения для цели (`cfg` или `ext:<name>`) внутри `.agt/ib-state/<ibKey>.json`.
  */
 export async function writeIbGenerationState(
 	projectRoot: string,

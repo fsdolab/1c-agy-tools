@@ -1,5 +1,5 @@
 /**
- * Метка каталога `.1cpt` в проводнике.
+ * Метка каталога `.agt` в проводнике.
  *
  * Значок папки задаёт тема значков пользователя. Для Material Icon Theme и
  * vscode-icons расширение задаёт значок через `configurationDefaults` в
@@ -11,9 +11,10 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 
 /** Каталог служебных файлов расширения. */
-export const SERVICE_FOLDER = '.1cpt';
+export const SERVICE_FOLDER = PROJECT_STATE_DIR;
 
 /** Декорация без привязки к API VS Code: её можно проверить без редактора. */
 export interface ServiceFolderDecoration {
@@ -22,19 +23,19 @@ export interface ServiceFolderDecoration {
 }
 
 /**
- * Декорация для пути: только сам каталог `.1cpt`.
+ * Декорация для пути: только сам каталог `.agt`.
  *
  * @param fsPath - Путь файла или каталога
  * @returns Метка и подсказка либо undefined для прочих путей
  */
 export function serviceFolderDecoration(fsPath: string): ServiceFolderDecoration | undefined {
 	return path.basename(fsPath) === SERVICE_FOLDER
-		? { badge: '1С', tooltip: '1C-AGY Tools: служебные файлы проекта' }
+		? { badge: 'AG', tooltip: 'AGT: служебные файлы проекта' }
 		: undefined;
 }
 
 /**
- * Регистрирует декорацию каталога `.1cpt` в проводнике.
+ * Регистрирует декорацию каталога `.agt` в проводнике.
  *
  * @param context - Контекст расширения
  */

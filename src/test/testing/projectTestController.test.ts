@@ -158,7 +158,7 @@ suite('тестирование: дерево текущего проекта', 
 
 	test('раннер OneScript получает окружение выбранного движка', async function () {
 		this.timeout(60_000);
-		const output = path.join(os.tmpdir(), `1cpt-onescript-env-${process.pid}.txt`);
+		const output = path.join(os.tmpdir(), `agt-onescript-env-${process.pid}.txt`);
 		const envRoots: (string | undefined)[] = [];
 		const vrunner = testingVRunner({
 			oneScriptEnv: async (extra?: NodeJS.ProcessEnv) => {

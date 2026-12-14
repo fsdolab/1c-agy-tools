@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/fsdolab/1c-agy-tools/main/resources/schemas/pipelines.schema.json",
   "title": "1C-AGY Tools pipelines",
-  "description": "Пайплайны расширения 1C-AGY Tools: графы шагов (.1cpt/pipelines.json)",
+  "description": "Пайплайны расширения 1C-AGY Tools: графы шагов (.agt/pipelines.json)",
   "type": "object",
   "properties": {
     "$schema": {
@@ -72,8 +72,10 @@
                   "type": "string",
                   "description": "Идентификатор команды расширения (type: command)",
                   "enum": [
+                    "1c-agy-tools.bsl.installProPack",
                     "1c-agy-tools.bsl.queryWizard",
                     "1c-agy-tools.bsl.queryWizardWithResult",
+                    "1c-agy-tools.bsl.removeProPack",
                     "1c-agy-tools.cf.compile",
                     "1c-agy-tools.cf.convert",
                     "1c-agy-tools.cf.decompile",

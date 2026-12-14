@@ -8,6 +8,7 @@ import { readTemplate } from '../features/serviceFiles/templates';
 import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, type ServiceFileSpec } from '../features/serviceFiles/registry';
 import { canRecreateServiceFile, oneScriptLaunchProfileText, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
 import { PIPELINES_FILE_REL_PATH } from '../shared/pipelines/pipelineTypes';
+import { AGT_HOOKS_REL_PATH, AGT_PIPELINES_REL_PATH } from '../shared/projectStateDir';
 import { isPipelineTemplatesNode, serviceRowOf } from '../features/serviceFiles/serviceFilesTree';
 import { isOneScriptProject } from '../shared/workspaceProjects';
 import { buildEnvJsonWithSections, buildAutumnPropertiesWithSections } from '../features/serviceFiles/envJsonBuilder';
@@ -585,9 +586,9 @@ function knownBuildSpec(relPath: string): string | undefined {
 			return 'gitignore';
 		case '.gitattributes':
 			return 'gitattributes';
-		case '.1cpt/hooks.json':
+		case AGT_HOOKS_REL_PATH:
 			return 'hooks';
-		case '.1cpt/pipelines.json':
+		case AGT_PIPELINES_REL_PATH:
 			return 'pipelines';
 		case 'tools/syntax-check-excludes.txt':
 			return 'syntaxExcludes';

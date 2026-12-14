@@ -29,7 +29,7 @@ test('canonicalIbLockKey: нормализует регистр, слеши и �
 	assert.notEqual(k1, f1);
 
 	const lockPath = resolveIbLockPath('D:\\proj', 'Srvr="127.0.0.1";Ref="DemoDev";');
-	assert.ok(lockPath.endsWith(path.join('.1cpt', 'locks', `ib-${k1}.lock.json`)));
+	assert.ok(lockPath.endsWith(path.join('.agt', 'locks', `ib-${k1}.lock.json`)));
 });
 
 test('acquireExclusiveLock: предотвращает гонку, восстанавливает stale-lock и освобождает только владелец', async () => {

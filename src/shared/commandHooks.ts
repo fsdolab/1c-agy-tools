@@ -1,15 +1,14 @@
-import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { exec } from 'node:child_process';
 import { promisify } from 'node:util';
 import { logger } from './logger';
 import { projectRootKey } from './workspaceProjects';
+import { projectStatePath } from './projectStateDir';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from './workspaceTrust';
 
 const execAsync = promisify(exec);
 const log = logger.scope('hooks');
 
-const HOOKS_FILE = path.join('.1cpt', 'hooks.json');
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 /** Объектная форма описания одного действия хука */
@@ -44,7 +43,7 @@ const configCache = new Map<string, CachedHooks>();
 
 async function loadConfig(workspaceRoot: string): Promise<HooksConfig | undefined> {
 	const key = projectRootKey(workspaceRoot);
-	const file = path.join(workspaceRoot, HOOKS_FILE);
+	const file = projectStatePath(workspaceRoot, 'hooks.json');
 	let stamp: string;
 	try {
 		const stat = await fs.stat(file);
@@ -96,7 +95,7 @@ async function runStep(
 	env: NodeJS.ProcessEnv,
 	cwd: string
 ): Promise<{ exitCode: number; output: string }> {
-	// Шаги приходят из .1cpt/hooks.json проекта: это команды оболочки из открытой папки
+	// Шаги приходят из .agt/hooks.json проекта: это команды оболочки из открытой папки
 	if (untrustedWorkspaceBlocks(`хук: ${step.command}`)) {
 		return { exitCode: 1, output: WORKSPACE_TRUST_REQUIRED };
 	}

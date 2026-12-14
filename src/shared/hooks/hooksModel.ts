@@ -1,7 +1,7 @@
 /**
  * Модель хуков команд: что выполняется до и после команды расширения.
  *
- * Файл `.1cpt/hooks.json` - таблица «идентификатор команды - шаги», где шаг
+ * Файл `.agt/hooks.json` - таблица «идентификатор команды - шаги», где шаг
  * это командная строка. Формат допускает короткую запись (строка вместо
  * объекта и одиночный шаг вместо массива), поэтому разбор приводит всё к
  * одному виду, а запись сохраняет короткую форму там, где она не теряет
@@ -11,6 +11,7 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { HOOKS_SCHEMA } from '../../features/serviceFiles/schemaUrls';
+import { AGT_HOOKS_REL_PATH, projectStatePath } from '../projectStateDir';
 
 /** Когда выполняется шаг */
 export type HookPhase = 'pre' | 'post' | 'onError';
@@ -31,7 +32,7 @@ export interface HookAction {
 /** Шаги команды по фазам */
 export type HookEntry = Partial<Record<HookPhase, HookAction[]>>;
 
-/** Содержимое `.1cpt/hooks.json` в нормализованном виде */
+/** Содержимое `.agt/hooks.json` в нормализованном виде */
 export interface HooksModel {
 	version?: number;
 	/** Ключ - идентификатор команды или `*` для всех команд */
@@ -39,7 +40,7 @@ export interface HooksModel {
 }
 
 /** Путь файла относительно корня проекта */
-export const HOOKS_FILE_REL_PATH = '.1cpt/hooks.json';
+export const HOOKS_FILE_REL_PATH = AGT_HOOKS_REL_PATH;
 
 /** Ключ, действующий на все команды */
 export const HOOKS_WILDCARD = '*';
@@ -140,10 +141,10 @@ export function serializeHooks(model: HooksModel): string {
  * Путь к файлу хуков проекта.
  *
  * @param workspaceRoot - Корень проекта
- * @returns Абсолютный путь к `.1cpt/hooks.json`
+ * @returns Абсолютный путь к `.agt/hooks.json`
  */
 export function hooksFilePath(workspaceRoot: string): string {
-	return path.join(workspaceRoot, ...HOOKS_FILE_REL_PATH.split('/'));
+	return projectStatePath(workspaceRoot, 'hooks.json');
 }
 
 /**

@@ -75,7 +75,7 @@ describe('место канала окна', () => {
 
 	test('длинный TMPDIR: сокет уходит в /tmp, а не обрезается', { skip: process.platform === 'win32' }, async () => {
 		const saved = process.env.TMPDIR;
-		const longDir = path.join(os.tmpdir(), `1cpt-${'d'.repeat(SOCKET_PATH_LIMIT)}`);
+		const longDir = path.join(os.tmpdir(), `agt-${'d'.repeat(SOCKET_PATH_LIMIT)}`);
 		fs.mkdirSync(longDir, { recursive: true });
 		process.env.TMPDIR = longDir;
 		let location: ReturnType<typeof createChannelLocation> | undefined;

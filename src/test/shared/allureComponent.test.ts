@@ -6,7 +6,7 @@ import { findAllureBinary } from '../../shared/allureComponent';
 
 /** Раскладка распакованного релиза Allure во временном каталоге. */
 function makeRelease(binaryName: string): string {
-	const root = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-allure-'));
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-allure-'));
 	const bin = path.join(root, 'allure-2.30.0', 'bin');
 	fs.mkdirSync(bin, { recursive: true });
 	fs.writeFileSync(path.join(bin, binaryName), '', 'utf8');
@@ -27,7 +27,7 @@ suite('findAllureBinary', () => {
 	});
 
 	test('пустой каталог не даёт пути', () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-allure-empty-'));
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-allure-empty-'));
 		try {
 			assert.strictEqual(findAllureBinary(root), undefined);
 		} finally {
@@ -36,7 +36,7 @@ suite('findAllureBinary', () => {
 	});
 
 	test('каталог с именем allure файлом не считается', () => {
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-allure-dir-'));
+		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-allure-dir-'));
 		const name = process.platform === 'win32' ? 'allure.bat' : 'allure';
 		fs.mkdirSync(path.join(root, 'allure-2.30.0', 'bin', name), { recursive: true });
 		try {

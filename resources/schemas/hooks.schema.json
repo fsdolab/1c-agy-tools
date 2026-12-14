@@ -2,7 +2,7 @@
   "$schema": "http://json-schema.org/draft-07/schema#",
   "$id": "https://raw.githubusercontent.com/fsdolab/1c-agy-tools/main/resources/schemas/hooks.schema.json",
   "title": "1C-AGY Tools hooks",
-  "description": "Конфигурация хуков для команд расширения 1C-AGY Tools (.1cpt/hooks.json)",
+  "description": "Конфигурация хуков для команд расширения 1C-AGY Tools (.agt/hooks.json)",
   "type": "object",
   "properties": {
     "$schema": {
@@ -21,8 +21,10 @@
       "propertyNames": {
         "enum": [
           "*",
+          "1c-agy-tools.bsl.installProPack",
           "1c-agy-tools.bsl.queryWizard",
           "1c-agy-tools.bsl.queryWizardWithResult",
+          "1c-agy-tools.bsl.removeProPack",
           "1c-agy-tools.cf.compile",
           "1c-agy-tools.cf.convert",
           "1c-agy-tools.cf.decompile",

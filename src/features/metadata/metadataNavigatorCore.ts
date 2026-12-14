@@ -72,6 +72,8 @@ export interface NavigatorContextMenuOptions {
 	readonly subsystemFilterActive?: boolean;
 }
 
+export const NAVIGATOR_SEARCH_MAX_MATCHES = 500;
+
 export const NAVIGATOR_CATEGORY_CHIPS: readonly NavigatorCategoryChip[] = [
 	{ id: 'all', label: 'Все' },
 	{ id: 'catalog', label: 'Справочники' },

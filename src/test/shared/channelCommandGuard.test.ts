@@ -9,7 +9,7 @@ function errorOf(response: { error?: { code?: string } }): string | undefined {
 }
 
 /** Каталог, который не лежит ни в одной папке рабочей области хоста тестов. */
-const OUTSIDE_WORKSPACE = path.join(path.parse(os.tmpdir()).root, '__1cpt-outside-workspace__', 'erp');
+const OUTSIDE_WORKSPACE = path.join(path.parse(os.tmpdir()).root, '__agt-outside-workspace__', 'erp');
 
 suite('канал исполняет только опубликованные агенту команды', () => {
 	test('чужая команда редактора отклоняется', async () => {

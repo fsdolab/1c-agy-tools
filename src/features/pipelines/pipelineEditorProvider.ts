@@ -1,5 +1,5 @@
 /**
- * Визуальный редактор пайплайнов (custom editor поверх `.1cpt/pipelines.json`).
+ * Визуальный редактор пайплайнов (custom editor поверх `.agt/pipelines.json`).
  *
  * Полотно с блоками и связями: блок - шаг (команда расширения, команда
  * оболочки, пауза), связь - переход по исходу шага. Блоки таскаются мышью,
@@ -47,7 +47,7 @@ interface EditorModel {
 	error?: string;
 }
 
-/** Корень проекта файла `<корень>/.1cpt/pipelines.json` */
+/** Корень проекта файла `<корень>/.agt/pipelines.json` */
 function projectRootOf(document: vscode.TextDocument): string {
 	return path.dirname(path.dirname(document.uri.fsPath));
 }

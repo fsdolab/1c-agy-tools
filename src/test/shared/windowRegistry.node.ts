@@ -29,7 +29,7 @@ function recordOf(id: string, changes: Partial<WindowRecord> = {}): WindowRecord
 let dir: string;
 
 beforeEach(() => {
-	dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-registry-')), 'windows');
+	dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agt-registry-')), 'windows');
 });
 
 afterEach(() => {

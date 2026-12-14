@@ -65,9 +65,9 @@ suite('logger: показ журнала', () => {
 
 	test('у журнала расширения есть команда окна', async function () {
 		this.timeout(15_000);
-		const channel = vscode.window.createOutputChannel('1cpt: проба журнала', { log: true });
+		const channel = vscode.window.createOutputChannel('agt: проба журнала', { log: true });
 		try {
-			assert.strictEqual((await channelCommands(`${SHOW_CHANNEL}1cpt проба журнала`)).length, 1);
+			assert.strictEqual((await channelCommands(`${SHOW_CHANNEL}agt проба журнала`)).length, 1);
 			await revealOutputChannel(channel);
 		} finally {
 			channel.dispose();

@@ -16,7 +16,7 @@ suite('хуки команд: кэш файла', () => {
 	});
 
 	test('правка hooks.json мимо редактора хуков действует со следующего вызова', async () => {
-		const file = path.join(root, '.1cpt', 'hooks.json');
+		const file = path.join(root, '.agt', 'hooks.json');
 		fs.mkdirSync(path.dirname(file), { recursive: true });
 		const write = (text: string, seconds: number): void => {
 			fs.writeFileSync(file, JSON.stringify({ version: 1, hooks: { '*': { pre: `echo ${text}` } } }), 'utf8');

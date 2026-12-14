@@ -5,6 +5,41 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.77] - 2026-12-14
+
+### Безопасное подключение `1C-AGY BSL Pro` через внешний верифицируемый Pro-Pack
+
+- **Чистый публичный VSIX (`PUBLIC_MIT`, `hasPrivate = 0`):** закрытый код `1C-AGY BSL Pro` (`out/private/bsl/**`, `resources/private/bsl/**`) никогда не включается в публичный `.vsix` и не может попасть в GitHub-контур, а распространяется отдельным локальным пакетом `1c-agy-bsl-pro-<version>.zip` (`scripts/build-bsl-pro-pack.mjs` → `runtime/pro-packs/`).
+- **Безопасный загрузчик (`src/shared/proPackCore.ts`, `src/app/bslProLoader.ts`):**
+  - Добавлена глобальная настройка `1c-agy-tools.bsl.path.proModule` со строгим `"scope": "application"` и включением в `restrictedConfigurations` (читается только через `inspect(...).globalValue`, что защищает от подмены через `.vscode/settings.json` недоверенного репозитория).
+  - Добавлены команды палитры `1С: BSL Pro: Подключить локальный пакет (.zip)…` (`1c-agy-tools.bsl.installProPack`) и `1С: BSL Pro: Отключить локальный пакет BSL Pro` (`1c-agy-tools.bsl.removeProPack`) с распаковкой в изолированный staging-каталог, обязательной проверкой `pro-manifest.json` (SHA-256 всех файлов, защита от path traversal) и установкой в `~/.1c-agy-tools/pro-modules/bsl/`.
+  - Подключённый Pro-Pack сохраняется между обновлениями публичного `1c-agy-tools.vsix`.
+
+## [0.9.76] - 2026-12-14
+
+### Исправления
+- **Ускорение повторного открытия (`Developer: Reload Window`) на крупных проектах без Git:**
+  - В `workspaceMetadataIndex.ts` декодирование `support.v1.bin` перенесено из критического пути загрузки L2-индекса в ленивую подгрузку по первому обращению (`getSupportRules()` / `applyDelta()`), так как `catalog.v1.json.gz` уже содержит состояние поддержки каждого объекта.
+  - Фоновая ревалидация SWR отложена (`SWR_BACKGROUND_DELAY_MS = 2 500`, `SWR_THROTTLE_MS = 30 000`) и в режиме `deep: false` не запускает фоновый `stat`-обход >2 000 `.mdo` при отсутствии `.git` (актуальность поддерживает `FileSystemWatcher`, а полная перепроверка выполняется по команде обновления).
+- **Устойчивость жизненного цикла `WebviewView` навигатора метаданных:**
+  - В `metadataNavigatorView.ts` подписки `onDidReceiveMessage`, `onDidChangeVisibility` и `onDidDispose` регистрируются до установки `view.webview.html`, а первичная синхронизация дерева запускается асинхронно без блокировки `resolveWebviewView`.
+
+## [0.9.75] - 2026-12-14
+
+### Новые возможности и улучшения
+- **3-уровневый индекс метаданных `.agt/metadata-index/v1/` (pure Node + `node:worker_threads`, ADR-017):**
+  - Добавлен единый контракт [metadataIndexContract.ts](src/shared/metadataIndexContract.ts) (`IMetadataIndexStore`, `IMetadataIndexReader`, `ObjectStructureSummary` с привязками для `BSL Pro`), асинхронный сканер шапок `.mdo` (`edtFastScanner.ts` + `edtScannerWorker.ts`), шардированное хранилище `localShardedIndexStore.ts` (`catalog.v1.json.gz`, бинарный `support.v1.bin` `AGYSUP01`, `commands.v1.json.gz`, `shards/<Kind>.v1.json.gz` с атомарной записью) и SWR-фасад `workspaceMetadataIndex.ts` / `workspaceMetadataIndexHost.ts`.
+  - Хранилище индекса переведено на `<projectRoot>/.agt/metadata-index/v1/` (с автоматическим fallback в `storageUri` для недоверенных/read-only каталогов) и исключено в `resources/templates/gitignore.template`.
+- **Ускорение открытия и редактирования управляемых форм 1С:EDT:**
+  - В `edtSupportRules.ts` добавлены L1-кэш в памяти и бинарный кодек `AGYSUP01`; в `edtFormParser.ts` и `edtFormPropertyMutator.ts` — однопроходный разбор свойств инспектора (`O(N)` вместо `O(N²)`) и переиспользование одного буфера `formXml`.
+  - Из критического пути `formViewerPanel.ts` удалены блокирующие полные сканы конфигурации; каталоги типов, глобальные команды и доступные команды командного интерфейса подгружаются лениво из индекса (`form-viewer.js`).
+- **Оптимизация дерева метаданных и Studio-навигатора:**
+  - `loadProjectMetadataTree` переведён на `WorkspaceMetadataIndexHost` (Stale-While-Revalidate) без двойного полного обхода `sourceFingerprint`.
+  - В `metadataNavigatorView.ts` и `metadata-navigator.js` реализованы ленивая подгрузка листьев по группам, поиск на стороне Extension Host и оконный виртуальный скроллинг.
+- **Унификация каталога `.agt/` (Hard Cut, ADR-015) и базовые ресурсы BSL:**
+  - Служебные пути проекта, хуки, пайплайны, блокировки ИБ и временные каталоги унифицированы в `.agt/` (`src/shared/projectStateDir.ts`).
+  - В открытую поставку добавлены декларативные грамматики/сниппеты BSL (`resources/bsl/`) и безопасный динамический загрузчик `bslProLoader.ts` с условной сборкой в `esbuild.config.mjs`.
+
 ## [0.9.74] - 2026-12-14
 
 ### Новые возможности и улучшения

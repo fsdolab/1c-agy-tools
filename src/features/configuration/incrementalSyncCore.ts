@@ -1,6 +1,6 @@
 /**
  * Чистая (без VS Code API) логика инкрементальной синхронизации и загрузки
- * изменённых файлов 1С (Git diff / `.1cpt/changed-files.txt`) через `1cv8 DESIGNER`.
+ * изменённых файлов 1С (Git diff / `.agt/changed-files.txt`) через `1cv8 DESIGNER`.
  *
  * @module incrementalSyncCore
  */
@@ -8,6 +8,7 @@
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
+import { PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 
 /** Тип источника исходного кода 1С для инкрементальной загрузки. */
 export type IncrementalTargetKind = 'xml-cfg' | 'xml-cfe' | 'edt-cfg' | 'edt-cfe';
@@ -129,7 +130,7 @@ const EXCLUDED_1C_FILENAMES = new Set([
 
 const EXCLUDED_1C_SEGMENTS = new Set([
 	'.git',
-	'.1cpt',
+	PROJECT_STATE_DIR,
 	'node_modules',
 	'.vscode',
 	'.settings',
@@ -305,7 +306,7 @@ export function parseGitDiffNameStatus(stdout: string): GitChangedFileEntry[] {
 }
 
 /**
- * Разбирает содержимое `.1cpt/changed-files.txt`: игнорирует пустые строки и `#`-комментарии,
+ * Разбирает содержимое `.agt/changed-files.txt`: игнорирует пустые строки и `#`-комментарии,
  * нормализует слэши и дедуплицирует (на Windows без учёта регистра).
  */
 export function parseChangedFilesListText(

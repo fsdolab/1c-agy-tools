@@ -408,19 +408,24 @@ body[data-agy-style="classic"] .nav-chip {
 	text-align: center;
 }
 
-/* Tree Rows (22-24px height with indent guides) */
+/* Tree Rows (24px height with indent guides) */
 .nav-row {
 	position: relative;
 	display: flex;
 	align-items: center;
-	height: 23px;
-	min-height: 22px;
+	height: 24px;
+	min-height: 24px;
 	padding-right: 6px;
 	gap: 4px;
 	cursor: pointer;
 	user-select: none;
 	white-space: nowrap;
 	box-sizing: border-box;
+}
+
+.nav-virtual-spacer {
+	flex: none;
+	pointer-events: none;
 }
 
 .nav-row:hover {

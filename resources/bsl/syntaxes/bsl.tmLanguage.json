@@ -1,0 +1,176 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "1C (BSL)",
+	"scopeName": "source.bsl",
+	"patterns": [
+		{ "include": "#comments" },
+		{ "include": "#preprocessor" },
+		{ "include": "#annotations" },
+		{ "include": "#labels" },
+		{ "include": "#method-declarations" },
+		{ "include": "#query-strings" },
+		{ "include": "#strings" },
+		{ "include": "#dates" },
+		{ "include": "#numbers" },
+		{ "include": "#constants" },
+		{ "include": "#keywords" },
+		{ "include": "#operators" },
+		{ "include": "#function-calls" }
+	],
+	"repository": {
+		"comments": {
+			"patterns": [
+				{
+					"name": "comment.line.double-slash.documentation.bsl",
+					"match": "///.*$"
+				},
+				{
+					"name": "comment.line.double-slash.bsl",
+					"match": "//.*$"
+				}
+			]
+		},
+		"preprocessor": {
+			"patterns": [
+				{
+					"name": "meta.preprocessor.region.bsl",
+					"match": "^\\s*(#(?:(?i:Область|КонецОбласти|Region|EndRegion)))(?:\\s+(.*))?$",
+					"captures": {
+						"1": { "name": "keyword.control.directive.region.bsl" },
+						"2": { "name": "entity.name.section.bsl" }
+					}
+				},
+				{
+					"name": "meta.preprocessor.bsl",
+					"match": "^\\s*(#(?:(?i:Если|ИначеЕсли|Иначе|КонецЕсли|Использовать|Удаление|КонецУдаления|Вставка|КонецВставки|If|ElsIf|Else|EndIf|Use|Delete|EndDelete|Insert|EndInsert)))(?![A-Za-zА-Яа-яЁё_0-9])",
+					"captures": {
+						"1": { "name": "keyword.control.directive.bsl" }
+					}
+				}
+			]
+		},
+		"annotations": {
+			"patterns": [
+				{
+					"name": "storage.modifier.annotation.bsl",
+					"match": "^\\s*&(?:(?i:НаСервереБезКонтекста|НаКлиентеНаСервереБезКонтекста|НаКлиентеНаСервере|НаСервере|НаКлиенте|Вместо|До|После|ИзменениеИКонтроль|AtServerNoContext|AtClientAtServerNoContext|AtClientAtServer|AtServer|AtClient|Instead|Before|After|ChangeAndControl)|[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)(?![A-Za-zА-Яа-яЁё_0-9])"
+				}
+			]
+		},
+		"labels": {
+			"patterns": [
+				{
+					"name": "entity.name.label.bsl",
+					"match": "~[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*\\s*:"
+				}
+			]
+		},
+		"method-declarations": {
+			"patterns": [
+				{
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?:((?i:Асинх|Async))\\s+)?((?i:Процедура|Функция|Procedure|Function))\\s+([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)",
+					"captures": {
+						"1": { "name": "storage.modifier.async.bsl" },
+						"2": { "name": "storage.type.function.bsl" },
+						"3": { "name": "entity.name.function.bsl" }
+					}
+				}
+			]
+		},
+		"query-strings": {
+			"name": "string.quoted.double.query.bsl",
+			"begin": "\"(?=\\s*(?i:ВЫБРАТЬ|SELECT)(?:\\s|$))",
+			"end": "\"(?!\")|^(?!\\s*(?:\\||//|$))",
+			"patterns": [
+				{
+					"name": "constant.character.escape.bsl",
+					"match": "\"\""
+				},
+				{
+					"name": "comment.line.double-slash.bsl",
+					"match": "^\\s*//.*$"
+				},
+				{
+					"name": "punctuation.separator.continuation.bsl",
+					"match": "^\\s*\\|"
+				},
+				{ "include": "source.sdbl" }
+			]
+		},
+		"strings": {
+			"name": "string.quoted.double.bsl",
+			"begin": "\"",
+			"end": "\"(?!\")|^(?!\\s*(?:\\||//|$))",
+			"patterns": [
+				{
+					"name": "constant.character.escape.bsl",
+					"match": "\"\""
+				},
+				{
+					"name": "comment.line.double-slash.bsl",
+					"match": "^\\s*//.*$"
+				},
+				{
+					"name": "punctuation.separator.continuation.bsl",
+					"match": "^\\s*\\|"
+				}
+			]
+		},
+		"dates": {
+			"patterns": [
+				{
+					"name": "constant.numeric.date.bsl",
+					"match": "'[^']*'"
+				}
+			]
+		},
+		"numbers": {
+			"patterns": [
+				{
+					"name": "constant.numeric.bsl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])\\d+(?:\\.\\d+)?(?![A-Za-zА-Яа-яЁё_])"
+				}
+			]
+		},
+		"constants": {
+			"patterns": [
+				{
+					"name": "constant.language.bsl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:Истина|Ложь|Неопределено|Null|True|False|Undefined)(?![A-Za-zА-Яа-яЁё_0-9])"
+				}
+			]
+		},
+		"keywords": {
+			"patterns": [
+				{
+					"name": "keyword.control.bsl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:Если|Тогда|ИначеЕсли|Иначе|КонецЕсли|Для|Каждого|Из|По|Пока|Цикл|КонецЦикла|Прервать|Продолжить|Возврат|Попытка|Исключение|ВызватьИсключение|КонецПопытки|Перейти|Выполнить|Ждать|If|Then|ElsIf|Else|EndIf|For|Each|In|To|While|Do|EndDo|Break|Continue|Return|Try|Except|Raise|EndTry|Goto|Execute|Await)(?![A-Za-zА-Яа-яЁё_0-9])"
+				},
+				{
+					"name": "storage.modifier.bsl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:Процедура|Функция|КонецПроцедуры|КонецФункции|Перем|Экспорт|Знач|Асинх|Procedure|Function|EndProcedure|EndFunction|Var|Export|Val|Async)(?![A-Za-zА-Яа-яЁё_0-9])"
+				},
+				{
+					"name": "keyword.operator.word.bsl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:И|Или|Не|Новый|ДобавитьОбработчик|УдалитьОбработчик|And|Or|Not|New|AddHandler|RemoveHandler)(?![A-Za-zА-Яа-яЁё_0-9])"
+				}
+			]
+		},
+		"operators": {
+			"patterns": [
+				{
+					"name": "keyword.operator.bsl",
+					"match": "<=|>=|<>|=|<|>|\\+|-|\\*|/|%"
+				}
+			]
+		},
+		"function-calls": {
+			"patterns": [
+				{
+					"name": "entity.name.function.call.bsl",
+					"match": "([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)(?=\\s*\\()"
+				}
+			]
+		}
+	}
+}

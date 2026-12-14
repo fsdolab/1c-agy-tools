@@ -19,8 +19,8 @@ suite('служебные файлы: пересоздание', () => {
 			'.env',
 			'.env.local',
 			'.env.ci',
-			'.1cpt/hooks.json',
-			'.1cpt/pipelines.json',
+			'.agt/hooks.json',
+			'.agt/pipelines.json',
 			'tools/vrunner.json',
 			'tools/vrunner.init.json',
 			'tools/vrunner.ci.json',
@@ -41,10 +41,10 @@ suite('служебные файлы: пересоздание', () => {
 	});
 
 	test('пайплайны не перезаписываются, а дополняются типовыми цепочками проекта 1С', () => {
-		assert.strictEqual(recreatePicksParts('.1cpt/pipelines.json'), true);
-		assert.strictEqual(recreatePicksParts('.1cpt/hooks.json'), false);
-		assert.strictEqual(canRecreateServiceFile('.1cpt/pipelines.json', true), false);
-		assert.strictEqual(canRecreateServiceFile('.1cpt/hooks.json', true), true);
+		assert.strictEqual(recreatePicksParts('.agt/pipelines.json'), true);
+		assert.strictEqual(recreatePicksParts('.agt/hooks.json'), false);
+		assert.strictEqual(canRecreateServiceFile('.agt/pipelines.json', true), false);
+		assert.strictEqual(canRecreateServiceFile('.agt/hooks.json', true), true);
 	});
 
 	test('пересозданный файл сборки совпадает с созданным', async () => {
@@ -72,10 +72,10 @@ suite('служебные файлы: пересоздание', () => {
 	test('хуки пересоздаются значениями по умолчанию', async () => {
 		const root = await fs.mkdtemp(path.join(os.tmpdir(), 'svc-hooks-'));
 		try {
-			await fs.mkdir(path.join(root, '.1cpt'));
-			await fs.writeFile(path.join(root, '.1cpt/hooks.json'), '{"hooks":{}}', 'utf8');
-			await recreateServiceFile(root, '.1cpt/hooks.json', { schema: 'v3', oneScript: false, extensionPath });
-			assert.deepStrictEqual(JSON.parse(await fs.readFile(path.join(root, '.1cpt/hooks.json'), 'utf8')), HOOKS_DEFAULTS);
+			await fs.mkdir(path.join(root, '.agt'));
+			await fs.writeFile(path.join(root, '.agt/hooks.json'), '{"hooks":{}}', 'utf8');
+			await recreateServiceFile(root, '.agt/hooks.json', { schema: 'v3', oneScript: false, extensionPath });
+			assert.deepStrictEqual(JSON.parse(await fs.readFile(path.join(root, '.agt/hooks.json'), 'utf8')), HOOKS_DEFAULTS);
 		} finally {
 			await fs.rm(root, { recursive: true, force: true });
 		}

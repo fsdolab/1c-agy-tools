@@ -17,7 +17,7 @@ import {
 
 /** Каталог с установками EDT: имя каталога, наличие исполняемого файла. */
 function installations(layout: { name: string; withCli: boolean; nested?: boolean }[]): string {
-	const base = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-edt-'));
+	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-edt-'));
 	for (const item of layout) {
 		const directory = item.nested ? path.join(base, item.name, '1cedt') : path.join(base, item.name);
 		fs.mkdirSync(directory, { recursive: true });

@@ -6,6 +6,11 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import type { CommandsIndexSnapshot } from '../../shared/metadataIndexContract';
+
+export interface LoadGlobalCommandsOptions {
+	readonly commandsSnapshot?: CommandsIndexSnapshot;
+}
 
 export interface EdtGlobalCommandItem {
 	/** Полная ссылка команды: `CommonCommand.Имя` или `Document.Заказ.Command.Имя`. */
@@ -274,218 +279,154 @@ function extractCommandParameterTypes(block: string): string[] {
 		.filter(Boolean);
 }
 
-/**
- * Загружает независимые (по подсистемам) и параметризуемые глобальные команды из EDT `src/`.
- * @param edtSrcRoot Корень исходников EDT (содержит `CommonCommands/`, `Subsystems/`, `Documents/`, ...).
- * @param objectTypes Типы основного реквизита формы (например `['DocumentObject.Заказ', 'DocumentRef.Заказ']`).
- * @param itemTypes Типы полей на форме (из `dataPathTypes` и `attributes`).
- */
-export async function loadEdtGlobalCommandsCatalog(
-	edtSrcRoot: string,
-	objectTypes: readonly string[] = [],
-	itemTypes: readonly string[] = []
-): Promise<EdtGlobalCommandsCatalog> {
-	const allCommonCommands = new Map<string, EdtGlobalCommandItem>();
-	const allParameterized: EdtGlobalCommandItem[] = [];
-	const ownerNoParamCommands: EdtGlobalCommandItem[] = [];
+const FALLBACK_CONCURRENCY = 32;
+const MAX_ROOT_CACHE_ENTRIES = 16;
 
-	const extractOwnerObjectIds = (rawList: readonly string[]): Set<string> => {
-		const out = new Set<string>();
-		for (const raw of rawList) {
-			const cleaned = raw.trim().replace(/^cfg:/, '');
-			if (!cleaned) {
-				continue;
-			}
-			const m = /^([A-Za-z]+?)(?:Object|Ref|Manager|List|Selection|RecordSet|RecordManager|RecordKey)?\.(.+)$/.exec(cleaned);
-			if (m) {
-				out.add(`${m[1]}.${m[2]}`);
-			}
-		}
-		return out;
-	};
-	const ownerMdObjectSet = extractOwnerObjectIds(objectTypes);
+interface RawGlobalCommandsData {
+	readonly allCommonCommands: ReadonlyMap<string, EdtGlobalCommandItem>;
+	readonly allParameterized: readonly EdtGlobalCommandItem[];
+	readonly ownerNoParamByObject: ReadonlyMap<string, readonly EdtGlobalCommandItem[]>;
+	readonly parsedSubs: ReadonlyArray<{
+		readonly name: string;
+		readonly title: string;
+		readonly content: readonly string[];
+		readonly desktop: boolean;
+	}>;
+}
 
-	// 1. Общие команды (`CommonCommands/*/*.mdo`)
-	const commonCmdDir = path.join(edtSrcRoot, 'CommonCommands');
-	try {
-		const entries = await fs.readdir(commonCmdDir, { withFileTypes: true });
-		await Promise.all(
-			entries
-				.filter((d) => d.isDirectory())
-				.map(async (d) => {
-					const mdoPath = path.join(commonCmdDir, d.name, `${d.name}.mdo`);
-					try {
-						const xml = await fs.readFile(mdoPath, 'utf8');
-						const name = extractTag(xml, 'name') || d.name;
-						const paramTypes = extractCommandParameterTypes(xml);
-						const item: EdtGlobalCommandItem = {
-							id: `CommonCommand.${name}`,
-							name,
-							title: extractRuValue(xml, 'synonym') || name,
-							group: extractTag(xml, 'group') || 'ActionsPanelTools',
-							representation: extractTag(xml, 'representation') || 'Auto',
-							toolTip: extractRuValue(xml, 'toolTip'),
-							parameterTypes: paramTypes,
-							ownerLabel: 'Общая команда',
-						};
-						if (paramTypes.length > 0) {
-							allParameterized.push(item);
-						} else {
-							allCommonCommands.set(item.id, item);
-						}
-					} catch {
-						// Пропускаем некорректные/отсутствующие файлы
-					}
-				})
-		);
-	} catch {
-		// В конфигурации нет общих команд
+interface CachedRootCommandsEntry {
+	readonly size: number;
+	readonly mtimeMs: number;
+	readonly data: RawGlobalCommandsData;
+}
+
+const rawGlobalCommandsCache = new Map<string, CachedRootCommandsEntry>();
+
+function normalizeRootKey(edtSrcRoot: string): string {
+	const resolved = path.resolve(edtSrcRoot);
+	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/** Сбрасывает fallback-кэш каталога глобальных команд для `edtSrcRoot` или всех корней. */
+export function invalidateEdtGlobalCommandsCache(edtSrcRoot?: string): void {
+	if (edtSrcRoot) {
+		rawGlobalCommandsCache.delete(normalizeRootKey(edtSrcRoot));
+		return;
 	}
+	rawGlobalCommandsCache.clear();
+}
 
-	// 2. Команды объектов конфигурации (`<commands>` внутри `.mdo`)
-	await Promise.all(
-		OBJECT_FOLDER_TO_MD_TYPE.map(async ([folder, mdKind]) => {
-			const dir = path.join(edtSrcRoot, folder);
-			let entries;
-			try {
-				entries = await fs.readdir(dir, { withFileTypes: true });
-			} catch {
+async function runWithConcurrency<T>(
+	items: readonly T[],
+	concurrency: number,
+	worker: (item: T) => Promise<void>
+): Promise<void> {
+	if (items.length === 0) {
+		return;
+	}
+	const limit = Math.max(1, Math.min(concurrency, items.length));
+	let nextIdx = 0;
+	const runners = Array.from({ length: limit }, async () => {
+		while (true) {
+			const idx = nextIdx;
+			nextIdx += 1;
+			if (idx >= items.length) {
 				return;
 			}
-			await Promise.all(
-				entries
-					.filter((d) => d.isDirectory())
-					.map(async (d) => {
-						const mdoPath = path.join(dir, d.name, `${d.name}.mdo`);
-						try {
-							const xml = await fs.readFile(mdoPath, 'utf8');
-							const ownerName = extractTag(xml, 'name') || d.name;
-							const ownerSynonym = extractRuValue(xml, 'synonym') || ownerName;
-							for (const m of xml.matchAll(/<commands(?:\s+[^>]*)?>([\s\S]*?)<\/commands>/g)) {
-								const block = m[1];
-								const cmdName = extractTag(block, 'name');
-								if (!cmdName) {
-									continue;
-								}
-								const paramTypes = extractCommandParameterTypes(block);
-								const item: EdtGlobalCommandItem = {
-									id: `${mdKind}.${ownerName}.Command.${cmdName}`,
-									name: cmdName,
-									title: extractRuValue(block, 'synonym') || cmdName,
-									group: extractTag(block, 'group') || 'FormCommandBarImportant',
-									representation: extractTag(block, 'representation') || 'Auto',
-									toolTip: extractRuValue(block, 'toolTip'),
-									parameterTypes: paramTypes,
-									ownerLabel: ownerSynonym,
-								};
-								if (paramTypes.length > 0) {
-									allParameterized.push(item);
-								} else if (ownerMdObjectSet.has(`${mdKind}.${ownerName}`)) {
-									ownerNoParamCommands.push(item);
-								}
-							}
-						} catch {
-							// Пропускаем
-						}
-					})
-			);
-		})
-	);
+			await worker(items[idx]);
+		}
+	});
+	await Promise.all(runners);
+}
 
-	// 3. Подсистемы (`Subsystems/*/*.mdo`) для группировки независимых команд
+function extractOwnerObjectIds(rawList: readonly string[]): Set<string> {
+	const out = new Set<string>();
+	for (const raw of rawList) {
+		const cleaned = raw.trim().replace(/^cfg:/, '');
+		if (!cleaned) {
+			continue;
+		}
+		const m = /^([A-Za-z]+?)(?:Object|Ref|Manager|List|Selection|RecordSet|RecordManager|RecordKey)?\.(.+)$/.exec(cleaned);
+		if (m) {
+			out.add(`${m[1]}.${m[2]}`);
+		}
+	}
+	return out;
+}
+
+function normalizeComparableTypes(rawList: readonly string[]): Set<string> {
+	const out = new Set<string>();
+	for (const raw of rawList) {
+		const cleaned = raw.trim().replace(/^cfg:/, '');
+		if (!cleaned) {
+			continue;
+		}
+		out.add(cleaned);
+		out.add(cleaned.replace(/^(\w+)Object\./, '$1Ref.'));
+	}
+	return out;
+}
+
+function buildCatalogFromRawData(
+	raw: RawGlobalCommandsData,
+	objectTypes: readonly string[],
+	itemTypes: readonly string[]
+): EdtGlobalCommandsCatalog {
+	const ownerMdObjectSet = extractOwnerObjectIds(objectTypes);
 	const independentSubsystems: EdtSubsystemCommandsGroup[] = [];
 	const assignedCommonCmds = new Set<string>();
-	const subsystemsDir = path.join(edtSrcRoot, 'Subsystems');
-	try {
-		const subEntries = await fs.readdir(subsystemsDir, { withFileTypes: true });
-		const parsedSubs: Array<{ name: string; title: string; content: string[]; desktop: boolean }> = [];
-		await Promise.all(
-			subEntries
-				.filter((d) => d.isDirectory())
-				.map(async (d) => {
-					const mdoPath = path.join(subsystemsDir, d.name, `${d.name}.mdo`);
-					try {
-						const xml = await fs.readFile(mdoPath, 'utf8');
-						if (/<includeInCommandInterface>false<\/includeInCommandInterface>/.test(xml)) {
-							return;
-						}
-						const name = extractTag(xml, 'name') || d.name;
-						const title = extractRuValue(xml, 'synonym') || name;
-						const content = [...xml.matchAll(/<content>([^<]+)<\/content>/g)].map((m) => m[1].trim());
-						parsedSubs.push({
-							name,
-							title,
-							content,
-							desktop: name === 'Главное' || name === 'Основная',
-						});
-					} catch {
-						// Пропускаем
-					}
-				})
-		);
 
-		parsedSubs.sort((a, b) => {
-			if (a.desktop !== b.desktop) {
-				return a.desktop ? -1 : 1;
-			}
-			return a.title.localeCompare(b.title, 'ru');
-		});
+	const sortedSubs = [...raw.parsedSubs].sort((a, b) => {
+		if (a.desktop !== b.desktop) {
+			return a.desktop ? -1 : 1;
+		}
+		return a.title.localeCompare(b.title, 'ru');
+	});
 
-		for (const sub of parsedSubs) {
-			const cmds: EdtGlobalCommandItem[] = [];
-			for (const ref of sub.content) {
-				const common = allCommonCommands.get(ref);
-				if (common) {
-					cmds.push(common);
-					assignedCommonCmds.add(ref);
-				}
-			}
-			if (cmds.length > 0) {
-				cmds.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
-				independentSubsystems.push({ name: sub.name, title: sub.title, commands: cmds });
+	for (const sub of sortedSubs) {
+		const cmds: EdtGlobalCommandItem[] = [];
+		for (const ref of sub.content) {
+			const common = raw.allCommonCommands.get(ref);
+			if (common) {
+				cmds.push(common);
+				assignedCommonCmds.add(ref);
 			}
 		}
-	} catch {
-		// Подсистем нет
+		if (cmds.length > 0) {
+			cmds.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
+			independentSubsystems.push({ name: sub.name, title: sub.title, commands: cmds });
+		}
 	}
 
-	const unassigned = [...allCommonCommands.values()]
+	const unassigned = [...raw.allCommonCommands.values()]
 		.filter((cmd) => !assignedCommonCmds.has(cmd.id))
 		.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 	if (unassigned.length > 0) {
 		independentSubsystems.push({ name: 'Other', title: 'Прочие общие команды', commands: unassigned });
 	}
 
-	// Сопоставляем DocumentObject.Заказ -> DocumentRef.Заказ, CatalogObject.X -> CatalogRef.X
-	const normalizeComparableTypes = (rawList: readonly string[]): Set<string> => {
-		const out = new Set<string>();
-		for (const raw of rawList) {
-			const cleaned = raw.trim().replace(/^cfg:/, '');
-			if (!cleaned) {
-				continue;
-			}
-			out.add(cleaned);
-			out.add(cleaned.replace(/^(\w+)Object\./, '$1Ref.'));
-		}
-		return out;
-	};
-
 	const objTypeSet = normalizeComparableTypes(objectTypes);
 	const itemTypeSet = normalizeComparableTypes(itemTypes);
 
 	const parameterizedObjMap = new Map<string, EdtGlobalCommandItem>();
-	for (const cmd of allParameterized) {
+	for (const cmd of raw.allParameterized) {
 		if (cmd.parameterTypes.some((t) => objTypeSet.has(t))) {
 			parameterizedObjMap.set(cmd.id, cmd);
 		}
 	}
-	for (const cmd of ownerNoParamCommands) {
-		if (!parameterizedObjMap.has(cmd.id)) {
-			parameterizedObjMap.set(cmd.id, cmd);
+	for (const ownerObj of ownerMdObjectSet) {
+		const list = raw.ownerNoParamByObject.get(ownerObj);
+		if (!list) {
+			continue;
+		}
+		for (const cmd of list) {
+			if (!parameterizedObjMap.has(cmd.id)) {
+				parameterizedObjMap.set(cmd.id, cmd);
+			}
 		}
 	}
 	const parameterizedObject = [...parameterizedObjMap.values()].sort((a, b) => a.title.localeCompare(b.title, 'ru'));
-	const parameterizedItems = allParameterized
+	const parameterizedItems = raw.allParameterized
 		.filter((c) => c.parameterTypes.some((t) => itemTypeSet.has(t)))
 		.sort((a, b) => a.title.localeCompare(b.title, 'ru'));
 
@@ -494,4 +435,230 @@ export async function loadEdtGlobalCommandsCatalog(
 		parameterizedObject,
 		parameterizedItems,
 	};
+}
+
+function rawDataFromSnapshot(snapshot: CommandsIndexSnapshot): RawGlobalCommandsData {
+	const allCommonCommands = new Map<string, EdtGlobalCommandItem>();
+	const allParameterized: EdtGlobalCommandItem[] = [];
+	const ownerNoParamByObject = new Map<string, EdtGlobalCommandItem[]>();
+
+	for (const entry of snapshot.commands) {
+		const item: EdtGlobalCommandItem = {
+			id: entry.command,
+			name: entry.name,
+			title: entry.title,
+			group: entry.group,
+			representation: entry.representation,
+			toolTip: entry.toolTip,
+			parameterTypes: entry.parameterTypes,
+			ownerLabel: entry.sourceKind === 'CommonCommand' ? 'Общая команда' : entry.ownerTitle || entry.ownerObject,
+		};
+		if (entry.parameterTypes.length > 0) {
+			allParameterized.push(item);
+		} else if (entry.sourceKind === 'CommonCommand') {
+			allCommonCommands.set(item.id, item);
+		} else if (entry.ownerObject) {
+			let list = ownerNoParamByObject.get(entry.ownerObject);
+			if (!list) {
+				list = [];
+				ownerNoParamByObject.set(entry.ownerObject, list);
+			}
+			list.push(item);
+		}
+	}
+
+	return {
+		allCommonCommands,
+		allParameterized,
+		ownerNoParamByObject,
+		parsedSubs: snapshot.subsystems,
+	};
+}
+
+async function scanRawGlobalCommandsFromDisk(edtSrcRoot: string): Promise<RawGlobalCommandsData> {
+	const allCommonCommands = new Map<string, EdtGlobalCommandItem>();
+	const allParameterized: EdtGlobalCommandItem[] = [];
+	const ownerNoParamByObject = new Map<string, EdtGlobalCommandItem[]>();
+
+	// 1. Общие команды (`CommonCommands/*/*.mdo`)
+	const commonCmdDir = path.join(edtSrcRoot, 'CommonCommands');
+	try {
+		const entries = await fs.readdir(commonCmdDir, { withFileTypes: true });
+		const dirs = entries.filter((d) => d.isDirectory());
+		await runWithConcurrency(dirs, FALLBACK_CONCURRENCY, async (d) => {
+			const mdoPath = path.join(commonCmdDir, d.name, `${d.name}.mdo`);
+			try {
+				const xml = await fs.readFile(mdoPath, 'utf8');
+				const name = extractTag(xml, 'name') || d.name;
+				const paramTypes = extractCommandParameterTypes(xml);
+				const item: EdtGlobalCommandItem = {
+					id: `CommonCommand.${name}`,
+					name,
+					title: extractRuValue(xml, 'synonym') || name,
+					group: extractTag(xml, 'group') || 'ActionsPanelTools',
+					representation: extractTag(xml, 'representation') || 'Auto',
+					toolTip: extractRuValue(xml, 'toolTip'),
+					parameterTypes: paramTypes,
+					ownerLabel: 'Общая команда',
+				};
+				if (paramTypes.length > 0) {
+					allParameterized.push(item);
+				} else {
+					allCommonCommands.set(item.id, item);
+				}
+			} catch {
+				// Пропускаем некорректные/отсутствующие файлы
+			}
+		});
+	} catch {
+		// В конфигурации нет общих команд
+	}
+
+	// 2. Команды объектов конфигурации (`<commands>` внутри `.mdo`)
+	const objectTasks: Array<{ readonly folder: string; readonly mdKind: string; readonly objName: string }> = [];
+	await runWithConcurrency(OBJECT_FOLDER_TO_MD_TYPE, FALLBACK_CONCURRENCY, async ([folder, mdKind]) => {
+		const dir = path.join(edtSrcRoot, folder);
+		try {
+			const entries = await fs.readdir(dir, { withFileTypes: true });
+			for (const d of entries) {
+				if (d.isDirectory()) {
+					objectTasks.push({ folder, mdKind, objName: d.name });
+				}
+			}
+		} catch {
+			// Нет каталога этого типа
+		}
+	});
+
+	await runWithConcurrency(objectTasks, FALLBACK_CONCURRENCY, async ({ folder, mdKind, objName }) => {
+		const mdoPath = path.join(edtSrcRoot, folder, objName, `${objName}.mdo`);
+		try {
+			const xml = await fs.readFile(mdoPath, 'utf8');
+			if (!xml.includes('<commands')) {
+				return;
+			}
+			const ownerName = extractTag(xml, 'name') || objName;
+			const ownerSynonym = extractRuValue(xml, 'synonym') || ownerName;
+			const ownerKey = `${mdKind}.${ownerName}`;
+			for (const m of xml.matchAll(/<commands(?:\s+[^>]*)?>([\s\S]*?)<\/commands>/g)) {
+				const block = m[1];
+				const cmdName = extractTag(block, 'name');
+				if (!cmdName) {
+					continue;
+				}
+				const paramTypes = extractCommandParameterTypes(block);
+				const item: EdtGlobalCommandItem = {
+					id: `${ownerKey}.Command.${cmdName}`,
+					name: cmdName,
+					title: extractRuValue(block, 'synonym') || cmdName,
+					group: extractTag(block, 'group') || 'FormCommandBarImportant',
+					representation: extractTag(block, 'representation') || 'Auto',
+					toolTip: extractRuValue(block, 'toolTip'),
+					parameterTypes: paramTypes,
+					ownerLabel: ownerSynonym,
+				};
+				if (paramTypes.length > 0) {
+					allParameterized.push(item);
+				} else {
+					let list = ownerNoParamByObject.get(ownerKey);
+					if (!list) {
+						list = [];
+						ownerNoParamByObject.set(ownerKey, list);
+					}
+					list.push(item);
+				}
+			}
+		} catch {
+			// Пропускаем
+		}
+	});
+
+	// 3. Подсистемы (`Subsystems/*/*.mdo`) для группировки независимых команд
+	const parsedSubs: Array<{ name: string; title: string; content: string[]; desktop: boolean }> = [];
+	const subsystemsDir = path.join(edtSrcRoot, 'Subsystems');
+	try {
+		const subEntries = await fs.readdir(subsystemsDir, { withFileTypes: true });
+		const subDirs = subEntries.filter((d) => d.isDirectory());
+		await runWithConcurrency(subDirs, FALLBACK_CONCURRENCY, async (d) => {
+			const mdoPath = path.join(subsystemsDir, d.name, `${d.name}.mdo`);
+			try {
+				const xml = await fs.readFile(mdoPath, 'utf8');
+				if (/<includeInCommandInterface>false<\/includeInCommandInterface>/.test(xml)) {
+					return;
+				}
+				const name = extractTag(xml, 'name') || d.name;
+				const title = extractRuValue(xml, 'synonym') || name;
+				const content = [...xml.matchAll(/<content>([^<]+)<\/content>/g)].map((m) => m[1].trim());
+				parsedSubs.push({
+					name,
+					title,
+					content,
+					desktop: name === 'Главное' || name === 'Основная',
+				});
+			} catch {
+				// Пропускаем
+			}
+		});
+	} catch {
+		// Подсистем нет
+	}
+
+	return {
+		allCommonCommands,
+		allParameterized,
+		ownerNoParamByObject,
+		parsedSubs,
+	};
+}
+
+/**
+ * Загружает независимые (по подсистемам) и параметризуемые глобальные команды из EDT `src/`.
+ * @param edtSrcRoot Корень исходников EDT (содержит `CommonCommands/`, `Subsystems/`, `Documents/`, ...).
+ * @param objectTypes Типы основного реквизита формы (например `['DocumentObject.Заказ', 'DocumentRef.Заказ']`).
+ * @param itemTypes Типы полей на форме (из `dataPathTypes` и `attributes`).
+ * @param options Опции: предзагруженный `commandsSnapshot` из `WorkspaceMetadataIndex`.
+ */
+export async function loadEdtGlobalCommandsCatalog(
+	edtSrcRoot: string,
+	objectTypes: readonly string[] = [],
+	itemTypes: readonly string[] = [],
+	options?: LoadGlobalCommandsOptions
+): Promise<EdtGlobalCommandsCatalog> {
+	if (options?.commandsSnapshot) {
+		return buildCatalogFromRawData(rawDataFromSnapshot(options.commandsSnapshot), objectTypes, itemTypes);
+	}
+
+	const rootKey = normalizeRootKey(edtSrcRoot);
+	const configMdoPath = path.join(edtSrcRoot, 'Configuration', 'Configuration.mdo');
+	let cfgStat: { size: number; mtimeMs: number } | undefined;
+	try {
+		const st = await fs.stat(configMdoPath);
+		cfgStat = { size: st.size, mtimeMs: st.mtimeMs };
+	} catch {
+		cfgStat = undefined;
+	}
+
+	if (cfgStat) {
+		const cached = rawGlobalCommandsCache.get(rootKey);
+		if (cached && cached.size === cfgStat.size && cached.mtimeMs === cfgStat.mtimeMs) {
+			return buildCatalogFromRawData(cached.data, objectTypes, itemTypes);
+		}
+	}
+
+	const raw = await scanRawGlobalCommandsFromDisk(edtSrcRoot);
+	if (cfgStat) {
+		if (rawGlobalCommandsCache.size >= MAX_ROOT_CACHE_ENTRIES) {
+			const firstKey = rawGlobalCommandsCache.keys().next().value;
+			if (firstKey !== undefined) {
+				rawGlobalCommandsCache.delete(firstKey);
+			}
+		}
+		rawGlobalCommandsCache.set(rootKey, {
+			size: cfgStat.size,
+			mtimeMs: cfgStat.mtimeMs,
+			data: raw,
+		});
+	}
+
+	return buildCatalogFromRawData(raw, objectTypes, itemTypes);
 }

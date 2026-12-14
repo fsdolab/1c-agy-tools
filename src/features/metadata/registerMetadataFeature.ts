@@ -1465,7 +1465,7 @@ async function duplicateEdtExternalArtifact(
 			}
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.refresh', () => {
-			void metadataTreeProvider.refresh();
+			void metadataTreeProvider.refresh({ forceRevalidate: true });
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptClass', () =>
 			createOneScriptMember('class')

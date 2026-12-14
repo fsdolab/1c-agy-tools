@@ -1,7 +1,7 @@
 /**
  * Менеджер снимков состояния отладчика 1С (Вариант А — без MCP):
  * при останове снимает стек вызовов (до 50 кадров) и переменные верхнего кадра (до 100),
- * атомарно сохраняет JSON в `%TEMP%/1c-agy-debug-snapshot.json` и `<root>/.1cpt/debug-snapshot.json`,
+ * атомарно сохраняет JSON в `%TEMP%/1c-agy-debug-snapshot.json` и `<root>/.agt/debug-snapshot.json`,
  * а также копирует Markdown-сводку в буфер обмена для передачи ИИ-агенту.
  *
  * @module debugSnapshot
@@ -13,6 +13,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { currentRoot } from '../../shared/workspaceProjects';
+import { projectStatePath } from '../../shared/projectStateDir';
 import { isWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { DEBUG_TYPE } from './debugConstants';
 import {
@@ -199,7 +200,7 @@ async function persistSnapshotFiles(snapshot: DebugSnapshotDto): Promise<void> {
 	if (isWorkspaceTrusted()) {
 		const root = currentRoot();
 		if (root) {
-			const projectFile = path.join(root, '.1cpt', 'debug-snapshot.json');
+			const projectFile = projectStatePath(root, 'debug-snapshot.json');
 			try {
 				await writeFileAtomic(projectFile, json);
 			} catch (err) {

@@ -473,6 +473,7 @@ suite('настройки, которые задают программу или
 		'server.directRegPort': 'порт публикации своего сервера',
 		'server.debugPort': 'порт отладки своего сервера',
 		'clusters.autoRefresh.enabled': 'период обновления дерева кластеров',
+		'bsl.diagnostics.enabled': 'встроенные проверки стандартов BSL выполняются в процессе без запуска внешних программ',
 	};
 
 	const SECTION = '1c-agy-tools.';

@@ -25,7 +25,7 @@ suite('xunit: каталог прогона', () => {
 	let workspaceRoot = '';
 
 	setup(async () => {
-		workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), '1cpt-xunit-'));
+		workspaceRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'agt-xunit-'));
 		const built = path.join(workspaceRoot, 'build', 'out', 'tests', 'epf');
 		await fs.mkdir(built, { recursive: true });
 		for (const name of ['Тесты_Арифметика', 'Тесты_ПримерыПадений', 'Тесты_Посторонние']) {

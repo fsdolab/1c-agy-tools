@@ -106,7 +106,7 @@ test('is1CMetadataSourceFile: допускает исходники 1С и ис�
 	assert.equal(is1CMetadataSourceFile('.project'), false);
 	assert.equal(is1CMetadataSourceFile('DT-INF/PROJECT.PMF'), false);
 	assert.equal(is1CMetadataSourceFile('.gitlab-ci.yml'), false);
-	assert.equal(is1CMetadataSourceFile('.1cpt/changed-files.txt'), false);
+	assert.equal(is1CMetadataSourceFile('.agt/changed-files.txt'), false);
 });
 
 test('groupChangedFilesBy1CSource: разделяет xml-cfg, xml-cfe, edt-cfg, edt-cfe и выбирает самый глубокий корень', () => {

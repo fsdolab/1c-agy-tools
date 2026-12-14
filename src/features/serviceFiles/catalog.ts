@@ -18,6 +18,11 @@ import {
 	type SettingsSchema,
 } from '../../shared/envProfiles';
 import { PROJECT_FILE } from '../../shared/projectLayout';
+import {
+	AGT_HOOKS_REL_PATH,
+	AGT_PIPELINES_REL_PATH,
+	PROJECT_STATE_DIR,
+} from '../../shared/projectStateDir';
 
 /** Каталоги, которые обход не заходит. */
 export const SKIP_DIRS = new Set(['src', 'oscript_modules', 'build', '.git']);
@@ -65,8 +70,8 @@ const SINGLE_FILES: { kind: ServiceFileKind; relPath: string }[] = [
 	{ kind: 'gitignore', relPath: '.gitignore' },
 	{ kind: 'gitattributes', relPath: '.gitattributes' },
 	{ kind: 'packagedef', relPath: PROJECT_FILE },
-	{ kind: 'hooks', relPath: '.1cpt/hooks.json' },
-	{ kind: 'pipelines', relPath: '.1cpt/pipelines.json' },
+	{ kind: 'hooks', relPath: AGT_HOOKS_REL_PATH },
+	{ kind: 'pipelines', relPath: AGT_PIPELINES_REL_PATH },
 	{ kind: 'syntax', relPath: 'tools/syntax-check-excludes.txt' },
 ];
 
@@ -96,10 +101,10 @@ export function classifyServiceFile(relPath: string): ServiceFileKind | undefine
 	if (atRoot && name === PROJECT_FILE) {
 		return 'packagedef';
 	}
-	if (normalized === '.1cpt/hooks.json') {
+	if (normalized === AGT_HOOKS_REL_PATH) {
 		return 'hooks';
 	}
-	if (normalized === '.1cpt/pipelines.json') {
+	if (normalized === AGT_PIPELINES_REL_PATH) {
 		return 'pipelines';
 	}
 	if (atRoot && isProfileName(name)) {
@@ -278,7 +283,7 @@ export function pathIsNotable(kind: ServiceFileKind, relPath: string): boolean {
 		return relPath.includes('/');
 	}
 	if (kind === 'hooks' || kind === 'pipelines') {
-		return !relPath.startsWith('.1cpt/');
+		return !relPath.startsWith(`${PROJECT_STATE_DIR}/`);
 	}
 	return !relPath.startsWith('tools/');
 }

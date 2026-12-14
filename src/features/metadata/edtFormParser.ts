@@ -454,6 +454,9 @@ function parseDataPath(node: Record<string, unknown>): string | undefined {
 
 function parseColorValue(node: Record<string, unknown>): string | undefined {
 	const xsi = String(node['@_xsi:type'] ?? '').trim();
+	if (xsi === 'core:AutoColor' || xsi.endsWith(':AutoColor')) {
+		return 'Auto';
+	}
 	const colorRef = trimmedText(node.color);
 	if (colorRef) {
 		return colorRef;
@@ -462,7 +465,7 @@ function parseColorValue(node: Record<string, unknown>): string | undefined {
 		const red = trimmedText(node.red);
 		const green = trimmedText(node.green);
 		const blue = trimmedText(node.blue);
-		if (red || green || blue) {
+		if (red || green || blue || xsi.endsWith(':ColorDef')) {
 			const r = Number.parseInt(red || '0', 10) || 0;
 			const g = Number.parseInt(green || '0', 10) || 0;
 			const b = Number.parseInt(blue || '0', 10) || 0;
@@ -493,7 +496,7 @@ function parseFontValue(node: Record<string, unknown>): string | undefined {
 		return fontRef;
 	}
 	const attrs: string[] = [];
-	for (const k of ['faceName', 'name', 'height', 'bold', 'italic', 'underline', 'strikeout']) {
+	for (const k of ['faceName', 'name', 'height', 'scale', 'bold', 'italic', 'underline', 'strikeout']) {
 		const v = trimmedText(node[k] ?? node[`@_${k}`]);
 		if (v) {
 			attrs.push(`${k}=${v}`);
@@ -534,7 +537,27 @@ function parseShortcutValue(node: unknown): string | undefined {
 }
 
 function parseUserVisible(node: unknown): string | undefined {
-	const rec = asRecord(Array.isArray(node) ? node[0] : node);
+	if (node === undefined || node === null) {
+		return undefined;
+	}
+	const raw = Array.isArray(node) ? node[0] : node;
+	if (raw === undefined || raw === null) {
+		return undefined;
+	}
+	if (typeof raw === 'string') {
+		const t = raw.trim();
+		if (t === '') {
+			return 'false';
+		}
+		if (t === 'true' || t === 'false') {
+			return t;
+		}
+		return t;
+	}
+	if (typeof raw === 'boolean') {
+		return raw ? 'true' : 'false';
+	}
+	const rec = asRecord(raw);
 	if (!rec) {
 		return undefined;
 	}
@@ -542,7 +565,7 @@ function parseUserVisible(node: unknown): string | undefined {
 	if (common) {
 		return common;
 	}
-	return undefined;
+	return 'false';
 }
 
 function parseBorderValue(node: Record<string, unknown>): string | undefined {
@@ -661,12 +684,46 @@ function parseChoiceParamList(rawVal: unknown): string | undefined {
 			continue;
 		}
 		const name = trimmedText(rec.name);
-		const val = parseTypedInnerValue(rec.value) || parseDataPath(rec) || trimmedText(rec.datapath ?? rec.dataPath);
-		if (name) {
-			pairs.push(val ? `${name}=${val}` : name);
+		if (!name) {
+			continue;
 		}
+		const valNode = Array.isArray(rec.value) ? rec.value[0] : rec.value;
+		const valRec = asRecord(valNode);
+		const valXsi = String(valRec?.['@_xsi:type'] ?? '').trim();
+		let val = '';
+		if (valXsi === 'core:UndefinedValue' || valXsi.endsWith(':UndefinedValue')) {
+			val = 'Undefined';
+		} else {
+			val = parseTypedInnerValue(rec.value);
+			if (val === '') {
+				val = parseDataPath({ dataPath: rec.datapath ?? rec.dataPath }) ?? trimmedText(rec.datapath ?? rec.dataPath);
+			}
+		}
+		pairs.push(val !== '' ? `${name}=${val}` : name);
 	}
 	return pairs.length > 0 ? pairs.join('; ') : undefined;
+}
+
+function parseMinMaxInnerValue(rawVal: unknown): string | undefined {
+	const item = Array.isArray(rawVal) ? rawVal[0] : rawVal;
+	if (item === undefined || item === null) {
+		return undefined;
+	}
+	const rec = asRecord(item);
+	if (rec) {
+		const xsi = String(rec['@_xsi:type'] ?? '').trim();
+		if (xsi === 'core:UndefinedValue' || xsi.endsWith(':UndefinedValue')) {
+			return 'Undefined';
+		}
+		if ('value' in rec) {
+			const inner = parseTypedInnerValue(rec.value);
+			return inner !== '' ? inner : undefined;
+		}
+		const scalar = trimmedText(rec);
+		return scalar !== '' ? scalar : undefined;
+	}
+	const scalar = trimmedText(item);
+	return scalar !== '' ? scalar : undefined;
 }
 
 function collectNodeProperties(
@@ -733,6 +790,21 @@ function collectNodeProperties(
 			const rfVal = rec ? parseRowFilterValue(rec) : trimmedText(rawVal);
 			if (rfVal && out.RowFilter === undefined) {
 				out.RowFilter = rfVal;
+			}
+			continue;
+		}
+		if (rawKey === 'functionalOptions') {
+			const foList = asArray(rawVal).map((v) => trimmedText(v)).filter(Boolean);
+			if (foList.length > 0 && out.FunctionalOptions === undefined) {
+				out.FunctionalOptions = foList.join(', ');
+			}
+			continue;
+		}
+		if (rawKey === 'minValue' || rawKey === 'maxValue') {
+			const propKey = rawKey === 'minValue' ? 'MinValue' : 'MaxValue';
+			const mmVal = parseMinMaxInnerValue(rawVal);
+			if (mmVal !== undefined && out[propKey] === undefined) {
+				out[propKey] = mmVal;
 			}
 			continue;
 		}
@@ -1201,16 +1273,12 @@ export function parseEdtFormXml(xmlText: string, options: EdtFormParseOptions = 
 	return dto;
 }
 
-/**
- * Разбирает `Form.form` с диска вместе с соседними файлами (`ConditionalAppearance.dcssca`,
- * `Attributes/<Attr>/ExtInfo/ListSettings.dcss`, `BaseForm/Form.form`) нативно без вызова Java/JRE.
- */
-export async function parseEdtFormFile(
+async function enrichEdtFormSiblingsFromDisk(
 	formFsPath: string,
+	dto: EdtFormContentDto,
+	xmlText: string,
 	options: EdtFormParseOptions = {}
 ): Promise<EdtFormContentDto> {
-	const xmlText = await fs.readFile(formFsPath, 'utf8');
-	const dto = parseEdtFormXml(xmlText, { ...options, formPath: formFsPath });
 	const formDir = path.dirname(formFsPath);
 
 	const caPath = path.join(formDir, 'ConditionalAppearance.dcssca');
@@ -1273,5 +1341,42 @@ export async function parseEdtFormFile(
 		}
 	}
 
+	return dto;
+}
+
+/**
+ * Разбирает уже прочитанный XML `Form.form` вместе с соседними файлами на диске (`ConditionalAppearance.dcssca`,
+ * `Attributes/<Attr>/ExtInfo/ListSettings.dcss`, `BaseForm/Form.form`) без повторного чтения `Form.form`.
+ */
+export async function parseEdtFormXmlWithSiblings(
+	formFsPath: string,
+	xmlText: string,
+	options: EdtFormParseOptions = {}
+): Promise<EdtFormContentDto> {
+	const dto = parseEdtFormXml(xmlText, { ...options, formPath: formFsPath });
+	return enrichEdtFormSiblingsFromDisk(formFsPath, dto, xmlText, options);
+}
+
+/**
+ * Читает и разбирает `Form.form` с диска вместе с соседними файлами, возвращая также исходный буфер `formXml`.
+ */
+export async function parseEdtFormFileWithXml(
+	formFsPath: string,
+	options: EdtFormParseOptions = {}
+): Promise<{ readonly dto: EdtFormContentDto; readonly formXml: string }> {
+	const formXml = await fs.readFile(formFsPath, 'utf8');
+	const dto = await parseEdtFormXmlWithSiblings(formFsPath, formXml, options);
+	return { dto, formXml };
+}
+
+/**
+ * Разбирает `Form.form` с диска вместе с соседними файлами (`ConditionalAppearance.dcssca`,
+ * `Attributes/<Attr>/ExtInfo/ListSettings.dcss`, `BaseForm/Form.form`) нативно без вызова Java/JRE.
+ */
+export async function parseEdtFormFile(
+	formFsPath: string,
+	options: EdtFormParseOptions = {}
+): Promise<EdtFormContentDto> {
+	const { dto } = await parseEdtFormFileWithXml(formFsPath, options);
 	return dto;
 }

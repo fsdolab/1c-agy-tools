@@ -56,6 +56,9 @@
 
 	const CHEVRON_RIGHT = '<svg viewBox="0 0 16 16"><path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z"/></svg>';
 	const CHEVRON_DOWN = '<svg viewBox="0 0 16 16"><path d="M7.976 10.072l4.357-4.357.62.618L8.284 11h-.618L3 6.333l.619-.618 4.357 4.357z"/></svg>';
+	const ROW_HEIGHT = 24;
+	const OVERSCAN = 15;
+	const VIRTUAL_THRESHOLD = 100;
 
 	const engineBadge = document.getElementById('engineBadge');
 	const enginePopover = document.getElementById('enginePopover');
@@ -99,6 +102,7 @@
 		visibleRows: [],
 		nodeIndex: new Map(),
 		parentIndex: new Map(),
+		renderWindow: { start: -1, end: -1, total: 0, virtual: false },
 		subsystems: {
 			open: false,
 			nodes: [],
@@ -117,6 +121,7 @@
 	};
 
 	let searchTimer = null;
+	let scrollRaf = 0;
 
 	function escapeHtml(text) {
 		return String(text ?? '').replace(/[&<>"']/g, function (ch) {
@@ -459,6 +464,147 @@
 		return QUICK_ACTION_ICONS[iconKey] || QUICK_ACTION_ICONS.properties;
 	}
 
+	function renderRowHtml(entry) {
+		const node = entry.node;
+		const depth = entry.depth;
+		const isExpanded = state.expandedIds.has(node.id);
+		const isLoading = state.loadingIds.has(node.id);
+		const isSelected = state.selectedId === node.id;
+
+		let twistyHtml;
+		if (!node.hasChildren) {
+			twistyHtml = '<span class="nav-twisty is-empty" aria-hidden="true"></span>';
+		} else if (isLoading) {
+			twistyHtml = '<button type="button" class="nav-twisty is-loading" data-twisty="' + escapeHtml(node.id) + '" aria-label="Загрузка" tabindex="-1"></button>';
+		} else {
+			twistyHtml = '<button type="button" class="nav-twisty" data-twisty="' + escapeHtml(node.id) + '" aria-label="' +
+				(isExpanded ? 'Свернуть' : 'Развернуть') + '" tabindex="-1">' +
+				(isExpanded ? CHEVRON_DOWN : CHEVRON_RIGHT) +
+				'</button>';
+		}
+
+		const iconSvg = ICONS[node.iconKey] || ICONS.common;
+		const descHtml = node.description
+			? '<span class="nav-row-desc">' + escapeHtml(node.description) + '</span>'
+			: '';
+
+		let badgesHtml = '';
+		if (typeof node.count === 'number') {
+			badgesHtml += '<span class="nav-row-count">' + escapeHtml(String(node.count)) + '</span>';
+		}
+		if (node.badge) {
+			badgesHtml += '<span class="nav-row-badge">' + escapeHtml(node.badge) + '</span>';
+		}
+		if (node.isAdopted) {
+			badgesHtml += '<span class="nav-state-ico" title="Заимствован в расширение (CFE)">' + ICONS.cfe + '</span>';
+		}
+		if (node.support === 'locked') {
+			badgesHtml += '<span class="nav-state-ico" title="На поддержке, изменение запрещено">' + ICONS.locked + '</span>';
+		} else if (node.support === 'editable') {
+			badgesHtml += '<span class="nav-state-ico" title="На поддержке, изменение разрешено">' + ICONS.editable + '</span>';
+		}
+
+		let qaHtml = '';
+		if (Array.isArray(node.quickActions) && node.quickActions.length > 0) {
+			qaHtml = '<span class="nav-quick-actions">' +
+				node.quickActions.map((qa) =>
+					'<button type="button" class="nav-qa-btn" data-qa-cmd="' + escapeHtml(qa.command) +
+					'" data-qa-id="' + escapeHtml(node.id) + '" title="' + escapeHtml(qa.label) + '" tabindex="-1">' +
+					renderQuickActionIcon(qa.icon) +
+					'<span>' + escapeHtml(qa.label) + '</span>' +
+					'</button>'
+				).join('') +
+				'</span>';
+		}
+
+		const tooltipAttr = node.tooltip ? ' title="' + escapeHtml(node.tooltip) + '"' : '';
+		return (
+			'<div class="nav-row' + (isSelected ? ' is-selected' : '') + '" role="treeitem"' +
+			' data-id="' + escapeHtml(node.id) + '"' +
+			' aria-level="' + String(depth + 1) + '"' +
+			(node.hasChildren ? ' aria-expanded="' + (isExpanded ? 'true' : 'false') + '"' : '') +
+			' aria-selected="' + (isSelected ? 'true' : 'false') + '"' +
+			tooltipAttr + '>' +
+			renderIndentGuides(depth) +
+			twistyHtml +
+			'<span class="nav-node-icon" aria-hidden="true">' + iconSvg + '</span>' +
+			'<span class="nav-row-label">' + escapeHtml(node.label) + '</span>' +
+			descHtml +
+			(badgesHtml ? '<span class="nav-row-badges">' + badgesHtml + '</span>' : '') +
+			qaHtml +
+			'</div>'
+		);
+	}
+
+	function renderVisibleSlice(forceRender) {
+		if (!treeRoot) {
+			return;
+		}
+		const visible = state.visibleRows;
+		const total = visible.length;
+		if (total === 0) {
+			return;
+		}
+		const viewportH = treeRoot.clientHeight || 0;
+		const useVirtual = total > VIRTUAL_THRESHOLD && viewportH > 0;
+
+		if (!useVirtual) {
+			if (
+				!forceRender &&
+				!state.renderWindow.virtual &&
+				state.renderWindow.total === total &&
+				state.renderWindow.start === 0 &&
+				state.renderWindow.end === total
+			) {
+				return;
+			}
+			state.renderWindow = { start: 0, end: total, total, virtual: false };
+			const parts = [];
+			for (let i = 0; i < total; i += 1) {
+				parts.push(renderRowHtml(visible[i]));
+			}
+			treeRoot.innerHTML = parts.join('');
+			return;
+		}
+
+		const maxScrollTop = Math.max(0, total * ROW_HEIGHT - viewportH);
+		const rawScrollTop = treeRoot.scrollTop || 0;
+		const effectiveScrollTop = Math.min(rawScrollTop, maxScrollTop);
+		if (rawScrollTop > maxScrollTop) {
+			treeRoot.scrollTop = effectiveScrollTop;
+		}
+		const scrollTop = Math.max(0, effectiveScrollTop - 3);
+		const firstVisible = Math.floor(scrollTop / ROW_HEIGHT);
+		const visibleCount = Math.ceil(viewportH / ROW_HEIGHT);
+		const startIdx = Math.max(0, firstVisible - OVERSCAN);
+		const endIdx = Math.min(total, firstVisible + visibleCount + OVERSCAN);
+
+		if (
+			!forceRender &&
+			state.renderWindow.virtual &&
+			state.renderWindow.total === total &&
+			state.renderWindow.start === startIdx &&
+			state.renderWindow.end === endIdx
+		) {
+			return;
+		}
+
+		state.renderWindow = { start: startIdx, end: endIdx, total, virtual: true };
+		const topH = startIdx * ROW_HEIGHT;
+		const bottomH = Math.max(0, (total - endIdx) * ROW_HEIGHT);
+		const parts = [];
+		if (topH > 0) {
+			parts.push('<div class="nav-virtual-spacer" style="height:' + String(topH) + 'px" aria-hidden="true"></div>');
+		}
+		for (let i = startIdx; i < endIdx; i += 1) {
+			parts.push(renderRowHtml(visible[i]));
+		}
+		if (bottomH > 0) {
+			parts.push('<div class="nav-virtual-spacer" style="height:' + String(bottomH) + 'px" aria-hidden="true"></div>');
+		}
+		treeRoot.innerHTML = parts.join('');
+	}
+
 	function renderTree() {
 		if (!treeRoot) {
 			return;
@@ -472,6 +618,7 @@
 		state.visibleRows = visible;
 
 		if (visible.length === 0) {
+			state.renderWindow = { start: -1, end: -1, total: 0, virtual: false };
 			const msg = state.query
 				? 'Ничего не найдено: «' + escapeHtml(state.query) + '»'
 				: state.categoryChip !== 'all'
@@ -481,81 +628,16 @@
 			return;
 		}
 
-		const parts = [];
-		for (let i = 0; i < visible.length; i += 1) {
-			const entry = visible[i];
-			const node = entry.node;
-			const depth = entry.depth;
-			const isExpanded = state.expandedIds.has(node.id);
-			const isLoading = state.loadingIds.has(node.id);
-			const isSelected = state.selectedId === node.id;
+		renderVisibleSlice(true);
+	}
 
-			let twistyHtml;
-			if (!node.hasChildren) {
-				twistyHtml = '<span class="nav-twisty is-empty" aria-hidden="true"></span>';
-			} else if (isLoading) {
-				twistyHtml = '<button type="button" class="nav-twisty is-loading" data-twisty="' + escapeHtml(node.id) + '" aria-label="Загрузка" tabindex="-1"></button>';
-			} else {
-				twistyHtml = '<button type="button" class="nav-twisty" data-twisty="' + escapeHtml(node.id) + '" aria-label="' +
-					(isExpanded ? 'Свернуть' : 'Развернуть') + '" tabindex="-1">' +
-					(isExpanded ? CHEVRON_DOWN : CHEVRON_RIGHT) +
-					'</button>';
+	function findVisibleRowIndex(nodeId) {
+		for (let i = 0; i < state.visibleRows.length; i += 1) {
+			if (state.visibleRows[i].node.id === nodeId) {
+				return i;
 			}
-
-			const iconSvg = ICONS[node.iconKey] || ICONS.common;
-			const descHtml = node.description
-				? '<span class="nav-row-desc">' + escapeHtml(node.description) + '</span>'
-				: '';
-
-			let badgesHtml = '';
-			if (typeof node.count === 'number') {
-				badgesHtml += '<span class="nav-row-count">' + escapeHtml(String(node.count)) + '</span>';
-			}
-			if (node.badge) {
-				badgesHtml += '<span class="nav-row-badge">' + escapeHtml(node.badge) + '</span>';
-			}
-			if (node.isAdopted) {
-				badgesHtml += '<span class="nav-state-ico" title="Заимствован в расширение (CFE)">' + ICONS.cfe + '</span>';
-			}
-			if (node.support === 'locked') {
-				badgesHtml += '<span class="nav-state-ico" title="На поддержке, изменение запрещено">' + ICONS.locked + '</span>';
-			} else if (node.support === 'editable') {
-				badgesHtml += '<span class="nav-state-ico" title="На поддержке, изменение разрешено">' + ICONS.editable + '</span>';
-			}
-
-			let qaHtml = '';
-			if (Array.isArray(node.quickActions) && node.quickActions.length > 0) {
-				qaHtml = '<span class="nav-quick-actions">' +
-					node.quickActions.map((qa) =>
-						'<button type="button" class="nav-qa-btn" data-qa-cmd="' + escapeHtml(qa.command) +
-						'" data-qa-id="' + escapeHtml(node.id) + '" title="' + escapeHtml(qa.label) + '" tabindex="-1">' +
-						renderQuickActionIcon(qa.icon) +
-						'<span>' + escapeHtml(qa.label) + '</span>' +
-						'</button>'
-					).join('') +
-					'</span>';
-			}
-
-			const tooltipAttr = node.tooltip ? ' title="' + escapeHtml(node.tooltip) + '"' : '';
-			parts.push(
-				'<div class="nav-row' + (isSelected ? ' is-selected' : '') + '" role="treeitem"' +
-				' data-id="' + escapeHtml(node.id) + '"' +
-				' aria-level="' + String(depth + 1) + '"' +
-				(node.hasChildren ? ' aria-expanded="' + (isExpanded ? 'true' : 'false') + '"' : '') +
-				' aria-selected="' + (isSelected ? 'true' : 'false') + '"' +
-				tooltipAttr + '>' +
-				renderIndentGuides(depth) +
-				twistyHtml +
-				'<span class="nav-node-icon" aria-hidden="true">' + iconSvg + '</span>' +
-				'<span class="nav-row-label">' + escapeHtml(node.label) + '</span>' +
-				descHtml +
-				(badgesHtml ? '<span class="nav-row-badges">' + badgesHtml + '</span>' : '') +
-				qaHtml +
-				'</div>'
-			);
 		}
-
-		treeRoot.innerHTML = parts.join('');
+		return -1;
 	}
 
 	function selectNode(nodeId, emitSelect, scrollIntoView) {
@@ -564,13 +646,32 @@
 		}
 		const changed = state.selectedId !== nodeId;
 		state.selectedId = nodeId;
+		const targetIdx = findVisibleRowIndex(nodeId);
+		if (scrollIntoView && targetIdx >= 0 && treeRoot) {
+			const viewportH = treeRoot.clientHeight || 0;
+			if (viewportH > 0 && state.visibleRows.length > VIRTUAL_THRESHOLD) {
+				const rowTop = 3 + targetIdx * ROW_HEIGHT;
+				const rowBottom = rowTop + ROW_HEIGHT;
+				const curTop = treeRoot.scrollTop || 0;
+				const curBottom = curTop + viewportH;
+				if (rowTop < curTop) {
+					treeRoot.scrollTop = Math.max(0, rowTop - 3);
+					renderVisibleSlice(true);
+				} else if (rowBottom > curBottom) {
+					treeRoot.scrollTop = Math.max(0, rowBottom - viewportH + 4);
+					renderVisibleSlice(true);
+				} else if (targetIdx < state.renderWindow.start || targetIdx >= state.renderWindow.end) {
+					renderVisibleSlice(true);
+				}
+			}
+		}
 		const rows = treeRoot ? treeRoot.querySelectorAll('.nav-row') : [];
 		for (let i = 0; i < rows.length; i += 1) {
 			const row = rows[i];
 			const active = row.getAttribute('data-id') === nodeId;
 			row.classList.toggle('is-selected', active);
 			row.setAttribute('aria-selected', active ? 'true' : 'false');
-			if (active && scrollIntoView) {
+			if (active && scrollIntoView && typeof row.scrollIntoView === 'function') {
 				row.scrollIntoView({ block: 'nearest' });
 			}
 		}
@@ -976,7 +1077,22 @@
 			}
 		});
 
-		treeRoot.addEventListener('scroll', closeContextMenu);
+		treeRoot.addEventListener('scroll', function () {
+			closeContextMenu();
+			if (!state.visibleRows || state.visibleRows.length <= VIRTUAL_THRESHOLD) {
+				return;
+			}
+			if (scrollRaf) {
+				return;
+			}
+			const raf = typeof window.requestAnimationFrame === 'function'
+				? window.requestAnimationFrame
+				: function (cb) { return setTimeout(cb, 16); };
+			scrollRaf = raf(function () {
+				scrollRaf = 0;
+				renderVisibleSlice(false);
+			});
+		});
 
 		treeRoot.addEventListener('keydown', function (ev) {
 			if (state.visibleRows.length === 0) {
@@ -1030,10 +1146,17 @@
 				triggerDeleteForNode(selectedEntry.node);
 			} else if ((ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10')) && selectedEntry) {
 				ev.preventDefault();
+				selectNode(selectedEntry.node.id, false, true);
 				const rowEl = treeRoot.querySelector('.nav-row.is-selected');
 				if (rowEl) {
 					const rect = rowEl.getBoundingClientRect();
 					openContextMenuForNode(selectedEntry.node.id, rect.left + 24, rect.bottom - 2);
+				} else {
+					const treeRect = typeof treeRoot.getBoundingClientRect === 'function'
+						? treeRoot.getBoundingClientRect()
+						: { left: 0, top: 0 };
+					const relY = Math.max(0, 3 + currentIdx * ROW_HEIGHT - (treeRoot.scrollTop || 0));
+					openContextMenuForNode(selectedEntry.node.id, treeRect.left + 24, treeRect.top + relY + ROW_HEIGHT - 2);
 				}
 			}
 		});
@@ -1171,6 +1294,11 @@
 	});
 
 	window.addEventListener('blur', closeContextMenu);
+	window.addEventListener('resize', function () {
+		if (state.visibleRows && state.visibleRows.length > VIRTUAL_THRESHOLD) {
+			renderVisibleSlice(false);
+		}
+	});
 
 	document.addEventListener('keydown', function (ev) {
 		if ((ev.ctrlKey || ev.metaKey) && !ev.altKey && (ev.key === 'f' || ev.key === 'F' || ev.key === 'а' || ev.key === 'А')) {

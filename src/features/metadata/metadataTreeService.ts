@@ -8,8 +8,10 @@ import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { detectedSourceDirs } from '../../shared/sourcePaths';
 import { resolveProjectLayout } from '../../shared/projectLayout';
-import { buildEdtProjectMetadataTree, discoverEdtSources } from './edtMetadataTree';
+import { discoverEdtSourcesAsync } from './edtFastScanner';
+import { buildEdtProjectMetadataTreeAsync } from './edtMetadataTree';
 import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from './metadataCache';
+import { WorkspaceMetadataIndexHost } from './workspaceMetadataIndexHost';
 
 const log = logger.scope('metadata');
 
@@ -125,7 +127,7 @@ async function detectWorkspaceFormats(projectRootAbs: string): Promise<{
 }> {
 	const [layout, edtConfigSources] = await Promise.all([
 		resolveProjectLayout(projectRootAbs),
-		discoverEdtSources(projectRootAbs),
+		discoverEdtSourcesAsync(projectRootAbs),
 	]);
 	const roots = [
 		...(layout.configuration ? [layout.configuration] : []),
@@ -184,16 +186,20 @@ function normalizeEdtTreeSources(tree: ProjectMetadataTreeDto): ProjectMetadataT
 	return { ...tree, sources };
 }
 
+export interface LoadProjectMetadataTreeOptions {
+	readonly forceRevalidate?: boolean;
+}
+
 /**
  * Дерево метаданных корня рабочей области (нативный разбор 1C:EDT без Java).
  * Для выгрузок конфигуратора без `.mdo` возвращает пустой список источников.
  */
 export async function loadProjectMetadataTree(
 	context: vscode.ExtensionContext,
-	projectRoot: string
+	projectRoot: string,
+	options?: LoadProjectMetadataTreeOptions
 ): Promise<ProjectMetadataTreeDto> {
 	const abs = path.normalize(path.resolve(projectRoot));
-	const dirs = await detectedSourceDirs(abs);
 	const { hasDesigner, hasEdt, edtExternalFolders } = await detectWorkspaceFormats(abs);
 
 	if (!hasEdt) {
@@ -208,22 +214,41 @@ export async function loadProjectMetadataTree(
 		};
 	}
 
+	const useSupport = supportEnabled();
+	try {
+		const index = await WorkspaceMetadataIndexHost.getOrCreate(context, abs, {
+			externalFolders: edtExternalFolders,
+			supportEnabled: useSupport,
+		});
+		if (options?.forceRevalidate === true) {
+			await WorkspaceMetadataIndexHost.revalidate(abs);
+		}
+		const rawTree = await index.getProjectMetadataTree({
+			supportEnabled: useSupport,
+			externalFolders: edtExternalFolders,
+		});
+		return normalizeEdtTreeSources(rawTree);
+	} catch (err) {
+		log.warn(`индекс метаданных недоступен, откат на прямое чтение: ${err instanceof Error ? err.message : String(err)}`);
+	}
+
+	const dirs = await detectedSourceDirs(abs);
 	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, dirs.cf);
 	const salt = [
 		'project-metadata-tree-edt-native',
 		await runtimeSalt(),
-		`поддержка:${supportEnabled()}`,
+		`поддержка:${useSupport}`,
 		JSON.stringify(edtExternalFolders),
 	];
-	const entry = await readCachedEntry(cacheFile, isProjectMetadataTreeDto);
-	if (entry && (await sourceFingerprint(abs, salt)) === entry.fingerprint) {
+	const [entry, fingerprint] = await Promise.all([
+		readCachedEntry(cacheFile, isProjectMetadataTreeDto),
+		sourceFingerprint(abs, salt),
+	]);
+	if (entry && fingerprint === entry.fingerprint) {
 		log.debug('дерево метаданных (EDT) из кэша');
 		return entry.payload;
 	}
-	const [rawTree, fingerprint] = await Promise.all([
-		buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }),
-		sourceFingerprint(abs, salt),
-	]);
+	const rawTree = await buildEdtProjectMetadataTreeAsync(abs, { externalFolders: edtExternalFolders });
 	const tree = normalizeEdtTreeSources(rawTree);
 	await writeCached(cacheFile, fingerprint, tree);
 	return tree;

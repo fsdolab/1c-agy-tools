@@ -491,15 +491,29 @@ function toPascalProp(tag: string): string {
  * пробелами той же длины, сохраняя точные индексы собственных тегов узла.
  */
 function maskDirectSubBlocks(block: string): string {
-	const chars = block.split('');
+	let hasAnySub = false;
+	for (const subTag of SUB_BLOCK_TAGS) {
+		if (block.indexOf(`<${subTag}`, 1) !== -1) {
+			hasAnySub = true;
+			break;
+		}
+	}
+	if (!hasAnySub) {
+		return block;
+	}
+	const intervals: Array<[number, number]> = [];
 	const preservedRanges = [
-		...findAllBalancedTagRanges(block, 'choiceList'),
-		...findAllBalancedTagRanges(block, 'rowFilter'),
+		...(block.includes('<choiceList') ? findAllBalancedTagRanges(block, 'choiceList') : []),
+		...(block.includes('<rowFilter') ? findAllBalancedTagRanges(block, 'rowFilter') : []),
 	];
 	const isInsidePreserved = (pos: number): boolean =>
 		preservedRanges.some((r) => pos > r.start && pos < r.end);
 	for (const subTag of SUB_BLOCK_TAGS) {
-		const re = new RegExp(`</?${subTag}\\b[^>]*>`, 'g');
+		if (block.indexOf(`<${subTag}`, 1) === -1) {
+			continue;
+		}
+		const re = getBalancedTagRe(subTag);
+		re.lastIndex = 0;
 		let depth = 0;
 		let startIdx = -1;
 		let match: RegExpExecArray | null;
@@ -516,18 +530,13 @@ function maskDirectSubBlocks(block: string): string {
 				if (depth > 0) {
 					depth -= 1;
 					if (depth === 0 && startIdx !== -1) {
-						const endIdx = match.index + full.length;
-						for (let i = startIdx; i < endIdx; i += 1) {
-							chars[i] = ' ';
-						}
+						intervals.push([startIdx, match.index + full.length]);
 						startIdx = -1;
 					}
 				}
 			} else if (full.endsWith('/>')) {
 				if (depth === 0) {
-					for (let i = match.index; i < match.index + full.length; i += 1) {
-						chars[i] = ' ';
-					}
+					intervals.push([match.index, match.index + full.length]);
 				}
 			} else {
 				if (depth === 0) {
@@ -537,7 +546,27 @@ function maskDirectSubBlocks(block: string): string {
 			}
 		}
 	}
-	return chars.join('');
+	if (intervals.length === 0) {
+		return block;
+	}
+	intervals.sort((a, b) => a[0] - b[0]);
+	const parts: string[] = [];
+	let cursor = 0;
+	for (const [from, to] of intervals) {
+		if (to <= cursor) {
+			continue;
+		}
+		const clampedFrom = Math.max(from, cursor);
+		if (clampedFrom > cursor) {
+			parts.push(block.slice(cursor, clampedFrom));
+		}
+		parts.push(' '.repeat(to - clampedFrom));
+		cursor = to;
+	}
+	if (cursor < block.length) {
+		parts.push(block.slice(cursor));
+	}
+	return parts.join('');
 }
 
 function detectIndentAt(text: string, pos: number): string {
@@ -559,8 +588,22 @@ interface BalancedTagRange {
 	readonly isSelfClosing: boolean;
 }
 
+const balancedTagReCache = new Map<string, RegExp>();
+
+function getBalancedTagRe(tagName: string): RegExp {
+	let re = balancedTagReCache.get(tagName);
+	if (!re) {
+		re = new RegExp(`</?${escapeRegExp(tagName)}\\b[^>]*>`, 'g');
+		balancedTagReCache.set(tagName, re);
+	}
+	return re;
+}
+
 function findBalancedTagRange(text: string, tagName: string, searchFrom = 0): BalancedTagRange | undefined {
-	const re = new RegExp(`</?${escapeRegExp(tagName)}\\b[^>]*>`, 'g');
+	if (text.indexOf(`<${tagName}`, searchFrom) === -1) {
+		return undefined;
+	}
+	const re = getBalancedTagRe(tagName);
 	re.lastIndex = searchFrom;
 	let depth = 0;
 	let start = -1;
@@ -756,13 +799,8 @@ function readPictureFromTag(blockXml: string): string {
 	return direct ? unescapeXml(direct[1]).trim() : '';
 }
 
-/** Читает собственные свойства элемента EDT `Form.form` (включая `<extInfo>`, `<title>`, `<dataPath>`, `<userVisible>`). */
-export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?: string; itemName?: string }): Record<string, string> {
-	const node = locateItemNode(formXml, itemRef);
-	if (!node) {
-		return {};
-	}
-	const block = formXml.slice(node.start, node.end);
+/** Извлекает собственные свойства элемента из готового XML-блока `<items>` или служебного контейнера. */
+export function extractOwnPropertiesFromItemBlock(block: string): Record<string, string> {
 	const masked = maskDirectSubBlocks(block);
 	const out: Record<string, string> = {};
 
@@ -776,11 +814,16 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 	}
 
 	const scanSection = (section: string, includeFunctionalOptions: boolean): void => {
-		for (const dpMatch of section.matchAll(/<(\w*dataPath|\w*DataPath)\b[^>]*>[\s\S]*?<segments>([^<]*)<\/segments>[\s\S]*?<\/\1>/gi)) {
-			out[toPascalProp(dpMatch[1])] = unescapeXml(dpMatch[2]).trim();
+		if (section.includes('dataPath') || section.includes('DataPath')) {
+			for (const dpMatch of section.matchAll(/<(\w*dataPath|\w*DataPath)\b[^>]*>[\s\S]*?<segments>([^<]*)<\/segments>[\s\S]*?<\/\1>/gi)) {
+				out[toPascalProp(dpMatch[1])] = unescapeXml(dpMatch[2]).trim();
+			}
 		}
 		for (const locKey of LOCALIZED_STRING_KEYS) {
 			const tag = toCamelTag(locKey);
+			if (!section.includes(`<${tag}`)) {
+				continue;
+			}
 			for (const range of findAllBalancedTagRanges(section, tag)) {
 				const entries = parseLocalizedTagEntries(section.slice(range.innerStart, range.innerEnd));
 				const ru = entries.find((e) => e.key === 'ru') ?? entries[0];
@@ -789,16 +832,18 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 				}
 			}
 		}
-		const uvMatch = /<userVisible\b[^>]*\/>|<userVisible\b[^>]*>[\s\S]*?<\/userVisible>/.exec(section);
-		if (uvMatch) {
-			if (/\/>$/.test(uvMatch[0])) {
-				out.UserVisible = 'false';
-			} else {
-				const commonMatch = /<common>(true|false)<\/common>/.exec(uvMatch[0]);
-				out.UserVisible = commonMatch ? commonMatch[1] : 'false';
+		if (section.includes('<userVisible')) {
+			const uvMatch = /<userVisible\b[^>]*\/>|<userVisible\b[^>]*>[\s\S]*?<\/userVisible>/.exec(section);
+			if (uvMatch) {
+				if (/\/>$/.test(uvMatch[0])) {
+					out.UserVisible = 'false';
+				} else {
+					const commonMatch = /<common>(true|false)<\/common>/.exec(uvMatch[0]);
+					out.UserVisible = commonMatch ? commonMatch[1] : 'false';
+				}
 			}
 		}
-		if (includeFunctionalOptions) {
+		if (includeFunctionalOptions && section.includes('<functionalOptions')) {
 			const foValues = [...section.matchAll(/<functionalOptions>([^<]+)<\/functionalOptions>/g)]
 				.map((m) => unescapeXml(m[1]).trim())
 				.filter(Boolean);
@@ -808,6 +853,9 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 		}
 		for (const picKey of PICTURE_PROPERTY_KEYS) {
 			const tag = toCamelTag(picKey);
+			if (!section.includes(`<${tag}`)) {
+				continue;
+			}
 			for (const range of findAllBalancedTagRanges(section, tag)) {
 				const val = readPictureFromTag(section.slice(range.start, range.end));
 				if (val) {
@@ -817,6 +865,9 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 		}
 		for (const colorKey of COLOR_PROPERTY_KEYS) {
 			const tag = toCamelTag(colorKey);
+			if (!section.includes(`<${tag}`)) {
+				continue;
+			}
 			for (const range of findAllBalancedTagRanges(section, tag)) {
 				const val = readColorFromTag(section.slice(range.start, range.end));
 				if (val) {
@@ -826,6 +877,9 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 		}
 		for (const fontKey of FONT_PROPERTY_KEYS) {
 			const tag = toCamelTag(fontKey);
+			if (!section.includes(`<${tag}`)) {
+				continue;
+			}
 			for (const range of findAllBalancedTagRanges(section, tag)) {
 				const val = readFontFromTag(section.slice(range.start, range.end));
 				if (val) {
@@ -834,6 +888,9 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 			}
 		}
 		for (const mmTag of ['minValue', 'maxValue'] as const) {
+			if (!section.includes(`<${mmTag}`)) {
+				continue;
+			}
 			for (const range of findAllBalancedTagRanges(section, mmTag)) {
 				const rawBlock = section.slice(range.start, range.end);
 				const innerVal = /<value>([^<]*)<\/value>/.exec(rawBlock);
@@ -847,143 +904,161 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 				}
 			}
 		}
-		const linkBlocks = findAllBalancedTagRanges(section, 'choiceParameterLinks');
-		if (linkBlocks.length > 0) {
-			const links = linkBlocks
-				.map((r) => {
-					const inner = section.slice(r.innerStart, r.innerEnd);
-					const name = /<name>([^<]*)<\/name>/.exec(inner)?.[1]?.trim() ?? '';
-					const dp = /<datapath\b[^>]*>[\s\S]*?<segments>([^<]*)<\/segments>[\s\S]*?<\/datapath>/i.exec(inner)?.[1]?.trim() ?? '';
-					return name ? `${unescapeXml(name)} = ${unescapeXml(dp)}` : '';
-				})
-				.filter(Boolean);
-			if (links.length > 0) {
-				out.ChoiceParameterLinks = links.join('; ');
+		if (section.includes('<choiceParameterLinks')) {
+			const linkBlocks = findAllBalancedTagRanges(section, 'choiceParameterLinks');
+			if (linkBlocks.length > 0) {
+				const links = linkBlocks
+					.map((r) => {
+						const inner = section.slice(r.innerStart, r.innerEnd);
+						const name = /<name>([^<]*)<\/name>/.exec(inner)?.[1]?.trim() ?? '';
+						const dp = /<datapath\b[^>]*>[\s\S]*?<segments>([^<]*)<\/segments>[\s\S]*?<\/datapath>/i.exec(inner)?.[1]?.trim() ?? '';
+						return name ? `${unescapeXml(name)} = ${unescapeXml(dp)}` : '';
+					})
+					.filter(Boolean);
+				if (links.length > 0) {
+					out.ChoiceParameterLinks = links.join('; ');
+				}
 			}
 		}
-		const paramBlocks = findAllBalancedTagRanges(section, 'choiceParameters');
-		if (paramBlocks.length > 0) {
-			const params = paramBlocks
-				.map((r) => {
-					const inner = section.slice(r.innerStart, r.innerEnd);
-					const name = /<name>([^<]*)<\/name>/.exec(inner)?.[1]?.trim() ?? '';
-					if (!name) {
-						return '';
+		if (section.includes('<choiceParameters')) {
+			const paramBlocks = findAllBalancedTagRanges(section, 'choiceParameters');
+			if (paramBlocks.length > 0) {
+				const params = paramBlocks
+					.map((r) => {
+						const inner = section.slice(r.innerStart, r.innerEnd);
+						const name = /<name>([^<]*)<\/name>/.exec(inner)?.[1]?.trim() ?? '';
+						if (!name) {
+							return '';
+						}
+						if (/<value\b[^>]*xsi:type="core:UndefinedValue"[^>]*\/>/.test(inner)) {
+							return `${unescapeXml(name)} = Undefined`;
+						}
+						const val = /<value\b[^>]*>\s*<value>([^<]*)<\/value>\s*<\/value>/.exec(inner)?.[1] ??
+							/<value\b[^>]*>([^<]*)<\/value>/.exec(inner)?.[1] ?? '';
+						return `${unescapeXml(name)} = ${unescapeXml(val.trim())}`;
+					})
+					.filter(Boolean);
+				if (params.length > 0) {
+					out.ChoiceParameters = params.join('; ');
+				}
+			}
+		}
+		if (section.includes('<availableTypes')) {
+			const availableRange = findBalancedTagRange(section, 'availableTypes');
+			if (availableRange) {
+				const inner = section.slice(availableRange.innerStart, availableRange.innerEnd);
+				const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
+					.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
+					.filter(Boolean);
+				if (types.length > 0) {
+					out.AvailableTypes = types.join(', ');
+				}
+			}
+		}
+		if (section.includes('<typeRestriction')) {
+			const restrictionRange = findBalancedTagRange(section, 'typeRestriction');
+			if (restrictionRange) {
+				const inner = section.slice(restrictionRange.innerStart, restrictionRange.innerEnd);
+				const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
+					.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
+					.filter(Boolean);
+				if (types.length > 0) {
+					out.TypeRestriction = types.join(', ');
+					if (out.AvailableTypes === undefined) {
+						out.AvailableTypes = out.TypeRestriction;
 					}
-					if (/<value\b[^>]*xsi:type="core:UndefinedValue"[^>]*\/>/.test(inner)) {
-						return `${unescapeXml(name)} = Undefined`;
+				}
+			}
+		}
+		if (section.includes('<shortcut')) {
+			const shortcutRange = findBalancedTagRange(section, 'shortcut');
+			if (shortcutRange) {
+				const inner = section.slice(shortcutRange.innerStart, shortcutRange.innerEnd);
+				const key = /<key>([^<]+)<\/key>/.exec(inner)?.[1]?.trim() ?? '';
+				if (key) {
+					const mods: string[] = [];
+					if (/<ctrl>\s*true\s*<\/ctrl>/i.test(inner)) { mods.push('Ctrl'); }
+					if (/<shift>\s*true\s*<\/shift>/i.test(inner)) { mods.push('Shift'); }
+					if (/<alt>\s*true\s*<\/alt>/i.test(inner)) { mods.push('Alt'); }
+					mods.push(unescapeXml(key));
+					out.Shortcut = mods.join('+');
+				} else if (!/</.test(inner)) {
+					const scalarShortcut = unescapeXml(inner.trim());
+					if (scalarShortcut) {
+						out.Shortcut = scalarShortcut;
 					}
-					const val = /<value\b[^>]*>\s*<value>([^<]*)<\/value>\s*<\/value>/.exec(inner)?.[1] ??
-						/<value\b[^>]*>([^<]*)<\/value>/.exec(inner)?.[1] ?? '';
-					return `${unescapeXml(name)} = ${unescapeXml(val.trim())}`;
-				})
-				.filter(Boolean);
-			if (params.length > 0) {
-				out.ChoiceParameters = params.join('; ');
-			}
-		}
-		const availableRange = findBalancedTagRange(section, 'availableTypes');
-		if (availableRange) {
-			const inner = section.slice(availableRange.innerStart, availableRange.innerEnd);
-			const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
-				.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
-				.filter(Boolean);
-			if (types.length > 0) {
-				out.AvailableTypes = types.join(', ');
-			}
-		}
-		const restrictionRange = findBalancedTagRange(section, 'typeRestriction');
-		if (restrictionRange) {
-			const inner = section.slice(restrictionRange.innerStart, restrictionRange.innerEnd);
-			const types = [...inner.matchAll(/<types>([^<]+)<\/types>/g)]
-				.map((m) => unescapeXml(m[1]).trim().replace(/^cfg:/, ''))
-				.filter(Boolean);
-			if (types.length > 0) {
-				out.TypeRestriction = types.join(', ');
-				if (out.AvailableTypes === undefined) {
-					out.AvailableTypes = out.TypeRestriction;
 				}
 			}
 		}
-		const shortcutRange = findBalancedTagRange(section, 'shortcut');
-		if (shortcutRange) {
-			const inner = section.slice(shortcutRange.innerStart, shortcutRange.innerEnd);
-			const key = /<key>([^<]+)<\/key>/.exec(inner)?.[1]?.trim() ?? '';
-			if (key) {
-				const mods: string[] = [];
-				if (/<ctrl>\s*true\s*<\/ctrl>/i.test(inner)) { mods.push('Ctrl'); }
-				if (/<shift>\s*true\s*<\/shift>/i.test(inner)) { mods.push('Shift'); }
-				if (/<alt>\s*true\s*<\/alt>/i.test(inner)) { mods.push('Alt'); }
-				mods.push(unescapeXml(key));
-				out.Shortcut = mods.join('+');
-			} else if (!/</.test(inner)) {
-				const scalarShortcut = unescapeXml(inner.trim());
-				if (scalarShortcut) {
-					out.Shortcut = scalarShortcut;
+		if (section.includes('<border')) {
+			const borderRange = findBalancedTagRange(section, 'border');
+			if (borderRange) {
+				const inner = section.slice(borderRange.innerStart, borderRange.innerEnd);
+				const style = /<style>([^<]+)<\/style>/.exec(inner)?.[1]?.trim() ?? '';
+				const width = /<width>([^<]+)<\/width>/.exec(inner)?.[1]?.trim() ?? '';
+				if (style) {
+					out.Border = width ? `${unescapeXml(style)} (${unescapeXml(width)})` : unescapeXml(style);
 				}
 			}
 		}
-		const borderRange = findBalancedTagRange(section, 'border');
-		if (borderRange) {
-			const inner = section.slice(borderRange.innerStart, borderRange.innerEnd);
-			const style = /<style>([^<]+)<\/style>/.exec(inner)?.[1]?.trim() ?? '';
-			const width = /<width>([^<]+)<\/width>/.exec(inner)?.[1]?.trim() ?? '';
-			if (style) {
-				out.Border = width ? `${unescapeXml(style)} (${unescapeXml(width)})` : unescapeXml(style);
-			}
-		}
-		const typeLinkRange = findBalancedTagRange(section, 'typeLink');
-		if (typeLinkRange) {
-			const inner = section.slice(typeLinkRange.innerStart, typeLinkRange.innerEnd);
-			const dp = /<segments>([^<]+)<\/segments>/.exec(inner)?.[1]?.trim() ?? '';
-			const li = /<linkItem>([^<]+)<\/linkItem>/.exec(inner)?.[1]?.trim() ?? '';
-			if (dp) {
-				out.TypeLink = li ? `${unescapeXml(dp)} (${unescapeXml(li)})` : unescapeXml(dp);
-			}
-		}
-		const choiceListItems = findAllBalancedTagRanges(section, 'choiceList');
-		if (choiceListItems.length > 0) {
-			const entries: string[] = [];
-			const parseChoiceItem = (itemBody: string): void => {
-				const pres = /<presentation\b[^>]*>[\s\S]*?<key>ru<\/key>\s*<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
-					?? /<presentation\b[^>]*>[\s\S]*?<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
-					?? /<presentation\b[^>]*>([^<]*)<\/presentation>/.exec(itemBody)?.[1]
-					?? '';
-				const bodyWithoutPres = itemBody
-					.replace(/<presentation\b[^>]*>[\s\S]*?<\/presentation>/g, '')
-					.replace(/<presentation\b[^>]*\/>/g, '');
-				const val = /<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>/.exec(bodyWithoutPres);
-				const v = unescapeXml((val?.[1] ?? val?.[2] ?? '').trim());
-				const p = unescapeXml(pres.trim());
-				const formatted = p && v ? `${v}=${p}` : p || v;
-				if (formatted) {
-					entries.push(formatted);
+		if (section.includes('<typeLink')) {
+			const typeLinkRange = findBalancedTagRange(section, 'typeLink');
+			if (typeLinkRange) {
+				const inner = section.slice(typeLinkRange.innerStart, typeLinkRange.innerEnd);
+				const dp = /<segments>([^<]+)<\/segments>/.exec(inner)?.[1]?.trim() ?? '';
+				const li = /<linkItem>([^<]+)<\/linkItem>/.exec(inner)?.[1]?.trim() ?? '';
+				if (dp) {
+					out.TypeLink = li ? `${unescapeXml(dp)} (${unescapeXml(li)})` : unescapeXml(dp);
 				}
-			};
-			for (const clRange of choiceListItems) {
-				const inner = section.slice(clRange.innerStart, clRange.innerEnd);
-				if (/<items\b/.test(inner)) {
-					for (const m of inner.matchAll(/<items\b[^>]*>([\s\S]*?)<\/items>/g)) {
-						parseChoiceItem(m[1]);
+			}
+		}
+		if (section.includes('<choiceList')) {
+			const choiceListItems = findAllBalancedTagRanges(section, 'choiceList');
+			if (choiceListItems.length > 0) {
+				const entries: string[] = [];
+				const parseChoiceItem = (itemBody: string): void => {
+					const pres = /<presentation\b[^>]*>[\s\S]*?<key>ru<\/key>\s*<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
+						?? /<presentation\b[^>]*>[\s\S]*?<value>([^<]*)<\/value>[\s\S]*?<\/presentation>/.exec(itemBody)?.[1]
+						?? /<presentation\b[^>]*>([^<]*)<\/presentation>/.exec(itemBody)?.[1]
+						?? '';
+					const bodyWithoutPres = itemBody
+						.replace(/<presentation\b[^>]*>[\s\S]*?<\/presentation>/g, '')
+						.replace(/<presentation\b[^>]*\/>/g, '');
+					const val = /<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>/.exec(bodyWithoutPres);
+					const v = unescapeXml((val?.[1] ?? val?.[2] ?? '').trim());
+					const p = unescapeXml(pres.trim());
+					const formatted = p && v ? `${v}=${p}` : p || v;
+					if (formatted) {
+						entries.push(formatted);
 					}
-				} else if (inner.trim()) {
-					parseChoiceItem(inner);
+				};
+				for (const clRange of choiceListItems) {
+					const inner = section.slice(clRange.innerStart, clRange.innerEnd);
+					if (/<items\b/.test(inner)) {
+						for (const m of inner.matchAll(/<items\b[^>]*>([\s\S]*?)<\/items>/g)) {
+							parseChoiceItem(m[1]);
+						}
+					} else if (inner.trim()) {
+						parseChoiceItem(inner);
+					}
+				}
+				if (entries.length > 0) {
+					out.ChoiceList = entries.join('; ');
 				}
 			}
-			if (entries.length > 0) {
-				out.ChoiceList = entries.join('; ');
-			}
 		}
-		const rowFilterRange = findBalancedTagRange(section, 'rowFilter');
-		if (rowFilterRange) {
-			const blockXml = section.slice(rowFilterRange.start, rowFilterRange.end);
-			if (/xsi:type="core:UndefinedValue"/.test(blockXml)) {
-				out.RowFilter = 'Undefined';
-			} else {
-				const pairs = [...blockXml.matchAll(/<items\b[^>]*>[\s\S]*?<name>([^<]+)<\/name>[\s\S]*?<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>[\s\S]*?<\/items>/g)]
-					.map((m) => `${unescapeXml(m[1].trim())}=${unescapeXml((m[2] ?? m[3] ?? '').trim())}`);
-				if (pairs.length > 0) {
-					out.RowFilter = pairs.join('; ');
+		if (section.includes('<rowFilter')) {
+			const rowFilterRange = findBalancedTagRange(section, 'rowFilter');
+			if (rowFilterRange) {
+				const blockXml = section.slice(rowFilterRange.start, rowFilterRange.end);
+				if (/xsi:type="core:UndefinedValue"/.test(blockXml)) {
+					out.RowFilter = 'Undefined';
+				} else {
+					const pairs = [...blockXml.matchAll(/<items\b[^>]*>[\s\S]*?<name>([^<]+)<\/name>[\s\S]*?<value\b[^>]*>(?:\s*<value>([^<]*)<\/value>\s*|([^<]*))<\/value>[\s\S]*?<\/items>/g)]
+						.map((m) => `${unescapeXml(m[1].trim())}=${unescapeXml((m[2] ?? m[3] ?? '').trim())}`);
+					if (pairs.length > 0) {
+						out.RowFilter = pairs.join('; ');
+					}
 				}
 			}
 		}
@@ -991,6 +1066,9 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 		// не протекали в простые скалярные свойства элемента (<Width>).
 		let scalarSection = section;
 		for (const complexTag of ['border', 'shortcut', 'typeLink', 'choiceParameterLinks', 'choiceParameters', 'choiceList', 'rowFilter', 'availableTypes', 'typeRestriction'] as const) {
+			if (!scalarSection.includes(`<${complexTag}`)) {
+				continue;
+			}
 			const ranges = findAllBalancedTagRanges(scalarSection, complexTag);
 			for (let i = ranges.length - 1; i >= 0; i -= 1) {
 				const r = ranges[i];
@@ -1042,6 +1120,46 @@ export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?
 	}
 
 	return out;
+}
+
+/** Читает собственные свойства элемента EDT `Form.form` (включая `<extInfo>`, `<title>`, `<dataPath>`, `<userVisible>`). */
+export function readEdtFormItemOwnProperties(formXml: string, itemRef: { itemId?: string; itemName?: string }): Record<string, string> {
+	const node = locateItemNode(formXml, itemRef);
+	if (!node) {
+		return {};
+	}
+	return extractOwnPropertiesFromItemBlock(formXml.slice(node.start, node.end));
+}
+
+export interface AllEdtFormItemOwnProperties {
+	readonly byName: ReadonlyMap<string, Record<string, string>>;
+	readonly byId: ReadonlyMap<string, Record<string, string>>;
+}
+
+/**
+ * Однопроходно (O(N)) читает собственные свойства всех элементов формы (`<items>` и служебных контейнеров).
+ */
+export function readAllEdtFormItemOwnProperties(formXml: string): AllEdtFormItemOwnProperties {
+	const byName = new Map<string, Record<string, string>>();
+	const byId = new Map<string, Record<string, string>>();
+	const roots = scanEdtFormItems(formXml, { includeAux: true });
+	const visit = (nodes: readonly FormItemXmlNode[]): void => {
+		for (const node of nodes) {
+			const props = extractOwnPropertiesFromItemBlock(formXml.slice(node.start, node.end));
+			const name = props.name || node.name;
+			if (name && !byName.has(name)) {
+				byName.set(name, props);
+			}
+			if (props.id && !byId.has(props.id)) {
+				byId.set(props.id, props);
+			}
+			if (node.children.length > 0) {
+				visit(node.children);
+			}
+		}
+	};
+	visit(roots);
+	return { byName, byId };
 }
 
 function collectDynamicListAttrNames(formXml: string): Set<string> {

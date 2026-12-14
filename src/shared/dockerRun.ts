@@ -35,10 +35,10 @@ const dockerCli: DockerCli = (args, timeoutMs) =>
 /**
  * Имя контейнера для одного запуска.
  *
- * @returns Уникальное имя вида `1cpt-run-<метка>`
+ * @returns Уникальное имя вида `agt-run-<метка>`
  */
 export function dockerContainerName(): string {
-	return `1cpt-run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
+	return `agt-run-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 /**

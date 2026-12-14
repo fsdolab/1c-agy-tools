@@ -9,6 +9,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import type { CommandsIndexSnapshot } from '../../shared/metadataIndexContract';
 
 export type CommandInterfaceSection = 'navigationPanel' | 'commandBar';
 
@@ -94,6 +95,8 @@ export interface ParseCommandInterfaceContext {
 	readonly edtSrcRoot?: string;
 	readonly mdoPath?: string;
 	readonly attributes?: readonly ParseCommandInterfaceAttributeHint[];
+	readonly includeAvailableCommands?: boolean;
+	readonly commandsSnapshot?: CommandsIndexSnapshot;
 }
 
 export type CommandInterfaceTarget = number | string;
@@ -644,6 +647,80 @@ function extractCommandParameterTypesFromXml(xml: string): string[] {
 		.filter(Boolean);
 }
 
+const DISCOVERY_CONCURRENCY = 32;
+const MAX_DISCOVERY_CACHE_ENTRIES = 16;
+
+interface CachedDiscoveryEntry {
+	readonly size: number;
+	readonly mtimeMs: number;
+	readonly data: DiscoveredMetadata;
+}
+
+const discoveredMetadataCache = new Map<string, CachedDiscoveryEntry>();
+
+function normalizeDiscoveryRootKey(edtSrcRoot: string): string {
+	const resolved = path.resolve(edtSrcRoot);
+	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+/** Сбрасывает fallback-кэш обнаружения команд для `edtSrcRoot` или всех корней. */
+export function invalidateCommandInterfaceMetadataCache(edtSrcRoot?: string): void {
+	if (edtSrcRoot) {
+		discoveredMetadataCache.delete(normalizeDiscoveryRootKey(edtSrcRoot));
+		return;
+	}
+	discoveredMetadataCache.clear();
+}
+
+async function runWithConcurrency<T>(
+	items: readonly T[],
+	concurrency: number,
+	worker: (item: T) => Promise<void>
+): Promise<void> {
+	if (items.length === 0) {
+		return;
+	}
+	const limit = Math.max(1, Math.min(concurrency, items.length));
+	let nextIdx = 0;
+	const runners = Array.from({ length: limit }, async () => {
+		while (true) {
+			const idx = nextIdx;
+			nextIdx += 1;
+			if (idx >= items.length) {
+				return;
+			}
+			await worker(items[idx]);
+		}
+	});
+	await Promise.all(runners);
+}
+
+function discoveredFromCommandsSnapshot(snapshot: CommandsIndexSnapshot): DiscoveredMetadata {
+	const commandByRef = new Map<string, { readonly title: string; readonly defaultGroup?: string; readonly ownerTitle?: string }>();
+	for (const cmd of snapshot.commands) {
+		commandByRef.set(cmd.command, {
+			title: cmd.title,
+			defaultGroup: cmd.defaultGroup,
+			ownerTitle: cmd.ownerTitle,
+		});
+	}
+	const objectTitles = new Map<string, string>(Object.entries(snapshot.objectTitles));
+	const customGroups: DiscoveredGroupInfo[] = snapshot.customGroups.map((g) => ({
+		id: g.id,
+		title: g.title,
+		section: g.section,
+	}));
+	const groupTitles = new Map<string, string>(customGroups.map((g) => [g.id, g.title]));
+
+	return {
+		commands: snapshot.commands,
+		commandByRef,
+		objectTitles,
+		customGroups,
+		groupTitles,
+	};
+}
+
 async function discoverMetadataFromEdtRoot(edtSrcRoot: string): Promise<DiscoveredMetadata> {
 	const commands: Array<{
 		readonly command: string;
@@ -665,190 +742,187 @@ async function discoverMetadataFromEdtRoot(edtSrcRoot: string): Promise<Discover
 	// 1. Группы команд (`CommandGroups/*/*.mdo` или `CommandGroups/*.mdo`)
 	const cmdGroupsDir = path.join(edtSrcRoot, 'CommandGroups');
 	const groupEntries = await safeReadDir(cmdGroupsDir);
-	await Promise.all(
-		groupEntries.map(async (entry) => {
-			let mdoPath: string | undefined;
-			let fallbackName = entry.name;
-			if (entry.isDirectory()) {
-				mdoPath = path.join(cmdGroupsDir, entry.name, `${entry.name}.mdo`);
-			} else if (entry.isFile() && entry.name.endsWith('.mdo')) {
-				fallbackName = entry.name.slice(0, -4);
-				mdoPath = path.join(cmdGroupsDir, entry.name);
-			}
-			if (!mdoPath) {
-				return;
-			}
-			const xml = await safeReadText(mdoPath);
-			if (!xml) {
-				return;
-			}
-			const masked = maskCommentsAndCdata(xml);
-			const name = extractSimpleTag(xml, masked, 'name') || fallbackName;
-			const id = `CommandGroup.${name}`;
-			const title = extractLocalizedValue(xml, 'synonym') || name;
-			const category = extractSimpleTag(xml, masked, 'category') || 'FormCommandBar';
-			groupTitles.set(id, title);
-			groupCategories.set(id, category);
-			customGroups.push({
-				id,
-				title,
-				section: inferCommandSectionFromGroup(id, category),
-			});
-		})
-	);
+	await runWithConcurrency(groupEntries, DISCOVERY_CONCURRENCY, async (entry) => {
+		let mdoPath: string | undefined;
+		let fallbackName = entry.name;
+		if (entry.isDirectory()) {
+			mdoPath = path.join(cmdGroupsDir, entry.name, `${entry.name}.mdo`);
+		} else if (entry.isFile() && entry.name.endsWith('.mdo')) {
+			fallbackName = entry.name.slice(0, -4);
+			mdoPath = path.join(cmdGroupsDir, entry.name);
+		}
+		if (!mdoPath) {
+			return;
+		}
+		const xml = await safeReadText(mdoPath);
+		if (!xml) {
+			return;
+		}
+		const masked = maskCommentsAndCdata(xml);
+		const name = extractSimpleTag(xml, masked, 'name') || fallbackName;
+		const id = `CommandGroup.${name}`;
+		const title = extractLocalizedValue(xml, 'synonym') || name;
+		const category = extractSimpleTag(xml, masked, 'category') || 'FormCommandBar';
+		groupTitles.set(id, title);
+		groupCategories.set(id, category);
+		customGroups.push({
+			id,
+			title,
+			section: inferCommandSectionFromGroup(id, category),
+		});
+	});
 
 	// 2. Общие команды (`CommonCommands/*/*.mdo` и `CommonCommands/*.mdo`)
 	const commonCmdDir = path.join(edtSrcRoot, 'CommonCommands');
 	const commonEntries = await safeReadDir(commonCmdDir);
-	await Promise.all(
-		commonEntries.map(async (entry) => {
-			let mdoPath: string | undefined;
-			let fallbackName = entry.name;
-			if (entry.isDirectory()) {
-				mdoPath = path.join(commonCmdDir, entry.name, `${entry.name}.mdo`);
-			} else if (entry.isFile() && entry.name.endsWith('.mdo')) {
-				fallbackName = entry.name.slice(0, -4);
-				mdoPath = path.join(commonCmdDir, entry.name);
+	await runWithConcurrency(commonEntries, DISCOVERY_CONCURRENCY, async (entry) => {
+		let mdoPath: string | undefined;
+		let fallbackName = entry.name;
+		if (entry.isDirectory()) {
+			mdoPath = path.join(commonCmdDir, entry.name, `${entry.name}.mdo`);
+		} else if (entry.isFile() && entry.name.endsWith('.mdo')) {
+			fallbackName = entry.name.slice(0, -4);
+			mdoPath = path.join(commonCmdDir, entry.name);
+		}
+		if (!mdoPath) {
+			return;
+		}
+		const xml = await safeReadText(mdoPath);
+		if (!xml) {
+			return;
+		}
+		const masked = maskCommentsAndCdata(xml);
+		const name = extractSimpleTag(xml, masked, 'name') || fallbackName;
+		const id = `CommonCommand.${name}`;
+		if (seenCommands.has(id)) {
+			return;
+		}
+		seenCommands.add(id);
+		const title = extractLocalizedValue(xml, 'synonym') || name;
+		const defaultGroup = extractSimpleTag(xml, masked, 'group') || 'ActionsPanelTools';
+		const paramTypes = extractCommandParameterTypesFromXml(xml);
+		const category = groupCategories.get(defaultGroup);
+		commands.push({
+			command: id,
+			name,
+			title,
+			sourceKind: 'CommonCommand',
+			defaultGroup,
+			suggestedSection: inferCommandSectionFromGroup(defaultGroup, category),
+			parameterTypes: paramTypes,
+		});
+	});
+
+	// 3. Объектные команды (`<Folder>/<Obj>/<Obj>.mdo` -> `<commands>`, а также `<Folder>/<Obj>/Commands/*.mdo` и `Commands/*/*.mdo`)
+	const objectTasks: Array<{ readonly folder: string; readonly mdKind: string; readonly objName: string }> = [];
+	await runWithConcurrency(OBJECT_FOLDERS, DISCOVERY_CONCURRENCY, async ({ folder, mdKind }) => {
+		const folderDir = path.join(edtSrcRoot, folder);
+		const objEntries = await safeReadDir(folderDir);
+		for (const objEntry of objEntries) {
+			if (objEntry.isDirectory()) {
+				objectTasks.push({ folder, mdKind, objName: objEntry.name });
 			}
-			if (!mdoPath) {
-				return;
+		}
+	});
+
+	await runWithConcurrency(objectTasks, DISCOVERY_CONCURRENCY, async ({ folder, mdKind, objName: entryName }) => {
+		const objDir = path.join(edtSrcRoot, folder, entryName);
+		const objMdoPath = path.join(objDir, `${entryName}.mdo`);
+		const objXml = await safeReadText(objMdoPath);
+		let objName = entryName;
+		let objTitle = entryName;
+		if (objXml) {
+			const objMasked = maskCommentsAndCdata(objXml);
+			objName = extractSimpleTag(objXml, objMasked, 'name') || entryName;
+			objTitle = extractLocalizedValue(objXml, 'synonym') || objName;
+			objectTitles.set(`${mdKind}.${objName}`, objTitle);
+
+			if (objXml.includes('<commands')) {
+				// (a) Встроенные блоки <commands> внутри <Obj>.mdo (стандартный формат EDT, в т.ч. DEMOAI27)
+				const cmdBlocks = findAllChildRanges(objMasked, 'commands', 0, objMasked.length);
+				for (const cr of cmdBlocks) {
+					if (cr.selfClosing) {
+						continue;
+					}
+					const blockRaw = objXml.slice(cr.innerStart, cr.innerEnd);
+					const blockMasked = objMasked.slice(cr.innerStart, cr.innerEnd);
+					const cmdName = extractSimpleTag(blockRaw, blockMasked, 'name');
+					if (!cmdName) {
+						continue;
+					}
+					const id = `${mdKind}.${objName}.Command.${cmdName}`;
+					if (seenCommands.has(id)) {
+						continue;
+					}
+					seenCommands.add(id);
+					const title = extractLocalizedValue(blockRaw, 'synonym') || cmdName;
+					const defaultGroup = extractSimpleTag(blockRaw, blockMasked, 'group') || 'FormCommandBarImportant';
+					const paramTypes = extractCommandParameterTypesFromXml(blockRaw);
+					const category = groupCategories.get(defaultGroup);
+					commands.push({
+						command: id,
+						name: cmdName,
+						title,
+						sourceKind: 'ObjectCommand',
+						ownerObject: `${mdKind}.${objName}`,
+						ownerTitle: objTitle,
+						defaultGroup,
+						suggestedSection: inferCommandSectionFromGroup(defaultGroup, category),
+						parameterTypes: paramTypes,
+					});
+				}
 			}
-			const xml = await safeReadText(mdoPath);
-			if (!xml) {
-				return;
+		} else {
+			objectTitles.set(`${mdKind}.${objName}`, objTitle);
+		}
+
+		// (b) Отдельные .mdo файлы в `<Obj>/Commands/*.mdo` или `<Obj>/Commands/*/*.mdo`
+		const subCmdDir = path.join(objDir, 'Commands');
+		const subEntries = await safeReadDir(subCmdDir);
+		for (const sub of subEntries) {
+			let cmdMdoPath: string | undefined;
+			let fallbackCmdName = sub.name;
+			if (sub.isDirectory()) {
+				const candidate = path.join(subCmdDir, sub.name, `${sub.name}.mdo`);
+				const candidateXml = await safeReadText(candidate);
+				if (candidateXml !== undefined) {
+					cmdMdoPath = candidate;
+				}
+			} else if (sub.isFile() && sub.name.endsWith('.mdo')) {
+				fallbackCmdName = sub.name.slice(0, -4);
+				cmdMdoPath = path.join(subCmdDir, sub.name);
 			}
-			const masked = maskCommentsAndCdata(xml);
-			const name = extractSimpleTag(xml, masked, 'name') || fallbackName;
-			const id = `CommonCommand.${name}`;
+			if (!cmdMdoPath) {
+				continue;
+			}
+			const cmdXml = await safeReadText(cmdMdoPath);
+			if (!cmdXml) {
+				continue;
+			}
+			const cmdMasked = maskCommentsAndCdata(cmdXml);
+			const cmdName = extractSimpleTag(cmdXml, cmdMasked, 'name') || fallbackCmdName;
+			const id = `${mdKind}.${objName}.Command.${cmdName}`;
 			if (seenCommands.has(id)) {
-				return;
+				continue;
 			}
 			seenCommands.add(id);
-			const title = extractLocalizedValue(xml, 'synonym') || name;
-			const defaultGroup = extractSimpleTag(xml, masked, 'group') || 'ActionsPanelTools';
-			const paramTypes = extractCommandParameterTypesFromXml(xml);
+			const title = extractLocalizedValue(cmdXml, 'synonym') || cmdName;
+			const defaultGroup = extractSimpleTag(cmdXml, cmdMasked, 'group') || 'FormCommandBarImportant';
+			const paramTypes = extractCommandParameterTypesFromXml(cmdXml);
 			const category = groupCategories.get(defaultGroup);
 			commands.push({
 				command: id,
-				name,
+				name: cmdName,
 				title,
-				sourceKind: 'CommonCommand',
+				sourceKind: 'ObjectCommand',
+				ownerObject: `${mdKind}.${objName}`,
+				ownerTitle: objTitle,
 				defaultGroup,
 				suggestedSection: inferCommandSectionFromGroup(defaultGroup, category),
 				parameterTypes: paramTypes,
 			});
-		})
-	);
-
-	// 3. Объектные команды (`<Folder>/<Obj>/<Obj>.mdo` -> `<commands>`, а также `<Folder>/<Obj>/Commands/*.mdo` и `Commands/*/*.mdo`)
-	await Promise.all(
-		OBJECT_FOLDERS.map(async ({ folder, mdKind }) => {
-			const folderDir = path.join(edtSrcRoot, folder);
-			const objEntries = await safeReadDir(folderDir);
-			await Promise.all(
-				objEntries
-					.filter((d) => d.isDirectory())
-					.map(async (objEntry) => {
-						const objDir = path.join(folderDir, objEntry.name);
-						const objMdoPath = path.join(objDir, `${objEntry.name}.mdo`);
-						const objXml = await safeReadText(objMdoPath);
-						let objName = objEntry.name;
-						let objTitle = objEntry.name;
-						if (objXml) {
-							const objMasked = maskCommentsAndCdata(objXml);
-							objName = extractSimpleTag(objXml, objMasked, 'name') || objEntry.name;
-							objTitle = extractLocalizedValue(objXml, 'synonym') || objName;
-							objectTitles.set(`${mdKind}.${objName}`, objTitle);
-
-							// (a) Встроенные блоки <commands> внутри <Obj>.mdo (стандартный формат EDT, в т.ч. DEMOAI27)
-							const cmdBlocks = findAllChildRanges(objMasked, 'commands', 0, objMasked.length);
-							for (const cr of cmdBlocks) {
-								if (cr.selfClosing) {
-									continue;
-								}
-								const blockRaw = objXml.slice(cr.innerStart, cr.innerEnd);
-								const blockMasked = objMasked.slice(cr.innerStart, cr.innerEnd);
-								const cmdName = extractSimpleTag(blockRaw, blockMasked, 'name');
-								if (!cmdName) {
-									continue;
-								}
-								const id = `${mdKind}.${objName}.Command.${cmdName}`;
-								if (seenCommands.has(id)) {
-									continue;
-								}
-								seenCommands.add(id);
-								const title = extractLocalizedValue(blockRaw, 'synonym') || cmdName;
-								const defaultGroup = extractSimpleTag(blockRaw, blockMasked, 'group') || 'FormCommandBarImportant';
-								const paramTypes = extractCommandParameterTypesFromXml(blockRaw);
-								const category = groupCategories.get(defaultGroup);
-								commands.push({
-									command: id,
-									name: cmdName,
-									title,
-									sourceKind: 'ObjectCommand',
-									ownerObject: `${mdKind}.${objName}`,
-									ownerTitle: objTitle,
-									defaultGroup,
-									suggestedSection: inferCommandSectionFromGroup(defaultGroup, category),
-									parameterTypes: paramTypes,
-								});
-							}
-						} else {
-							objectTitles.set(`${mdKind}.${objName}`, objTitle);
-						}
-
-						// (b) Отдельные .mdo файлы в `<Obj>/Commands/*.mdo` или `<Obj>/Commands/*/*.mdo`
-						const subCmdDir = path.join(objDir, 'Commands');
-						const subEntries = await safeReadDir(subCmdDir);
-						await Promise.all(
-							subEntries.map(async (sub) => {
-								let cmdMdoPath: string | undefined;
-								let fallbackCmdName = sub.name;
-								if (sub.isDirectory()) {
-									const candidate = path.join(subCmdDir, sub.name, `${sub.name}.mdo`);
-									const candidateXml = await safeReadText(candidate);
-									if (candidateXml !== undefined) {
-										cmdMdoPath = candidate;
-									}
-								} else if (sub.isFile() && sub.name.endsWith('.mdo')) {
-									fallbackCmdName = sub.name.slice(0, -4);
-									cmdMdoPath = path.join(subCmdDir, sub.name);
-								}
-								if (!cmdMdoPath) {
-									return;
-								}
-								const cmdXml = await safeReadText(cmdMdoPath);
-								if (!cmdXml) {
-									return;
-								}
-								const cmdMasked = maskCommentsAndCdata(cmdXml);
-								const cmdName = extractSimpleTag(cmdXml, cmdMasked, 'name') || fallbackCmdName;
-								const id = `${mdKind}.${objName}.Command.${cmdName}`;
-								if (seenCommands.has(id)) {
-									return;
-								}
-								seenCommands.add(id);
-								const title = extractLocalizedValue(cmdXml, 'synonym') || cmdName;
-								const defaultGroup = extractSimpleTag(cmdXml, cmdMasked, 'group') || 'FormCommandBarImportant';
-								const paramTypes = extractCommandParameterTypesFromXml(cmdXml);
-								const category = groupCategories.get(defaultGroup);
-								commands.push({
-									command: id,
-									name: cmdName,
-									title,
-									sourceKind: 'ObjectCommand',
-									ownerObject: `${mdKind}.${objName}`,
-									ownerTitle: objTitle,
-									defaultGroup,
-									suggestedSection: inferCommandSectionFromGroup(defaultGroup, category),
-									parameterTypes: paramTypes,
-								});
-							})
-						);
-					})
-			);
-		})
-	);
+		}
+	});
 
 	const commandByRef = new Map<string, { readonly title: string; readonly defaultGroup?: string; readonly ownerTitle?: string }>();
 	for (const cmd of commands) {
@@ -866,6 +940,41 @@ async function discoverMetadataFromEdtRoot(edtSrcRoot: string): Promise<Discover
 		customGroups,
 		groupTitles,
 	};
+}
+
+async function discoverMetadataFromEdtRootCached(edtSrcRoot: string): Promise<DiscoveredMetadata> {
+	const rootKey = normalizeDiscoveryRootKey(edtSrcRoot);
+	const configMdoPath = path.join(edtSrcRoot, 'Configuration', 'Configuration.mdo');
+	let cfgStat: { size: number; mtimeMs: number } | undefined;
+	try {
+		const st = await fs.stat(configMdoPath);
+		cfgStat = { size: st.size, mtimeMs: st.mtimeMs };
+	} catch {
+		cfgStat = undefined;
+	}
+
+	if (cfgStat) {
+		const cached = discoveredMetadataCache.get(rootKey);
+		if (cached && cached.size === cfgStat.size && cached.mtimeMs === cfgStat.mtimeMs) {
+			return cached.data;
+		}
+	}
+
+	const data = await discoverMetadataFromEdtRoot(edtSrcRoot);
+	if (cfgStat) {
+		if (discoveredMetadataCache.size >= MAX_DISCOVERY_CACHE_ENTRIES) {
+			const firstKey = discoveredMetadataCache.keys().next().value;
+			if (firstKey !== undefined) {
+				discoveredMetadataCache.delete(firstKey);
+			}
+		}
+		discoveredMetadataCache.set(rootKey, {
+			size: cfgStat.size,
+			mtimeMs: cfgStat.mtimeMs,
+			data,
+		});
+	}
+	return data;
 }
 
 function extractFormCommandsFromXml(formXml: string): Array<{ readonly command: string; readonly name: string; readonly title: string }> {
@@ -1126,7 +1235,13 @@ export async function parseCommandInterface(
 	context?: ParseCommandInterfaceContext
 ): Promise<CommandInterfaceDto> {
 	const parsed = parseSectionsRaw(formXml);
-	const discovered = context?.edtSrcRoot ? await discoverMetadataFromEdtRoot(context.edtSrcRoot) : undefined;
+	const includeAvailable = context?.includeAvailableCommands !== false;
+	let discovered: DiscoveredMetadata | undefined;
+	if (context?.commandsSnapshot) {
+		discovered = discoveredFromCommandsSnapshot(context.commandsSnapshot);
+	} else if (includeAvailable && context?.edtSrcRoot) {
+		discovered = await discoverMetadataFromEdtRootCached(context.edtSrcRoot);
+	}
 	const formCommands = extractFormCommandsFromXml(formXml);
 	const formCommandTitles = new Map(formCommands.map((c) => [c.command, c.title]));
 	const groupTitles = discovered?.groupTitles ?? new Map<string, string>();
@@ -1189,7 +1304,7 @@ export async function parseCommandInterface(
 		});
 	}
 
-	if (discovered) {
+	if (includeAvailable && discovered) {
 		for (const cmd of discovered.commands) {
 			if (seenAvailable.has(cmd.command)) {
 				continue;

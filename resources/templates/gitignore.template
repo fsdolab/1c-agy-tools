@@ -21,3 +21,16 @@ ConfigDumpInfo.xml
 src/cf/ConfigDumpInfo.xml
 src/cf/lastUploadedCommit.txt
 src/cf/lastUploadedConfigDumpInfo.xml
+
+# Временное состояние AGT; hooks.json и pipelines.json сохраняются в Git
+.agt/locks/
+.agt/ib-state/
+.agt/logs/
+.agt/incremental-xml/
+.agt/metadata-index/
+.agt/xml-staging/
+.agt/edt-mcp-workspace/
+.agt/reports/
+.agt/artifacts/
+.agt/debug-snapshot.json
+.agt/changed-files.txt

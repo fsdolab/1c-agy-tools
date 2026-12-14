@@ -23,7 +23,7 @@ suite('пайплайн: профиль и окружение шагов', () =>
 		for (const id of ['ci', 'dev', 'test']) {
 			fs.writeFileSync(path.join(root, `.env.${id}`), `DB=${id}\n`, 'utf8');
 		}
-		fs.mkdirSync(path.join(root, '.1cpt'));
+		fs.mkdirSync(path.join(root, '.agt'));
 	});
 
 	teardown(() => {
@@ -38,7 +38,7 @@ suite('пайплайн: профиль и окружение шагов', () =>
 	}
 
 	function writePipeline(pipeline: Record<string, unknown>): void {
-		fs.writeFileSync(path.join(root, '.1cpt', 'pipelines.json'), JSON.stringify({ version: 2, pipelines: [pipeline] }), 'utf8');
+		fs.writeFileSync(path.join(root, '.agt', 'pipelines.json'), JSON.stringify({ version: 2, pipelines: [pipeline] }), 'utf8');
 	}
 
 	async function run(launch: { profile?: string; environment?: string } = {}): Promise<StructuredCommandResult | undefined> {

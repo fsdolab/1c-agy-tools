@@ -1,5 +1,5 @@
 /**
- * Редактор хуков команд (custom editor поверх `.1cpt/hooks.json`).
+ * Редактор хуков команд (custom editor поверх `.agt/hooks.json`).
  *
  * Слева команды, у которых заданы хуки, справа три раздела шагов: до команды,
  * после команды и при ошибке. Шаг - командная строка, поэтому полотно со
@@ -29,7 +29,7 @@ const log = logger.scope('hooks');
 
 export const HOOKS_EDITOR_VIEW_TYPE = '1c-agy-tools.hooksEditor';
 
-/** Корень проекта файла хуков: `<корень>/.1cpt/hooks.json`. */
+/** Корень проекта файла хуков: `<корень>/.agt/hooks.json`. */
 function hooksProjectRoot(uri: vscode.Uri): string {
 	return path.dirname(path.dirname(uri.fsPath));
 }

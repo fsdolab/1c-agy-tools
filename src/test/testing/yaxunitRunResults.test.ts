@@ -98,7 +98,7 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 
 	suiteSetup(async function () {
 		this.timeout(60_000);
-		target = fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-yaxunit-run-'));
+		target = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-yaxunit-run-'));
 		invalidateProjectLayout();
 		const vrunner = testingVRunner({
 			getWorkspaceRoot: () => PROJECT,

@@ -99,7 +99,7 @@ describe('mutatos: окружение', () => {
 	});
 
 	test('временный каталог запуска в TEMP и TMP под прежними именами переменных', () => {
-		const temp = path.resolve('/tmp/1cpt-mutatos-1');
+		const temp = path.resolve('/tmp/agt-mutatos-1');
 		const env = mutatosTempEnv({ Temp: 'a', TMP: 'b' }, temp);
 
 		if (process.platform === 'win32') {

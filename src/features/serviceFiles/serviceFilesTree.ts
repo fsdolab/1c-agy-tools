@@ -13,6 +13,7 @@ import * as vscode from 'vscode';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, projectByRoot } from '../../shared/workspaceProjects';
 import { projectStructureDirectories } from '../../shared/projectStructure';
+import { PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
 import { detectSettingsFormat, parseEnvFileName, type SettingsFileFormat, type SettingsSchema } from '../../shared/envProfiles';
 import { readSettingsJsonSync } from '../../shared/settingsJson';
@@ -43,7 +44,7 @@ import {
 class ServiceNode extends vscode.TreeItem {
 	readonly group: ServiceFileKind | 'repo' | 'automation' | undefined;
 	readonly row: ServiceFileRow | undefined;
-	/** Строка «1cpt: типовые пайплайны». */
+	/** Строка «agt: типовые пайплайны». */
 	pipelineTemplates = false;
 
 	constructor(
@@ -218,7 +219,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 		if (group === 'automation') {
 			const installed = (await readPipelines(root)).some((pipeline) => pipeline.id.startsWith(PIPELINE_TEMPLATE_ID_PREFIX));
-			const templates = new ServiceNode('1cpt: типовые пайплайны', undefined, undefined, vscode.TreeItemCollapsibleState.None);
+			const templates = new ServiceNode('agt: типовые пайплайны', undefined, undefined, vscode.TreeItemCollapsibleState.None);
 			templates.pipelineTemplates = true;
 			templates.contextValue = installed ? 'serviceFileRecreatable' : undefined;
 			templates.iconPath = new vscode.ThemeIcon(installed ? 'check' : 'add');
@@ -313,7 +314,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return false;
 		}
 		const rel = path.relative(root, uri.fsPath).replace(/\\/g, '/');
-		return rel === '.1cpt' || rel.startsWith('.1cpt/') || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined;
+		return rel === PROJECT_STATE_DIR || rel.startsWith(`${PROJECT_STATE_DIR}/`) || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined;
 	}
 
 	private watch(root: string | undefined): void {
@@ -324,7 +325,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
 			root,
-			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,packagedef,.1cpt,**/.1cpt/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
+			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,packagedef,${PROJECT_STATE_DIR},**/${PROJECT_STATE_DIR}/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
 		));
 		const refresh = (): void => this.scheduleRefresh();
 		this.watcher = vscode.Disposable.from(
@@ -581,7 +582,7 @@ export function serviceRowOf(element: unknown): ServiceFileRow | undefined {
 	return element instanceof ServiceNode ? element.row : undefined;
 }
 
-/** Узел «1cpt: типовые пайплайны»: пересоздание ставит цепочки шаблона заново. */
+/** Узел «agt: типовые пайплайны»: пересоздание ставит цепочки шаблона заново. */
 export function isPipelineTemplatesNode(element: unknown): boolean {
 	return element instanceof ServiceNode && element.pipelineTemplates;
 }

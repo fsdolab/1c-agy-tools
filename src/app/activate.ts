@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { logger } from '../shared/logger';
+import { disposeWorkspaceMetadataIndexHost } from '../features/metadata/workspaceMetadataIndexHost';
 import { bootstrapApp } from './bootstrapApp';
 import type { AgyToolsApi } from './extensionApi';
 
@@ -21,5 +22,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<AgyToo
 }
 
 export async function deactivate() {
+	disposeWorkspaceMetadataIndexHost();
 	logger.dispose();
 }

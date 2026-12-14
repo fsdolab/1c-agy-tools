@@ -17,6 +17,7 @@ import {
 	type MetadataSourceDto,
 	type ProjectMetadataTreeDto,
 } from './metadataTreeService';
+import { WorkspaceMetadataIndexHost } from './workspaceMetadataIndexHost';
 import { readEdtObjectProperties, readEdtObjectStructure } from './edtMdoParser';
 import { readEdtObjectSupportStates } from './edtSupportRules';
 import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
@@ -1692,7 +1693,31 @@ function externalSource(
 	};
 }
 
-export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.TreeItem> {
+export interface NavigatorSearchSubgroupMatch {
+	readonly subgroup: MetadataMdSubgroupTreeItem;
+	readonly leaves: readonly MetadataLeafTreeItem[];
+}
+
+export interface NavigatorSearchGroupMatch {
+	readonly group: MetadataMdGroupTreeItem;
+	readonly leaves: readonly MetadataLeafTreeItem[];
+	readonly subgroups: readonly NavigatorSearchSubgroupMatch[];
+}
+
+export interface NavigatorSearchSourceMatch {
+	readonly source: MetadataSourceTreeItem;
+	readonly flatLeaves?: readonly MetadataLeafTreeItem[];
+	readonly groups: readonly NavigatorSearchGroupMatch[];
+	readonly matchCount: number;
+}
+
+export interface NavigatorSearchResult {
+	readonly sources: readonly NavigatorSearchSourceMatch[];
+	readonly totalMatches: number;
+	readonly truncated: boolean;
+}
+
+export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.TreeItem>, vscode.Disposable {
 	private readonly _onDidChange = new vscode.EventEmitter<vscode.TreeItem | undefined | null | void>();
 	readonly onDidChangeTreeData = this._onDidChange.event;
 
@@ -1705,6 +1730,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private packagedefWatcher: vscode.Disposable | undefined;
 	private packagedefWatchRoot: string | undefined;
 	private packagedefTimer: ReturnType<typeof setTimeout> | undefined;
+	private _indexDeltaSub: { dispose(): void } | undefined;
+	private _indexDeltaRoot: string | undefined;
+	private _activeRefreshCount = 0;
+	private _disposed = false;
 	private _subsystemFilter:
 		| {
 				readonly subsystemName: string;
@@ -1735,6 +1764,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private readonly _httpMethodsByNode = new Map<string, MetadataObjectNodeTreeItem[]>();
 	private readonly _nestedSubsystemChildrenByLeaf = new Map<string, MetadataSubsystemChildTreeItem[]>();
 	private readonly _subsystemsBySource = new Map<string, Map<string, MetadataLeafTreeItem>>();
+	private readonly _leafSearchText = new WeakMap<MetadataLeafTreeItem, string>();
 	/** Конфигурация, чей состав прочитан в дерево. */
 	private _contentConfigurationDir: string | undefined;
 	/** Расширения, чей состав прочитан в дерево. Пусто, пока дерево ещё не читали. */
@@ -1745,6 +1775,75 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private _contentExternalKey = '';
 	constructor(private readonly _context: vscode.ExtensionContext) {
 		initAdoptedIcons(path.join(_context.globalStorageUri.fsPath, 'metadata-tree-icons'));
+	}
+
+	dispose(): void {
+		this._disposed = true;
+		this._indexDeltaSub?.dispose();
+		this._indexDeltaSub = undefined;
+		this._indexDeltaRoot = undefined;
+		this.packagedefWatcher?.dispose();
+		this.packagedefWatcher = undefined;
+		if (this.packagedefTimer !== undefined) {
+			clearTimeout(this.packagedefTimer);
+			this.packagedefTimer = undefined;
+		}
+		this._onDidChange.dispose();
+	}
+
+	private bindIndexDeltaWatcher(root: string): void {
+		if (this._disposed) {
+			return;
+		}
+		if (this._indexDeltaRoot && sameProjectRoot(this._indexDeltaRoot, root) && this._indexDeltaSub) {
+			return;
+		}
+		this._indexDeltaSub?.dispose();
+		this._indexDeltaSub = undefined;
+		this._indexDeltaRoot = root;
+
+		const index = WorkspaceMetadataIndexHost.tryGet(root);
+		if (!index) {
+			return;
+		}
+		this._indexDeltaSub = index.onDidChangeDelta((event) => {
+			if (
+				this._disposed ||
+				this._activeRefreshCount > 0 ||
+				!this._workspaceRoot ||
+				!sameProjectRoot(this._workspaceRoot, event.projectRoot)
+			) {
+				return;
+			}
+			if (event.kind === 'delta' && event.changedPaths.length === 0) {
+				return;
+			}
+			void this.applyIndexDeltaRefresh(event.projectRoot);
+		});
+	}
+
+	private async applyIndexDeltaRefresh(root: string): Promise<void> {
+		const generation = this._refreshGeneration;
+		try {
+			if (this._contentOneScript) {
+				await this.readOneScriptExternals(root, generation);
+				if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(root)) {
+					return;
+				}
+				this._onDidChange.fire(undefined);
+				return;
+			}
+			const dto = await loadProjectMetadataTree(this._context, root);
+			if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(root)) {
+				return;
+			}
+			this._dto = dto;
+			this.rebuildItemCache(root, dto);
+			this._notice = this._sourceItems.length === 0 ? 'Исходный код не найден' : undefined;
+			this._onDidChange.fire(undefined);
+		} catch (e) {
+			log.warn(`фоновое обновление индекса метаданных: ${e instanceof Error ? e.message : String(e)}`);
+		}
 	}
 
 	/**
@@ -1975,100 +2074,112 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		);
 	}
 
-	async refresh(): Promise<void> {
+	async refresh(options?: { forceRevalidate?: boolean }): Promise<void> {
 		const generation = ++this._refreshGeneration;
-		this._lastError = undefined;
-		this._notice = undefined;
-		this._dto = undefined;
-		this._sourceItems = [];
-		this._groupsBySource.clear();
-		this._subgroupsByGroup.clear();
-		this._leavesByGroup.clear();
-		this._leavesBySubgroup.clear();
-		this._flatLeavesBySource.clear();
-		this._notesBySource.clear();
-		this._objectSectionsByLeaf.clear();
-		this._objectNodesBySection.clear();
-		this._tabularAttrsByNode.clear();
-		this._httpMethodsByNode.clear();
-		this._nestedSubsystemChildrenByLeaf.clear();
-		this._subsystemsBySource.clear();
-		this._osGeneration++;
-		this._osGroups = [];
-		this._osTasks = undefined;
-		this._osNotice = undefined;
-		this._osCacheRoot = undefined;
-		this._osLoaded = false;
-
-		const root = this.selectedRoot();
-		this._workspaceRoot = root;
-		this.watchPackagedef(root);
-		if (!root) {
-			this._contentOneScript = false;
-			this._contentExternalKey = '';
-			this._notice = 'Нет открытой папки workspace';
-			this._onDidChange.fire(undefined);
-			return;
-		}
-		const oneScript = await isOneScriptRoot(root);
-		if (generation !== this._refreshGeneration) {
-			return;
-		}
-		this._contentOneScript = oneScript;
-		if (oneScript) {
-			this._contentConfigurationDir = undefined;
-			this._contentExtensionDirs = [];
-			await this.readOneScriptExternals(root, generation);
-			if (generation !== this._refreshGeneration) {
-				return;
-			}
-			this._onDidChange.fire(undefined);
-			return;
-		}
-
+		this._activeRefreshCount += 1;
 		try {
-			const scope = await configurationScope(root);
-			const dto = await loadProjectMetadataTree(this._context, root);
+			this._lastError = undefined;
+			this._notice = undefined;
+			this._dto = undefined;
+			this._sourceItems = [];
+			this._groupsBySource.clear();
+			this._subgroupsByGroup.clear();
+			this._leavesByGroup.clear();
+			this._leavesBySubgroup.clear();
+			this._flatLeavesBySource.clear();
+			this._notesBySource.clear();
+			this._objectSectionsByLeaf.clear();
+			this._objectNodesBySection.clear();
+			this._tabularAttrsByNode.clear();
+			this._httpMethodsByNode.clear();
+			this._nestedSubsystemChildrenByLeaf.clear();
+			this._subsystemsBySource.clear();
+			this._osGeneration++;
+			this._osGroups = [];
+			this._osTasks = undefined;
+			this._osNotice = undefined;
+			this._osCacheRoot = undefined;
+			this._osLoaded = false;
+
+			const root = this.selectedRoot();
+			this._workspaceRoot = root;
+			this.watchPackagedef(root);
+			if (!root) {
+				this._indexDeltaSub?.dispose();
+				this._indexDeltaSub = undefined;
+				this._indexDeltaRoot = undefined;
+				this._contentOneScript = false;
+				this._contentExternalKey = '';
+				this._notice = 'Нет открытой папки workspace';
+				this._onDidChange.fire(undefined);
+				return;
+			}
+			const oneScript = await isOneScriptRoot(root);
 			if (generation !== this._refreshGeneration) {
 				return;
 			}
-			this._contentConfigurationDir = scope.configuration?.dir;
-			this._contentExtensionDirs = extensionDirsOf(scope);
-			this._contentExternalKey = externalSignature(await resolveProjectLayout(root));
-			this._dto = dto;
-			this.rebuildItemCache(root, dto);
-			if (this._sourceItems.length === 0) {
-				this._notice = 'Исходный код не найден';
-			}
-			// Панель дерева показывает проверку выгрузки только конфигуратору: у проекта EDT своя проверка
-			const main = this._dto.sources.find((source) => source.kind === 'main');
-			void vscode.commands.executeCommand(
-				'setContext',
-				'1c-agy-tools.metadata.mainFormat',
-				main?.configurationXmlRelativePath ? formatOfFile(main.configurationXmlRelativePath) : 'designer'
-			);
-		} catch (e) {
-			if (generation !== this._refreshGeneration) {
+			this._contentOneScript = oneScript;
+			if (oneScript) {
+				this._contentConfigurationDir = undefined;
+				this._contentExtensionDirs = [];
+				await this.readOneScriptExternals(root, generation);
+				if (generation !== this._refreshGeneration) {
+					return;
+				}
+				this.bindIndexDeltaWatcher(root);
+				this._onDidChange.fire(undefined);
 				return;
 			}
-			const msg = e instanceof Error ? e.message : String(e);
-			if (refusedWithoutConfiguration(msg)) {
-				log.warn(`дерево: ${msg}`);
-				const layout = await resolveProjectLayout(root);
-				this._contentExternalKey = externalSignature(layout);
-				const fromLayout = externalSourcesFromLayout(root, layout);
-				if (fromLayout.sources.length > 0) {
-					this.applyExternalSources(root, fromLayout);
-				} else {
+
+			try {
+				const scope = await configurationScope(root);
+				const dto = await loadProjectMetadataTree(this._context, root, {
+					forceRevalidate: options?.forceRevalidate,
+				});
+				if (generation !== this._refreshGeneration) {
+					return;
+				}
+				this._contentConfigurationDir = scope.configuration?.dir;
+				this._contentExtensionDirs = extensionDirsOf(scope);
+				this._contentExternalKey = externalSignature(await resolveProjectLayout(root));
+				this._dto = dto;
+				this.rebuildItemCache(root, dto);
+				this.bindIndexDeltaWatcher(root);
+				if (this._sourceItems.length === 0) {
 					this._notice = 'Исходный код не найден';
 				}
-			} else {
-				log.error(`дерево: ${msg}`);
-				this._lastError = msg;
-				void offerGithubTokenOnRateLimit(msg);
+				// Панель дерева показывает проверку выгрузки только конфигуратору: у проекта EDT своя проверка
+				const main = this._dto.sources.find((source) => source.kind === 'main');
+				void vscode.commands.executeCommand(
+					'setContext',
+					'1c-agy-tools.metadata.mainFormat',
+					main?.configurationXmlRelativePath ? formatOfFile(main.configurationXmlRelativePath) : 'designer'
+				);
+			} catch (e) {
+				if (generation !== this._refreshGeneration) {
+					return;
+				}
+				const msg = e instanceof Error ? e.message : String(e);
+				if (refusedWithoutConfiguration(msg)) {
+					log.warn(`дерево: ${msg}`);
+					const layout = await resolveProjectLayout(root);
+					this._contentExternalKey = externalSignature(layout);
+					const fromLayout = externalSourcesFromLayout(root, layout);
+					if (fromLayout.sources.length > 0) {
+						this.applyExternalSources(root, fromLayout);
+					} else {
+						this._notice = 'Исходный код не найден';
+					}
+				} else {
+					log.error(`дерево: ${msg}`);
+					this._lastError = msg;
+					void offerGithubTokenOnRateLimit(msg);
+				}
 			}
+			this._onDidChange.fire(undefined);
+		} finally {
+			this._activeRefreshCount = Math.max(0, this._activeRefreshCount - 1);
 		}
-		this._onDidChange.fire(undefined);
 	}
 
 	setSubsystemFilter(
@@ -2178,18 +2289,18 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				const flat: MetadataLeafTreeItem[] = [];
 				for (const g of src.groups) {
 					for (const it of g.items) {
-						flat.push(
-							createMetadataLeaf(
-								src.id,
-								g.id,
-								undefined,
-								it,
-								workspaceRoot,
-								this._context.extensionUri,
-								undefined,
-								undefined
-							)
+						const leaf = createMetadataLeaf(
+							src.id,
+							g.id,
+							undefined,
+							it,
+							workspaceRoot,
+							this._context.extensionUri,
+							undefined,
+							undefined
 						);
+						this.leafSearchKey(leaf);
+						flat.push(leaf);
 					}
 				}
 				this._flatLeavesBySource.set(src.id, flat);
@@ -2258,6 +2369,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 								src.supportEditingEnabled === true,
 								src.supportGeneration
 							);
+							this.leafSearchKey(leaf);
 							leaves.push(leaf);
 							if (normalizeMetadataObjectType(it.objectType) === 'Subsystem') {
 								subsystemsIndex.set(it.name, leaf);
@@ -2268,39 +2380,39 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					this._subgroupsByGroup.set(gKey, subNodes);
 					const flatLeaves: MetadataLeafTreeItem[] = [];
 					for (const it of g.items) {
-						flatLeaves.push(
-							createMetadataLeaf(
-								src.id,
-								g.id,
-								undefined,
-								it,
-								workspaceRoot,
-								this._context.extensionUri,
-								cfgAbs,
-								metaAbs,
-								src.supportEditingEnabled === true,
-								src.supportGeneration
-							)
+						const leaf = createMetadataLeaf(
+							src.id,
+							g.id,
+							undefined,
+							it,
+							workspaceRoot,
+							this._context.extensionUri,
+							cfgAbs,
+							metaAbs,
+							src.supportEditingEnabled === true,
+							src.supportGeneration
 						);
+						this.leafSearchKey(leaf);
+						flatLeaves.push(leaf);
 					}
 					this._leavesByGroup.set(gKey, flatLeaves);
 				} else {
 					const leaves: MetadataLeafTreeItem[] = [];
 					for (const it of g.items) {
-						leaves.push(
-							createMetadataLeaf(
-								src.id,
-								g.id,
-								undefined,
-								it,
-								workspaceRoot,
-								this._context.extensionUri,
-								cfgAbs,
-								metaAbs,
-								src.supportEditingEnabled === true,
-								src.supportGeneration
-							)
+						const leaf = createMetadataLeaf(
+							src.id,
+							g.id,
+							undefined,
+							it,
+							workspaceRoot,
+							this._context.extensionUri,
+							cfgAbs,
+							metaAbs,
+							src.supportEditingEnabled === true,
+							src.supportGeneration
 						);
+						this.leafSearchKey(leaf);
+						leaves.push(leaf);
 					}
 					this._leavesByGroup.set(gKey, leaves);
 				}
@@ -2604,12 +2716,215 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		);
 	}
 
+	private leafSearchKey(leaf: MetadataLeafTreeItem): string {
+		let key = this._leafSearchText.get(leaf);
+		if (key === undefined) {
+			const labelStr = typeof leaf.label === 'string' ? leaf.label : leaf.label?.label ?? '';
+			key = `${labelStr}\0${leaf.synonym ?? ''}\0${leaf.name}`.toLowerCase();
+			this._leafSearchText.set(leaf, key);
+		}
+		return key;
+	}
+
+	private countFilteredLeaves(leaves: readonly MetadataLeafTreeItem[]): number {
+		if (!this._subsystemFilter && !this._textFilter) {
+			return leaves.length;
+		}
+		let count = 0;
+		for (let i = 0; i < leaves.length; i += 1) {
+			const leaf = leaves[i];
+			if (this.isLeafAllowedBySubsystemFilter(leaf) && this.isLeafAllowedByTextFilter(leaf)) {
+				count += 1;
+			}
+		}
+		return count;
+	}
+
+	hasMetadataSources(): boolean {
+		return this._sourceItems.length > 0 && !this._contentOneScript && !this._notice && !this._lastError;
+	}
+
+	hasSubgroups(sourceId: string, groupId: string): boolean {
+		return (this._subgroupsByGroup.get(groupKey(sourceId, groupId))?.length ?? 0) > 0;
+	}
+
+	getSubgroupCount(subgroupId: string, sourceId?: string, groupId?: string): number {
+		if (sourceId !== undefined && groupId !== undefined) {
+			const leaves = this._leavesBySubgroup.get(subgroupKey(sourceId, groupId, subgroupId));
+			return leaves ? this.countFilteredLeaves(leaves) : 0;
+		}
+		let total = 0;
+		const suffix = `|${subgroupId}`;
+		const prefix = sourceId !== undefined ? `${sourceId}|` : undefined;
+		for (const [key, leaves] of this._leavesBySubgroup.entries()) {
+			if (key.endsWith(suffix) && (!prefix || key.startsWith(prefix))) {
+				total += this.countFilteredLeaves(leaves);
+			}
+		}
+		return total;
+	}
+
+	getGroupCount(groupId: string, sourceId?: string): number {
+		if (sourceId !== undefined) {
+			const gk = groupKey(sourceId, groupId);
+			let total = this.countFilteredLeaves(this._leavesByGroup.get(gk) ?? []);
+			const subs = this._subgroupsByGroup.get(gk);
+			if (subs) {
+				for (let i = 0; i < subs.length; i += 1) {
+					total += this.getSubgroupCount(subs[i].subgroupId, sourceId, groupId);
+				}
+			}
+			return total;
+		}
+		let total = 0;
+		const suffix = `|${groupId}`;
+		for (const [key, leaves] of this._leavesByGroup.entries()) {
+			if (key.endsWith(suffix)) {
+				total += this.countFilteredLeaves(leaves);
+			}
+		}
+		for (const [gk, subs] of this._subgroupsByGroup.entries()) {
+			if (gk.endsWith(suffix)) {
+				const sid = gk.slice(0, gk.length - suffix.length);
+				for (let i = 0; i < subs.length; i += 1) {
+					total += this.getSubgroupCount(subs[i].subgroupId, sid, groupId);
+				}
+			}
+		}
+		return total;
+	}
+
+	getSourceCount(sourceId: string): number {
+		const flat = this._flatLeavesBySource.get(sourceId);
+		if (flat) {
+			return this.countFilteredLeaves(flat);
+		}
+		let total = 0;
+		const groups = this._groupsBySource.get(sourceId) ?? [];
+		for (let i = 0; i < groups.length; i += 1) {
+			total += this.getGroupCount(groups[i].groupId, sourceId);
+		}
+		return total;
+	}
+
+	getTotalObjectCount(): number {
+		let total = 0;
+		for (const leaves of this._flatLeavesBySource.values()) {
+			total += this.countFilteredLeaves(leaves);
+		}
+		for (const leaves of this._leavesByGroup.values()) {
+			total += this.countFilteredLeaves(leaves);
+		}
+		for (const leaves of this._leavesBySubgroup.values()) {
+			total += this.countFilteredLeaves(leaves);
+		}
+		return total;
+	}
+
+	/**
+	 * Однопроходный поиск по прединдексированным строкам `(label + '\0' + synonym + '\0' + name).toLowerCase()`
+	 * с безопасным ограничением числа совпадений для Studio-навигатора.
+	 */
+	collectNavigatorSearchMatches(maxMatches = 500): NavigatorSearchResult {
+		const matchedSources: NavigatorSearchSourceMatch[] = [];
+		let totalMatches = 0;
+		let truncated = false;
+
+		const collectFromList = (leaves: readonly MetadataLeafTreeItem[]): MetadataLeafTreeItem[] => {
+			const out: MetadataLeafTreeItem[] = [];
+			for (let i = 0; i < leaves.length; i += 1) {
+				const leaf = leaves[i];
+				if (!this.isLeafAllowedBySubsystemFilter(leaf) || !this.isLeafAllowedByTextFilter(leaf)) {
+					continue;
+				}
+				if (totalMatches >= maxMatches) {
+					truncated = true;
+					break;
+				}
+				out.push(leaf);
+				totalMatches += 1;
+			}
+			return out;
+		};
+
+		for (const src of this._sourceItems) {
+			if (totalMatches >= maxMatches && truncated) {
+				break;
+			}
+			if (this._notesBySource.has(src.sourceId)) {
+				continue;
+			}
+			const flat = this._flatLeavesBySource.get(src.sourceId);
+			if (flat) {
+				const matchedFlat = collectFromList(flat);
+				if (matchedFlat.length > 0) {
+					matchedSources.push({
+						source: src,
+						flatLeaves: matchedFlat,
+						groups: [],
+						matchCount: matchedFlat.length,
+					});
+				}
+				continue;
+			}
+
+			const matchedGroups: NavigatorSearchGroupMatch[] = [];
+			let srcMatchCount = 0;
+			const groups = this._groupsBySource.get(src.sourceId) ?? [];
+			for (const grp of groups) {
+				if (truncated) {
+					break;
+				}
+				const gk = groupKey(src.sourceId, grp.groupId);
+				const directLeaves = collectFromList(this._leavesByGroup.get(gk) ?? []);
+				const matchedSubgroups: NavigatorSearchSubgroupMatch[] = [];
+				let grpMatchCount = directLeaves.length;
+
+				const subs = this._subgroupsByGroup.get(gk) ?? [];
+				for (const sg of subs) {
+					if (truncated) {
+						break;
+					}
+					const sk = subgroupKey(src.sourceId, grp.groupId, sg.subgroupId);
+					const sgLeaves = collectFromList(this._leavesBySubgroup.get(sk) ?? []);
+					if (sgLeaves.length > 0) {
+						matchedSubgroups.push({ subgroup: sg, leaves: sgLeaves });
+						grpMatchCount += sgLeaves.length;
+					}
+				}
+
+				if (grpMatchCount > 0) {
+					matchedGroups.push({
+						group: grp,
+						leaves: directLeaves,
+						subgroups: matchedSubgroups,
+					});
+					srcMatchCount += grpMatchCount;
+				}
+			}
+
+			if (matchedGroups.length > 0) {
+				matchedSources.push({
+					source: src,
+					groups: matchedGroups,
+					matchCount: srcMatchCount,
+				});
+			}
+		}
+
+		return {
+			sources: matchedSources,
+			totalMatches,
+			truncated,
+		};
+	}
+
 	private isLeafAllowedByTextFilter(leaf: MetadataLeafTreeItem): boolean {
 		if (!this._textFilter) {
 			return true;
 		}
 		// Синоним участвует в поиске, но в подписи узла его не показываем
-		const haystack = `${leaf.name} ${leaf.synonym ?? ''}`.toLowerCase();
+		const haystack = this.leafSearchKey(leaf);
 		return this._textFilter.terms.every((term) => haystack.includes(term));
 	}
 

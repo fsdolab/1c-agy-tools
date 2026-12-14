@@ -197,6 +197,13 @@ export function generateIgnoreFileContent(
 		`${cleanSrc}/CommonModules/**`,
 		`${cleanSrc}/Reports/**`,
 		`${cleanSrc}/DataProcessors/**`,
+		'.agt/edt-mcp-workspace/**',
+		'.agt/xml-staging/**',
+		'.agt/incremental-xml/**',
+		'.agt/logs/**',
+		'.agt/locks/**',
+		'.agt/reports/**',
+		'.agt/artifacts/**',
 		'',
 		...whitelistLines,
 	].join('\n');

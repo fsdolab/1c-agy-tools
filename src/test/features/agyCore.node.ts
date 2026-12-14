@@ -45,6 +45,9 @@ test('generateIgnoreFileContent, getVenvPythonPath и resolveAntigravityPluginDi
 	assert.ok(ignore.includes('MyCfg/src/Catalogs/**'));
 	assert.ok(ignore.includes('!MyCfg/src/**/*app_*'));
 	assert.ok(ignore.includes('!MyCfg/docs/metadata/**'));
+	assert.ok(ignore.includes('.agt/edt-mcp-workspace/**'));
+	assert.ok(ignore.includes('.agt/locks/**'));
+	assert.ok(ignore.includes('.agt/reports/**'));
 
 	assert.strictEqual(getVenvPythonPath('C:\\venv', 'win32'), path.win32.join('C:\\venv', 'Scripts', 'python.exe'));
 	assert.strictEqual(getVenvPythonPath('/opt/venv', 'linux'), path.posix.join('/opt/venv', 'bin', 'python'));

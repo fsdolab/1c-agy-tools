@@ -40,6 +40,7 @@ import { registerRepoSyncFeature } from '../features/repoSync/repoSyncFeature';
 import { registerSpprFeature } from '../features/sppr/spprFeature';
 import { registerCfeAdoptCommands } from '../features/extensions/cfeAdoptCommands';
 import { registerIncrementalSyncFeature } from '../features/configuration/incrementalSync';
+import { tryLoadBslProEngine } from './bslProLoader';
 import { initGithubToken } from '../shared/githubToken';
 import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
@@ -164,6 +165,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const cfeAdoptDisposables = registerCfeAdoptCommands(context);
 	const bslBookmarksDisposables = registerBslBookmarks(context);
 	const incrementalSyncDisposables = registerIncrementalSyncFeature(context);
+	const bslProDisposables = await tryLoadBslProEngine(context);
 	const { todoFeatureDisposables } = registerTodoFlow(context, isProjectRef);
 
 	context.subscriptions.push(
@@ -187,6 +189,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 		...cfeAdoptDisposables,
 		...bslBookmarksDisposables,
 		...incrementalSyncDisposables,
+		...bslProDisposables,
 		...commandDisposables
 	);
 

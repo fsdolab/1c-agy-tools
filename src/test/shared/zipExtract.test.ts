@@ -31,7 +31,7 @@ async function writeArchive(file: string, entries: ArchiveEntry[]): Promise<void
 
 suite('распаковка zip', () => {
 	test('путь наружу каталога не проходит проверку', () => {
-		const root = path.join(os.tmpdir(), '1cpt-zip-root');
+		const root = path.join(os.tmpdir(), 'agt-zip-root');
 		assert.strictEqual(safeEntryPath(root, '../evil.txt'), undefined);
 		assert.strictEqual(safeEntryPath(root, 'a/../../evil.txt'), undefined);
 		assert.strictEqual(safeEntryPath(root, '/etc/passwd'), undefined);
@@ -40,7 +40,7 @@ suite('распаковка zip', () => {
 	});
 
 	test('обычный архив распаковывается', async () => {
-		const work = tempDir('1cpt-zip-ok-');
+		const work = tempDir('agt-zip-ok-');
 		const archive = path.join(work, 'component.zip');
 		await writeArchive(archive, [
 			{ name: 'component/readme.txt', content: 'привет' },
@@ -59,7 +59,7 @@ suite('распаковка zip', () => {
 	});
 
 	test('с отбором распаковываются только выбранные записи', async () => {
-		const work = tempDir('1cpt-zip-include-');
+		const work = tempDir('agt-zip-include-');
 		const archive = path.join(work, 'repo.zip');
 		await writeArchive(archive, [
 			{ name: 'repo-main/skills/one/SKILL.md', content: 'навык' },
@@ -76,7 +76,7 @@ suite('распаковка zip', () => {
 	});
 
 	test('запись за пределы каталога прерывает распаковку', async () => {
-		const work = tempDir('1cpt-zip-traversal-');
+		const work = tempDir('agt-zip-traversal-');
 		const archive = path.join(work, 'evil.zip');
 		// Упаковщик не даёт записать путь с «..», поэтому имя подменяется в готовом архиве:
 		// длина совпадает, поэтому смещения записей остаются верными.
@@ -96,7 +96,7 @@ suite('распаковка zip', () => {
 	});
 
 	test('символьные ссылки пропускаются', async () => {
-		const work = tempDir('1cpt-zip-symlink-');
+		const work = tempDir('agt-zip-symlink-');
 		const archive = path.join(work, 'link.zip');
 		await writeArchive(archive, [
 			{ name: 'component/readme.txt', content: 'ок' },

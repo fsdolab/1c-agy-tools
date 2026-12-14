@@ -129,7 +129,7 @@ import {
 } from './edtQueryBuilder';
 import {
 	DATA_PATH_PROPERTY_KEYS,
-	readEdtFormItemOwnProperties,
+	readAllEdtFormItemOwnProperties,
 	updateEdtFormItemProperties,
 } from './edtFormPropertyMutator';
 import {
@@ -147,7 +147,8 @@ import {
 	type QueryBuilderOpenMode,
 } from './queryBuilderHost';
 import {
-	parseEdtFormFile,
+	parseEdtFormFileWithXml,
+	parseEdtFormXmlWithSiblings,
 } from './edtFormParser';
 import { getEdtFormItemPropertyDict } from './edtFormPropertyDict';
 import { readEdtObjectStructure, type MdObjectStructureDto } from './edtMdoParser';
@@ -184,6 +185,9 @@ import {
 	type CfeFormDiffDto,
 } from '../extensions/edtCfeFormEngine';
 import type { MetadataRefTypeDictionary } from './edtObjectFieldTypes';
+import { WorkspaceMetadataIndexHost } from './workspaceMetadataIndexHost';
+import type { WorkspaceMetadataIndex } from './workspaceMetadataIndex';
+import type { CommandsIndexSnapshot, CompactCatalogSnapshot } from '../../shared/metadataIndexContract';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
 import { formOwnerFileOf, formatOfFile, helpDirectoryOf } from '../../shared/objectPaths';
 import { declaresMethod } from '../../shared/bslDeclaration';
@@ -293,9 +297,11 @@ export interface FormContentDto {
 	parameters?: { name?: string; type?: { types?: string[] }; key?: boolean; comment?: string; cfeState?: string }[];
 	events?: FormEventDto[];
 	conditionalAppearance?: ConditionalAppearanceDocumentDto;
+	conditionalAppearancePath?: string;
 	dynamicListSettings?: Record<string, DynamicListSettingsDto>;
 	commandInterface?: CommandInterfaceDto;
 	isExtensionForm?: boolean;
+	baseFormPath?: string;
 	extensionInfo?: CfeExtensionDetectionResult;
 	cfeDiff?: CfeFormDiffDto;
 }
@@ -575,9 +581,12 @@ export async function openFormViewer(
 	log.info(`форма: открываем ${params.formXmlFsPath}`);
 	const parseStart = performance.now();
 	let content: FormContentDto;
+	let lastFormXml = '';
 	const dictionary = loadItemPropertyDictionary();
 	try {
-		content = await readFormContent(params.formXmlFsPath);
+		const initialRead = await readFormContentWithXml(params.formXmlFsPath);
+		content = initialRead.content;
+		lastFormXml = initialRead.formXml;
 	} catch (e) {
 		const msg = e instanceof Error ? e.message : String(e);
 		log.error(`форма: не прочитана ${params.formXmlFsPath}: ${msg}`);
@@ -623,7 +632,7 @@ export async function openFormViewer(
 	const undoStack: string[] = [];
 	const redoStack: string[] = [];
 	const writeFormXmlWithUndo = async (nextXml: string, prevXml?: string): Promise<boolean> => {
-		const currentXml = prevXml ?? (await fs.readFile(params.formXmlFsPath, 'utf8'));
+		const currentXml = prevXml ?? (lastFormXml || (await fs.readFile(params.formXmlFsPath, 'utf8')));
 		if (nextXml === currentXml) {
 			return false;
 		}
@@ -633,6 +642,7 @@ export async function openFormViewer(
 		}
 		redoStack.length = 0;
 		await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
+		lastFormXml = nextXml;
 		return true;
 	};
 	const pushUpdatedContent = async (selectItemName?: string): Promise<void> => {
@@ -669,19 +679,153 @@ export async function openFormViewer(
 		});
 	};
 	const refTypes: MetadataRefTypeDictionary = {};
-	const typeCatalog = isEdtForm ? await buildEdtFormTypeCatalog(edtSrcRoot, refTypes) : undefined;
-	const mainAttrTypes = content.attributes?.find((a) => a.main)?.type?.types ?? [];
-	const itemFieldTypes = Object.values(titles.types).flat();
-	const globalCommands = edtSrcRoot
-		? await loadEdtGlobalCommandsCatalog(edtSrcRoot, mainAttrTypes, itemFieldTypes)
-		: undefined;
+	let typeCatalog: EdtFormTypeCatalog | undefined;
+	let typeCatalogLoaded = false;
+	let typeCatalogInflight: Promise<EdtFormTypeCatalog | undefined> | undefined;
+	let globalCommands: EdtGlobalCommandsCatalog | undefined;
+	let globalCommandsLoaded = false;
+	let globalCommandsInflight: Promise<EdtGlobalCommandsCatalog | undefined> | undefined;
+	let ciAvailableRequested = false;
 
-	const enrichContentFromEdt = async (base: FormContentDto): Promise<FormContentDto> => {
+	const resolveWorkspaceIndex = async (): Promise<WorkspaceMetadataIndex | undefined> => {
+		const workspaceRoot = vscode.workspace.getWorkspaceFolder(vscode.Uri.file(params.formXmlFsPath))?.uri.fsPath;
+		const edtProjectRoot = edtSrcRoot ? path.dirname(edtSrcRoot) : undefined;
+		const candidates = [workspaceRoot, edtProjectRoot].filter((v): v is string => Boolean(v));
+		for (const candidate of candidates) {
+			const existing = WorkspaceMetadataIndexHost.tryGet(candidate);
+			if (existing) {
+				return existing;
+			}
+		}
+		const targetRoot = workspaceRoot ?? edtProjectRoot;
+		if (!targetRoot) {
+			return undefined;
+		}
+		try {
+			return await WorkspaceMetadataIndexHost.getOrCreate(context, targetRoot);
+		} catch {
+			return undefined;
+		}
+	};
+
+	const ensureTypeCatalogLoaded = async (): Promise<EdtFormTypeCatalog | undefined> => {
+		if (typeCatalogLoaded) {
+			return typeCatalog;
+		}
+		if (typeCatalogInflight) {
+			return typeCatalogInflight;
+		}
+		typeCatalogInflight = (async () => {
+			if (!isEdtForm) {
+				typeCatalogLoaded = true;
+				return undefined;
+			}
+			let catalogSnapshot: CompactCatalogSnapshot | undefined;
+			try {
+				const idx = await resolveWorkspaceIndex();
+				if (idx) {
+					catalogSnapshot = await idx.getCatalogSnapshot();
+				}
+			} catch {
+				catalogSnapshot = undefined;
+			}
+			const loaded = await buildEdtFormTypeCatalog(
+				edtSrcRoot,
+				refTypes,
+				catalogSnapshot ? { catalogSnapshot } : undefined
+			);
+			typeCatalog = loaded;
+			typeCatalogLoaded = true;
+			return loaded;
+		})();
+		try {
+			return await typeCatalogInflight;
+		} finally {
+			typeCatalogInflight = undefined;
+		}
+	};
+
+	const ensureGlobalCommandsLoaded = async (): Promise<EdtGlobalCommandsCatalog | undefined> => {
+		if (globalCommandsLoaded) {
+			return globalCommands;
+		}
+		if (globalCommandsInflight) {
+			return globalCommandsInflight;
+		}
+		globalCommandsInflight = (async () => {
+			if (!edtSrcRoot) {
+				globalCommandsLoaded = true;
+				return undefined;
+			}
+			let commandsSnapshot = WorkspaceMetadataIndexHost.tryGetCommandsSnapshot(edtSrcRoot);
+			if (!commandsSnapshot) {
+				try {
+					const idx = await resolveWorkspaceIndex();
+					if (idx) {
+						const snap = await idx.getCatalogSnapshot();
+						const targetKey = path.resolve(edtSrcRoot).toLowerCase();
+						const src = snap.sources.find(
+							(s) =>
+								s.metadataRootRelativePath &&
+								path.resolve(snap.projectRoot, s.metadataRootRelativePath).toLowerCase() === targetKey
+						);
+						commandsSnapshot = await idx.getCommandsIndex(src?.id ?? 'main');
+					}
+				} catch {
+					commandsSnapshot = undefined;
+				}
+			}
+			const mainAttrTypes = content.attributes?.find((a) => a.main)?.type?.types ?? [];
+			const itemFieldTypes = Object.values(titles.types).flat();
+			const loaded = await loadEdtGlobalCommandsCatalog(
+				edtSrcRoot,
+				mainAttrTypes,
+				itemFieldTypes,
+				commandsSnapshot ? { commandsSnapshot } : undefined
+			);
+			globalCommands = loaded;
+			globalCommandsLoaded = true;
+			return loaded;
+		})();
+		try {
+			return await globalCommandsInflight;
+		} finally {
+			globalCommandsInflight = undefined;
+		}
+	};
+
+	const parseCommandInterfaceForForm = async (
+		formXml: string,
+		attributes: readonly FormAttributeDto[] | undefined,
+		includeAvailableCommands: boolean,
+		explicitCommandsSnapshot?: CommandsIndexSnapshot
+	): Promise<CommandInterfaceDto | undefined> => {
+		const commandsSnapshot =
+			explicitCommandsSnapshot ??
+			(edtSrcRoot ? WorkspaceMetadataIndexHost.tryGetCommandsSnapshot(edtSrcRoot) : undefined);
+		return parseCommandInterface(formXml, {
+			edtSrcRoot,
+			mdoPath: formOwnerFileOf(params.formXmlFsPath),
+			includeAvailableCommands,
+			commandsSnapshot,
+			attributes: (attributes ?? []).map((a) => {
+				const attrTypes = a.type?.types ?? [];
+				return {
+					name: a.name ?? '',
+					type: { types: attrTypes },
+					main: a.main,
+				};
+			}),
+		});
+	};
+
+	const enrichContentFromEdt = async (base: FormContentDto, existingFormXml?: string): Promise<FormContentDto> => {
 		if (!isEdtForm) {
 			return base;
 		}
 		try {
-			const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+			const formXml = existingFormXml ?? (await fs.readFile(params.formXmlFsPath, 'utf8'));
+			lastFormXml = formXml;
 			const edtCommands = readEdtFormCommands(formXml);
 			const edtParams = readEdtFormParameters(formXml);
 
@@ -689,21 +833,30 @@ export async function openFormViewer(
 			let extInfo: CfeExtensionDetectionResult | undefined;
 			let cfeDiff: CfeFormDiffDto | undefined;
 			try {
-				const workspaceRoots = (vscode.workspace.workspaceFolders ?? []).map((wf) => wf.uri.fsPath);
-				extInfo = await detectCfeExtensionForm(params.formXmlFsPath, { formXml, workspaceRoots });
-				if (extInfo.isExtensionForm) {
-					let baseFormXml: string | undefined;
-					if (extInfo.baseFormPath) {
-						try {
-							baseFormXml = await fs.readFile(extInfo.baseFormPath, 'utf8');
-						} catch {
-							baseFormXml = undefined;
+				let shouldCheckCfe = detectIsCfeForm(formXml, undefined, base.isExtensionForm);
+				if (!shouldCheckCfe && !base.baseFormPath) {
+					shouldCheckCfe = await fs
+						.access(path.join(path.dirname(params.formXmlFsPath), 'BaseForm', 'Form.form'))
+						.then(() => true)
+						.catch(() => false);
+				}
+				if (shouldCheckCfe) {
+					const workspaceRoots = (vscode.workspace.workspaceFolders ?? []).map((wf) => wf.uri.fsPath);
+					extInfo = await detectCfeExtensionForm(params.formXmlFsPath, { formXml, workspaceRoots });
+					if (extInfo.isExtensionForm) {
+						let baseFormXml: string | undefined;
+						if (extInfo.baseFormPath) {
+							try {
+								baseFormXml = await fs.readFile(extInfo.baseFormPath, 'utf8');
+							} catch {
+								baseFormXml = undefined;
+							}
 						}
+						cfeDiff = computeCfeFormDiff(formXml, baseFormXml, {
+							isExtensionForm: true,
+							baseFormPath: extInfo.baseFormPath,
+						});
 					}
-					cfeDiff = computeCfeFormDiff(formXml, baseFormXml, {
-						isExtensionForm: true,
-						baseFormPath: extInfo.baseFormPath,
-					});
 				}
 			} catch {
 				extInfo = undefined;
@@ -748,18 +901,7 @@ export async function openFormViewer(
 			let commandInterface = base.commandInterface;
 			if (!commandInterface) {
 				try {
-					commandInterface = await parseCommandInterface(formXml, {
-						edtSrcRoot,
-						mdoPath: formOwnerFileOf(params.formXmlFsPath),
-						attributes: (base.attributes ?? []).map((a) => {
-							const attrTypes = a.type?.types ?? [];
-							return {
-								name: a.name ?? '',
-								type: { types: attrTypes },
-								main: a.main,
-							};
-						}),
-					});
+					commandInterface = await parseCommandInterfaceForForm(formXml, base.attributes, ciAvailableRequested);
 				} catch {
 					commandInterface = undefined;
 				}
@@ -842,8 +984,12 @@ export async function openFormViewer(
 					eventCallTypeByKey.set(`${entry.targetName}::${entry.name}::${entry.handler ?? ''}`, entry.callType);
 				}
 			}
+			const allItemProps = readAllEdtFormItemOwnProperties(formXml);
 			const enrichItemFromXml = (item: FormItemDto): FormItemDto => {
-				const edtProps = readEdtFormItemOwnProperties(formXml, { itemId: item.id, itemName: item.name });
+				const edtProps =
+					(item.name ? allItemProps.byName.get(item.name) : undefined) ??
+					(item.id ? allItemProps.byId.get(item.id) : undefined) ??
+					{};
 				const mergedProps = { ...(item.properties ?? {}), ...edtProps };
 				const resolvedName = edtProps.name || item.name;
 				const diffItem =
@@ -893,7 +1039,19 @@ export async function openFormViewer(
 			return base;
 		}
 	};
-	content = await enrichContentFromEdt(content);
+	const reloadContentFromXml = async (xmlText: string): Promise<FormContentDto> => {
+		lastFormXml = xmlText;
+		const parsed = await parseFormContentFromXml(params.formXmlFsPath, xmlText);
+		return enrichContentFromEdt(parsed, xmlText);
+	};
+	const reloadContentFromDisk = async (): Promise<FormContentDto> => {
+		const { content: parsed, formXml } = await readFormContentWithXml(params.formXmlFsPath);
+		lastFormXml = formXml;
+		return enrichContentFromEdt(parsed, formXml);
+	};
+	const reloadFromLastFormXml = async (): Promise<FormContentDto> =>
+		lastFormXml ? reloadContentFromXml(lastFormXml) : reloadContentFromDisk();
+	content = await enrichContentFromEdt(content, lastFormXml);
 	if (isEdtForm) {
 		const initialRefTree = await buildReferenceAttributesForEdt(edtSrcRoot, content.attributes ?? []);
 		Object.assign(titles.ownerAttributeTree, initialRefTree, baseOwnerAttributeTree);
@@ -1260,7 +1418,7 @@ export async function openFormViewer(
 			};
 		}
 
-		content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+		content = await reloadFromLastFormXml();
 		await pushUpdatedContent();
 		const updatedState = await refreshPaletteAfterHandler(req);
 		const targetColumn = openBeside ? vscode.ViewColumn.Beside : panel.viewColumn;
@@ -1297,7 +1455,7 @@ export async function openFormViewer(
 				}
 				if (nextXml !== formXml) {
 					await writeFormXmlWithUndo(nextXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 				}
 			}
@@ -1417,6 +1575,7 @@ export async function openFormViewer(
 						return undefined;
 					}
 					if (pickerKey === 'CommandName') {
+						await ensureGlobalCommandsLoaded();
 						void panel.webview.postMessage(
 							buildCommandPickerPayload(pickerKey, curItem.properties?.CommandName ?? '')
 						);
@@ -1557,7 +1716,7 @@ export async function openFormViewer(
 			moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 		}
 
-		content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+		content = await reloadFromLastFormXml();
 		await pushUpdatedContent();
 		const refreshedItem =
 			(itemId ? findItemById(content.items ?? [], itemId) : undefined) ??
@@ -2029,7 +2188,7 @@ export async function openFormViewer(
 						}
 						moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 					}
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					const nextState = await buildFormRootPalette();
 					void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -2150,7 +2309,7 @@ export async function openFormViewer(
 	};
 
 	const notifyAttributeUpdated = async (attrName: string, colName?: string): Promise<void> => {
-		content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+		content = await reloadFromLastFormXml();
 		await pushUpdatedContent();
 		if (colName) {
 			void panel.webview.postMessage({
@@ -2410,7 +2569,7 @@ export async function openFormViewer(
 								}
 								moduleHandlers = await readModuleHandlers(params.moduleFsPath);
 							}
-							content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+							content = await reloadFromLastFormXml();
 							await pushUpdatedContent();
 							const nextState = await buildCmdPalette(currentCmdName);
 							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -2438,7 +2597,7 @@ export async function openFormViewer(
 							if (pickerKey === 'functionalOptions:clear') {
 								const nextXml = updateEdtFormCommand(formXml, currentCmdName, { functionalOptions: [] });
 								await writeFormXmlWithUndo(nextXml, formXml);
-								content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+								content = await reloadFromLastFormXml();
 								await pushUpdatedContent();
 								const nextState = await buildCmdPalette(currentCmdName);
 								void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -2463,7 +2622,7 @@ export async function openFormViewer(
 							if (pickerKey === 'picture:clear') {
 								const nextXml = updateEdtFormCommand(formXml, currentCmdName, { picture: '' });
 								await writeFormXmlWithUndo(nextXml, formXml);
-								content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+								content = await reloadFromLastFormXml();
 								await pushUpdatedContent();
 								const nextState = await buildCmdPalette(currentCmdName);
 								void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -2488,7 +2647,7 @@ export async function openFormViewer(
 					const cmdName = suggestEdtFormCommandName(formXml);
 					const updatedXml = addEdtFormCommand(formXml, { name: cmdName, title: cmdName });
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'command', name: cmdName });
 				} catch (e) {
@@ -2512,7 +2671,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormCommand(formXml, message.commandName);
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -2528,7 +2687,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = toggleEdtExcludedCommand(formXml, message.command.command, Boolean(message.excluded));
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -2647,7 +2806,7 @@ export async function openFormViewer(
 							if (edits.name?.trim()) {
 								currentParamName = edits.name.trim();
 							}
-							content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+							content = await reloadFromLastFormXml();
 							await pushUpdatedContent();
 							const nextState = await buildParamPalette(currentParamName);
 							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -2683,7 +2842,7 @@ export async function openFormViewer(
 					const paramName = suggestEdtFormParameterName(formXml);
 					const updatedXml = addEdtFormParameter(formXml, { name: paramName, type: 'String' });
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'parameter', name: paramName });
 				} catch (e) {
@@ -2707,7 +2866,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormParameter(formXml, message.paramName);
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -3052,7 +3211,7 @@ export async function openFormViewer(
 									currentAttrName = edits.name.trim();
 								}
 							}
-							content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+							content = await reloadFromLastFormXml();
 							await pushUpdatedContent();
 							const nextState = await buildAttrPalette(currentAttrName, currentColName);
 							void panel.webview.postMessage({ type: 'paletteApplied', ok: true, state: nextState });
@@ -3205,7 +3364,7 @@ export async function openFormViewer(
 							[p.key]: types.length > 0 ? JSON.stringify({ types }) : '',
 						}).updatedXml;
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(p.itemName);
 						const refreshedItem = findItemByName(content.items ?? [], p.itemName);
 						if (refreshedItem) {
@@ -3237,7 +3396,7 @@ export async function openFormViewer(
 						nextXml = updateEdtFormAttribute(formXml, attrName, { types, qualifiers });
 					}
 					await writeFormXmlWithUndo(nextXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					// Переоткрываем палитру свойств, чтобы сразу подтянулся новый тип и квалификаторы
 					if (p.targetKind === 'parameter') {
@@ -3428,7 +3587,7 @@ export async function openFormViewer(
 							functionalOptions: message.functionalOptions,
 						});
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent();
 						void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'command', name: message.commandName });
 					} else if (message.itemName) {
@@ -3436,7 +3595,7 @@ export async function openFormViewer(
 							FunctionalOptions: message.functionalOptions.join(', '),
 						}).updatedXml;
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(message.itemName);
 						const refreshedItem = findItemByName(content.items ?? [], message.itemName);
 						if (refreshedItem) {
@@ -3464,7 +3623,7 @@ export async function openFormViewer(
 					const name = suggestEdtFormAttributeName(formXml);
 					const updatedXml = addEdtFormAttribute(formXml, { name, type: 'String' });
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					void panel.webview.postMessage({ type: 'selectCreatedEntity', entityKind: 'attribute', name });
 				} catch (e) {
@@ -3493,7 +3652,7 @@ export async function openFormViewer(
 						type: 'String',
 					});
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					void panel.webview.postMessage({
 						type: 'selectCreatedEntity',
@@ -3522,7 +3681,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormAttribute(formXml, message.attrName);
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -3546,7 +3705,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormAttributeColumn(formXml, message.parentAttrName, message.colName);
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -3578,7 +3737,7 @@ export async function openFormViewer(
 					const updatedXml = moveEdtFormItem(formXml, message.itemName, message.direction);
 					if (updatedXml !== formXml) {
 						await writeFormXmlWithUndo(updatedXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(message.itemName);
 					}
 				} catch (e) {
@@ -3595,7 +3754,7 @@ export async function openFormViewer(
 					const updatedXml = reparentEdtFormItem(formXml, message.itemName, message.target);
 					if (updatedXml !== formXml) {
 						await writeFormXmlWithUndo(updatedXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(message.itemName);
 					}
 				} catch (e) {
@@ -3621,7 +3780,7 @@ export async function openFormViewer(
 						isDynamicList: message.isDynamicList,
 					});
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent(itemName);
 					if (message.kind === 'Table' && message.dataPath) {
 						const resolved = await resolveTableSourceColumns(content.attributes ?? [], message.dataPath, edtSrcRoot);
@@ -3668,7 +3827,7 @@ export async function openFormViewer(
 						isDynamicList: tableCheck.sourceKind === 'DynamicList',
 					});
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent(itemName);
 					if (isTabularSource && tableCheck.columns.length > 0) {
 						void panel.webview.postMessage({
@@ -3744,9 +3903,7 @@ export async function openFormViewer(
 					);
 					if (colRes.xml !== formXml) {
 						await writeFormXmlWithUndo(colRes.xml, formXml);
-						content = await enrichContentFromEdt(
-							await readFormContent(params.formXmlFsPath)
-						);
+						content = await reloadContentFromXml(colRes.xml);
 						await pushUpdatedContent(message.tableName);
 					}
 				} catch (e) {
@@ -3770,7 +3927,7 @@ export async function openFormViewer(
 					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
 					const updatedXml = deleteEdtFormItem(formXml, message.itemName);
 					await writeFormXmlWithUndo(updatedXml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -3787,7 +3944,7 @@ export async function openFormViewer(
 					const updatedXml = moveEdtFormCommand(formXml, message.commandName, message.direction);
 					if (updatedXml !== formXml) {
 						await writeFormXmlWithUndo(updatedXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent();
 					}
 				} catch (e) {
@@ -3812,7 +3969,7 @@ export async function openFormViewer(
 						index: typeof message.index === 'number' ? message.index : undefined,
 					});
 					await writeFormXmlWithUndo(res.xml, formXml);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent(res.buttonName);
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -3828,7 +3985,7 @@ export async function openFormViewer(
 					const updatedXml = moveEdtFormAttribute(formXml, message.attrName, message.direction);
 					if (updatedXml !== formXml) {
 						await writeFormXmlWithUndo(updatedXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent();
 					}
 				} catch (e) {
@@ -3850,7 +4007,7 @@ export async function openFormViewer(
 					const updatedXml = moveEdtFormAttributeColumn(formXml, message.parentAttrName, message.colName, message.direction);
 					if (updatedXml !== formXml) {
 						await writeFormXmlWithUndo(updatedXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent();
 					}
 				} catch (e) {
@@ -3931,13 +4088,13 @@ export async function openFormViewer(
 				}
 				try {
 					const prevXml = undoStack.pop()!;
-					const currentXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const currentXml = lastFormXml || (await fs.readFile(params.formXmlFsPath, 'utf8'));
 					redoStack.push(currentXml);
 					if (redoStack.length > MAX_FORM_HISTORY_STEPS) {
 						redoStack.shift();
 					}
 					await fs.writeFile(params.formXmlFsPath, prevXml, 'utf8');
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadContentFromXml(prevXml);
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -3951,13 +4108,13 @@ export async function openFormViewer(
 				}
 				try {
 					const nextXml = redoStack.pop()!;
-					const currentXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					const currentXml = lastFormXml || (await fs.readFile(params.formXmlFsPath, 'utf8'));
 					undoStack.push(currentXml);
 					if (undoStack.length > MAX_FORM_HISTORY_STEPS) {
 						undoStack.shift();
 					}
 					await fs.writeFile(params.formXmlFsPath, nextXml, 'utf8');
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadContentFromXml(nextXml);
 					await pushUpdatedContent();
 					clearPalette();
 				} catch (e) {
@@ -4012,6 +4169,7 @@ export async function openFormViewer(
 				return;
 			}
 			if (message?.type === 'openCommandPicker') {
+				await ensureGlobalCommandsLoaded();
 				void panel.webview.postMessage(
 					buildCommandPickerPayload(
 						message.key ?? 'CommandName',
@@ -4093,7 +4251,7 @@ export async function openFormViewer(
 				}
 				try {
 					await writeFormConditionalAppearance(params.formXmlFsPath, message.conditionalAppearance);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadContentFromDisk();
 					await pushUpdatedContent();
 					if (lastPaletteIsFormRoot) {
 						await showFormRootPalette();
@@ -4111,11 +4269,12 @@ export async function openFormViewer(
 					return;
 				}
 				try {
-					const formXml = await fs.readFile(params.formXmlFsPath, 'utf8');
+					ciAvailableRequested = true;
+					const formXml = lastFormXml || (await fs.readFile(params.formXmlFsPath, 'utf8'));
 					const res = applyCommandInterfaceMutation(formXml, message.mutation);
 					if (res.changed) {
 						await writeFormXmlWithUndo(res.xml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadContentFromXml(res.xml);
 						await pushUpdatedContent();
 					}
 				} catch (e) {
@@ -4142,7 +4301,7 @@ export async function openFormViewer(
 					});
 					if (nextXml !== formXml) {
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(message.entityKind === 'item' ? message.name : undefined);
 					}
 				} catch (e) {
@@ -4166,7 +4325,7 @@ export async function openFormViewer(
 					const nextXml = resetEntity(formXml, baseFormXml, message.entityKind, message.name);
 					if (nextXml !== formXml) {
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent(message.entityKind === 'item' ? message.name : undefined);
 					}
 				} catch (e) {
@@ -4191,7 +4350,7 @@ export async function openFormViewer(
 					const nextXml = unadoptEntity(formXml, message.entityKind, message.name, { baseFormXml });
 					if (nextXml !== formXml) {
 						await writeFormXmlWithUndo(nextXml, formXml);
-						content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+						content = await reloadFromLastFormXml();
 						await pushUpdatedContent();
 						clearPalette();
 					}
@@ -4229,7 +4388,7 @@ export async function openFormViewer(
 						await fs.writeFile(params.moduleFsPath, res.moduleBslText, 'utf8');
 					}
 					moduleHandlers = await readModuleHandlers(params.moduleFsPath);
-					content = await enrichContentFromEdt(await readFormContent(params.formXmlFsPath));
+					content = await reloadFromLastFormXml();
 					await pushUpdatedContent();
 				} catch (e) {
 					void vscode.window.showErrorMessage(e instanceof Error ? e.message : String(e));
@@ -4253,6 +4412,62 @@ export async function openFormViewer(
 			if (message?.type === 'setFormLayoutPreset') {
 				const preset: FormEditorLayoutPreset = message.preset === 'edt-classic' ? 'edt-classic' : 'studio';
 				await updateFormLayoutPreset(preset);
+				return;
+			}
+			if (message?.type === 'requestTypeCatalog') {
+				try {
+					const loaded = await ensureTypeCatalogLoaded();
+					void panel.webview.postMessage({ type: 'typeCatalogLoaded', typeCatalog: loaded });
+				} catch {
+					void panel.webview.postMessage({ type: 'typeCatalogLoaded', typeCatalog: undefined });
+				}
+				return;
+			}
+			if (message?.type === 'requestGlobalCommands') {
+				try {
+					const loaded = await ensureGlobalCommandsLoaded();
+					void panel.webview.postMessage({ type: 'globalCommandsLoaded', globalCommands: loaded });
+				} catch {
+					void panel.webview.postMessage({ type: 'globalCommandsLoaded', globalCommands: undefined });
+				}
+				return;
+			}
+			if (message?.type === 'requestCommandInterfaceAvailable') {
+				ciAvailableRequested = true;
+				try {
+					const formXml = lastFormXml || (await fs.readFile(params.formXmlFsPath, 'utf8'));
+					let commandsSnapshot = edtSrcRoot
+						? WorkspaceMetadataIndexHost.tryGetCommandsSnapshot(edtSrcRoot)
+						: undefined;
+					if (!commandsSnapshot && edtSrcRoot) {
+						try {
+							const idx = await resolveWorkspaceIndex();
+							if (idx) {
+								const snap = await idx.getCatalogSnapshot();
+								const targetKey = path.resolve(edtSrcRoot).toLowerCase();
+								const src = snap.sources.find(
+									(s) =>
+										s.metadataRootRelativePath &&
+										path.resolve(snap.projectRoot, s.metadataRootRelativePath).toLowerCase() === targetKey
+								);
+								commandsSnapshot = await idx.getCommandsIndex(src?.id ?? 'main');
+							}
+						} catch {
+							commandsSnapshot = undefined;
+						}
+					}
+					const nextCi = await parseCommandInterfaceForForm(formXml, content.attributes, true, commandsSnapshot);
+					content = { ...content, ...(nextCi ? { commandInterface: nextCi } : {}) };
+					void panel.webview.postMessage({
+						type: 'commandInterfaceAvailableLoaded',
+						commandInterface: content.commandInterface,
+					});
+				} catch {
+					void panel.webview.postMessage({
+						type: 'commandInterfaceAvailableLoaded',
+						commandInterface: content.commandInterface,
+					});
+				}
 				return;
 			}
 			if (message?.type === 'copyName') {
@@ -4288,8 +4503,8 @@ export async function openFormViewer(
 			tableKinds: titles.tableKinds,
 			autoCommandBarKnown: titles.autoCommandBarKnown,
 			canEditAttributes: isEdtForm && readonlyReason === undefined,
-			typeCatalog,
-			globalCommands,
+			typeCatalog: undefined,
+			globalCommands: undefined,
 			formEventsSpec: allowedEventsForItemType('Form'),
 			itemTypeCatalog: FORM_ITEM_TYPE_CATALOG,
 			canUndo: undoStack.length > 0,
@@ -4621,6 +4836,33 @@ function edtStructureToOwnerStructure(md: MdObjectStructureDto): OwnerStructureD
 	};
 }
 
+const MAX_OBJECT_STRUCTURE_CACHE = 64;
+const objectStructureCache = new Map<string, { readonly size: number; readonly mtimeMs: number; readonly value: MdObjectStructureDto }>();
+
+async function readCachedEdtObjectStructure(objectXmlPath: string): Promise<MdObjectStructureDto> {
+	try {
+		const st = await fs.stat(objectXmlPath);
+		const cached = objectStructureCache.get(objectXmlPath);
+		if (cached && cached.size === st.size && cached.mtimeMs === st.mtimeMs) {
+			// LRU refresh
+			objectStructureCache.delete(objectXmlPath);
+			objectStructureCache.set(objectXmlPath, cached);
+			return cached.value;
+		}
+		const parsed = readEdtObjectStructure(objectXmlPath);
+		if (objectStructureCache.size >= MAX_OBJECT_STRUCTURE_CACHE) {
+			const oldest = objectStructureCache.keys().next().value;
+			if (oldest !== undefined) {
+				objectStructureCache.delete(oldest);
+			}
+		}
+		objectStructureCache.set(objectXmlPath, { size: st.size, mtimeMs: st.mtimeMs, value: parsed });
+		return parsed;
+	} catch {
+		return readEdtObjectStructure(objectXmlPath);
+	}
+}
+
 async function loadTitles(
 	params: OpenFormViewerParams,
 	content: FormContentDto
@@ -4647,7 +4889,7 @@ async function loadTitles(
 	let structure: OwnerStructureDto = {};
 	if (objectXml) {
 		try {
-			structure = edtStructureToOwnerStructure(readEdtObjectStructure(objectXml));
+			structure = edtStructureToOwnerStructure(await readCachedEdtObjectStructure(objectXml));
 		} catch {
 			log.warn('форма: структура объекта EDT не прочитана, подписи останутся именами элементов');
 		}
@@ -4722,9 +4964,20 @@ export function normalizeFormContent(content: FormContentDto): FormContentDto {
 	};
 }
 
-/** Содержимое формы: нативный парсер для `.form` (1C:EDT). */
-async function readFormContent(formXmlFsPath: string): Promise<FormContentDto> {
-	const dto = await parseEdtFormFile(formXmlFsPath, {
+/** Содержимое формы: нативный парсер для `.form` (1C:EDT) с возвратом буфера `formXml`. */
+async function readFormContentWithXml(formXmlFsPath: string): Promise<{ content: FormContentDto; formXml: string }> {
+	const { dto, formXml } = await parseEdtFormFileWithXml(formXmlFsPath, {
+		parseListSettings: (dcssXml) => parseDynamicListSettingsXml(dcssXml),
+	});
+	return {
+		content: normalizeFormContent(dto as FormContentDto),
+		formXml,
+	};
+}
+
+/** Разбирает уже имеющийся в памяти XML формы вместе с соседними файлами без повторного чтения `Form.form`. */
+async function parseFormContentFromXml(formXmlFsPath: string, xmlText: string): Promise<FormContentDto> {
+	const dto = await parseEdtFormXmlWithSiblings(formXmlFsPath, xmlText, {
 		parseListSettings: (dcssXml) => parseDynamicListSettingsXml(dcssXml),
 	});
 	return normalizeFormContent(dto as FormContentDto);

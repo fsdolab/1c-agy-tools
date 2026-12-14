@@ -10,6 +10,7 @@ import {
 	baseSettingsFileName,
 	BASE_AUTUMN_FILE,
 } from '../../shared/envProfiles';
+import { AGT_HOOKS_REL_PATH, AGT_PIPELINES_REL_PATH } from '../../shared/projectStateDir';
 
 /** Описание служебного файла */
 export interface ServiceFileSpec {
@@ -115,16 +116,16 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 	},
 	{
 		id: 'hooks',
-		relPath: '.1cpt/hooks.json',
-		label: '1cpt: hooks',
-		description: '.1cpt/hooks.json — хуки pre/post/onError на команды расширения',
+		relPath: AGT_HOOKS_REL_PATH,
+		label: 'agt: hooks',
+		description: '.agt/hooks.json — хуки pre/post/onError на команды расширения',
 		recommended: false,
 	},
 	{
 		id: 'pipelines',
-		relPath: '.1cpt/pipelines.json',
-		label: '1cpt: pipelines',
-		description: '.1cpt/pipelines.json — графы шагов: команды, оболочка, паузы',
+		relPath: AGT_PIPELINES_REL_PATH,
+		label: 'agt: pipelines',
+		description: '.agt/pipelines.json — графы шагов: команды, оболочка, паузы',
 		recommended: false,
 	},
 	// tools/README.md создаётся командой «Инициализировать структуру проекта»
@@ -194,7 +195,7 @@ export function resolveLaunchProfileSpec(schema: SettingsSchema, oneScript = fal
 export function serviceFileLabel(relPath: string): string {
 	const name = relPath.split('/').pop() ?? relPath;
 	if (name === 'pipelines.json') {
-		return '1cpt: пайплайны';
+		return 'agt: пайплайны';
 	}
 	const role = parameterRole(name);
 	if (role === 'run') {

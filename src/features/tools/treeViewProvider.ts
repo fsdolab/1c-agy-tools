@@ -645,7 +645,7 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 	}
 
 	/**
-	 * Получает пайплайны проекта из .1cpt/pipelines.json
+	 * Получает пайплайны проекта из .agt/pipelines.json
 	 * @returns Промис, который разрешается массивом элементов дерева с цепочками
 	 */
 	private async getPipelines(): Promise<PlatformTreeItem[]> {

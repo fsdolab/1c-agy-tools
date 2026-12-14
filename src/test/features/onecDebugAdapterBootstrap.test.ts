@@ -84,7 +84,7 @@ suite('onecDebugAdapterBootstrap', () => {
 	});
 
 	test('в самостоятельной сборке запускается нативный хост', () => {
-		const { root, dir } = releaseLayout('1cpt-dap-sc-', true);
+		const { root, dir } = releaseLayout('agt-dap-sc-', true);
 
 		const runtime = resolveAdapterRuntime(root);
 		assert.strictEqual(runtime?.command, path.join(dir, adapterHostName()));
@@ -92,7 +92,7 @@ suite('onecDebugAdapterBootstrap', () => {
 	});
 
 	test('в универсальном архиве запуск идёт через dotnet, а не через чужой хост', () => {
-		const { root, dir } = releaseLayout('1cpt-dap-portable-', false);
+		const { root, dir } = releaseLayout('agt-dap-portable-', false);
 
 		const runtime = resolveAdapterRuntime(root);
 		assert.strictEqual(runtime?.command, 'dotnet');
@@ -100,7 +100,7 @@ suite('onecDebugAdapterBootstrap', () => {
 	});
 
 	test('без runtimeconfig.json запуск идёт через dotnet', () => {
-		const root = tempDir('1cpt-dap-noconfig-');
+		const root = tempDir('agt-dap-noconfig-');
 		const dir = path.join(root, 'onec-debug-adapter');
 		fs.mkdirSync(dir);
 		fs.writeFileSync(path.join(dir, 'OnecDebugAdapter.dll'), '');
@@ -110,11 +110,11 @@ suite('onecDebugAdapterBootstrap', () => {
 	});
 
 	test('пустой каталог релиза не даёт команды запуска', () => {
-		assert.strictEqual(resolveAdapterRuntime(tempDir('1cpt-dap-empty-')), undefined);
+		assert.strictEqual(resolveAdapterRuntime(tempDir('agt-dap-empty-')), undefined);
 	});
 
 	test('кэш с native-библиотеками чужой ОС отбрасывается', () => {
-		const { root, dir } = releaseLayout('1cpt-dap-wrongos-', true);
+		const { root, dir } = releaseLayout('agt-dap-wrongos-', true);
 		fs.writeFileSync(path.join(dir, 'libhostpolicy.so'), '');
 
 		assert.strictEqual(adapterCacheMatchesPlatform(root, 'win32'), false);
@@ -122,12 +122,12 @@ suite('onecDebugAdapterBootstrap', () => {
 	});
 
 	test('кэш без чужих native-библиотек подходит', () => {
-		const { root } = releaseLayout('1cpt-dap-nativeos-', true);
+		const { root } = releaseLayout('agt-dap-nativeos-', true);
 		assert.strictEqual(adapterCacheMatchesPlatform(root, 'win32'), true);
 	});
 
 	test('свой путь к адаптеру: dll через dotnet, остальное напрямую', () => {
-		const root = tempDir('1cpt-dap-own-');
+		const root = tempDir('agt-dap-own-');
 		const dll = path.join(root, 'OnecDebugAdapter.dll');
 		const host = path.join(root, adapterHostName());
 		fs.writeFileSync(dll, '');

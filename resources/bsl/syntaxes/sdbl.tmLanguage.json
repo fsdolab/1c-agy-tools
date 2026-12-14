@@ -1,0 +1,90 @@
+{
+	"$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+	"name": "1C (Query / SDBL)",
+	"scopeName": "source.sdbl",
+	"patterns": [
+		{ "include": "#comments" },
+		{ "include": "#strings" },
+		{ "include": "#dates" },
+		{ "include": "#parameters" },
+		{ "include": "#numbers" },
+		{ "include": "#constants" },
+		{ "include": "#functions" },
+		{ "include": "#keywords" },
+		{ "include": "#operators" }
+	],
+	"repository": {
+		"comments": {
+			"patterns": [
+				{
+					"name": "comment.line.double-slash.sdbl",
+					"match": "//.*$"
+				}
+			]
+		},
+		"strings": {
+			"patterns": [
+				{
+					"name": "string.quoted.double.sdbl",
+					"match": "\"(?:\"\"|[^\"])*\""
+				}
+			]
+		},
+		"dates": {
+			"patterns": [
+				{
+					"name": "constant.numeric.date.sdbl",
+					"match": "'[^']*'"
+				}
+			]
+		},
+		"parameters": {
+			"patterns": [
+				{
+					"name": "variable.parameter.sdbl",
+					"match": "&[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*"
+				}
+			]
+		},
+		"numbers": {
+			"patterns": [
+				{
+					"name": "constant.numeric.sdbl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])\\d+(?:\\.\\d+)?(?![A-Za-zА-Яа-яЁё_])"
+				}
+			]
+		},
+		"constants": {
+			"patterns": [
+				{
+					"name": "constant.language.sdbl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:ИСТИНА|ЛОЖЬ|НЕОПРЕДЕЛЕНО|NULL|TRUE|FALSE|UNDEFINED|ПУСТАЯТАБЛИЦА|EMPTYTABLE)(?![A-Za-zА-Яа-яЁё_0-9])"
+				}
+			]
+		},
+		"functions": {
+			"patterns": [
+				{
+					"name": "support.function.sdbl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:СУММА|КОЛИЧЕСТВО|МИНИМУМ|МАКСИМУМ|СРЕДНЕЕ|ПОДСТРОКА|ГОД|КВАРТАЛ|МЕСЯЦ|ДЕНЬ|НЕДЕЛЯ|ДЕНЬГОДА|ДЕНЬНЕДЕЛИ|ЧАС|МИНУТА|СЕКУНДА|НАЧАЛОПЕРИОДА|КОНЕЦПЕРИОДА|ДОБАВИТЬКДАТЕ|РАЗНОСТЬДАТ|ДАТАВРЕМЯ|ЕСТЬNULL|ПРЕДСТАВЛЕНИЕ|ПРЕДСТАВЛЕНИЕСЫЛКИ|ТИПЗНАЧЕНИЯ|ТИП|ЗНАЧЕНИЕ|ВЫРАЗИТЬ|АВТОНОМЕРЗАПИСИ|УРОВЕНЬ|УРОВЕНЬВГРУППИРОВКЕ|ДЛИНАСТРОКИ|СОКРЛП|ВРЕГ|НРЕГ|SUM|COUNT|MIN|MAX|AVG|SUBSTRING|YEAR|QUARTER|MONTH|DAY|WEEK|DAYOFYEAR|WEEKDAY|HOUR|MINUTE|SECOND|BEGINOFPERIOD|ENDOFPERIOD|DATEADD|DATEDIFF|DATETIME|ISNULL|PRESENTATION|REFPRESENTATION|VALUETYPE|TYPE|VALUE|CAST|RECORDNUMBER|LEVEL|GROUPING|STRINGLENGTH|TRIMALL|UPPER|LOWER)(?=\\s*\\()"
+				}
+			]
+		},
+		"keywords": {
+			"patterns": [
+				{
+					"name": "keyword.control.sdbl",
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:ВЫБРАТЬ|РАЗЛИЧНЫЕ|ПЕРВЫЕ|РАЗРЕШЕННЫЕ|ДЛЯ\\s+ИЗМЕНЕНИЯ|КАК|ПОМЕСТИТЬ|УНИЧТОЖИТЬ|ИЗ|ЛЕВОЕ|ПРАВОЕ|ПОЛНОЕ|ВНУТРЕННЕЕ|ВНЕШНЕЕ|СОЕДИНЕНИЕ|ПО|ГДЕ|СГРУППИРОВАТЬ|ГРУППИРОВАТЬ|ИМЕЮЩИЕ|УПОРЯДОЧИТЬ|ВОЗР|УБЫВ|АВТОУПОРЯДОЧИВАНИЕ|ОБЪЕДИНИТЬ|ВСЕ|ИТОГИ|ОБЩИЕ|ТОЛЬКО|ИЕРАРХИЯ|ИЕРАРХИИ|ПЕРИОДАМИ|ИНДЕКСИРОВАТЬ|ССЫЛКА|МЕЖДУ|ПОДОБНО|СПЕЦСИМВОЛ|ЕСТЬ|НЕ|И|ИЛИ|В|ВЫБОР|КОГДА|ТОГДА|ИНАЧЕ|КОНЕЦ|SELECT|DISTINCT|TOP|ALLOWED|FOR\\s+UPDATE|AS|INTO|DROP|FROM|LEFT|RIGHT|FULL|INNER|OUTER|JOIN|ON|WHERE|GROUP\\s+BY|HAVING|ORDER\\s+BY|ASC|DESC|AUTOORDER|UNION|ALL|TOTALS|BY|OVERALL|ONLY|HIERARCHY|PERIODS|INDEX\\s+BY|REFS|BETWEEN|LIKE|ESCAPE|IS|NOT|AND|OR|IN|CASE|WHEN|THEN|ELSE|END)(?![A-Za-zА-Яа-яЁё_0-9])"
+				}
+			]
+		},
+		"operators": {
+			"patterns": [
+				{
+					"name": "keyword.operator.sdbl",
+					"match": "<=|>=|<>|=|<|>|\\+|-|\\*|/"
+				}
+			]
+		}
+	}
+}

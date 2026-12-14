@@ -56,7 +56,7 @@ export interface AdapterRunPlan {
 	args: string[];
 	/** Прямой вызов исполняемого файла без оболочки (для tool: 'direct') */
 	program?: ProgramCall;
-	/** Строка подключения ИБ для эксклюзивной файловой блокировки `.1cpt/locks/` на время прогона */
+	/** Строка подключения ИБ для эксклюзивной файловой блокировки `.agt/locks/` на время прогона */
 	ibLockConnection?: string;
 	/** Путь к файлу числового кода возврата (например, `exitCode` YAxUnit) */
 	exitCodePath?: string;

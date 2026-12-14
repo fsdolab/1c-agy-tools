@@ -122,8 +122,8 @@ const HIDDEN_EXACT = [
 	// Мастер выбора служебного файла: спрашивает, что создать. Команды на
 	// конкретный файл (createEnvJson и другие) агенту доступны
 	`${COMMAND_PREFIX}serviceFiles.create`,
-	// Конструкторы пайплайнов и хуков: агент правит `.1cpt/pipelines.json` и
-	// `.1cpt/hooks.json` файлами, запуск цепочки ему доступен командой pipelines.run,
+	// Конструкторы пайплайнов и хуков: агент правит `.agt/pipelines.json` и
+	// `.agt/hooks.json` файлами, запуск цепочки ему доступен командой pipelines.run,
 	// профиль и окружение прогона — её параметрами
 	`${COMMAND_PREFIX}pipelines.openEditor`,
 	`${COMMAND_PREFIX}pipelines.addTemplates`,
@@ -155,6 +155,9 @@ const HIDDEN_EXACT = [
 	`${COMMAND_PREFIX}bsl.prevBookmark`,
 	`${COMMAND_PREFIX}bsl.clearBookmarks`,
 	`${COMMAND_PREFIX}bsl.clearAllBookmarks`,
+	`${COMMAND_PREFIX}bsl.reindex`,
+	`${COMMAND_PREFIX}bsl.generateBslLsConfig`,
+	`${COMMAND_PREFIX}bsl.runBslLsDiffAnalysis`,
 	`${COMMAND_PREFIX}cfe.adoptObjectWithModules`,
 	`${COMMAND_PREFIX}cfe.interceptMethod`,
 	`${COMMAND_PREFIX}debug.evaluateExpression`,

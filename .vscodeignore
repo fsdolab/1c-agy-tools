@@ -65,6 +65,7 @@ pnpm-lock.yaml
 !resources/agy-plugin/**
 !resources/agy-plugin/scripts/**
 !resources/agy-plugin/env-agy/.env.example
+!resources/bsl/**
 !resources/sbsl/**
 !resources/webview/**
 # Закрытые/Pro и внутренние ресурсы не включаются в VSIX (всегда в конце файла!)
@@ -72,6 +73,7 @@ resources/agy-bot-service/**
 resources/agy-bot-service/.env.example
 resources/private/**
 src/private/**
+out/private/**
 docs/private/**
 AGY_COMMANDS_REFERENCE.md
 .github-exclude.json

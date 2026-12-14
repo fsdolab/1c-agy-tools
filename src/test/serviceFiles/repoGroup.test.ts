@@ -117,7 +117,7 @@ suite('служебные файлы: группа «Автоматизация�
 			assert.strictEqual(before.command?.command, '1c-agy-tools.pipelines.addTemplates');
 
 			await writePipelines(root, [{ id: `${PIPELINE_TEMPLATE_ID_PREFIX}test-run`, name: 'Прогон тестов', nodes: [], edges: [] }]);
-			fs.writeFileSync(path.join(root, '.1cpt', 'hooks.json'), '{}');
+			fs.writeFileSync(path.join(root, '.agt', 'hooks.json'), '{}');
 			const after = await templatesRow();
 			assert.ok(after);
 			assert.strictEqual(after.contextValue, 'serviceFileRecreatable');
@@ -126,9 +126,9 @@ suite('служебные файлы: группа «Автоматизация�
 			assert.deepStrictEqual(
 				rows.map((item) => [String(item.label), item.contextValue]),
 				[
-					['1cpt: hooks', 'serviceFile serviceFileRecreatable'],
-					['1cpt: пайплайны', 'serviceFile serviceFileRecreatable'],
-					['1cpt: типовые пайплайны', 'serviceFileRecreatable'],
+					['agt: hooks', 'serviceFile serviceFileRecreatable'],
+					['agt: пайплайны', 'serviceFile serviceFileRecreatable'],
+					['agt: типовые пайплайны', 'serviceFileRecreatable'],
 				]
 			);
 		} finally {

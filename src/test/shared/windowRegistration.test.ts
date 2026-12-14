@@ -78,7 +78,7 @@ suite('окно в реестре окон для MCP-сервера', () => {
 	let dir: string;
 
 	setup(() => {
-		dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), '1cpt-registry-')), 'windows');
+		dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'agt-registry-')), 'windows');
 	});
 
 	teardown(() => {

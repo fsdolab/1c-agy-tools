@@ -66,7 +66,7 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
                 self.assertEqual(cm.exception.status, "locked")
 
             # Write stale lock for non-existent local PID
-            lock_path = root / ".1cpt" / "locks" / f"ib-{srv.canonical_ib_key(conn)}.lock.json"
+            lock_path = root / ".agt" / "locks" / f"ib-{srv.canonical_ib_key(conn)}.lock.json"
             lock_path.parent.mkdir(parents=True, exist_ok=True)
             import socket
             lock_path.write_text(
@@ -195,7 +195,7 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
                 self.assertEqual(dry_res["status"], "dry_run")
                 self.assertEqual(dry_res["files_count"], 1)
 
-                snap_path = root / ".1cpt" / "debug-snapshot.json"
+                snap_path = root / ".agt" / "debug-snapshot.json"
                 snap_path.parent.mkdir(parents=True, exist_ok=True)
                 snap_path.write_text(json.dumps({"stack": ["Proc1"], "locals": {"x": 42}}), encoding="utf-8")
                 snap_res = json.loads(srv.runtime_1c_read_debug_snapshot(workspace_root=tmp))
@@ -460,7 +460,7 @@ class TestMcp1cRuntimeServer(unittest.TestCase):
             self.assertIn("Catalogs/Товары/Ext/Predefined.xml", rel_paths)
             self.assertIn("Reports/Отчет/Templates/Схема/Ext/Template.xml", rel_paths)
 
-            list_dir = root / ".1cpt"
+            list_dir = root / ".agt"
             list_dir.mkdir(exist_ok=True)
             (list_dir / "changed-files.txt").write_text("# comment\nCatalogs/Товары.xml\n\n", encoding="utf-8-sig")
             entries = srv._collect_git_changed_files(root, "changed_list", None)

@@ -3,12 +3,13 @@
  *
  * Узел - действие (команда расширения, команда оболочки, пауза с
  * подтверждением), связь - переход между узлами по исходу предыдущего:
- * успех, ошибка или в любом случае. Граф хранится в `.1cpt/pipelines.json`,
+ * успех, ошибка или в любом случае. Граф хранится в `.agt/pipelines.json`,
  * файл остаётся источником истины и правится и визуальным редактором, и руками.
  */
 
 import { DEFAULT_PROFILE_ID } from '../envProfiles';
 import type { LaunchSelection } from '../launchSelection';
+import { AGT_PIPELINES_REL_PATH } from '../projectStateDir';
 
 /** Профиль или окружение шага: как выбрано в редакторе в момент шага */
 export const EDITOR_SELECTION = '@editor';
@@ -80,7 +81,7 @@ export interface Pipeline {
 	edges: PipelineEdge[];
 }
 
-/** Содержимое `.1cpt/pipelines.json` */
+/** Содержимое `.agt/pipelines.json` */
 export interface PipelinesFile {
 	version?: number;
 	pipelines: Pipeline[];
@@ -90,7 +91,7 @@ export interface PipelinesFile {
 export const PIPELINES_FILE_VERSION = 2;
 
 /** Путь файла относительно корня проекта */
-export const PIPELINES_FILE_REL_PATH = '.1cpt/pipelines.json';
+export const PIPELINES_FILE_REL_PATH = AGT_PIPELINES_REL_PATH;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);

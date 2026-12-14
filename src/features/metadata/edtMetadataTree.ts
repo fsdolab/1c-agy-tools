@@ -1,6 +1,11 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import {
+	parseFastMdoHeaderFromXml,
+	scanEdtProjectCompactAsync,
+} from './edtFastScanner';
+import { compactCatalogToProjectTree } from './localShardedIndexStore';
+import {
 	pickLocalizedText,
 	parseMdoXml,
 	readEdtConfigurationLanguageCode,
@@ -234,130 +239,45 @@ function formatSchemaVersion(rawCompat: string): string {
 	return rawCompat;
 }
 
-function decodeXmlEntities(text: string): string {
-	if (!text.includes('&')) {
-		return text;
-	}
-	return text
-		.replace(/&lt;/g, '<')
-		.replace(/&gt;/g, '>')
-		.replace(/&quot;/g, '"')
-		.replace(/&apos;/g, "'")
-		.replace(/&amp;/g, '&');
-}
+const FAST_MDO_HEADER_BYTES = 8192;
 
-function readFastMdoHeader(mdoPath: string): {
+export function readFastMdoHeader(mdoPath: string): {
 	uuid: string;
 	name: string;
 	synonym: string;
 	objectBelonging?: string;
 	templateKind?: string;
 	defaultForm?: string;
+	rootTag?: string;
 } {
-	if (!fs.existsSync(mdoPath)) {
-		return { uuid: '', name: path.basename(mdoPath, '.mdo'), synonym: '' };
+	const fallbackName = path.basename(mdoPath, '.mdo');
+	let fd: number | undefined;
+	try {
+		fd = fs.openSync(mdoPath, 'r');
+		const buf = Buffer.allocUnsafe(FAST_MDO_HEADER_BYTES);
+		const bytesRead = fs.readSync(fd, buf, 0, FAST_MDO_HEADER_BYTES, 0);
+		const text = buf.subarray(0, bytesRead).toString('utf8');
+		const header = parseFastMdoHeaderFromXml(text, fallbackName);
+		return {
+			uuid: header.uuid,
+			name: header.name,
+			synonym: header.synonym,
+			objectBelonging: header.objectBelonging,
+			templateKind: header.templateKind,
+			defaultForm: header.defaultForm,
+			rootTag: header.rootTag,
+		};
+	} catch {
+		return { uuid: '', name: fallbackName, synonym: '' };
+	} finally {
+		if (fd !== undefined) {
+			try {
+				fs.closeSync(fd);
+			} catch {
+				// ignore
+			}
+		}
 	}
-	const text = fs.readFileSync(mdoPath, 'utf8');
-	const rootOpen = /<mdclass:[A-Za-z0-9_]+\b([^>]*)>/.exec(text);
-	const uuidMatch = rootOpen ? /\buuid="([^"]+)"/.exec(rootOpen[1]) : /\buuid="([^"]+)"/.exec(text);
-
-	let name = '';
-	let objectBelonging: string | undefined;
-	let templateKind: string | undefined;
-	let defaultForm: string | undefined;
-	let synonym = '';
-	let fallbackSyn = '';
-
-	const bodyStart = rootOpen ? rootOpen.index + rootOpen[0].length : 0;
-	let depth = 0;
-	let pos = bodyStart;
-	let currentRootTag = '';
-	let currentRootInnerStart = -1;
-
-	while (pos < text.length) {
-		const lt = text.indexOf('<', pos);
-		if (lt < 0) {
-			break;
-		}
-		if (text.startsWith('<!--', lt)) {
-			const endC = text.indexOf('-->', lt + 4);
-			pos = endC >= 0 ? endC + 3 : text.length;
-			continue;
-		}
-		if (text.startsWith('<?', lt)) {
-			const endPi = text.indexOf('?>', lt + 2);
-			pos = endPi >= 0 ? endPi + 2 : text.length;
-			continue;
-		}
-		const gt = text.indexOf('>', lt + 1);
-		if (gt < 0) {
-			break;
-		}
-		const tagBody = text.slice(lt + 1, gt);
-		const tagEnd = gt + 1;
-		if (tagBody.startsWith('/')) {
-			if (depth === 0) {
-				break; // Reached closing </mdclass:...>
-			}
-			depth -= 1;
-			if (depth === 0 && currentRootTag) {
-				const inner = text.slice(currentRootInnerStart, lt);
-				if (currentRootTag === 'name' && !name) {
-					name = decodeXmlEntities(inner).trim();
-				} else if (currentRootTag === 'objectBelonging' && !objectBelonging) {
-					objectBelonging = decodeXmlEntities(inner).trim() || undefined;
-				} else if (currentRootTag === 'templateType' && !templateKind) {
-					templateKind = decodeXmlEntities(inner).trim() || undefined;
-				} else if (currentRootTag === 'defaultForm' && !defaultForm) {
-					defaultForm = decodeXmlEntities(inner).trim() || undefined;
-				} else if (currentRootTag === 'synonym') {
-					const kMatch = /<key>([^<]*)<\/key>/.exec(inner);
-					const vMatch = /<value>([^<]*)<\/value>/.exec(inner);
-					const k = kMatch ? decodeXmlEntities(kMatch[1]).trim().toLowerCase() : '';
-					const v = vMatch ? decodeXmlEntities(vMatch[1]) : '';
-					if (!fallbackSyn && v) {
-						fallbackSyn = v;
-					}
-					if (k === 'ru' && v && !synonym) {
-						synonym = v;
-					}
-				}
-				currentRootTag = '';
-				currentRootInnerStart = -1;
-			}
-			pos = tagEnd;
-			continue;
-		}
-
-		const selfClosing = tagBody.trimEnd().endsWith('/');
-		if (!selfClosing) {
-			if (depth === 0) {
-				const nm = /^([A-Za-z_][A-Za-z0-9_.:-]*)/.exec(tagBody);
-				const tagName = nm ? nm[1] : '';
-				if (
-					tagName === 'name' ||
-					tagName === 'synonym' ||
-					tagName === 'objectBelonging' ||
-					tagName === 'templateType' ||
-					tagName === 'defaultForm'
-				) {
-					currentRootTag = tagName;
-					currentRootInnerStart = tagEnd;
-				}
-			}
-			depth += 1;
-		}
-		pos = tagEnd;
-	}
-
-	return {
-		uuid: uuidMatch ? uuidMatch[1] : '',
-		name: name || path.basename(mdoPath, '.mdo'),
-		synonym: synonym || fallbackSyn,
-		objectBelonging,
-		templateKind,
-		defaultForm,
-	};
 }
 
 function resolveOpenDescriptor(
@@ -665,12 +585,11 @@ function scanExternalArtifacts(projectRoot: string, extraFolders?: string[]): Me
 					if (seenMdo.has(norm)) {
 						continue;
 					}
-					const content = fs.readFileSync(innerMdo, 'utf8');
-					const isProc = content.includes('<mdclass:ExternalDataProcessor');
-					const isRep = content.includes('<mdclass:ExternalReport');
+					const header = readFastMdoHeader(innerMdo);
+					const isProc = header.rootTag === 'ExternalDataProcessor';
+					const isRep = header.rootTag === 'ExternalReport';
 					if (isProc || isRep) {
 						seenMdo.add(norm);
-						const header = readFastMdoHeader(innerMdo);
 						const rel = normalizePosixRel(projectRoot, innerMdo);
 						const item: MetadataItemDto = {
 							objectType: isRep ? 'ExternalReport' : 'ExternalDataProcessor',
@@ -749,4 +668,23 @@ export function buildEdtProjectMetadataTree(
 		mainSchemaVersionFlag,
 		sources,
 	};
+}
+
+/**
+ * Асинхронно строит дерево метаданных 1C:EDT через `edtFastScanner`
+ * (4 КБ/16 КБ шапки `.mdo`, детерминированные пути модулей и пул `node:worker_threads`).
+ */
+export async function buildEdtProjectMetadataTreeAsync(
+	projectRoot: string,
+	options?: EdtMetadataTreeOptions,
+): Promise<ProjectMetadataTreeDto> {
+	const resolvedRoot = path.resolve(projectRoot);
+	const scanResult = await scanEdtProjectCompactAsync(resolvedRoot, {
+		externalFolders: options?.externalFolders,
+	});
+	return compactCatalogToProjectTree(scanResult.snapshot, resolvedRoot, {
+		normalizeExternalSources: false,
+		includeEmptyGroups: options?.includeEmptyGroups,
+		supportEnabled: true,
+	});
 }

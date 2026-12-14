@@ -44,8 +44,8 @@ suite('служебные файлы: щелчок по строке', () => {
 		assert.strictEqual(click(row('gitignore', '.gitignore')).command, 'vscode.open');
 		assert.strictEqual(click(row('packagedef', 'packagedef')).command, 'vscode.open');
 		assert.strictEqual(click(row('xunit', 'tools/xUnitParams.json')).command, 'vscode.open');
-		assert.strictEqual(click(row('hooks', '.1cpt/hooks.json')).command, '1c-agy-tools.hooks.openEditor');
-		assert.strictEqual(click(row('pipelines', '.1cpt/pipelines.json')).command, '1c-agy-tools.pipelines.openEditor');
+		assert.strictEqual(click(row('hooks', '.agt/hooks.json')).command, '1c-agy-tools.hooks.openEditor');
+		assert.strictEqual(click(row('pipelines', '.agt/pipelines.json')).command, '1c-agy-tools.pipelines.openEditor');
 	});
 
 	test('отсутствующий файл щелчок создаёт, а не выбирает', () => {

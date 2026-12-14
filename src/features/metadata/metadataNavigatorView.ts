@@ -18,6 +18,7 @@ import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTe
 import { projectByRoot } from '../../shared/workspaceProjects';
 import {
 	NAVIGATOR_CATEGORY_CHIPS,
+	NAVIGATOR_SEARCH_MAX_MATCHES,
 	buildNavigatorNodeId,
 	buildNavigatorQuickActions,
 	iconKeyForMetadataNode,
@@ -45,6 +46,7 @@ import {
 	MetadataSubsystemChildTreeItem,
 	childNodeSupport,
 	type MetadataTreeDataProvider,
+	type NavigatorSearchSourceMatch,
 } from './metadataTreeView';
 import { isAdopted } from './objectBelonging';
 import {
@@ -230,7 +232,6 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			enableScripts: true,
 			localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, 'resources')],
 		};
-		view.webview.html = await this.buildHtml(view.webview);
 		view.webview.onDidReceiveMessage((msg: unknown) => {
 			void this.handleMessage(msg);
 		});
@@ -244,7 +245,8 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 				this._view = undefined;
 			}
 		});
-		await this.syncTreeState();
+		view.webview.html = await this.buildHtml(view.webview);
+		void this.syncTreeState();
 	}
 
 	focusSearch(): void {
@@ -404,38 +406,70 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 		const searchAutoExpanded = new Set<string>();
 		const hasTextFilter = Boolean(this._treeProvider.getTextFilter());
 
-		const roots = await this._treeProvider.getChildren(undefined);
-		if (generation !== this._syncGeneration) {
-			return;
-		}
-
 		let totalObjects = 0;
 		const rootDtos: MutableNavigatorNodeDto[] = [];
+		let roots: vscode.TreeItem[] = [];
 
-		for (let i = 0; i < roots.length; i += 1) {
-			const rootItem = roots[i];
-			const dto = await this.buildSkeletonNode(
-				rootItem,
-				undefined,
-				i,
-				{},
-				{
+		if (hasTextFilter && this._treeProvider.hasMetadataSources()) {
+			const searchResult = this._treeProvider.collectNavigatorSearchMatches(NAVIGATOR_SEARCH_MAX_MATCHES);
+			if (generation !== this._syncGeneration) {
+				return;
+			}
+			totalObjects = searchResult.totalMatches;
+			for (let i = 0; i < searchResult.sources.length; i += 1) {
+				const srcDto = this.buildSearchSourceDto(searchResult.sources[i], i, {
 					itemsById,
 					idByItem,
 					dtoById,
 					metaById,
 					sourceById,
 					searchAutoExpanded,
-					hasTextFilter,
-					addObjectCount: (delta) => {
-						totalObjects += delta;
-					},
-				}
-			);
+				});
+				rootDtos.push(srcDto);
+			}
+			if (searchResult.truncated) {
+				const notice = new MetadataNoticeTreeItem(
+					`Показаны первые ${NAVIGATOR_SEARCH_MAX_MATCHES} совпадений — уточните запрос`
+				);
+				const noticeId = this.uniqueNodeId(undefined, 'notice:search-limit', itemsById);
+				itemsById.set(noticeId, notice);
+				idByItem.set(notice, noticeId);
+				metaById.set(noticeId, {});
+				const noticeDto = this.createDto(noticeId, notice, {}, undefined, true);
+				dtoById.set(noticeId, noticeDto);
+				rootDtos.push(noticeDto);
+			}
+		} else {
+			roots = await this._treeProvider.getChildren(undefined);
 			if (generation !== this._syncGeneration) {
 				return;
 			}
-			rootDtos.push(dto);
+
+			for (let i = 0; i < roots.length; i += 1) {
+				const rootItem = roots[i];
+				const dto = await this.buildSkeletonNode(
+					rootItem,
+					undefined,
+					i,
+					{},
+					{
+						itemsById,
+						idByItem,
+						dtoById,
+						metaById,
+						sourceById,
+						searchAutoExpanded,
+						hasTextFilter,
+						addObjectCount: (delta) => {
+							totalObjects += delta;
+						},
+					}
+				);
+				if (generation !== this._syncGeneration) {
+					return;
+				}
+				rootDtos.push(dto);
+			}
 		}
 
 		// Если ранее пользователь раскрывал конкретные листья/секции, подгрузим их раскрытые ветви,
@@ -588,7 +622,43 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			acc.searchAutoExpanded.add(id);
 		}
 
+		if (!acc.hasTextFilter) {
+			if (
+				item instanceof MetadataSourceTreeItem &&
+				item.unsupportedSchemaVersion === undefined &&
+				(item.sourceKind === 'externalErf' || item.sourceKind === 'externalEpf') &&
+				!this._expandedIds.has(id)
+			) {
+				const count = this._treeProvider.getSourceCount(item.sourceId);
+				acc.addObjectCount(count);
+				const dto = this.createDto(id, item, nextMeta, count, false);
+				dto.hasChildren = count > 0;
+				acc.dtoById.set(id, dto);
+				return dto;
+			}
+			if (item instanceof MetadataMdGroupTreeItem && !this._expandedIds.has(id)) {
+				const count = this._treeProvider.getGroupCount(item.groupId, item.sourceId);
+				acc.addObjectCount(count);
+				const hasSubs = this._treeProvider.hasSubgroups(item.sourceId, item.groupId);
+				const dto = this.createDto(id, item, nextMeta, count, false);
+				dto.hasChildren = count > 0 || (hasSubs && item.collapsibleState !== vscode.TreeItemCollapsibleState.None);
+				acc.dtoById.set(id, dto);
+				return dto;
+			}
+			if (item instanceof MetadataMdSubgroupTreeItem && !this._expandedIds.has(id)) {
+				const count = this._treeProvider.getSubgroupCount(item.subgroupId, item.sourceId, item.groupId);
+				acc.addObjectCount(count);
+				const dto = this.createDto(id, item, nextMeta, count, false);
+				dto.hasChildren = count > 0;
+				acc.dtoById.set(id, dto);
+				return dto;
+			}
+		}
+
 		const rawChildren = await this._treeProvider.getChildren(item);
+		if (acc.hasTextFilter && rawChildren.length > 0) {
+			acc.searchAutoExpanded.add(id);
+		}
 		let descendantLeaves = 0;
 		const childDtos: MutableNavigatorNodeDto[] = [];
 		for (let i = 0; i < rawChildren.length; i += 1) {
@@ -618,6 +688,91 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 		return dto;
 	}
 
+	private buildSearchSourceDto(
+		match: NavigatorSearchSourceMatch,
+		index: number,
+		acc: {
+			itemsById: Map<string, vscode.TreeItem>;
+			idByItem: WeakMap<vscode.TreeItem, string>;
+			dtoById: Map<string, MutableNavigatorNodeDto>;
+			metaById: Map<string, NodeContextMeta>;
+			sourceById: Map<string, MetadataSourceTreeItem>;
+			searchAutoExpanded: Set<string>;
+		}
+	): MutableNavigatorNodeDto {
+		const srcItem = match.source;
+		const srcId = this.uniqueNodeId(undefined, this.segmentForItem(srcItem, index), acc.itemsById);
+		acc.itemsById.set(srcId, srcItem);
+		acc.idByItem.set(srcItem, srcId);
+		acc.sourceById.set(srcItem.sourceId, srcItem);
+		const srcMeta: NodeContextMeta = { sourceKind: srcItem.sourceKind };
+		acc.metaById.set(srcId, srcMeta);
+		acc.searchAutoExpanded.add(srcId);
+
+		if (match.flatLeaves) {
+			const flatDtos = match.flatLeaves.map((leaf, idx) =>
+				this.registerLazyNode(leaf, srcId, idx, srcMeta, acc.itemsById, acc.idByItem, acc.dtoById, acc.metaById)
+			);
+			const srcDto = this.createDto(srcId, srcItem, srcMeta, match.matchCount, true, flatDtos);
+			acc.dtoById.set(srcId, srcDto);
+			return srcDto;
+		}
+
+		const groupDtos: MutableNavigatorNodeDto[] = [];
+		for (let gi = 0; gi < match.groups.length; gi += 1) {
+			const grpMatch = match.groups[gi];
+			const grpItem = grpMatch.group;
+			const grpId = this.uniqueNodeId(srcId, this.segmentForItem(grpItem, gi), acc.itemsById);
+			acc.itemsById.set(grpId, grpItem);
+			acc.idByItem.set(grpItem, grpId);
+			acc.metaById.set(grpId, srcMeta);
+			acc.searchAutoExpanded.add(grpId);
+
+			const grpChildren: MutableNavigatorNodeDto[] = [];
+			let grpCount = grpMatch.leaves.length;
+
+			for (let si = 0; si < grpMatch.subgroups.length; si += 1) {
+				const sgMatch = grpMatch.subgroups[si];
+				const sgItem = sgMatch.subgroup;
+				const sgId = this.uniqueNodeId(grpId, this.segmentForItem(sgItem, si), acc.itemsById);
+				acc.itemsById.set(sgId, sgItem);
+				acc.idByItem.set(sgItem, sgId);
+				acc.metaById.set(sgId, srcMeta);
+				acc.searchAutoExpanded.add(sgId);
+
+				const sgLeaves = sgMatch.leaves.map((leaf, li) =>
+					this.registerLazyNode(leaf, sgId, li, srcMeta, acc.itemsById, acc.idByItem, acc.dtoById, acc.metaById)
+				);
+				grpCount += sgLeaves.length;
+				const sgDto = this.createDto(sgId, sgItem, srcMeta, sgLeaves.length, true, sgLeaves);
+				acc.dtoById.set(sgId, sgDto);
+				grpChildren.push(sgDto);
+			}
+
+			for (let li = 0; li < grpMatch.leaves.length; li += 1) {
+				const leafDto = this.registerLazyNode(
+					grpMatch.leaves[li],
+					grpId,
+					grpChildren.length,
+					srcMeta,
+					acc.itemsById,
+					acc.idByItem,
+					acc.dtoById,
+					acc.metaById
+				);
+				grpChildren.push(leafDto);
+			}
+
+			const grpDto = this.createDto(grpId, grpItem, srcMeta, grpCount, true, grpChildren);
+			acc.dtoById.set(grpId, grpDto);
+			groupDtos.push(grpDto);
+		}
+
+		const srcDto = this.createDto(srcId, srcItem, srcMeta, match.matchCount, true, groupDtos);
+		acc.dtoById.set(srcId, srcDto);
+		return srcDto;
+	}
+
 	private registerLazyNode(
 		item: vscode.TreeItem,
 		parentId: string,
@@ -633,7 +788,15 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 		itemsById.set(id, item);
 		idByItem.set(item, id);
 		metaById.set(id, parentMeta);
-		const dto = this.createDto(id, item, parentMeta, undefined, false);
+		let explicitCount: number | undefined;
+		if (item instanceof MetadataMdGroupTreeItem) {
+			explicitCount = this._treeProvider.getGroupCount(item.groupId, item.sourceId);
+		} else if (item instanceof MetadataMdSubgroupTreeItem) {
+			explicitCount = this._treeProvider.getSubgroupCount(item.subgroupId, item.sourceId, item.groupId);
+		} else if (item instanceof MetadataSourceTreeItem && item.unsupportedSchemaVersion === undefined) {
+			explicitCount = this._treeProvider.getSourceCount(item.sourceId);
+		}
+		const dto = this.createDto(id, item, parentMeta, explicitCount, false);
 		dtoById.set(id, dto);
 		if (item instanceof MetadataObjectSectionTreeItem) {
 			metaById.set(id, { ...parentMeta, ownerCategory: dto.category });

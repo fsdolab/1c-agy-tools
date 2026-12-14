@@ -76,6 +76,7 @@ export function registerMetadataView(
 		showCollapseAll: true,
 	});
 	context.subscriptions.push(
+		metadataTreeProvider,
 		metadataTreeView,
 		bindProjectDescription(metadataTreeView),
 		bindSubsystemFilterMessage(metadataTreeProvider, metadataTreeView)

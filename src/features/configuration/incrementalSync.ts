@@ -1,6 +1,6 @@
 /**
  * Инкрементальная загрузка/обновление конфигурации и расширений 1С
- * по изменённым файлам (Git diff / `.1cpt/changed-files.txt`) нативно через `1cv8 DESIGNER`
+ * по изменённым файлам (Git diff / `.agt/changed-files.txt`) нативно через `1cv8 DESIGNER`
  * без обязательного `vrunner` / `oscript`.
  *
  * @module incrementalSync
@@ -20,6 +20,11 @@ import { platformBinaryFileName, resolvePlatformBinaryInRoots } from '../../shar
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
+import {
+	AGT_CHANGED_FILES_REL_PATH,
+	AGT_INCREMENTAL_XML_REL_DIR,
+	PROJECT_STATE_DIR,
+} from '../../shared/projectStateDir';
 import { runnerPath } from '../../shared/projectPaths';
 import { currentRoot, projectOf } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, isWorkspaceTrusted } from '../../shared/workspaceTrust';
@@ -63,7 +68,7 @@ import {
 } from './incrementalSyncCore';
 import { decideUpdateDb } from './updateDbDecision';
 
-export const CHANGED_FILES_REL_PATH = '.1cpt/changed-files.txt';
+export const CHANGED_FILES_REL_PATH = AGT_CHANGED_FILES_REL_PATH;
 
 const log = logger.scope('incrementalSync');
 
@@ -88,7 +93,7 @@ interface ExecOutputResult {
 	cancelled: boolean;
 }
 
-/** Последовательная очередь записи в `.1cpt/changed-files.txt` для защиты от гонок при сохранении. */
+/** Последовательная очередь записи в `.agt/changed-files.txt` для защиты от гонок при сохранении. */
 let saveQueue: Promise<void> = Promise.resolve();
 
 function killSpawnTree(pid: number | undefined): void {
@@ -353,7 +358,7 @@ async function collectFromGit(
 }
 
 /**
- * Читает список путей из `<root>/.1cpt/changed-files.txt`.
+ * Читает список путей из `<root>/.agt/changed-files.txt`.
  */
 async function readChangedFilesList(projectRoot: string): Promise<string[]> {
 	const listPath = path.join(projectRoot, CHANGED_FILES_REL_PATH);
@@ -370,7 +375,7 @@ async function readChangedFilesList(projectRoot: string): Promise<string[]> {
 }
 
 /**
- * Записывает относительный путь сохранённого файла в `<root>/.1cpt/changed-files.txt` (без дубликатов).
+ * Записывает относительный путь сохранённого файла в `<root>/.agt/changed-files.txt` (без дубликатов).
  */
 async function appendSavedFileToList(projectRoot: string, filePath: string): Promise<void> {
 	const listPath = path.join(projectRoot, CHANGED_FILES_REL_PATH);
@@ -654,7 +659,7 @@ function resolveEdtInstallationForProject(
 }
 
 /**
- * Автоматически экспортирует EDT-проект во временный staging-каталог `.1cpt/incremental-xml/`.
+ * Автоматически экспортирует EDT-проект во временный staging-каталог `.agt/incremental-xml/`.
  */
 async function autoExportEdtGroupToStaging(
 	group: IncrementalFileGroup,
@@ -681,7 +686,7 @@ async function autoExportEdtGroupToStaging(
 	const safeTargetName = group.extensionName
 		? `ext-${group.extensionName.replace(/[^A-Za-zА-Яа-яЁё0-9._-]/g, '_')}`
 		: 'cfg';
-	const relTarget = path.posix.join('.1cpt', 'incremental-xml', safeTargetName);
+	const relTarget = path.posix.join(PROJECT_STATE_DIR, 'incremental-xml', safeTargetName);
 	const absTarget = path.resolve(projectRoot, relTarget);
 	const projectRel = runnerPath(projectRoot, group.sourceRoot);
 	const baseRel = baseProjectDirAbs ? runnerPath(projectRoot, baseProjectDirAbs) : undefined;
@@ -697,7 +702,7 @@ async function autoExportEdtGroupToStaging(
 		],
 		{
 			workspaceRoot: projectRoot,
-			buildDir: '.1cpt/incremental-xml',
+			buildDir: AGT_INCREMENTAL_XML_REL_DIR,
 			output: new TaskOutputChain(true),
 			installation,
 		}
@@ -833,7 +838,7 @@ async function executeXmlGroupLoad(options: {
 }
 
 /**
- * Команда: показать изменённые файлы 1С (Git + `.1cpt/changed-files.txt`).
+ * Команда: показать изменённые файлы 1С (Git + `.agt/changed-files.txt`).
  */
 async function showChangedFilesCommand(): Promise<void> {
 	const root = currentRoot();
@@ -927,7 +932,7 @@ async function showChangedFilesCommand(): Promise<void> {
 }
 
 /**
- * Команда: очистить список `.1cpt/changed-files.txt`.
+ * Команда: очистить список `.agt/changed-files.txt`.
  */
 async function clearChangedFilesListCommand(): Promise<void> {
 	const root = currentRoot();
@@ -938,12 +943,12 @@ async function clearChangedFilesListCommand(): Promise<void> {
 
 	const listPath = path.join(root, CHANGED_FILES_REL_PATH);
 	if (!fssync.existsSync(listPath)) {
-		notifyQuiet('Список .1cpt/changed-files.txt уже пуст');
+		notifyQuiet('Список .agt/changed-files.txt уже пуст');
 		return;
 	}
 
 	await fs.writeFile(listPath, '', 'utf8');
-	notifyQuiet('Список изменённых файлов .1cpt/changed-files.txt очищен');
+	notifyQuiet('Список изменённых файлов .agt/changed-files.txt очищен');
 }
 
 /**
@@ -1003,8 +1008,8 @@ async function loadChangedFilesCommand(): Promise<void> {
 		},
 		{
 			sourceKind: 'list',
-			label: 'Список .1cpt/changed-files.txt',
-			description: 'Файлы из .1cpt/changed-files.txt',
+			label: 'Список .agt/changed-files.txt',
+			description: 'Файлы из .agt/changed-files.txt',
 		},
 	];
 
@@ -1370,13 +1375,13 @@ async function loadChangedFilesCommand(): Promise<void> {
 	const listHasContent = fssync.existsSync(listPath) && (await readChangedFilesList(root)).length > 0;
 	if (sourceChoice.sourceKind === 'list' || listHasContent) {
 		const clearChoice = await vscode.window.showInformationMessage(
-			`Инкрементальная загрузка завершена (${summaryText}). Очистить список .1cpt/changed-files.txt?`,
+			`Инкрементальная загрузка завершена (${summaryText}). Очистить список .agt/changed-files.txt?`,
 			'Очистить список',
 			'Оставить'
 		);
 		if (clearChoice === 'Очистить список') {
 			await fs.writeFile(listPath, '', 'utf8');
-			notifyQuiet('Список .1cpt/changed-files.txt очищен');
+			notifyQuiet('Список .agt/changed-files.txt очищен');
 		}
 	} else {
 		notifyQuiet(`Инкрементальная загрузка завершена (${results.length} групп)`);

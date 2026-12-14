@@ -10,12 +10,24 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
+const isPublicBuild = process.env.AGY_PUBLIC_BUILD === '1';
 
 const srcTestDir = path.join(__dirname, 'src', 'test');
 const testEntryPoints = fs.existsSync(srcTestDir)
 	? fs.readdirSync(srcTestDir, { recursive: true })
 		.filter((f) => typeof f === 'string' && (f.endsWith('.test.ts') || f.endsWith('.node.ts')))
 		.map((f) => path.join(srcTestDir, f))
+	: [];
+
+const privateBslDir = path.join(__dirname, 'src', 'private', 'bsl');
+const privateBslIndex = path.join(privateBslDir, 'index.ts');
+const privateBslWorker = path.join(privateBslDir, 'bslIndexWorker.ts');
+const privateBslTestsDir = path.join(privateBslDir, 'tests');
+const hasPrivateBsl = !isPublicBuild && fs.existsSync(privateBslDir);
+const privateTestEntryPoints = hasPrivateBsl && fs.existsSync(privateBslTestsDir)
+	? fs.readdirSync(privateBslTestsDir, { recursive: true })
+		.filter((f) => typeof f === 'string' && f.endsWith('.node.ts'))
+		.map((f) => path.join(privateBslTestsDir, f))
 	: [];
 
 /**
@@ -26,6 +38,10 @@ const testEntryPoints = fs.existsSync(srcTestDir)
  */
 function cleanTestBuild() {
 	fs.rmSync(path.join(__dirname, 'out', 'test'), { recursive: true, force: true });
+}
+
+function cleanPrivateBuild() {
+	fs.rmSync(path.join(__dirname, 'out', 'private'), { recursive: true, force: true });
 }
 
 const extensionOptions = {
@@ -58,6 +74,17 @@ const testOptions = {
 	alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 };
 
+const edtScannerWorkerOptions = {
+	entryPoints: [path.join(__dirname, 'src', 'features', 'metadata', 'edtScannerWorker.ts')],
+	bundle: true,
+	outfile: path.join(__dirname, 'out', 'features', 'metadata', 'edtScannerWorker.js'),
+	platform: 'node',
+	format: 'cjs',
+	target: 'node20',
+	sourcemap: true,
+	mainFields: ['main', 'module'],
+};
+
 const erCanvasOptions = {
 	entryPoints: [path.join(__dirname, 'src', 'webviews', 'metadataErCanvas', 'index.ts')],
 	bundle: true,
@@ -71,9 +98,57 @@ const erCanvasOptions = {
 	loader: { '.js': 'js' },
 };
 
+const privateIndexOptions = hasPrivateBsl && fs.existsSync(privateBslIndex)
+	? {
+		entryPoints: [privateBslIndex],
+		bundle: true,
+		outfile: path.join(__dirname, 'out', 'private', 'bsl', 'index.js'),
+		platform: 'node',
+		format: 'cjs',
+		target: 'node20',
+		external: ['vscode'],
+		sourcemap: true,
+		mainFields: ['main', 'module'],
+		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
+	}
+	: undefined;
+
+const privateWorkerOptions = hasPrivateBsl && fs.existsSync(privateBslWorker)
+	? {
+		entryPoints: [privateBslWorker],
+		bundle: true,
+		outfile: path.join(__dirname, 'out', 'private', 'bsl', 'bslIndexWorker.js'),
+		platform: 'node',
+		format: 'cjs',
+		target: 'node20',
+		sourcemap: true,
+		mainFields: ['main', 'module'],
+	}
+	: undefined;
+
+const privateTestsOptions = privateTestEntryPoints.length > 0
+	? {
+		entryPoints: privateTestEntryPoints,
+		bundle: true,
+		outbase: path.join(__dirname, 'src'),
+		outdir: path.join(__dirname, 'out'),
+		platform: 'node',
+		format: 'cjs',
+		target: 'node20',
+		external: ['vscode'],
+		sourcemap: true,
+		mainFields: ['main', 'module'],
+		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
+	}
+	: undefined;
+
+cleanPrivateBuild();
+
 if (watch) {
 	const extCtx = await esbuild.context(extensionOptions);
 	await extCtx.watch();
+	const scannerWorkerCtx = await esbuild.context(edtScannerWorkerOptions);
+	await scannerWorkerCtx.watch();
 	const erCtx = await esbuild.context(erCanvasOptions);
 	await erCtx.watch();
 	if (testEntryPoints.length > 0) {
@@ -81,12 +156,24 @@ if (watch) {
 		const testCtx = await esbuild.context(testOptions);
 		await testCtx.watch();
 	}
+	for (const opts of [privateIndexOptions, privateWorkerOptions, privateTestsOptions]) {
+		if (opts) {
+			const ctx = await esbuild.context(opts);
+			await ctx.watch();
+		}
+	}
 	console.log('watching...');
 } else {
 	await esbuild.build(extensionOptions);
+	await esbuild.build(edtScannerWorkerOptions);
 	await esbuild.build(erCanvasOptions);
 	if (testEntryPoints.length > 0) {
 		cleanTestBuild();
 		await esbuild.build(testOptions);
+	}
+	for (const opts of [privateIndexOptions, privateWorkerOptions, privateTestsOptions]) {
+		if (opts) {
+			await esbuild.build(opts);
+		}
 	}
 }
