@@ -8,7 +8,7 @@
 	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<link rel="stylesheet" href="{{QB_CSS_URI}}">
 </head>
-<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-color-kind="{{AGY_UI_COLOR_KIND}}">
 	<div class="qb-standalone-page" id="queryBuilderModal">
 		<div class="qb-standalone-header agy-workbench-header">
 			<div class="agy-brand-group">
@@ -100,6 +100,11 @@
 				if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
 					document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 					document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+					if (msg.uiTheme.colorThemeKind) {
+						document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+					} else {
+						delete document.body.dataset.agyColorKind;
+					}
 					return;
 				}
 				if (msg.type === 'queryDbCatalogLoaded') {

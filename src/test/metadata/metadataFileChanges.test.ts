@@ -75,7 +75,7 @@ suite('изменения файлов описаний', () => {
 		}
 	});
 
-	test('правка через md-sparrow будит наблюдателя, та же запись повторно нет', async () => {
+	test('внешняя правка описания будит наблюдателя, та же запись повторно нет', async () => {
 		const { file, count, next } = await watched();
 		await sleep(QUIET_MS);
 		assert.strictEqual(count(), 0, 'без правок сообщений нет');

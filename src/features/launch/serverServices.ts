@@ -1,15 +1,12 @@
 /**
- * Извлечение публикуемых сервисов (HTTP- и Web-) из дерева метаданных md-sparrow.
+ * Извлечение публикуемых сервисов (HTTP- и Web-) из дерева метаданных 1C:EDT.
  *
  * Дерево даёт имена сервисов и путь к описанию каждого; корневой URL HTTP-сервиса
- * читается свойствами объекта, когда сервис выбран для публикации.
+ * читается нативно из `.mdo` файла сервиса, когда сервис выбран для публикации.
  */
 
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
-import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
-import { mdSparrowSchemaFlagFromConfigurationXml } from '../metadata/mdSparrowSchemaVersion';
+import type * as vscode from 'vscode';
 import { readEdtHttpServiceRootUrl } from '../metadata/edtMdoParser';
 import { logger } from '../../shared/logger';
 import type { ProjectMetadataTreeDto, MetadataItemDto, MetadataSourceDto } from '../../features/metadata/metadataTreeService';
@@ -48,7 +45,7 @@ export interface PublishableServices {
  * имени и дедуплицируются (на случай нескольких источников — основная конфигурация
  * и расширения).
  *
- * @param tree - Дерево метаданных проекта (md-sparrow)
+ * @param tree - Дерево метаданных проекта
  * @returns Сервисы по категориям
  */
 export function extractPublishableServices(tree: ProjectMetadataTreeDto): PublishableServices {
@@ -91,13 +88,13 @@ export function extractPublishableServices(tree: ProjectMetadataTreeDto): Publis
  * Читает корневые URL HTTP-сервисов: клиент ходит на `/hs/<корневой URL>`, и
  * именно его ждёт ibsrv в конфиге публикации.
  *
- * @param context - Контекст расширения (нужен md-sparrow)
+ * @param _context - Контекст расширения
  * @param projectRoot - Корень проекта
  * @param services - Сервисы, чьи свойства читаются
  * @returns Корневые URL по именам сервисов; сервис без прочитанного URL в карту не попадает
  */
 export async function readHttpServiceRoots(
-	context: vscode.ExtensionContext,
+	_context: vscode.ExtensionContext,
 	projectRoot: string,
 	services: readonly PublishableService[]
 ): Promise<Map<string, string>> {
@@ -106,7 +103,6 @@ export async function readHttpServiceRoots(
 		return roots;
 	}
 	const edtServices = services.filter((s) => s.objectXml.toLowerCase().endsWith('.mdo'));
-	const xmlServices = services.filter((s) => !s.objectXml.toLowerCase().endsWith('.mdo'));
 
 	for (const service of edtServices) {
 		try {
@@ -119,43 +115,13 @@ export async function readHttpServiceRoots(
 		}
 	}
 
-	if (xmlServices.length === 0) {
-		return roots;
-	}
-
-	const runtime = await ensureMdSparrowRuntime(context, projectRoot);
-	const schemas = new Map<string, string>();
-	for (const service of xmlServices) {
-		try {
-			let schema = schemas.get(service.configurationXml);
-			if (schema === undefined) {
-				schema = await mdSparrowSchemaFlagFromConfigurationXml(path.join(projectRoot, service.configurationXml));
-				schemas.set(service.configurationXml, schema);
-			}
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml: path.join(projectRoot, service.objectXml), schemaVersion: schema },
-				{ cwd: path.join(projectRoot, service.metadataRoot) }
-			);
-			if (res.exitCode !== 0) {
-				log.warn(`Корневой URL сервиса ${service.name} не прочитан: ${res.stderr.trim() || `код ${res.exitCode}`}`);
-				continue;
-			}
-			const root = httpServiceRoot(res.stdout);
-			if (root) {
-				roots.set(service.name, root);
-			}
-		} catch (error) {
-			log.warn(`Корневой URL сервиса ${service.name} не прочитан: ${(error as Error).message}`);
-		}
-	}
 	return roots;
 }
 
 /**
- * Корневой URL из ответа md-sparrow о свойствах объекта.
+ * Корневой URL из JSON-свойств объекта (для обратной совместимости тестов).
  *
- * @param json - Ответ `cf-md-object-get`
+ * @param json - JSON-представление свойств объекта
  * @returns Корневой URL или undefined, если его нет
  */
 export function httpServiceRoot(json: string): string | undefined {

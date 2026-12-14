@@ -1,13 +1,13 @@
 /**
  * Internal representation (IR) ER-графа.
  *
- * Контракт совпадает с {@code ProjectMetadataGraphDto} из md-sparrow CLI {@code cf-md-graph}.
+ * Единая структура графа метаданных (`ProjectMetadataGraphDto`) для нативного построителя 1C:EDT.
  * IR используется во всём расширении: загрузка, кэш, фильтры, экспортёры, webview-canvas.
  *
  * @module er/erTypes
  */
 
-/** Стабильные id видов связи между объектами метаданных (см. {@code RelationKind} в md-sparrow). */
+/** Стабильные id видов связи между объектами метаданных (`ErRelationKind`). */
 export type ErRelationKind =
 	| 'catalogOwners'
 	| 'typeComposite'

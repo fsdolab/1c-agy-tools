@@ -12,8 +12,7 @@ import {
 } from './edtSupportRules';
 
 /**
- * Clean-room native 1C:EDT project metadata tree builder (`ProjectMetadataTreeDto`).
- * Replaces `md-sparrow build-metadata-tree` without spawning Java.
+ * Clean-room native 1C:EDT project metadata tree builder (`ProjectMetadataTreeDto`) without spawning Java.
  */
 
 export interface MetadataItemOpenDto {

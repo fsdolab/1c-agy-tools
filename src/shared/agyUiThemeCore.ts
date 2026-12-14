@@ -7,14 +7,14 @@ export type AgyVisualStyle = 'agy-studio' | 'classic';
 export type AgyAccentTheme = 'teal-indigo' | 'amber-1c';
 export type FormEditorLayoutPreset = 'studio' | 'edt-classic';
 export type MetadataNavigatorMode = 'studio' | 'native';
-export type PropertyPaletteMode = 'beside' | 'sidebar' | 'disabled';
+export type AgyColorThemeKind = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 export interface AgyUiThemeConfig {
 	readonly visualStyle: AgyVisualStyle;
 	readonly accentTheme: AgyAccentTheme;
 	readonly formLayoutPreset: FormEditorLayoutPreset;
 	readonly metadataNavigatorMode: MetadataNavigatorMode;
-	readonly propertyPaletteMode: PropertyPaletteMode;
+	readonly colorThemeKind?: AgyColorThemeKind;
 }
 
 export type AgyEngineKind = 'native-edt' | 'legacy-xml';
@@ -40,7 +40,6 @@ export const DEFAULT_AGY_UI_THEME: AgyUiThemeConfig = {
 	accentTheme: 'teal-indigo',
 	formLayoutPreset: 'studio',
 	metadataNavigatorMode: 'studio',
-	propertyPaletteMode: 'beside',
 };
 
 export function normalizeAgyVisualStyle(raw: unknown): AgyVisualStyle {
@@ -59,11 +58,11 @@ export function normalizeMetadataNavigatorMode(raw: unknown): MetadataNavigatorM
 	return raw === 'native' ? 'native' : 'studio';
 }
 
-export function normalizePropertyPaletteMode(raw: unknown): PropertyPaletteMode {
-	if (raw === 'sidebar' || raw === 'disabled') {
+export function normalizeAgyColorThemeKind(raw: unknown): AgyColorThemeKind | undefined {
+	if (raw === 'light' || raw === 'dark' || raw === 'highContrast' || raw === 'highContrastLight') {
 		return raw;
 	}
-	return 'beside';
+	return undefined;
 }
 
 export function normalizeAgyUiTheme(raw?: {
@@ -71,15 +70,37 @@ export function normalizeAgyUiTheme(raw?: {
 	accentTheme?: unknown;
 	formLayoutPreset?: unknown;
 	metadataNavigatorMode?: unknown;
-	propertyPaletteMode?: unknown;
+	colorThemeKind?: unknown;
 }): AgyUiThemeConfig {
-	return {
+	const colorThemeKind = normalizeAgyColorThemeKind(raw?.colorThemeKind);
+	const base: AgyUiThemeConfig = {
 		visualStyle: normalizeAgyVisualStyle(raw?.visualStyle),
 		accentTheme: normalizeAgyAccentTheme(raw?.accentTheme),
 		formLayoutPreset: normalizeFormLayoutPreset(raw?.formLayoutPreset),
 		metadataNavigatorMode: normalizeMetadataNavigatorMode(raw?.metadataNavigatorMode),
-		propertyPaletteMode: normalizePropertyPaletteMode(raw?.propertyPaletteMode),
 	};
+	return colorThemeKind ? { ...base, colorThemeKind } : base;
+}
+
+export function agyUiThemeHtmlAttrs(theme: AgyUiThemeConfig): string {
+	const attrs = [`data-agy-style="${theme.visualStyle}"`, `data-agy-accent="${theme.accentTheme}"`];
+	if (theme.colorThemeKind) {
+		attrs.push(`data-agy-color-kind="${theme.colorThemeKind}"`);
+	}
+	return attrs.join(' ');
+}
+
+export function applyAgyUiThemeToBody(
+	body: { setAttribute(name: string, value: string): void; removeAttribute?(name: string): void },
+	theme: AgyUiThemeConfig,
+): void {
+	body.setAttribute('data-agy-style', theme.visualStyle);
+	body.setAttribute('data-agy-accent', theme.accentTheme);
+	if (theme.colorThemeKind) {
+		body.setAttribute('data-agy-color-kind', theme.colorThemeKind);
+	} else {
+		body.removeAttribute?.('data-agy-color-kind');
+	}
 }
 
 export function formatParseDurationMs(parseMs?: number): string | undefined {
@@ -101,14 +122,14 @@ export function buildAgyEngineBadgeMeta(input: AgyEngineBadgeInput): AgyEngineBa
 	const baseLabel = input.label?.trim() || (isNative ? 'Native EDT' : 'Legacy XML');
 	const badgeText = isNative
 		? ['⚡', baseLabel, msLabel, 'Без JRE'].filter(Boolean).join(' · ')
-		: [baseLabel, msLabel, 'md-sparrow'].filter(Boolean).join(' · ');
+		: [baseLabel, msLabel, 'Стандартный парсер'].filter(Boolean).join(' · ');
 
 	return {
 		engine: input.engine,
 		isNative,
 		badgeText,
 		parseMs: input.parseMs,
-		jreText: isNative ? 'Не требуется (100% нативный TypeScript)' : 'Используется JVM / md-sparrow',
+		jreText: 'Не требуется (100% нативный TypeScript)',
 		details: input.details ?? [],
 	};
 }

@@ -2,14 +2,10 @@
  * Что можно делать с узлом состава объекта метаданных.
  *
  * Одна таблица на всё: по ней дерево выдаёт узлу токены возможностей, меню
- * показывает пункты, а обработчик собирает операцию md-sparrow. Раньше набор
- * пунктов был вписан в условия меню руками, и виды узлов разъезжались: реквизит
- * переименовывался, а измерение регистра - нет, хотя md-sparrow умеет оба.
+ * показывает пункты, а обработчик выполняет нативную мутацию `.mdo`.
  *
  * @module metadataChildMutations
  */
-
-import type { MdSparrowOp } from './mdSparrowParams';
 
 /** Вид узла состава, у которого есть операции. */
 export type MutatableChildKind =
@@ -24,9 +20,9 @@ export type MutatableChildKind =
 	| 'command';
 
 interface ChildMutationSpec {
-	/** Общая часть имени операций md-sparrow. */
+	/** Базовый идентификатор вида операции и ключа поддержки элемента. */
 	readonly op: string;
-	/** md-sparrow умеет дублировать узел. */
+	/** Вид узла поддерживает дублирование. */
 	readonly duplicate: boolean;
 	/** Операция требует имени табличной части, в которой лежит узел. */
 	readonly insideTabularSection?: boolean;
@@ -36,9 +32,6 @@ interface ChildMutationSpec {
 
 /**
  * Виды узлов и их операции.
- *
- * Проверено по списку подкоманд md-sparrow: у команды объекта дублирования нет,
- * у остальных видов есть.
  */
 const SPEC_BY_KIND: Readonly<Record<MutatableChildKind, ChildMutationSpec>> = {
 	attribute: { op: 'cf-md-attribute', duplicate: true, typed: true },
@@ -120,9 +113,9 @@ export function childKindAddedMessage(kind: MutatableChildKind, name: string): s
 /** Режим операции над узлом состава. */
 export type ChildMutationMode = 'add' | 'rename' | 'delete' | 'duplicate';
 
-/** Операция md-sparrow для вида узла и режима. */
-export function childMutationOp(kind: MutatableChildKind, mode: ChildMutationMode): MdSparrowOp {
-	return `${SPEC_BY_KIND[kind].op}-${mode}` as MdSparrowOp;
+/** Идентификатор операции для вида узла и режима. */
+export function childMutationOp(kind: MutatableChildKind, mode: ChildMutationMode): string {
+	return `${SPEC_BY_KIND[kind].op}-${mode}`;
 }
 
 /** Операции вида требуют имени табличной части. */
@@ -133,9 +126,6 @@ export function childKindNeedsTabularSection(kind: MutatableChildKind): boolean 
 /**
  * Ключ правила поддержки узла состава: правило поставки заведено на каждый
  * элемент объекта, а не только на его файл.
- *
- * Ключ строит md-sparrow из той же общей части операций, поэтому виды
- * элементов формата в расширении не дублируются.
  *
  * @param tabularSection Имя табличной части для узла внутри неё.
  */

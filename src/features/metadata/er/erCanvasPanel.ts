@@ -11,9 +11,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../../shared/logger';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../../shared/agyUiTheme';
 import { sameProjectRoot } from '../../../shared/workspaceProjects';
-import { clearMdSparrowJarCache } from '../mdSparrowBootstrap';
-import { MdSparrowOutdatedError } from '../mdSparrowErrors';
 import { supportedErFormats } from './erExporters/exporterRegistry';
 import { buildSubgraph, listObjectTypes, listRelationKinds } from './erFilters';
 import { loadErGraph } from './erGraphService';
@@ -37,7 +36,7 @@ interface OpenErCanvasParams {
 	readonly context: vscode.ExtensionContext;
 	readonly workspaceRoot: string;
 	readonly initialScope: ErScope;
-	/** По умолчанию граф строит md-sparrow с кэшем */
+	/** По умолчанию граф строит нативный анализатор EDT с кэшем */
 	readonly loadGraph?: ErGraphLoader;
 }
 
@@ -157,7 +156,12 @@ export async function openErCanvasPanel(params: OpenErCanvasParams): Promise<voi
 	};
 	activeCanvas = instance;
 
+	const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+	});
+
 	panel.onDidDispose(() => {
+		themeSubscription.dispose();
 		if (activeCanvas?.panel === panel) {
 			activeCanvas = undefined;
 		}
@@ -224,17 +228,6 @@ async function loadAndInitCanvas(
 			type: 'loadError',
 			payload: { message },
 		});
-		if (e instanceof MdSparrowOutdatedError) {
-			try {
-				await clearMdSparrowJarCache(context);
-			} catch (clearError) {
-				log.warn(`кэш md-sparrow не очищен: ${clearError instanceof Error ? clearError.message : String(clearError)}`);
-				instance.graphState = 'failed';
-				return;
-			}
-			void loadAndInitCanvas(instance, context, loadGraph);
-			return;
-		}
 		instance.graphState = 'failed';
 	}
 }
@@ -338,6 +331,7 @@ async function handleMessage(
 		return;
 	}
 	if (message.type === 'ready') {
+		void instance.panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
 		return;
 	}
 	if (message.type === 'log') {

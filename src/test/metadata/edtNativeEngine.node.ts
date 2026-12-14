@@ -3,6 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
+import {
+	updateEdtChildScalars,
+} from '../../features/metadata/edtObjectAdapter';
 
 import {
 	getEdtFormItemPropertyDict,
@@ -73,11 +76,11 @@ import {
 	renameEdtObjectForm,
 	deleteEdtObjectForm,
 	initEmptyEdtCfe,
+	initEmptyEdtConfiguration,
 	addEdtExternalArtifact,
 } from '../../features/metadata/edtMdoMutator';
 import { buildEdtProjectMetadataTree } from '../../features/metadata/edtMetadataTree';
 import { buildEdtErGraph } from '../../features/metadata/edtErGraph';
-import { applyChildNodeEdits } from '../../features/properties/childNodePropertiesSpec';
 
 const DEMO_ROOT = path.resolve('d:/DEV/AI/1C-AGY-TOOLS/DEMOAI27');
 const DEMO_CFG_SRC = path.join(DEMO_ROOT, 'cfg', 'DEMOAI27', 'src');
@@ -893,76 +896,7 @@ test('edtMdoParser and edtMdoMutator handle <forms> and <templates> preserving u
 	}
 });
 
-function loadPropertiesPanelAdapterForNode(): {
-	readEdtObjectPropertiesAdapted: (mdoPath: string) => Promise<Record<string, unknown>>;
-	writeEdtObjectPropertiesAdapted: (mdoPath: string, uiDto: Record<string, unknown>) => Promise<void>;
-} {
-	const Module = require('node:module') as {
-		_load: (request: string, parent: unknown, isMain: boolean) => unknown;
-	};
-	const originalLoad = Module._load;
-	const vscodeStub = {
-		EventEmitter: class {
-			event = () => ({ dispose: () => undefined });
-			fire(): void {}
-			dispose(): void {}
-		},
-		Uri: {
-			file: (fsPath: string) => ({ fsPath, toString: () => fsPath }),
-			joinPath: (...parts: unknown[]) => ({ fsPath: parts.join('/'), toString: () => parts.join('/') }),
-		},
-		workspace: {
-			getConfiguration: () => ({ get: (_k: string, def: unknown) => def }),
-			onDidChangeConfiguration: () => ({ dispose: () => undefined }),
-			createFileSystemWatcher: () => ({
-				onDidChange: () => ({ dispose: () => undefined }),
-				onDidCreate: () => ({ dispose: () => undefined }),
-				onDidDelete: () => ({ dispose: () => undefined }),
-				dispose: () => undefined,
-			}),
-			workspaceFolders: [],
-		},
-		window: {
-			createOutputChannel: () => ({
-				error: () => undefined,
-				warn: () => undefined,
-				info: () => undefined,
-				debug: () => undefined,
-				trace: () => undefined,
-				show: () => undefined,
-				dispose: () => undefined,
-			}),
-			showWarningMessage: async () => undefined,
-			showInformationMessage: async () => undefined,
-			showErrorMessage: async () => undefined,
-		},
-		commands: {
-			executeCommand: async () => undefined,
-			getCommands: async () => [],
-		},
-		RelativePattern: class {
-			constructor(public base: unknown, public pattern: string) {}
-		},
-		ViewColumn: { Beside: -2, Active: -1, One: 1 },
-		ConfigurationTarget: { Global: 1, Workspace: 2 },
-	};
-	Module._load = function (request: string, parent: unknown, isMain: boolean): unknown {
-		if (request === 'vscode') {
-			return vscodeStub;
-		}
-		return originalLoad.call(this, request, parent, isMain);
-	};
-	try {
-		return require('../../features/metadata/metadataObjectPropertiesPanel') as {
-			readEdtObjectPropertiesAdapted: (mdoPath: string) => Promise<Record<string, unknown>>;
-			writeEdtObjectPropertiesAdapted: (mdoPath: string, uiDto: Record<string, unknown>) => Promise<void>;
-		};
-	} finally {
-		Module._load = originalLoad;
-	}
-}
-
-test('Gate 2 Regression: multi-language <forms> LocalString entries survive adapted roundtrip', async () => {
+test('Gate 2 Regression: multi-language <forms> LocalString entries survive updateEdtChildScalars roundtrip', async () => {
 	const tmp = makeTempDir('edt-forms-multilang-');
 	try {
 		const { srcDir } = createSampleEdtProject(tmp);
@@ -1005,13 +939,8 @@ test('Gate 2 Regression: multi-language <forms> LocalString entries survive adap
 			'utf8',
 		);
 
-		const adapter = loadPropertiesPanelAdapterForNode();
-
-		// 1. Edit unrelated property (comment) only via adapted roundtrip
-		const uiDto1 = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
-		const edited1 = applyChildNodeEdits(uiDto1, 'forms', 'ФормаЭлемента', { comment: 'Только комментарий' });
-		assert.ok(edited1);
-		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited1);
+		// 1. Edit unrelated property (comment) only via updateEdtChildScalars
+		updateEdtChildScalars(mdoPath, 'form', 'ФормаЭлемента', { comment: 'Только комментарий' });
 
 		const rawAfterComment = readEdtObjectProperties(mdoPath);
 		assert.equal(rawAfterComment.forms[0].comment, 'Только комментарий');
@@ -1027,15 +956,12 @@ test('Gate 2 Regression: multi-language <forms> LocalString entries survive adap
 			{ key: 'en', value: 'English explanation only' },
 		]);
 
-		// 2. Edit ru text via adapted roundtrip and verify en entries remain intact
-		const uiDto2 = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
-		const edited2 = applyChildNodeEdits(uiDto2, 'forms', 'ФормаЭлемента', {
+		// 2. Edit ru text via updateEdtChildScalars and verify en entries remain intact
+		updateEdtChildScalars(mdoPath, 'form', 'ФормаЭлемента', {
 			synonym: 'Форма карточки',
 			extendedPresentation: 'Карточка',
 			explanation: 'Пояснение на русском',
 		});
-		assert.ok(edited2);
-		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited2);
 
 		const rawAfterRuEdit = readEdtObjectProperties(mdoPath);
 		assert.deepEqual(rawAfterRuEdit.forms[0].localStringProperties?.synonym, [
@@ -1082,17 +1008,43 @@ test('Gate 2 Regression: updating Ordinary formType back to MANAGED writes Manag
 			'utf8',
 		);
 
-		const adapter = loadPropertiesPanelAdapterForNode();
-		const uiDto = await adapter.readEdtObjectPropertiesAdapted(mdoPath);
-		const edited = applyChildNodeEdits(uiDto, 'forms', 'ОбычнаяФорма', { formType: 'MANAGED' });
-		assert.ok(edited);
-		await adapter.writeEdtObjectPropertiesAdapted(mdoPath, edited);
+		updateEdtChildScalars(mdoPath, 'form', 'ОбычнаяФорма', { formType: 'MANAGED' });
 
 		const updatedXml = fs.readFileSync(mdoPath, 'utf8');
 		const blocks = updatedXml.match(/<forms\b[\s\S]*?<\/forms>/g) ?? [];
 		assert.equal(blocks.length, 2);
 		assert.ok(blocks[0].includes('<formType>Managed</formType>'));
 		assert.ok(!blocks[1].includes('<formType>'), 'sibling form without <formType> must not get <formType>Managed</formType>');
+	} finally {
+		fs.rmSync(tmp, { recursive: true, force: true });
+	}
+});
+
+test('initEmptyEdtConfiguration creates valid EDT project structure and Configuration.mdo', () => {
+	const tmp = makeTempDir('edt-init-cfg-');
+	try {
+		const targetDir = path.join(tmp, 'МояКонфигурация');
+		const created = initEmptyEdtConfiguration(targetDir, {
+			name: 'МояКонфигурация',
+			synonym: 'Моя конфигурация',
+			compatibilityMode: 'Version8_3_27',
+			platformVersion: '8.3.27',
+		});
+
+		assert.equal(created.projectDir, targetDir);
+		assert.equal(created.configMdoPath, path.join(targetDir, 'src', 'Configuration', 'Configuration.mdo'));
+		assert.ok(fs.existsSync(path.join(targetDir, '.project')));
+		assert.ok(fs.existsSync(path.join(targetDir, 'DT-INF', 'PROJECT.PMF')));
+		assert.ok(fs.existsSync(path.join(targetDir, 'src', 'Languages', 'Русский', 'Русский.mdo')));
+		assert.ok(fs.existsSync(created.configMdoPath));
+
+		const pmf = fs.readFileSync(path.join(targetDir, 'DT-INF', 'PROJECT.PMF'), 'utf8');
+		assert.ok(pmf.includes('Runtime-Version: 8.3.27'));
+
+		const cfgProps = readEdtConfigurationProperties(created.configMdoPath);
+		assert.equal(cfgProps.name, 'МояКонфигурация');
+		assert.equal(cfgProps.synonym, 'Моя конфигурация');
+		assert.equal(cfgProps.compatibilityMode, 'Version8_3_27');
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}

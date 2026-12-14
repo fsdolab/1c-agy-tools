@@ -1,11 +1,11 @@
 /**
  * Панель «Фильтры»: поле поиска и дерево подсистем с флажками — отбор дерева метаданных.
  * Строки повторяют дерево метаданных: тот же значок подсистемы и та же геометрия узлов.
- * Подсистемы и их состав приходят от md-sparrow одной операцией на источник.
+ * Подсистемы и их состав читаются нативно для каждого источника 1C:EDT.
  * @module metadataFilterView
  */
 import * as vscode from 'vscode';
-import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { loadSubsystemTrees, type SubsystemNode } from './metadataSubsystemFilter';
 import type { MetadataTreeDataProvider } from './metadataTreeView';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
@@ -66,12 +66,13 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			localResourceRoots: [vscode.Uri.joinPath(this._context.extensionUri, 'resources')],
 		};
 		view.webview.html = await this.html(view.webview);
-		const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
 			void this._view?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 		});
 		view.webview.onDidReceiveMessage((msg: unknown) => this.onMessage(msg));
 		view.onDidChangeVisibility?.(() => {
 			if (view.visible) {
+				void view.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
 				void this.reload();
 			}
 		});
@@ -88,7 +89,7 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 	}
 
 	/**
-	 * Читает подсистемы через md-sparrow. Вызов во время чтения не запускает второе, а
+	 * Читает подсистемы нативно. Вызов во время чтения не запускает второе, а
 	 * повторяет чтение после текущего: прочитанное по прежнему дереву не показывается.
 	 */
 	private reload(): Promise<void> {
@@ -212,6 +213,7 @@ export class MetadataFilterViewProvider implements vscode.WebviewViewProvider {
 			AGY_UI_CSS_URI: agyUiCssUri(webview, this._context.extensionUri),
 			AGY_UI_STYLE: uiTheme.visualStyle,
 			AGY_UI_ACCENT: uiTheme.accentTheme,
+			AGY_UI_COLOR_KIND: uiTheme.colorThemeKind ?? '',
 		});
 	}
 }

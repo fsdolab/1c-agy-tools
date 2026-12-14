@@ -25,9 +25,23 @@
 	.step .options input[type=number] { width: 74px; }
 	.step .options input[type=checkbox] { width: auto; }
 	.dry-run { margin: 8px 0 0; padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; font-size: 0.82em;
-		font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background, #00000030);
+		font-family: var(--vscode-editor-font-family); background: var(--vscode-textCodeBlock-background, var(--vscode-sideBar-background, rgba(128, 128, 128, 0.12)));
 		border-left: 3px solid var(--ok); }
 	.dry-run.failed { border-left-color: var(--fail); }
+	body.vscode-high-contrast .phase,
+	body.vscode-high-contrast-light .phase {
+		border-color: var(--vscode-contrastBorder, var(--line));
+		border-left: 4px solid var(--phase);
+	}
+	body.vscode-high-contrast .dry-run,
+	body.vscode-high-contrast-light .dry-run {
+		border: 1px solid var(--vscode-contrastBorder, transparent);
+		border-left: 3px solid var(--ok);
+	}
+	body.vscode-high-contrast .dry-run.failed,
+	body.vscode-high-contrast-light .dry-run.failed {
+		border-left-color: var(--fail);
+	}
 </style>
 </head>
 <body>
@@ -47,8 +61,8 @@
 </div>
 <script nonce="{{NONCE}}">
 const PHASES = [
-	{ id: 'pre', title: 'До команды', note: 'Выполняется перед запуском команды. Ошибка шага отменяет команду.', color: '#4EC9B0' },
-	{ id: 'post', title: 'После команды', note: 'Выполняется после успешного завершения команды.', color: '#569CD6' },
+	{ id: 'pre', title: 'До команды', note: 'Выполняется перед запуском команды. Ошибка шага отменяет команду.', color: 'var(--vscode-charts-green, #4EC9B0)' },
+	{ id: 'post', title: 'После команды', note: 'Выполняется после успешного завершения команды.', color: 'var(--vscode-charts-blue, #569CD6)' },
 	{ id: 'onError', title: 'При ошибке', note: 'Выполняется, если команда завершилась с ошибкой.', color: 'var(--fail)' },
 ];
 

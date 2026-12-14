@@ -26,7 +26,7 @@ function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): Environment
 				autoloadOff: false,
 			},
 			{
-				title: 'Дерево метаданных (md-sparrow)',
+				title: 'OVM (менеджер версий OneScript)',
 				autoloadOff: true,
 			},
 		],

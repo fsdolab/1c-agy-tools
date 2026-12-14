@@ -1,5 +1,5 @@
 /**
- * Единый загрузчик внешних компонентов из GitHub Releases (md-sparrow JAR, onec-debug-adapter и др.).
+ * Единый загрузчик внешних компонентов из GitHub Releases (onec-debug-adapter, Vanessa, Allure, YAxUnit и др.).
  * Кэширует артефакт в globalStorage, отслеживает выход новых релизов и качает свежий.
  * @module githubReleaseLoader
  */
@@ -69,7 +69,7 @@ export interface ReleaseComponentSpec {
 	gitlabProject?: string;
 	/** Репозиторий в форме `owner/repo` (используется в режиме GitHub). */
 	repoSlug: string;
-	/** Подкаталог кэша в globalStorage (например `md-sparrow`, `onec-debug-adapter`). */
+	/** Подкаталог кэша в globalStorage (например `onec-debug-adapter`, `allure`). */
 	cacheSubdir: string;
 	/** Имя файла-штампа с информацией о загрузке. */
 	stampName: string;
@@ -103,7 +103,7 @@ interface StampInfo {
 	assetName?: string;
 	/** Время последней проверки обновления (ms) — троттлинг фоновых опросов GitHub. */
 	lastCheckMs?: number;
-	/** Легаси-поле прежнего загрузчика md-sparrow. */
+	/** Легаси-поле штампа совместимости прежнего кэша. */
 	jarPath?: string;
 }
 

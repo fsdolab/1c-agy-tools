@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.72",
+  "version": "0.9.74",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -28,7 +28,6 @@
       "restrictedConfigurations": [
         "1c-agy-tools.execution.useTasks",
         "1c-agy-tools.components.path.adapter",
-        "1c-agy-tools.components.path.metadataJar",
         "1c-agy-tools.components.path.java",
         "1c-agy-tools.components.path.ovm",
         "1c-agy-tools.components.path.allure",
@@ -201,12 +200,6 @@
           "title": "1С: Метаданные",
           "icon": "resources/activitybar-metadata.svg",
           "when": "1c-agy-tools.is1CProject == true"
-        },
-        {
-          "id": "1c-agy-tools-properties",
-          "title": "1С: Свойства",
-          "icon": "resources/activitybar-properties.svg",
-          "when": "1c-agy-tools.is1CProject == true && config.1c-agy-tools.ui.propertyPaletteMode == 'sidebar'"
         }
       ],
       "panel": [
@@ -341,15 +334,6 @@
           "contextualTitle": "Помощь и поддержка",
           "when": "1c-agy-tools.is1CProject == true",
           "visibility": "collapsed"
-        }
-      ],
-      "1c-agy-tools-properties": [
-        {
-          "id": "1c-agy-tools-properties-palette",
-          "name": "Палитра",
-          "type": "webview",
-          "icon": "resources/activitybar-properties.svg",
-          "when": "1c-agy-tools.is1CProject == true && config.1c-agy-tools.ui.propertyPaletteMode == 'sidebar'"
         }
       ],
       "1c-agy-tools-todo": [
@@ -1152,24 +1136,6 @@
         "command": "1c-agy-tools.metadata.open",
         "title": "Открыть",
         "category": "1С: Метаданные"
-      },
-      {
-        "command": "1c-agy-tools.properties.show",
-        "title": "Открыть панель",
-        "shortTitle": "Свойства",
-        "category": "1С: Свойства"
-      },
-      {
-        "command": "1c-agy-tools.properties.openBeside",
-        "title": "Открыть справа (рядом с редактором)",
-        "shortTitle": "Свойства справа",
-        "category": "1С: Свойства"
-      },
-      {
-        "command": "1c-agy-tools.properties.openForEditor",
-        "title": "Свойства",
-        "category": "1С: Метаданные",
-        "icon": "$(symbol-property)"
       },
       {
         "command": "1c-agy-tools.metadata.openProperties",
@@ -4652,11 +4618,6 @@
           "group": "1c_metadata@1"
         },
         {
-          "command": "1c-agy-tools.properties.openForEditor",
-          "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && (resourceExtname == '.xml' || resourceExtname == '.mdo' || resourceExtname == '.form' || resourceExtname == '.bsl' || resourceExtname == '.os')",
-          "group": "1c_metadata@2"
-        },
-        {
           "command": "1c-agy-tools.bsl.queryWizard",
           "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && resourceExtname == '.bsl'",
           "group": "1c_bsl_query@1"
@@ -4771,11 +4732,6 @@
           "group": "1c_metadata@1"
         },
         {
-          "command": "1c-agy-tools.properties.openForEditor",
-          "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && (resourceExtname == '.xml' || resourceExtname == '.mdo' || resourceExtname == '.form' || resourceExtname == '.bsl' || resourceExtname == '.os')",
-          "group": "1c_metadata@2"
-        },
-        {
           "command": "1c-agy-tools.bsl.queryWizard",
           "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && resourceExtname == '.bsl'",
           "group": "1c_bsl_query@1"
@@ -4796,11 +4752,6 @@
           "command": "1c-agy-tools.metadata.revealInTree",
           "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && (resourceExtname == '.xml' || resourceExtname == '.mdo' || resourceExtname == '.form' || resourceExtname == '.bsl' || resourceExtname == '.os')",
           "group": "1c_metadata@1"
-        },
-        {
-          "command": "1c-agy-tools.properties.openForEditor",
-          "when": "1c-agy-tools.is1CProject == true && resourceScheme == 'file' && (resourceExtname == '.xml' || resourceExtname == '.mdo' || resourceExtname == '.form' || resourceExtname == '.bsl' || resourceExtname == '.os')",
-          "group": "1c_metadata@2"
         }
       ]
     },
@@ -4863,7 +4814,7 @@
         "command": "1c-agy-tools.editors.save",
         "key": "ctrl+s",
         "mac": "cmd+s",
-        "when": "1c-agy-tools.propertiesPaletteFocused || focusedView == '1c-agy-tools-properties-palette' || activeCustomEditorId == '1c-agy-tools.pipelineEditor' || activeCustomEditorId == '1c-agy-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
+        "when": "activeCustomEditorId == '1c-agy-tools.pipelineEditor' || activeCustomEditorId == '1c-agy-tools.hooksEditor' || activeWebviewPanelId == '1cMetadataObjectProperties' || activeWebviewPanelId == '1cMetadataSourceProperties' || activeWebviewPanelId == '1cClusterObjectProperties' || activeWebviewPanelId == '1cClusterAdminProperties' || activeWebviewPanelId == '1cClusterConnections'"
       },
       {
         "command": "1c-agy-tools.metadata.revealInTree",
@@ -4901,11 +4852,6 @@
         "command": "workbench.view.extension.1c-agy-tools-metadata",
         "key": "ctrl+alt+5",
         "mac": "cmd+alt+5"
-      },
-      {
-        "command": "workbench.view.extension.1c-agy-tools-properties",
-        "key": "ctrl+alt+6",
-        "mac": "cmd+alt+6"
       },
       {
         "command": "1c-agy-tools-artifacts.focus",
@@ -5479,22 +5425,6 @@
             "default": "studio",
             "scope": "window",
             "description": "Режим панели «1С: Метаданные» (переключается в 1 клик в заголовке панели)."
-          },
-          "1c-agy-tools.ui.propertyPaletteMode": {
-            "type": "string",
-            "enum": [
-              "beside",
-              "sidebar",
-              "disabled"
-            ],
-            "enumDescriptions": [
-              "Открывать внешнюю палитру свойств справа от активного редактора/дерева (ViewColumn.Beside).",
-              "Показывать палитру свойств как отдельную панель в левой боковой панели (Activity Bar).",
-              "Отключить внешнюю палитру (для узлов открываются вкладка свойств объекта или визуальный редактор)."
-            ],
-            "default": "beside",
-            "scope": "window",
-            "description": "Режим отображения внешней панели «1С: Свойства»."
           }
         }
       },
@@ -5512,10 +5442,10 @@
             "default": "github",
             "scope": "resource",
             "enumDescriptions": [
-              "Загружать внешние компоненты из публичного GitHub Releases / Adoptium (по умолчанию).",
+              "Загружать внешние компоненты из публичного GitHub Releases (по умолчанию).",
               "Загружать внешние компоненты из собственного корпоративного GitLab (Releases API v4; требуется components.gitlabBaseUrl)."
             ],
-            "description": "Источник автозагрузки внешних компонентов (отладчик, md-sparrow, JRE, Vanessa, Allure, OVM, YAxUnit)."
+            "description": "Источник автозагрузки внешних компонентов (отладчик, Vanessa, Allure, OVM, YAxUnit)."
           },
           "1c-agy-tools.components.gitlabBaseUrl": {
             "type": "string",
@@ -5530,7 +5460,7 @@
             "additionalProperties": {
               "type": "string"
             },
-            "description": "Переопределение путей проектов в GitLab по идентификатору компонента (adapter, metadataTree, jre, vanessaAutomation, vanessaExt, allure, ovm, yaxunit)."
+            "description": "Переопределение путей проектов в GitLab по идентификатору компонента (adapter, vanessaAutomation, vanessaExt, allure, ovm, yaxunit)."
           },
           "1c-agy-tools.components.autoload.adapter": {
             "type": "boolean",
@@ -5544,29 +5474,11 @@
             "scope": "resource",
             "description": "Отладчик: полный путь к своей сборке адаптера, исполняемый файл OnecDebugAdapter или OnecDebugAdapter.dll (запускается через dotnet). Пусто: используется загруженный с GitHub."
           },
-          "1c-agy-tools.components.autoload.metadataJar": {
-            "type": "boolean",
-            "default": true,
-            "scope": "resource",
-            "description": "Загружать дерево метаданных (md-sparrow) с GitHub Releases и обновлять его автоматически. Выключите, если путь задан в components.path.metadataJar."
-          },
-          "1c-agy-tools.components.path.metadataJar": {
-            "type": "string",
-            "default": "",
-            "scope": "resource",
-            "description": "Дерево метаданных: полный путь к своей сборке md-sparrow-*-all.jar. Пусто: используется загруженная с GitHub."
-          },
-          "1c-agy-tools.components.autoload.java": {
-            "type": "boolean",
-            "default": true,
-            "scope": "resource",
-            "description": "Скачивать portable JRE для дерева метаданных и Allure. Номер версии берётся из манифеста JAR md-sparrow. Выключите, если путь задан в components.path.java или java доступна в PATH."
-          },
           "1c-agy-tools.components.path.java": {
             "type": "string",
             "default": "",
             "scope": "resource",
-            "description": "Java: полный путь к java или javaw для дерева метаданных и Allure. Пусто: portable JRE из кэша либо java из PATH."
+            "description": "Java: полный путь к java или javaw для запуска Allure CLI. Пусто: используется java из JAVA_HOME или PATH."
           },
           "1c-agy-tools.components.autoload.ovm": {
             "type": "boolean",
@@ -6131,7 +6043,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/jarJavaVersion.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js out/test/shared/manifestCompat.node.js out/test/shared/sharedStorageCore.node.js out/test/metadata/edtDcsModel.node.js out/test/metadata/edtQueryBuilderDcs.node.js out/test/metadata/edtFormCommandAndButtons.node.js out/test/metadata/bslRegionInserter.node.js out/test/metadata/edtFormValidator.node.js out/test/metadata/edtNativeEngine.node.js out/test/metadata/edtConditionalAppearanceAndList.node.js out/test/metadata/edtCommandInterface.node.js out/test/metadata/edtCfeFormEngine.node.js out/test/metadata/wave3Gate2Regressions.node.js out/test/metadata/metadataNavigatorCore.node.js out/test/shared/agyUiTheme.node.js",
+    "test:node": "node --test out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/codeEnvironmentVariables.node.js out/test/shared/ovmPaths.node.js out/test/shared/packagedef.node.js out/test/shared/oneScriptEngine.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/shared/channelLocation.node.js out/test/shared/windowRegistry.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/shared/oneScriptModules.node.js out/test/testing/mutatosRun.node.js out/test/testing/mutatosSources.node.js out/test/testing/mutatosReport.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/spreadsheet/edtMxlxParser.node.js out/test/features/odata.node.js out/test/metadata/erTheme.node.js out/test/metadata/metadataCache.node.js out/test/testing/yaxunitReleases.node.js out/test/metadata/erExport.node.js out/test/features/dependencyModel.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js out/test/shared/manifestCompat.node.js out/test/shared/sharedStorageCore.node.js out/test/metadata/edtDcsModel.node.js out/test/metadata/edtQueryBuilderDcs.node.js out/test/metadata/edtFormCommandAndButtons.node.js out/test/metadata/bslRegionInserter.node.js out/test/metadata/edtFormValidator.node.js out/test/metadata/edtNativeEngine.node.js out/test/metadata/edtConditionalAppearanceAndList.node.js out/test/metadata/edtCommandInterface.node.js out/test/metadata/edtCfeFormEngine.node.js out/test/metadata/wave3Gate2Regressions.node.js out/test/metadata/metadataNavigatorCore.node.js out/test/shared/agyUiTheme.node.js out/test/metadata/edtObjectSchema.node.js out/test/metadata/edtObjectRules.node.js out/test/metadata/edtObjectAdapter.node.js out/test/shared/themeCoverage.node.js",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "publish:github": "node scripts/publish-github.mjs",
     "release:github": "node scripts/publish-github-release.mjs",

@@ -22,8 +22,6 @@ import { registerInfrastructure } from './registerInfrastructure';
 import { createExtensionApi, type AgyToolsApi } from './extensionApi';
 import { registerProjectsFlow } from './registerProjectsFlow';
 import { registerMetadataFlow } from './registerMetadataFlow';
-import { registerPropertiesFlow } from './registerPropertiesFlow';
-import { checkMdSparrowUpdateInBackground } from '../features/metadata/mdSparrowBootstrap';
 import { registerArtifactsFlow } from './registerArtifactsFlow';
 import { registerPackagesView } from '../features/dependencies/packagesView';
 import { registerTodoFlow } from './registerTodoFlow';
@@ -46,32 +44,7 @@ import { initGithubToken } from '../shared/githubToken';
 import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
 import { registerProjectLayoutWatch } from '../shared/projectLayoutWatch';
-import { resolveProjectLayout } from '../shared/projectLayout';
 import { hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '../shared/workspaceProjects';
-
-async function workspaceHasDesignerSources(): Promise<boolean> {
-	const folders = vscode.workspace.workspaceFolders ?? [];
-	for (const folder of folders) {
-		try {
-			const layout = await resolveProjectLayout(folder.uri.fsPath);
-			const roots = [
-				...(layout.configuration ? [layout.configuration] : []),
-				...layout.extensions,
-				...layout.testExtensions,
-				...layout.others,
-				...layout.processors,
-				...layout.reports,
-				...layout.testProcessors,
-			];
-			if (roots.some((root) => root.format === 'designer')) {
-				return true;
-			}
-		} catch {
-			// Игнорируем ошибки сканирования раскладки на старте
-		}
-	}
-	return false;
-}
 
 /**
  * Выполняет полную инициализацию расширения.
@@ -103,13 +76,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	context.subscriptions.push(ArtifactPreviewProvider.register(context));
 	context.subscriptions.push(SpreadsheetEditorProvider.register(context));
 	const isProject = await detectAndSetInitialProjectContext();
-	const propertyPaletteProvider = registerPropertiesFlow(context);
-	const { metadataTreeProvider } = registerMetadataFlow(context, isProject, propertyPaletteProvider);
-	void workspaceHasDesignerSources().then((hasDesigner) => {
-		if (hasDesigner) {
-			checkMdSparrowUpdateInBackground(context, () => void metadataTreeProvider.refresh());
-		}
-	});
+	const { metadataTreeProvider } = registerMetadataFlow(context, isProject);
 
 	// Инициализируем VRunnerManager с контекстом расширения для доступа к extensionPath
 	VRunnerManager.getInstance(context);

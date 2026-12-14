@@ -16,32 +16,32 @@
 		{ id: 'cfe', label: 'Расширения (CFE)' },
 	];
 
-	// Словарь цветных векторных SVG-иконок для всех 24 iconKey навигатора.
+	// Словарь адаптивных векторных SVG-иконок для всех 24 iconKey навигатора (цвета через CSS-переменные темы).
 	const ICONS = {
-		catalog: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.6" fill="#3B82F6" fill-opacity="0.16" stroke="#3B82F6" stroke-width="1.3"/><path d="M5 6h6M5 9h6M5 11.5h4" stroke="#3B82F6" stroke-width="1.3" stroke-linecap="round"/></svg>',
-		document: '<svg viewBox="0 0 16 16"><path d="M3.5 2h6.2L13 5.3V14H3.5z" fill="#14B8A6" fill-opacity="0.16" stroke="#14B8A6" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 2v3.5H13M5.5 8h5M5.5 10.7h3.8" stroke="#14B8A6" stroke-width="1.2" stroke-linecap="round"/></svg>',
-		register: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="#8B5CF6" fill-opacity="0.16" stroke="#8B5CF6" stroke-width="1.3"/><path d="M2 6.2h12M2 9.8h12M6.2 6.2v7.3" stroke="#8B5CF6" stroke-width="1.15"/></svg>',
-		report: '<svg viewBox="0 0 16 16"><rect x="2.5" y="2" width="11" height="12" rx="1.5" fill="#F59E0B" fill-opacity="0.16" stroke="#F59E0B" stroke-width="1.3"/><path d="M5.5 11V8M8 11V5.5M10.5 11V7" stroke="#F59E0B" stroke-width="1.5" stroke-linecap="round"/></svg>',
-		dataProcessor: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3" fill="#EC4899" fill-opacity="0.2" stroke="#EC4899" stroke-width="1.3"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke="#EC4899" stroke-width="1.3" stroke-linecap="round"/></svg>',
-		common: '<svg viewBox="0 0 16 16"><circle cx="5.2" cy="5.5" r="2.3" fill="#6366F1" fill-opacity="0.2" stroke="#6366F1" stroke-width="1.25"/><circle cx="10.8" cy="5.5" r="2.3" fill="#6366F1" fill-opacity="0.2" stroke="#6366F1" stroke-width="1.25"/><circle cx="8" cy="10.8" r="2.3" fill="#6366F1" fill-opacity="0.2" stroke="#6366F1" stroke-width="1.25"/></svg>',
-		module: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.6" fill="#06B6D4" fill-opacity="0.15" stroke="#06B6D4" stroke-width="1.25"/><path d="M6.2 5.6L4 8l2.2 2.4M9.8 5.6L12 8l-2.2 2.4M8.5 5.2l-1 5.6" stroke="#06B6D4" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-		form: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="#10B981" fill-opacity="0.16" stroke="#10B981" stroke-width="1.3"/><path d="M2 5.8h12M5.5 8.5h5M5.5 11h3.5" stroke="#10B981" stroke-width="1.2" stroke-linecap="round"/></svg>',
-		command: '<svg viewBox="0 0 16 16"><path d="M9 1.8L3.8 8.7H8L7 14.2L12.2 7.3H8L9 1.8z" fill="#EAB308" fill-opacity="0.25" stroke="#EAB308" stroke-width="1.2" stroke-linejoin="round"/></svg>',
-		template: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="#A855F7" fill-opacity="0.16" stroke="#A855F7" stroke-width="1.25"/><path d="M2 6h12M6 6v7.5M10 6v7.5M2 9.8h12" stroke="#A855F7" stroke-width="1.05"/></svg>',
-		role: '<svg viewBox="0 0 16 16"><circle cx="8" cy="5.3" r="2.4" fill="#F97316" fill-opacity="0.2" stroke="#F97316" stroke-width="1.25"/><path d="M3.2 13.5c.6-2.4 2.5-3.6 4.8-3.6s4.2 1.2 4.8 3.6" fill="#F97316" fill-opacity="0.15" stroke="#F97316" stroke-width="1.25" stroke-linecap="round"/></svg>',
-		subsystem: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4.2" rx="1" fill="#0EA5E9" fill-opacity="0.22" stroke="#0EA5E9" stroke-width="1.2"/><rect x="9" y="2.5" width="5" height="4.2" rx="1" fill="#0EA5E9" fill-opacity="0.22" stroke="#0EA5E9" stroke-width="1.2"/><rect x="5.5" y="9.5" width="5" height="4.2" rx="1" fill="#0EA5E9" fill-opacity="0.22" stroke="#0EA5E9" stroke-width="1.2"/><path d="M4.5 6.7v1.4h7V6.7M8 8.1v1.4" stroke="#0EA5E9" stroke-width="1.15" fill="none"/></svg>',
-		cfe: '<svg viewBox="0 0 16 16"><path d="M8 1.8l5.2 3v6.4L8 14.2l-5.2-3V4.8z" fill="#E1B74D" fill-opacity="0.2" stroke="#E1B74D" stroke-width="1.25" stroke-linejoin="round"/><path d="M6.2 10.2L8 5.4l1.8 4.8M6.8 8.9h2.4" stroke="#E1B74D" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-		locked: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="#E8952D" fill-opacity="0.22" stroke="#E8952D" stroke-width="1.25"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="#E8952D" stroke-width="1.25" fill="none"/></svg>',
-		editable: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="#D8C68A" fill-opacity="0.2" stroke="#D8C68A" stroke-width="1.25"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.6-1.3" stroke="#D8C68A" stroke-width="1.25" stroke-linecap="round" fill="none"/></svg>',
-		source: '<svg viewBox="0 0 16 16"><path d="M8 2l5.5 2.8v6.4L8 14l-5.5-2.8V4.8z" fill="#14B8A6" fill-opacity="0.2" stroke="#14B8A6" stroke-width="1.25" stroke-linejoin="round"/><path d="M2.5 4.8L8 7.6l5.5-2.8M8 7.6V14" stroke="#14B8A6" stroke-width="1.15" fill="none"/></svg>',
-		extension: '<svg viewBox="0 0 16 16"><path d="M3 4.5h4.2a1.4 1.4 0 0 1 2.8 0H13v3.8a1.4 1.4 0 0 0 0 2.6V13.5H3V4.5z" fill="#F59E0B" fill-opacity="0.2" stroke="#F59E0B" stroke-width="1.25" stroke-linejoin="round"/></svg>',
-		external: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.6" fill="#64748B" fill-opacity="0.18" stroke="#94A3B8" stroke-width="1.25"/><path d="M6.5 9.5l4-4M7.8 5.5h2.7v2.7" stroke="#94A3B8" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
-		folder: '<svg viewBox="0 0 16 16"><path d="M2 4.2c0-.7.5-1.2 1.2-1.2h3.2l1.3 1.4h5.1c.7 0 1.2.5 1.2 1.2v6.2c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.2z" fill="#94A3B8" fill-opacity="0.18" stroke="#94A3B8" stroke-width="1.2"/></svg>',
-		attribute: '<svg viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="8" rx="1.5" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.25"/><circle cx="6" cy="8" r="1.2" fill="#38BDF8"/><path d="M8.5 8h2.8" stroke="#38BDF8" stroke-width="1.25" stroke-linecap="round"/></svg>',
-		tabularSection: '<svg viewBox="0 0 16 16"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.4" fill="#2DD4BF" fill-opacity="0.16" stroke="#2DD4BF" stroke-width="1.25"/><path d="M2.2 6.2h11.6M6.5 6.2v7M10.2 6.2v7" stroke="#2DD4BF" stroke-width="1.1"/></svg>',
-		error: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="#F44747" fill-opacity="0.2" stroke="#F44747" stroke-width="1.3"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" stroke="#F44747" stroke-width="1.35" stroke-linecap="round"/></svg>',
-		info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="#38BDF8" fill-opacity="0.18" stroke="#38BDF8" stroke-width="1.25"/><path d="M8 7.3v3.8M8 4.8v.6" stroke="#38BDF8" stroke-width="1.4" stroke-linecap="round"/></svg>',
-		oscript: '<svg viewBox="0 0 16 16"><polygon points="8,1.8 13.5,5 13.5,11 8,14.2 2.5,11 2.5,5" fill="#22C55E" fill-opacity="0.18" stroke="#22C55E" stroke-width="1.25" stroke-linejoin="round"/><path d="M6.4 6l3.8 2-3.8 2V6z" fill="#22C55E"/></svg>',
+		catalog: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.6" fill="var(--nav-ico-catalog)" fill-opacity="0.16" stroke="var(--nav-ico-catalog)" stroke-width="1.3"/><path d="M5 6h6M5 9h6M5 11.5h4" stroke="var(--nav-ico-catalog)" stroke-width="1.3" stroke-linecap="round"/></svg>',
+		document: '<svg viewBox="0 0 16 16"><path d="M3.5 2h6.2L13 5.3V14H3.5z" fill="var(--nav-ico-document)" fill-opacity="0.16" stroke="var(--nav-ico-document)" stroke-width="1.3" stroke-linejoin="round"/><path d="M9.5 2v3.5H13M5.5 8h5M5.5 10.7h3.8" stroke="var(--nav-ico-document)" stroke-width="1.2" stroke-linecap="round"/></svg>',
+		register: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="var(--nav-ico-register)" fill-opacity="0.16" stroke="var(--nav-ico-register)" stroke-width="1.3"/><path d="M2 6.2h12M2 9.8h12M6.2 6.2v7.3" stroke="var(--nav-ico-register)" stroke-width="1.15"/></svg>',
+		report: '<svg viewBox="0 0 16 16"><rect x="2.5" y="2" width="11" height="12" rx="1.5" fill="var(--nav-ico-report)" fill-opacity="0.16" stroke="var(--nav-ico-report)" stroke-width="1.3"/><path d="M5.5 11V8M8 11V5.5M10.5 11V7" stroke="var(--nav-ico-report)" stroke-width="1.5" stroke-linecap="round"/></svg>',
+		dataProcessor: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.3" fill="var(--nav-ico-dataprocessor)" fill-opacity="0.2" stroke="var(--nav-ico-dataprocessor)" stroke-width="1.3"/><path d="M8 2v1.6M8 12.4V14M2 8h1.6M12.4 8H14M3.8 3.8l1.1 1.1M11.1 11.1l1.1 1.1M12.2 3.8l-1.1 1.1M4.9 11.1l-1.1 1.1" stroke="var(--nav-ico-dataprocessor)" stroke-width="1.3" stroke-linecap="round"/></svg>',
+		common: '<svg viewBox="0 0 16 16"><circle cx="5.2" cy="5.5" r="2.3" fill="var(--nav-ico-common)" fill-opacity="0.2" stroke="var(--nav-ico-common)" stroke-width="1.25"/><circle cx="10.8" cy="5.5" r="2.3" fill="var(--nav-ico-common)" fill-opacity="0.2" stroke="var(--nav-ico-common)" stroke-width="1.25"/><circle cx="8" cy="10.8" r="2.3" fill="var(--nav-ico-common)" fill-opacity="0.2" stroke="var(--nav-ico-common)" stroke-width="1.25"/></svg>',
+		module: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.6" fill="var(--nav-ico-module)" fill-opacity="0.15" stroke="var(--nav-ico-module)" stroke-width="1.25"/><path d="M6.2 5.6L4 8l2.2 2.4M9.8 5.6L12 8l-2.2 2.4M8.5 5.2l-1 5.6" stroke="var(--nav-ico-module)" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+		form: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="var(--nav-ico-form)" fill-opacity="0.16" stroke="var(--nav-ico-form)" stroke-width="1.3"/><path d="M2 5.8h12M5.5 8.5h5M5.5 11h3.5" stroke="var(--nav-ico-form)" stroke-width="1.2" stroke-linecap="round"/></svg>',
+		command: '<svg viewBox="0 0 16 16"><path d="M9 1.8L3.8 8.7H8L7 14.2L12.2 7.3H8L9 1.8z" fill="var(--nav-ico-command)" fill-opacity="0.25" stroke="var(--nav-ico-command)" stroke-width="1.2" stroke-linejoin="round"/></svg>',
+		template: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="12" height="11" rx="1.5" fill="var(--nav-ico-template)" fill-opacity="0.16" stroke="var(--nav-ico-template)" stroke-width="1.25"/><path d="M2 6h12M6 6v7.5M10 6v7.5M2 9.8h12" stroke="var(--nav-ico-template)" stroke-width="1.05"/></svg>',
+		role: '<svg viewBox="0 0 16 16"><circle cx="8" cy="5.3" r="2.4" fill="var(--nav-ico-role)" fill-opacity="0.2" stroke="var(--nav-ico-role)" stroke-width="1.25"/><path d="M3.2 13.5c.6-2.4 2.5-3.6 4.8-3.6s4.2 1.2 4.8 3.6" fill="var(--nav-ico-role)" fill-opacity="0.15" stroke="var(--nav-ico-role)" stroke-width="1.25" stroke-linecap="round"/></svg>',
+		subsystem: '<svg viewBox="0 0 16 16"><rect x="2" y="2.5" width="5" height="4.2" rx="1" fill="var(--nav-ico-subsystem)" fill-opacity="0.22" stroke="var(--nav-ico-subsystem)" stroke-width="1.2"/><rect x="9" y="2.5" width="5" height="4.2" rx="1" fill="var(--nav-ico-subsystem)" fill-opacity="0.22" stroke="var(--nav-ico-subsystem)" stroke-width="1.2"/><rect x="5.5" y="9.5" width="5" height="4.2" rx="1" fill="var(--nav-ico-subsystem)" fill-opacity="0.22" stroke="var(--nav-ico-subsystem)" stroke-width="1.2"/><path d="M4.5 6.7v1.4h7V6.7M8 8.1v1.4" stroke="var(--nav-ico-subsystem)" stroke-width="1.15" fill="none"/></svg>',
+		cfe: '<svg viewBox="0 0 16 16"><path d="M8 1.8l5.2 3v6.4L8 14.2l-5.2-3V4.8z" fill="var(--nav-ico-cfe)" fill-opacity="0.2" stroke="var(--nav-ico-cfe)" stroke-width="1.25" stroke-linejoin="round"/><path d="M6.2 10.2L8 5.4l1.8 4.8M6.8 8.9h2.4" stroke="var(--nav-ico-cfe)" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+		locked: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="var(--nav-ico-locked)" fill-opacity="0.22" stroke="var(--nav-ico-locked)" stroke-width="1.25"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 5 0V7" stroke="var(--nav-ico-locked)" stroke-width="1.25" fill="none"/></svg>',
+		editable: '<svg viewBox="0 0 16 16"><rect x="3.5" y="7" width="9" height="6.5" rx="1.3" fill="var(--nav-ico-editable)" fill-opacity="0.2" stroke="var(--nav-ico-editable)" stroke-width="1.25"/><path d="M5.5 7V5.2a2.5 2.5 0 0 1 4.6-1.3" stroke="var(--nav-ico-editable)" stroke-width="1.25" stroke-linecap="round" fill="none"/></svg>',
+		source: '<svg viewBox="0 0 16 16"><path d="M8 2l5.5 2.8v6.4L8 14l-5.5-2.8V4.8z" fill="var(--nav-ico-source)" fill-opacity="0.2" stroke="var(--nav-ico-source)" stroke-width="1.25" stroke-linejoin="round"/><path d="M2.5 4.8L8 7.6l5.5-2.8M8 7.6V14" stroke="var(--nav-ico-source)" stroke-width="1.15" fill="none"/></svg>',
+		extension: '<svg viewBox="0 0 16 16"><path d="M3 4.5h4.2a1.4 1.4 0 0 1 2.8 0H13v3.8a1.4 1.4 0 0 0 0 2.6V13.5H3V4.5z" fill="var(--nav-ico-extension)" fill-opacity="0.2" stroke="var(--nav-ico-extension)" stroke-width="1.25" stroke-linejoin="round"/></svg>',
+		external: '<svg viewBox="0 0 16 16"><rect x="2.5" y="3" width="11" height="10" rx="1.6" fill="var(--nav-ico-external)" fill-opacity="0.18" stroke="var(--nav-ico-external)" stroke-width="1.25"/><path d="M6.5 9.5l4-4M7.8 5.5h2.7v2.7" stroke="var(--nav-ico-external)" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>',
+		folder: '<svg viewBox="0 0 16 16"><path d="M2 4.2c0-.7.5-1.2 1.2-1.2h3.2l1.3 1.4h5.1c.7 0 1.2.5 1.2 1.2v6.2c0 .7-.5 1.2-1.2 1.2H3.2c-.7 0-1.2-.5-1.2-1.2V4.2z" fill="var(--nav-ico-folder)" fill-opacity="0.18" stroke="var(--nav-ico-folder)" stroke-width="1.2"/></svg>',
+		attribute: '<svg viewBox="0 0 16 16"><rect x="3" y="4" width="10" height="8" rx="1.5" fill="var(--nav-ico-attribute)" fill-opacity="0.18" stroke="var(--nav-ico-attribute)" stroke-width="1.25"/><circle cx="6" cy="8" r="1.2" fill="var(--nav-ico-attribute)"/><path d="M8.5 8h2.8" stroke="var(--nav-ico-attribute)" stroke-width="1.25" stroke-linecap="round"/></svg>',
+		tabularSection: '<svg viewBox="0 0 16 16"><rect x="2.2" y="2.8" width="11.6" height="10.4" rx="1.4" fill="var(--nav-ico-tabular)" fill-opacity="0.16" stroke="var(--nav-ico-tabular)" stroke-width="1.25"/><path d="M2.2 6.2h11.6M6.5 6.2v7M10.2 6.2v7" stroke="var(--nav-ico-tabular)" stroke-width="1.1"/></svg>',
+		error: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="var(--nav-ico-error)" fill-opacity="0.2" stroke="var(--nav-ico-error)" stroke-width="1.3"/><path d="M5.7 5.7l4.6 4.6M10.3 5.7l-4.6 4.6" stroke="var(--nav-ico-error)" stroke-width="1.35" stroke-linecap="round"/></svg>',
+		info: '<svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.8" fill="var(--nav-ico-info)" fill-opacity="0.18" stroke="var(--nav-ico-info)" stroke-width="1.25"/><path d="M8 7.3v3.8M8 4.8v.6" stroke="var(--nav-ico-info)" stroke-width="1.4" stroke-linecap="round"/></svg>',
+		oscript: '<svg viewBox="0 0 16 16"><polygon points="8,1.8 13.5,5 13.5,11 8,14.2 2.5,11 2.5,5" fill="var(--nav-ico-oscript)" fill-opacity="0.18" stroke="var(--nav-ico-oscript)" stroke-width="1.25" stroke-linejoin="round"/><path d="M6.4 6l3.8 2-3.8 2V6z" fill="var(--nav-ico-oscript)"/></svg>',
 	};
 
 	const QUICK_ACTION_ICONS = {
@@ -267,6 +267,11 @@
 		const accent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
 		document.body.dataset.agyStyle = style;
 		document.body.dataset.agyAccent = accent;
+		if (uiTheme.colorThemeKind) {
+			document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
 	}
 
 	function renderEngineBadge() {
@@ -278,7 +283,7 @@
 			engineBadge.textContent = '⚡ Native EDT';
 			engineBadge.classList.add('is-native');
 			engineBadge.classList.remove('is-legacy');
-			enginePopover.innerHTML = '';
+			enginePopover.replaceChildren();
 			return;
 		}
 		const isNative = meta.isNative !== false && meta.engine !== 'legacy-xml';
@@ -286,24 +291,49 @@
 		engineBadge.classList.toggle('is-native', isNative);
 		engineBadge.classList.toggle('is-legacy', !isNative);
 
-		const detailsHtml = Array.isArray(meta.details) && meta.details.length > 0
-			? '<ul class="agy-engine-popover-list">' +
-				meta.details.map((d) => '<li>' + escapeHtml(d) + '</li>').join('') +
-				'</ul>'
-			: '';
-		enginePopover.innerHTML =
-			'<div class="agy-engine-popover-title">' +
-				'<span>' + escapeHtml(isNative ? 'Нативный движок 1C-AGY' : 'Совместимый движок XML') + '</span>' +
-				'<span class="agy-pill ' + (isNative ? 'is-accent' : '') + '">' + (isNative ? 'Без JRE' : 'md-sparrow') + '</span>' +
-			'</div>' +
-			'<div class="agy-engine-popover-row"><span class="agy-engine-popover-key">Среда</span><span class="agy-engine-popover-val">' +
-				escapeHtml(meta.jreText || (isNative ? '100% нативный TypeScript' : 'JVM / md-sparrow')) +
-			'</span></div>' +
-			(meta.parseMs !== undefined
-				? '<div class="agy-engine-popover-row"><span class="agy-engine-popover-key">Чтение дерева</span><span class="agy-engine-popover-val">' +
-					escapeHtml(String(meta.parseMs)) + ' мс</span></div>'
-				: '') +
-			detailsHtml;
+		const titleEl = document.createElement('div');
+		titleEl.className = 'agy-engine-popover-title';
+		const titleLabel = document.createElement('span');
+		titleLabel.textContent = isNative ? 'Нативный движок 1C-AGY' : 'Совместимый движок XML';
+		const titlePill = document.createElement('span');
+		titlePill.className = 'agy-pill' + (isNative ? ' is-accent' : '');
+		titlePill.textContent = isNative ? 'Без JRE' : 'Стандартный XML';
+		titleEl.append(titleLabel, titlePill);
+
+		const envRow = document.createElement('div');
+		envRow.className = 'agy-engine-popover-row';
+		const envKey = document.createElement('span');
+		envKey.className = 'agy-engine-popover-key';
+		envKey.textContent = 'Среда';
+		const envVal = document.createElement('span');
+		envVal.className = 'agy-engine-popover-val';
+		envVal.textContent = meta.jreText || (isNative ? '100% нативный TypeScript' : 'Нативный TypeScript');
+		envRow.append(envKey, envVal);
+
+		const nodes = [titleEl, envRow];
+		if (meta.parseMs !== undefined) {
+			const msRow = document.createElement('div');
+			msRow.className = 'agy-engine-popover-row';
+			const msKey = document.createElement('span');
+			msKey.className = 'agy-engine-popover-key';
+			msKey.textContent = 'Чтение дерева';
+			const msVal = document.createElement('span');
+			msVal.className = 'agy-engine-popover-val';
+			msVal.textContent = String(meta.parseMs) + ' мс';
+			msRow.append(msKey, msVal);
+			nodes.push(msRow);
+		}
+		if (Array.isArray(meta.details) && meta.details.length > 0) {
+			const listEl = document.createElement('ul');
+			listEl.className = 'agy-engine-popover-list';
+			for (const detail of meta.details) {
+				const li = document.createElement('li');
+				li.textContent = String(detail);
+				listEl.appendChild(li);
+			}
+			nodes.push(listEl);
+		}
+		enginePopover.replaceChildren(...nodes);
 	}
 
 	function formatObjectCount(count) {

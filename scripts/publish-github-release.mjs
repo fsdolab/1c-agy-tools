@@ -109,14 +109,34 @@ function buildReleaseBody(version, assetName, sha256, changelogSection) {
 	if (changelogSection) {
 		parts.push(changelogSection, '');
 	}
+	if (version === '0.9.74') {
+		parts.push(
+			'### Также вошло с предыдущего релиза на GitHub (`v0.9.72 → v0.9.74`)',
+			'- **Волна 4B — Единый `Studio` редактор свойств объектов и конфигурации (`studioObjectEditorPanel.ts`, 100% `1C:EDT-first`, ADR-013):** полное ядро схемы/правил доступности и валидации по спецификации 1C:EDT 2026.2.2, Master-Detail редактор состава, `TypeDescription` Picker, `LocalString`, фильтр «Только изменённые (CFE)» и удаление 11 старых донорских файлов (`−15 143` LOC).',
+			'- **Волна 4D — Zero-Java / Zero-`md-sparrow`:** удалены все 13 файлов Java-моста и `Portable JRE`; добавлен нативный парсер/мутатор табличных документов `Template.mxlx`.',
+			'- **Сквозная поддержка светлой, тёмной и High Contrast тем VS Code:** живая синхронизация всех Webview-панелей, авто-тема превью «1С:Такси» без ручного тумблера и единая модель свойств (удалена дублирующая внешняя палитра).',
+			'',
+		);
+	}
+	const rawBase = 'https://raw.githubusercontent.com/fsdolab/1c-agy-tools/main/docs/images';
 	parts.push(
+		'### Новый интерфейс `1C-AGY Studio UI` (`v0.9.74`)',
+		'',
+		'| Тёмная тема (Studio Навигатор + Редактор форм) | Светлая тема VS Code Light+ |',
+		'|---|---|',
+		`| ![Studio Dark+](${rawBase}/hero-overview.png) | ![Studio Light+](${rawBase}/studio-light-theme.png) |`,
+		'',
+		'| Единый редактор объекта (Dark+) | Master-Detail состава и типов (Light+) |',
+		'|---|---|',
+		`| ![Object Editor Dark+](${rawBase}/studio-object-editor-dark.png) | ![Object Editor Light+](${rawBase}/studio-object-editor-light.png) |`,
+		'',
 		'### Установка `.vsix`',
 		'',
 		`1. Скачайте файл **\`${assetName}\`** из раздела **Assets** ниже.`,
 		'2. В **VS Code** или **Antigravity IDE** откройте расширения (`Ctrl+Shift+X`) → меню **`...`** → **Install from VSIX…**.',
 		'3. Откройте папку вашего проекта **1C:EDT** и нажмите иконку **1C-AGY Tools** на левой панели.',
 		'',
-		'> **1C-AGY Studio UI + нативный TypeScript-движок 1C:EDT без Java/JRE и без OneScript/`vrunner`:** новый `Studio` Навигатор метаданных с цветными иконками и чипами категорий, редактор форм `Form.form` в Studio-раскладке (с Условным оформлением, Командным интерфейсом и CFE `AdoptedFormEditorPage`), настраиваемая Палитра свойств (`beside`/`sidebar`/`disabled`), нативный редактор СКД + `QlDcs`, 10-вкладочный Конструктор запросов BSL (модально и во вкладке), редакторы прав ролей + RLS и предопределённых, ER-диаграммы, отладка RDBG, инкрементальная загрузка, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
+		'> **100% `1C:EDT-first`, Zero-Java (`0% md-sparrow / JRE`) и Zero-OneScript (`0% vrunner`):** `1C-AGY Studio UI` со сквозной поддержкой светлой, тёмной и High Contrast тем VS Code, Studio-навигатор метаданных с цветными SVG-иконками, единый Studio-редактор свойств объектов и конфигурации, редактор форм `Form.form` (Условное оформление, Командный интерфейс, CFE `AdoptedFormEditorPage`), нативный редактор СКД + `QlDcs`, 10-вкладочный Конструктор запросов, нативный `Template.mxlx`, права ролей + RLS, предопределённые, ER-диаграммы, отладка RDBG, инкрементальная загрузка, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
 		'',
 		`SHA-256 (\`${assetName}\`): \`${sha256}\``,
 	);

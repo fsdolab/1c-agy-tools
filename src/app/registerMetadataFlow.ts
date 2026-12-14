@@ -3,7 +3,6 @@ import { registerMetadataFeature } from '../features/metadata/registerMetadataFe
 import { registerMetadataView } from '../features/metadata/registerMetadataView';
 import type { MetadataNavigatorViewProvider } from '../features/metadata/metadataNavigatorView';
 import type { MetadataTreeDataProvider } from '../features/metadata/metadataTreeView';
-import type { PropertyPaletteViewProvider } from '../features/properties/propertyPaletteView';
 
 export interface MetadataFlow {
 	metadataTreeProvider: MetadataTreeDataProvider;
@@ -15,8 +14,7 @@ export interface MetadataFlow {
  */
 export function registerMetadataFlow(
 	context: vscode.ExtensionContext,
-	isProject: boolean,
-	propertyPaletteProvider: PropertyPaletteViewProvider
+	isProject: boolean
 ): MetadataFlow {
 	const {
 		metadataTreeProvider,
@@ -33,7 +31,6 @@ export function registerMetadataFlow(
 		metadataSearchProvider,
 		metadataFilterProvider,
 		metadataNavigatorProvider,
-		propertyPaletteProvider,
 	});
 	context.subscriptions.push(...metadataFeatureDisposables);
 

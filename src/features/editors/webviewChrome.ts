@@ -26,11 +26,11 @@ export const CHROME_LABELS = {
 export function chromeStyles(): string {
 	return /* css */ `
 	:root {
-		--line: var(--vscode-widget-border, var(--vscode-panel-border, #454545));
-		--ok: var(--vscode-charts-green, #89d185);
-		--fail: var(--vscode-charts-red, #f14c4c);
+		--line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
+		--ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #2ea043));
+		--fail: var(--vscode-errorForeground, var(--vscode-charts-red, #f14c4c));
 	}
-	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); margin: 0; height: 100vh; overflow: hidden; }
+	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background-color: var(--vscode-editor-background); margin: 0; height: 100vh; overflow: hidden; }
 	.chrome { display: flex; flex-direction: column; height: 100vh; }
 	.chrome-body { flex: 1; min-height: 0; display: grid; }
 	.side { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
@@ -50,6 +50,7 @@ export function chromeStyles(): string {
 	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
 	select, option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
 	select { border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--vscode-panel-border))); }
+	body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
 	body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
 	input:focus, textarea:focus, select:focus { outline: 1px solid var(--vscode-focusBorder); }
 	textarea { font-family: var(--vscode-editor-font-family); min-height: 52px; resize: vertical; }
@@ -89,7 +90,7 @@ export function chromeStyles(): string {
 	.toolbar .title { font-weight: 600; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 	.save-bar { display: flex; gap: 8px; align-items: center; justify-content: flex-end;
-		padding: 7px 12px; border-top: 1px solid var(--line); background: var(--vscode-editorWidget-background, #252526); }
+		padding: 7px 12px; border-top: 1px solid var(--line); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background))); }
 	.save-bar.hidden { display: none; }
 	.save-bar .status { margin-right: auto; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
 	.save-bar .status.error { color: var(--fail); }
@@ -102,6 +103,44 @@ export function chromeStyles(): string {
 	.empty { color: var(--vscode-descriptionForeground); font-size: 0.9em; padding: 8px 0; }
 	.error { color: var(--fail); padding: 8px 0; }
 	.hint { color: var(--vscode-descriptionForeground); font-size: 0.8em; margin-top: 10px; line-height: 1.5; }
+
+	body.vscode-high-contrast .side.left,
+	body.vscode-high-contrast .side.right,
+	body.vscode-high-contrast .toolbar,
+	body.vscode-high-contrast .save-bar,
+	body.vscode-high-contrast-light .side.left,
+	body.vscode-high-contrast-light .side.right,
+	body.vscode-high-contrast-light .toolbar,
+	body.vscode-high-contrast-light .save-bar {
+		border-color: var(--vscode-contrastBorder, var(--line));
+	}
+	body.vscode-high-contrast input[type=text],
+	body.vscode-high-contrast input[type=number],
+	body.vscode-high-contrast input[type=password],
+	body.vscode-high-contrast textarea,
+	body.vscode-high-contrast select,
+	body.vscode-high-contrast-light input[type=text],
+	body.vscode-high-contrast-light input[type=number],
+	body.vscode-high-contrast-light input[type=password],
+	body.vscode-high-contrast-light textarea,
+	body.vscode-high-contrast-light select {
+		border-color: var(--vscode-contrastBorder, var(--vscode-input-border, var(--line)));
+	}
+	body.vscode-high-contrast button:not(.icon),
+	body.vscode-high-contrast-light button:not(.icon) {
+		border-color: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
+	}
+	body.vscode-high-contrast .list-item.active,
+	body.vscode-high-contrast-light .list-item.active {
+		border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		outline-offset: -1px;
+	}
+	body.vscode-high-contrast .list-item:hover,
+	body.vscode-high-contrast-light .list-item:hover {
+		outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		outline-offset: -1px;
+	}
 `;
 }
 
@@ -268,7 +307,22 @@ function empty(text) {
 	return element;
 }
 
+function applyChromeTheme(uiTheme) {
+	if (!uiTheme || !document.body) { return; }
+	document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+	document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+	if (uiTheme.colorThemeKind) {
+		document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
+	} else {
+		delete document.body.dataset.agyColorKind;
+	}
+}
+
 window.addEventListener('message', (event) => {
+	if (event.data && event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
+		applyChromeTheme(event.data.uiTheme);
+		return;
+	}
 	// Ctrl+S приходит командой из расширения: внутри webview его перехватывает VS Code
 	if (event.data && event.data.type === 'saveRequested' && (isDirty() || pendingEdit)) {
 		save();

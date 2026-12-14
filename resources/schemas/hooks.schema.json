@@ -93,8 +93,6 @@
           "1c-agy-tools.project.initialize",
           "1c-agy-tools.project.list",
           "1c-agy-tools.project.select",
-          "1c-agy-tools.properties.openBeside",
-          "1c-agy-tools.properties.show",
           "1c-agy-tools.run.designer",
           "1c-agy-tools.run.edt",
           "1c-agy-tools.run.enterprise",

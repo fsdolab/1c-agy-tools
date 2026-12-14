@@ -24,7 +24,9 @@
 		border: 1px solid transparent; }
 	.card:hover { background: var(--vscode-list-hoverBackground); border-color: var(--line); }
 	.card .glyph { width: 20px; height: 20px; border-radius: 5px; flex-shrink: 0; display: flex; align-items: center;
-		justify-content: center; font-size: 0.75em; color: #16181d; font-weight: 700; }
+		justify-content: center; font-size: 0.72em; font-weight: 700; box-sizing: border-box;
+		background: color-mix(in srgb, var(--accent, var(--vscode-button-background)) 22%, var(--vscode-editor-background));
+		color: var(--vscode-foreground); border: 1px solid var(--accent, var(--line)); }
 	.card .text { min-width: 0; }
 	.card .sub { font-family: var(--vscode-editor-font-family); font-size: 0.72em; color: var(--vscode-descriptionForeground);
 		overflow-wrap: anywhere; margin-top: 2px; }
@@ -47,22 +49,24 @@
 	.zoom { position: absolute; right: 14px; bottom: 14px; z-index: 3; display: flex; flex-direction: column; gap: 4px; }
 
 	.node { position: absolute; width: 208px; border-radius: 9px;
-		background: color-mix(in srgb, var(--accent) 10%, var(--vscode-editorWidget-background, #252526));
-		border: 1px solid var(--line); box-shadow: 0 3px 10px #0005; cursor: grab; user-select: none; overflow: visible;
+		background: color-mix(in srgb, var(--accent) 10%, var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background))));
+		border: 1px solid var(--line); box-shadow: 0 3px 10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.22)); cursor: grab; user-select: none; overflow: visible;
 		transition: box-shadow 0.12s ease, border-color 0.12s ease; }
 	.node::before { content: ''; position: absolute; left: 0; top: 0; bottom: 0; width: 4px;
 		border-radius: 9px 0 0 9px; background: var(--accent); }
-	.node:hover { box-shadow: 0 5px 16px #0007; }
+	.node:hover { box-shadow: 0 5px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28)); }
 	/* Цвет основной кнопки непрозрачен во всех темах; в контрастной тёмной кнопка чёрная, там рамка активного элемента */
 	body { --pick: var(--vscode-button-background); }
-	body.vscode-high-contrast { --pick: var(--vscode-contrastActiveBorder); }
-	.node.selected { border-color: var(--pick); box-shadow: 0 0 0 1px var(--pick), 0 5px 16px #0007; }
+	body.vscode-high-contrast, body.vscode-high-contrast-light { --pick: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder)); }
+	.node.selected { border-color: var(--pick); box-shadow: 0 0 0 1px var(--pick), 0 5px 16px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28)); }
 	.node.disabled { opacity: 0.45; }
 	.node.blank { border-style: dashed; }
 	.node .head { display: flex; gap: 7px; align-items: center; padding: 7px 10px 4px 13px; font-size: 0.7em;
 		text-transform: uppercase; letter-spacing: 0.05em; color: var(--vscode-descriptionForeground); }
-	.node .head .glyph { width: 16px; height: 16px; border-radius: 4px; background: var(--accent); color: #16181d;
-		display: flex; align-items: center; justify-content: center; font-size: 0.85em; font-weight: 700; }
+	.node .head .glyph { width: 16px; height: 16px; border-radius: 4px;
+		background: color-mix(in srgb, var(--accent) 24%, var(--vscode-editor-background));
+		color: var(--vscode-foreground); border: 1px solid var(--accent);
+		display: flex; align-items: center; justify-content: center; font-size: 0.8em; font-weight: 700; box-sizing: border-box; }
 	.node .head .badge { margin-left: auto; font-size: 0.95em; }
 	.node .title { padding: 0 10px 9px 13px; font-size: 0.93em; line-height: 1.32; overflow-wrap: anywhere; }
 	.node .sub { font-family: var(--vscode-editor-font-family); font-size: 0.72em; color: var(--vscode-descriptionForeground);
@@ -71,12 +75,12 @@
 	.node.ok { border-color: var(--ok); }
 	.node.failed { border-color: var(--fail); }
 	@keyframes pulse {
-		0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 60%, transparent), 0 3px 10px #0005; }
-		50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 12%, transparent), 0 3px 10px #0005; }
+		0%, 100% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 60%, transparent), 0 3px 10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.22)); }
+		50% { box-shadow: 0 0 0 5px color-mix(in srgb, var(--vscode-charts-blue, #3794ff) 12%, transparent), 0 3px 10px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.22)); }
 	}
 
 	.port { position: absolute; width: 11px; height: 11px; border-radius: 50%; box-sizing: border-box;
-		border: 2px solid var(--vscode-editorWidget-background, #252526); transition: transform 0.1s ease; }
+		border: 2px solid var(--vscode-editorWidget-background, var(--vscode-editor-background)); transition: transform 0.1s ease; }
 	.port.in { left: -6px; top: 50%; margin-top: -5.5px; background: var(--vscode-descriptionForeground); }
 	.port.out { right: -6px; cursor: crosshair; }
 	.port.out.success { background: var(--ok); top: 38%; margin-top: -5.5px; }
@@ -84,8 +88,9 @@
 	.port.out:hover { transform: scale(1.45); }
 
 	.report { position: absolute; right: 14px; top: 56px; width: 320px; max-height: 60%; overflow: auto; z-index: 4;
-		background: var(--vscode-editorWidget-background, #252526); border: 1px solid var(--line); border-radius: 8px;
-		box-shadow: 0 6px 18px #0007; padding: 10px 12px; font-size: 0.88em; }
+		background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background)));
+		border: 1px solid var(--line); border-radius: 8px;
+		box-shadow: 0 6px 18px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.28)); padding: 10px 12px; font-size: 0.88em; }
 	.report.hidden { display: none; }
 	.report h3 { margin: 0 0 8px; font-size: 0.95em; display: flex; align-items: center; gap: 8px; }
 	.report h3 button { margin-left: auto; }
@@ -103,6 +108,33 @@
 	.legend { display: flex; gap: 12px; font-size: 0.75em; color: var(--vscode-descriptionForeground); margin-top: 10px; }
 	.legend span { display: flex; gap: 5px; align-items: center; }
 	.legend i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+	body.vscode-high-contrast .node,
+	body.vscode-high-contrast-light .node,
+	body.vscode-high-contrast .report,
+	body.vscode-high-contrast-light .report,
+	body.vscode-high-contrast .card:hover,
+	body.vscode-high-contrast-light .card:hover {
+		border-color: var(--vscode-contrastBorder, var(--line));
+		box-shadow: none;
+	}
+	body.vscode-high-contrast .node,
+	body.vscode-high-contrast-light .node {
+		background: var(--vscode-editor-background);
+	}
+	body.vscode-high-contrast .node .head .glyph,
+	body.vscode-high-contrast-light .node .head .glyph,
+	body.vscode-high-contrast .card .glyph,
+	body.vscode-high-contrast-light .card .glyph {
+		background: var(--vscode-badge-background);
+		color: var(--vscode-badge-foreground);
+		border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+	}
+	body.vscode-high-contrast .node.selected,
+	body.vscode-high-contrast-light .node.selected {
+		border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		box-shadow: 0 0 0 1px var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	}
 </style>
 </head>
 <body>
@@ -165,34 +197,41 @@ const NODE_WIDTH = 208;
 const FALLBACK_HEIGHT = 66;
 const KIND = {
 	command: { label: 'команда 1С', glyph: '1C' },
-	shell: { label: 'оболочка', glyph: '>_', accent: '#9E9E9E' },
-	confirm: { label: 'пауза', glyph: '?', accent: '#D7BA7D' },
+	shell: { label: 'оболочка', glyph: '>_', accent: 'var(--vscode-charts-lines, var(--vscode-descriptionForeground))' },
+	confirm: { label: 'пауза', glyph: '?', accent: 'var(--vscode-charts-yellow, #D7BA7D)' },
 };
 
-// Цвет группы: блоки одного раздела 1С читаются одним взглядом
+// Цвет группы: блоки одного раздела 1С читаются одним взглядом и адаптируются к теме VS Code
 const GROUP_COLORS = {
-	'Информационная база': '#4EC9B0',
-	'Информационные базы': '#4EC9B0',
-	'Конфигурация': '#569CD6',
-	'Расширения': '#C586C0',
-	'Внешние файлы': '#DCDCAA',
-	'Тестирование': '#9CDCFE',
-	'Сеансы': '#F0A868',
-	'Поддержка': '#B5CEA8',
-	'Поставка': '#B5CEA8',
-	'Зависимости': '#CE9178',
-	'Запуск': '#6BB86B',
-	'Отладка': '#D16969',
-	'Служебные файлы': '#8A8A8A',
-	'Установить версию': '#D7BA7D',
-	'Автономный сервер': '#4FC1FF',
-	'Конфигурации запуска': '#89A9E8',
-	'Задачи': '#89A9E8',
-	'Внешние компоненты': '#8A8A8A',
-	'Окружение': '#4FC1FF',
-	'Пайплайны': '#C586C0',
+	'Информационная база': 'var(--vscode-charts-green, #4EC9B0)',
+	'Информационные базы': 'var(--vscode-charts-green, #4EC9B0)',
+	'Конфигурация': 'var(--vscode-charts-blue, #569CD6)',
+	'Расширения': 'var(--vscode-charts-purple, #C586C0)',
+	'Внешние файлы': 'var(--vscode-charts-yellow, #D7BA7D)',
+	'Тестирование': 'var(--vscode-charts-blue, #569CD6)',
+	'Сеансы': 'var(--vscode-charts-orange, #CE9178)',
+	'Поддержка': 'var(--vscode-charts-green, #4EC9B0)',
+	'Поставка': 'var(--vscode-charts-green, #4EC9B0)',
+	'Зависимости': 'var(--vscode-charts-orange, #CE9178)',
+	'Запуск': 'var(--vscode-charts-green, #4EC9B0)',
+	'Отладка': 'var(--vscode-charts-red, #D16969)',
+	'Служебные файлы': 'var(--vscode-charts-lines, var(--vscode-descriptionForeground))',
+	'Установить версию': 'var(--vscode-charts-yellow, #D7BA7D)',
+	'Автономный сервер': 'var(--vscode-charts-blue, #569CD6)',
+	'Конфигурации запуска': 'var(--vscode-charts-purple, #C586C0)',
+	'Задачи': 'var(--vscode-charts-blue, #569CD6)',
+	'Внешние компоненты': 'var(--vscode-charts-lines, var(--vscode-descriptionForeground))',
+	'Окружение': 'var(--vscode-charts-blue, #569CD6)',
+	'Пайплайны': 'var(--vscode-charts-purple, #C586C0)',
 };
-const FALLBACK_COLORS = ['#569CD6', '#4EC9B0', '#C586C0', '#DCDCAA', '#CE9178', '#9CDCFE', '#B5CEA8', '#F0A868'];
+const FALLBACK_COLORS = [
+	'var(--vscode-charts-blue, #569CD6)',
+	'var(--vscode-charts-green, #4EC9B0)',
+	'var(--vscode-charts-purple, #C586C0)',
+	'var(--vscode-charts-yellow, #D7BA7D)',
+	'var(--vscode-charts-orange, #CE9178)',
+	'var(--vscode-charts-red, #D16969)',
+];
 
 function groupOf(entry) {
 	return (entry && entry.category ? entry.category : 'Прочее').replace(/^1С:\s*/, '');
@@ -393,7 +432,7 @@ function card(kind, title, subtitle, onAdd, accent) {
 	item.title = 'Добавить блок на полотно';
 	const glyph = document.createElement('span');
 	glyph.className = 'glyph';
-	glyph.style.background = accent;
+	glyph.style.setProperty('--accent', accent);
 	glyph.textContent = KIND[kind].glyph;
 	const text = document.createElement('div');
 	text.className = 'text';

@@ -4,7 +4,7 @@ import { XMLParser } from 'fast-xml-parser';
 
 /**
  * Clean-room native 1C:EDT `.mdo` parser & DTO extractor.
- * Replaces `md-sparrow` CLI calls for object structure, object properties,
+ * Natively extracts object structure, object properties,
  * configuration properties, external artifacts, exchange plans, HTTP service URLs,
  * subsystem trees, and child node listings without spawning Java.
  */
@@ -115,6 +115,36 @@ export interface EdtScalarMetaDto {
 	readonly?: boolean;
 }
 
+export interface EdtStandardAttributeDto {
+	name: string;
+	synonym: string;
+	comment: string;
+	localStringProperties?: Record<string, EdtLocalStringEntry[]>;
+	fillChecking?: string;
+	fullTextSearch?: string;
+	dataHistory?: string;
+	fillFromFillingValue?: boolean;
+	fillValue?: unknown;
+	minValue?: unknown;
+	maxValue?: unknown;
+	format?: string;
+	editFormat?: string;
+	mask?: string;
+	multiLine?: boolean;
+	passwordMode?: boolean;
+	extendedEdit?: boolean;
+	markNegatives?: boolean;
+	quickChoice?: string;
+	createOnInput?: string;
+	choiceHistoryOnInput?: string;
+	toolTip?: string;
+	linkByType?: unknown;
+	choiceForm?: string;
+	objectBelonging?: string;
+	propertyStates?: Record<string, string>;
+	scalars?: Record<string, unknown>;
+}
+
 export interface MdObjectPropertiesDto {
 	kind: string;
 	internalName: string;
@@ -123,8 +153,11 @@ export interface MdObjectPropertiesDto {
 	localStringProperties: Record<string, EdtLocalStringEntry[]>;
 	comment: string;
 	objectBelonging?: string;
+	extendedConfigurationObject?: string;
 	propertyStates?: Record<string, string>;
 	extendable?: boolean;
+	extendableProperties?: readonly string[];
+	standardAttributes?: readonly EdtStandardAttributeDto[];
 	attributes: EdtMdChildItemDto[];
 	tabularSections: EdtTabularSectionPropDto[];
 	enumValues: EdtMdChildItemDto[];
@@ -152,7 +185,7 @@ export interface MdObjectPropertiesDto {
 	scalars?: Record<string, unknown>;
 	scalarMeta?: Record<string, EdtScalarMetaDto>;
 	type?: EdtTypeDescriptionDto;
-	// Type bridges matching MetadataObjectPropertiesPanel contracts:
+	// Type bridges matching StudioObjectEditorPanel & edtObjectSchema contracts:
 	catalog?: Record<string, unknown>;
 	document?: Record<string, unknown>;
 	enumeration?: Record<string, unknown>;
@@ -210,6 +243,24 @@ export interface ConfigurationPropertiesDto {
 	namePrefix?: string;
 	configurationExtensionPurpose?: string;
 	objectBelonging?: string;
+	keepMappingToExtendedConfigurationObjectsByIDs?: boolean;
+	propertyStates?: Record<string, string>;
+	defaultLanguage?: string;
+	homePageWorkArea?: string;
+	startPageWorkingArea?: string;
+	synchronousExtensionAndAddInCallUseMode?: string;
+	mainClientApplicationWindowMode?: string;
+	clientApplicationTheme?: string;
+	mainClientApplicationWindowInterfaceVariant?: string;
+	clientApplicationWindowsOpenVariant?: string;
+	version85InterfaceMigrationMode?: string;
+	defaultStyle?: string;
+	caption?: string;
+	shortCaption?: string;
+	defaultReportAppearanceTemplate?: string;
+	binaryDataStorageMode?: string;
+	databaseTablespacesUseMode?: string;
+	binaryDataBlockStorageUseMode?: string;
 }
 
 export interface ExternalArtifactPropertiesDto {
@@ -259,7 +310,11 @@ export type EdtChildCollectionKind =
 	| 'channel'
 	| 'table'
 	| 'cube'
-	| 'function';
+	| 'function'
+	| 'operationParameter'
+	| 'httpMethod'
+	| 'tableField'
+	| 'dimensionTable';
 
 const MDO_ARRAY_TAGS = new Set<string>([
 	'synonym',
@@ -278,6 +333,8 @@ const MDO_ARRAY_TAGS = new Set<string>([
 	'extendedListPresentation',
 	'recordPresentation',
 	'extendedRecordPresentation',
+	'caption',
+	'shortCaption',
 	'attributes',
 	'tabularSections',
 	'standardAttributes',
@@ -294,11 +351,14 @@ const MDO_ARRAY_TAGS = new Set<string>([
 	'accountingFlags',
 	'extDimensionAccountingFlags',
 	'operations',
+	'parameters',
 	'urlTemplates',
 	'methods',
 	'channels',
 	'tables',
+	'fields',
 	'cubes',
+	'dimensionTables',
 	'functions',
 	'types',
 	'subsystems',
@@ -536,6 +596,10 @@ const CHILD_COLLECTION_META: Record<EdtChildCollectionKind, { xmlTag: string; di
 	table: { xmlTag: 'tables' },
 	cube: { xmlTag: 'cubes' },
 	function: { xmlTag: 'functions' },
+	operationParameter: { xmlTag: 'parameters' },
+	httpMethod: { xmlTag: 'methods' },
+	tableField: { xmlTag: 'fields' },
+	dimensionTable: { xmlTag: 'dimensionTables' },
 };
 
 const SKIPPED_SCALAR_TAGS = new Set<string>([
@@ -817,6 +881,8 @@ function collectLocalStringProperties(
 		'extendedListPresentation',
 		'recordPresentation',
 		'extendedRecordPresentation',
+		'caption',
+		'shortCaption',
 	],
 ): Record<string, EdtLocalStringEntry[]> {
 	const result: Record<string, EdtLocalStringEntry[]> = {};
@@ -918,6 +984,146 @@ function buildStandardAttributesInfo(
 		standardAttributeSynonyms: synonyms,
 	};
 }
+
+function extractExtensionPropertyStates(node: Record<string, unknown>): Record<string, string> | undefined {
+	if (!isRecord(node.extension)) {
+		return undefined;
+	}
+	const states: Record<string, string> = {};
+	for (const [k, v] of Object.entries(node.extension)) {
+		if (k.startsWith('@_') || k === 'extendedConfigurationObject') {
+			continue;
+		}
+		const s = asString(v).trim();
+		if (s) {
+			states[k] = s;
+		}
+	}
+	return Object.keys(states).length > 0 ? states : undefined;
+}
+
+function buildStandardAttributeDtos(
+	kind: string,
+	root: Record<string, unknown>,
+	languageCode: string,
+): EdtStandardAttributeDto[] {
+	const byName = new Map<string, EdtStandardAttributeDto>();
+	for (const name of KIND_STANDARD_ATTRIBUTES[kind] ?? []) {
+		byName.set(name, {
+			name,
+			synonym: STANDARD_ATTRIBUTE_LABELS[name] ?? '',
+			comment: '',
+		});
+	}
+	for (const rawStd of asArray<unknown>(root.standardAttributes)) {
+		if (!isRecord(rawStd)) {
+			continue;
+		}
+		const name = asString(rawStd.name).trim();
+		if (!name) {
+			continue;
+		}
+		const prev = byName.get(name);
+		const synonym = pickLocalizedText(rawStd.synonym, languageCode) || prev?.synonym || STANDARD_ATTRIBUTE_LABELS[name] || '';
+		const comment = asString(rawStd.comment) || prev?.comment || '';
+		const localStrings = collectLocalStringProperties(rawStd, ['synonym', 'toolTip', 'inputHint']);
+		const propStates = extractExtensionPropertyStates(rawStd);
+		const scalars: Record<string, unknown> = {};
+		for (const [k, v] of Object.entries(rawStd)) {
+			if (
+				k.startsWith('@_') ||
+				k === 'name' ||
+				k === 'synonym' ||
+				k === 'comment' ||
+				k === 'extension' ||
+				k === 'objectBelonging' ||
+				k === 'toolTip' ||
+				k === 'inputHint'
+			) {
+				continue;
+			}
+			const norm = normalizeScalarValue(v, languageCode);
+			if (norm !== undefined) {
+				scalars[k] = norm;
+			}
+		}
+		const entry: EdtStandardAttributeDto = {
+			name,
+			synonym,
+			comment,
+			...(Object.keys(localStrings).length > 0 ? { localStringProperties: localStrings } : {}),
+			...(asString(rawStd.fillChecking).trim() ? { fillChecking: asString(rawStd.fillChecking).trim() } : {}),
+			...(asString(rawStd.fullTextSearch).trim() ? { fullTextSearch: asString(rawStd.fullTextSearch).trim() } : {}),
+			...(asString(rawStd.dataHistory).trim() ? { dataHistory: asString(rawStd.dataHistory).trim() } : {}),
+			...(rawStd.fillFromFillingValue !== undefined ? { fillFromFillingValue: toBoolean(rawStd.fillFromFillingValue, false) } : {}),
+			...(asString(rawStd.format).trim() ? { format: asString(rawStd.format).trim() } : {}),
+			...(asString(rawStd.editFormat).trim() ? { editFormat: asString(rawStd.editFormat).trim() } : {}),
+			...(asString(rawStd.mask).trim() ? { mask: asString(rawStd.mask).trim() } : {}),
+			...(rawStd.multiLine !== undefined ? { multiLine: toBoolean(rawStd.multiLine, false) } : {}),
+			...(rawStd.passwordMode !== undefined ? { passwordMode: toBoolean(rawStd.passwordMode, false) } : {}),
+			...(rawStd.extendedEdit !== undefined ? { extendedEdit: toBoolean(rawStd.extendedEdit, false) } : {}),
+			...(rawStd.markNegatives !== undefined ? { markNegatives: toBoolean(rawStd.markNegatives, false) } : {}),
+			...(asString(rawStd.quickChoice).trim() ? { quickChoice: asString(rawStd.quickChoice).trim() } : {}),
+			...(asString(rawStd.createOnInput).trim() ? { createOnInput: asString(rawStd.createOnInput).trim() } : {}),
+			...(asString(rawStd.choiceHistoryOnInput).trim() ? { choiceHistoryOnInput: asString(rawStd.choiceHistoryOnInput).trim() } : {}),
+			...(pickLocalizedText(rawStd.toolTip, languageCode) ? { toolTip: pickLocalizedText(rawStd.toolTip, languageCode) } : {}),
+			...(asString(rawStd.choiceForm).trim() ? { choiceForm: asString(rawStd.choiceForm).trim() } : {}),
+			...(asString(rawStd.objectBelonging).trim() ? { objectBelonging: asString(rawStd.objectBelonging).trim() } : {}),
+			...(propStates ? { propertyStates: propStates } : {}),
+			...(Object.keys(scalars).length > 0 ? { scalars } : {}),
+		};
+		byName.set(name, entry);
+	}
+	return Array.from(byName.values());
+}
+
+const ADOPTED_EXTENDABLE_COMMON = [
+	'comment',
+	'synonym',
+	'extendedConfigurationObject',
+] as const;
+
+const ADOPTED_EXTENDABLE_BY_KIND: Readonly<Record<string, readonly string[]>> = {
+	catalog: [
+		'objectPresentation', 'extendedObjectPresentation', 'listPresentation', 'extendedListPresentation', 'explanation',
+		'defaultObjectForm', 'defaultFolderForm', 'defaultListForm', 'defaultChoiceForm', 'defaultFolderChoiceForm',
+		'objectModule', 'managerModule', 'predefined',
+		'hierarchical', 'hierarchyType', 'owners', 'codeLength', 'descriptionLength', 'codeType', 'codeAllowedLength',
+	],
+	document: [
+		'objectPresentation', 'extendedObjectPresentation', 'listPresentation', 'extendedListPresentation', 'explanation',
+		'defaultObjectForm', 'defaultListForm', 'defaultChoiceForm', 'objectModule', 'managerModule',
+		'numerator', 'numberType', 'numberLength', 'numberAllowedLength', 'numberPeriodicity', 'checkUnique',
+	],
+	commonModule: [
+		'module', 'global', 'clientManagedApplication', 'server', 'externalConnection',
+		'serverCall', 'clientOrdinaryApplication', 'returnValuesReuse',
+	],
+	informationRegister: [
+		'recordPresentation', 'extendedRecordPresentation', 'listPresentation', 'extendedListPresentation', 'explanation',
+		'defaultRecordForm', 'defaultListForm', 'recordSetModule', 'managerModule',
+		'informationRegisterPeriodicity', 'writeMode',
+	],
+	accumulationRegister: [
+		'listPresentation', 'extendedListPresentation', 'explanation',
+		'defaultListForm', 'recordSetModule', 'managerModule', 'registerType',
+	],
+	report: [
+		'extendedPresentation', 'explanation', 'mainDataCompositionSchema',
+		'defaultForm', 'defaultSettingsForm', 'defaultVariantForm', 'objectModule', 'managerModule',
+	],
+	dataProcessor: [
+		'extendedPresentation', 'explanation',
+		'defaultForm', 'objectModule', 'managerModule',
+	],
+	enum: ['listPresentation', 'extendedListPresentation', 'explanation', 'defaultListForm', 'defaultChoiceForm', 'managerModule'],
+	role: ['rights'],
+	subsystem: ['content', 'commandInterface', 'explanation', 'picture'],
+	commonPicture: ['picture', 'availabilityForChoice', 'availabilityForAppearance'],
+	commonAttribute: ['content', 'autoUse', 'dataSeparation', 'separatedDataUse'],
+	exchangePlan: ['content', 'defaultObjectForm', 'defaultListForm', 'defaultChoiceForm', 'codeLength', 'codeAllowedLength', 'descriptionLength'],
+	language: ['languageCode'],
+};
 
 export function readEdtObjectStructure(mdoPath: string): MdObjectStructureDto {
 	const xmlText = fs.readFileSync(mdoPath, 'utf8');
@@ -1211,13 +1417,30 @@ function buildChildItems(nodes: unknown, languageCode: string): EdtMdChildItemDt
 		}
 		const scalars: Record<string, unknown> = {};
 		for (const [k, v] of Object.entries(node)) {
-			if (k.startsWith('@_') || k === 'name' || k === 'synonym' || k === 'comment' || k === 'type' || k === 'toolTip' || k === 'inputHint') {
+			if (
+				k.startsWith('@_') ||
+				k === 'name' ||
+				k === 'synonym' ||
+				k === 'comment' ||
+				k === 'type' ||
+				k === 'toolTip' ||
+				k === 'inputHint' ||
+				k === 'parameters' ||
+				k === 'methods' ||
+				k === 'fields' ||
+				k === 'dimensionTables'
+			) {
 				continue;
 			}
 			const norm = normalizeScalarValue(v, languageCode);
 			if (norm !== undefined) {
 				scalars[k] = norm;
 				item[k] = norm;
+			}
+		}
+		for (const nestedTag of ['parameters', 'methods', 'fields', 'dimensionTables'] as const) {
+			if (node[nestedTag] !== undefined) {
+				item[nestedTag] = buildChildItems(node[nestedTag], languageCode);
 			}
 		}
 		if (Object.keys(scalars).length > 0) {
@@ -1359,23 +1582,16 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 	const comment = asString(root.comment);
 	const localStringProperties = collectLocalStringProperties(root);
 	const objectBelonging = asString(root.objectBelonging).trim() || undefined;
-
-	let propertyStates: Record<string, string> | undefined;
-	if (isRecord(root.extension)) {
-		const states: Record<string, string> = {};
-		for (const [k, v] of Object.entries(root.extension)) {
-			if (k.startsWith('@_') || k === 'extendedConfigurationObject') {
-				continue;
-			}
-			const s = asString(v).trim();
-			if (s) {
-				states[k] = s;
-			}
-		}
-		if (Object.keys(states).length > 0) {
-			propertyStates = states;
-		}
-	}
+	const extendedConfigurationObject = asString(root.extendedConfigurationObject).trim() || undefined;
+	const propertyStates = extractExtensionPropertyStates(root);
+	const standardAttributes = buildStandardAttributeDtos(kind, root, languageCode);
+	const extendableProperties = objectBelonging
+		? Array.from(new Set([
+			...ADOPTED_EXTENDABLE_COMMON,
+			...(ADOPTED_EXTENDABLE_BY_KIND[kind] ?? []),
+			...Object.keys(propertyStates ?? {}),
+		]))
+		: undefined;
 
 	const tabularSections: EdtTabularSectionPropDto[] = [];
 	for (const ts of asArray<unknown>(root.tabularSections)) {
@@ -1452,8 +1668,11 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 		localStringProperties,
 		comment,
 		objectBelonging,
+		...(extendedConfigurationObject ? { extendedConfigurationObject } : {}),
 		propertyStates,
 		extendable: !objectBelonging,
+		...(extendableProperties ? { extendableProperties } : {}),
+		...(standardAttributes.length > 0 ? { standardAttributes } : {}),
 		attributes: buildChildItems(root.attributes, languageCode),
 		tabularSections,
 		enumValues: buildChildItems(root.enumValues, languageCode),
@@ -1535,6 +1754,8 @@ export function readEdtConfigurationProperties(configMdoPath: string): Configura
 	const usePurposes = asArray<unknown>(root.usePurposes).map((x) => asString(x).trim()).filter(Boolean);
 	const defaultRoles = asArray<unknown>(root.defaultRoles).map((x) => asString(x).trim()).filter(Boolean);
 	const localStringProperties = collectLocalStringProperties(root);
+	const propertyStates = extractExtensionPropertyStates(root);
+	const keepMappingRaw = root.keepMappingToExtendedConfigurationObjectsByIDs;
 
 	return {
 		name: asString(root.name).trim() || 'Конфигурация',
@@ -1568,6 +1789,24 @@ export function readEdtConfigurationProperties(configMdoPath: string): Configura
 		namePrefix: asString(root.namePrefix) || undefined,
 		configurationExtensionPurpose: asString(root.configurationExtensionPurpose) || undefined,
 		objectBelonging: asString(root.objectBelonging) || undefined,
+		...(keepMappingRaw !== undefined ? { keepMappingToExtendedConfigurationObjectsByIDs: toBoolean(keepMappingRaw, false) } : {}),
+		...(propertyStates ? { propertyStates } : {}),
+		...(asString(root.defaultLanguage).trim() ? { defaultLanguage: asString(root.defaultLanguage).trim() } : {}),
+		...(asString(root.homePageWorkArea).trim() ? { homePageWorkArea: asString(root.homePageWorkArea).trim() } : {}),
+		...(asString(root.startPageWorkingArea).trim() ? { startPageWorkingArea: asString(root.startPageWorkingArea).trim() } : {}),
+		...(asString(root.synchronousExtensionAndAddInCallUseMode).trim() ? { synchronousExtensionAndAddInCallUseMode: asString(root.synchronousExtensionAndAddInCallUseMode).trim() } : {}),
+		...(asString(root.mainClientApplicationWindowMode).trim() ? { mainClientApplicationWindowMode: asString(root.mainClientApplicationWindowMode).trim() } : {}),
+		...(asString(root.clientApplicationTheme).trim() ? { clientApplicationTheme: asString(root.clientApplicationTheme).trim() } : {}),
+		...(asString(root.mainClientApplicationWindowInterfaceVariant).trim() ? { mainClientApplicationWindowInterfaceVariant: asString(root.mainClientApplicationWindowInterfaceVariant).trim() } : {}),
+		...(asString(root.clientApplicationWindowsOpenVariant).trim() ? { clientApplicationWindowsOpenVariant: asString(root.clientApplicationWindowsOpenVariant).trim() } : {}),
+		...(asString(root.version85InterfaceMigrationMode).trim() ? { version85InterfaceMigrationMode: asString(root.version85InterfaceMigrationMode).trim() } : {}),
+		...(asString(root.defaultStyle).trim() ? { defaultStyle: asString(root.defaultStyle).trim() } : {}),
+		...(pickLocalizedText(root.caption, languageCode) ? { caption: pickLocalizedText(root.caption, languageCode) } : {}),
+		...(pickLocalizedText(root.shortCaption, languageCode) ? { shortCaption: pickLocalizedText(root.shortCaption, languageCode) } : {}),
+		...(asString(root.defaultReportAppearanceTemplate).trim() ? { defaultReportAppearanceTemplate: asString(root.defaultReportAppearanceTemplate).trim() } : {}),
+		...(asString(root.binaryDataStorageMode).trim() ? { binaryDataStorageMode: asString(root.binaryDataStorageMode).trim() } : {}),
+		...(asString(root.databaseTablespacesUseMode).trim() ? { databaseTablespacesUseMode: asString(root.databaseTablespacesUseMode).trim() } : {}),
+		...(asString(root.binaryDataBlockStorageUseMode).trim() ? { binaryDataBlockStorageUseMode: asString(root.binaryDataBlockStorageUseMode).trim() } : {}),
 	};
 }
 
@@ -1689,15 +1928,23 @@ export function listEdtChildObjectNames(
 ): string[] {
 	const xmlText = fs.readFileSync(mdoPath, 'utf8');
 	const { root } = parseMdoXml(xmlText);
-	if (childKind === 'tabularAttribute') {
+	const nestedParentMap: Partial<Record<EdtChildCollectionKind, { parentTag: string; childTag: string }>> = {
+		tabularAttribute: { parentTag: 'tabularSections', childTag: 'attributes' },
+		operationParameter: { parentTag: 'operations', childTag: 'parameters' },
+		httpMethod: { parentTag: 'urlTemplates', childTag: 'methods' },
+		tableField: { parentTag: 'tables', childTag: 'fields' },
+		dimensionTable: { parentTag: 'cubes', childTag: 'dimensionTables' },
+	};
+	const nestedMeta = nestedParentMap[childKind];
+	if (nestedMeta) {
 		if (!tabularName) {
 			return [];
 		}
-		for (const ts of asArray<unknown>(root.tabularSections)) {
-			if (isRecord(ts) && asString(ts.name).trim() === tabularName) {
-				return asArray<unknown>(ts.attributes)
+		for (const parentNode of asArray<unknown>(root[nestedMeta.parentTag])) {
+			if (isRecord(parentNode) && asString(parentNode.name).trim() === tabularName) {
+				return asArray<unknown>(parentNode[nestedMeta.childTag])
 					.filter(isRecord)
-					.map((a) => asString(a.name).trim())
+					.map((c) => asString(c.name).trim())
 					.filter(Boolean);
 			}
 		}

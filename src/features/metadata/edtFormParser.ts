@@ -1,7 +1,7 @@
 /**
  * Нативный Clean-Room парсер управляемой формы 1C:EDT (`Form.form`).
  *
- * Заменяет вызов `md-sparrow cf-form-content-get` без запуска Java/JRE.
+ * Нативно разбирает `Form.form` в TypeScript без запуска Java/JRE.
  * Возвращает точный контракт `FormContentDto` для `formViewerPanel.ts`.
  *
  * @module edtFormParser
@@ -1203,7 +1203,7 @@ export function parseEdtFormXml(xmlText: string, options: EdtFormParseOptions = 
 
 /**
  * Разбирает `Form.form` с диска вместе с соседними файлами (`ConditionalAppearance.dcssca`,
- * `Attributes/<Attr>/ExtInfo/ListSettings.dcss`, `BaseForm/Form.form`) без вызова Java / `md-sparrow`.
+ * `Attributes/<Attr>/ExtInfo/ListSettings.dcss`, `BaseForm/Form.form`) нативно без вызова Java/JRE.
  */
 export async function parseEdtFormFile(
 	formFsPath: string,

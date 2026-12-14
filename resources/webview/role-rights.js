@@ -1087,6 +1087,11 @@
 		if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
 			document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 			document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (msg.uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
 			return;
 		}
 		if (msg.type === 'saveRequested') {

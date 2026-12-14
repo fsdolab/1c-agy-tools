@@ -4,7 +4,9 @@
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 <style>
-	body { padding: 32px; color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
+	body { padding: 32px; color: var(--vscode-foreground); background-color: var(--vscode-editor-background); font-family: var(--vscode-font-family); }
+	body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+	body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
 	header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
 	header img { width: 48px; height: 48px; }
 	body.vscode-dark .light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .light,
@@ -21,9 +23,20 @@
 	button:hover { background: var(--vscode-button-hoverBackground); }
 	button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
 	button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
+	body.vscode-high-contrast button,
+	body.vscode-high-contrast button.secondary,
+	body.vscode-high-contrast-light button,
+	body.vscode-high-contrast-light button.secondary {
+		border-color: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
+	}
+	body.vscode-high-contrast button:focus-visible,
+	body.vscode-high-contrast-light button:focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: 1px;
+	}
 </style>
 </head>
-<body>
+<body {{AGY_UI_ATTRS}}>
 <header>
 	{{ICONS}}
 	<div>
@@ -43,6 +56,19 @@
 	for (const button of document.querySelectorAll('button[data-message]')) {
 		button.addEventListener('click', () => vscode.postMessage({ type: button.dataset.message }));
 	}
+	window.addEventListener('message', (event) => {
+		const msg = event.data;
+		if (!msg || msg.type !== 'agyThemeChanged' || !msg.uiTheme) {
+			return;
+		}
+		document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		if (msg.uiTheme.colorThemeKind) {
+			document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
+	});
 </script>
 </body>
 </html>

@@ -21,6 +21,7 @@
 
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { notifyQuiet } from '../../shared/notify';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { chromeStyles } from '../editors/webviewChrome';
@@ -67,6 +68,7 @@ const SHOW_LOG_ACTION = 'Показать журнал';
 export class ClusterActivityPanel {
 	private panel: vscode.WebviewPanel | undefined;
 	private target: ActivityTarget | undefined;
+	private themeSubscription: vscode.Disposable | undefined;
 	/** Базы последней загрузки: по ним команды строки находят объект. */
 	private infobases: InfobaseInfo[] = [];
 
@@ -92,10 +94,16 @@ export class ClusterActivityPanel {
 				{ enableScripts: true, retainContextWhenHidden: true }
 			);
 			this.panel.webview.html = await buildHtml(this.extensionUri);
+			this.themeSubscription?.dispose();
+			this.themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+				void this.panel?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+			});
 			this.panel.webview.onDidReceiveMessage((message: PanelMessage) =>
 				this.handleMessage(message)
 			);
 			this.panel.onDidDispose(() => {
+				this.themeSubscription?.dispose();
+				this.themeSubscription = undefined;
 				this.panel = undefined;
 				this.target = undefined;
 			});
@@ -103,10 +111,13 @@ export class ClusterActivityPanel {
 			this.panel.reveal(vscode.ViewColumn.Active);
 		}
 		this.panel.title = `Списки: ${target.title}`;
+		void this.panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
 		await this.load(kind);
 	}
 
 	dispose(): void {
+		this.themeSubscription?.dispose();
+		this.themeSubscription = undefined;
 		this.panel?.dispose();
 		this.panel = undefined;
 	}

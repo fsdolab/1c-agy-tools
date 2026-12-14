@@ -14,6 +14,7 @@ import * as jsonc from 'jsonc-parser';
 import { SettingsSchema } from '../../shared/envProfiles';
 import { loadEditorSections, EditorSection, OptionGroup, CatalogOption } from './optionsCatalog';
 import { chromeStyles, CHROME_LABELS } from '../editors/webviewChrome';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 import { pickerFor } from './valuePickers';
@@ -89,13 +90,20 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 		const postModel = (): void => {
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
 		};
+		const postTheme = (uiTheme = readAgyUiThemeConfig()): void => {
+			void webviewPanel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		};
 
 		const changeSubscription = vscode.workspace.onDidChangeTextDocument((event) => {
 			if (event.document.uri.toString() === document.uri.toString()) {
 				postModel();
 			}
 		});
-		webviewPanel.onDidDispose(() => changeSubscription.dispose());
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => postTheme(uiTheme));
+		webviewPanel.onDidDispose(() => {
+			changeSubscription.dispose();
+			themeSubscription.dispose();
+		});
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			switch (message.type) {
@@ -120,6 +128,7 @@ export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
 			}
 		});
 
+		postTheme();
 		postModel();
 	}
 

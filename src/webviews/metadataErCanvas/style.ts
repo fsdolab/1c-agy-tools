@@ -112,7 +112,7 @@ export function buildCytoscapeStyle(theme: ErTheme): StylesheetJson {
 		// ── Неполный объект (partial) ──────────────────────────────────────
 		{
 			selector: 'node.md.partial',
-			style: { 'border-style': 'dashed', 'opacity': 0.8 },
+			style: { 'border-style': 'dashed', 'opacity': highContrast ? 1 : 0.8 },
 		},
 		// ── Seed-узел (начальный объект схемы) ─────────────────────────────
 		{
@@ -146,7 +146,7 @@ export function buildCytoscapeStyle(theme: ErTheme): StylesheetJson {
 				'font-family': theme.fontFamily,
 				'color': toCss(theme.muted),
 				'text-background-color': toCss(theme.background),
-				'text-background-opacity': 0.9,
+				'text-background-opacity': highContrast ? 1 : 0.9,
 				'text-background-padding': '2px',
 				'text-rotation': 'none',
 				'text-wrap': 'wrap',

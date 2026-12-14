@@ -34,6 +34,16 @@
 	td.actions button { margin-left: 4px; }
 	.state { padding: 14px 18px; color: var(--vscode-descriptionForeground); }
 	.state.error { color: var(--fail); }
+	body.vscode-high-contrast th,
+	body.vscode-high-contrast td,
+	body.vscode-high-contrast-light th,
+	body.vscode-high-contrast-light td {
+		border-bottom-color: var(--vscode-contrastBorder, var(--line));
+	}
+	body.vscode-high-contrast .tabs button.active,
+	body.vscode-high-contrast-light .tabs button.active {
+		outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	}
 </style>
 </head>
 <body>
@@ -321,6 +331,17 @@ window.addEventListener('error', (event) => {
 
 window.addEventListener('message', (event) => {
 	const data = event.data;
+	if (!data) { return; }
+	if (data.type === 'agyThemeChanged' && data.uiTheme) {
+		document.body.dataset.agyStyle = data.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		document.body.dataset.agyAccent = data.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		if (data.uiTheme.colorThemeKind) {
+			document.body.dataset.agyColorKind = data.uiTheme.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
+		return;
+	}
 	if (data.type === 'loading') {
 		document.getElementById('table').hidden = true;
 		const state = document.getElementById('state');

@@ -7,8 +7,8 @@
 import { opaque, parseColor, themeKind, WHITE } from './theme';
 import type { ErTheme, Rgb } from './theme';
 
-/** Цвета темы Dark Modern: на случай, если переменная не задана. */
-const FALLBACK = {
+/** Цвета темы по умолчанию: на случай, если переменная не задана. */
+const DARK_FALLBACK = {
 	background: '#1f1f1f',
 	foreground: '#cccccc',
 	muted: '#9d9d9d',
@@ -16,6 +16,22 @@ const FALLBACK = {
 	selected: '#d18616',
 	fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
 } as const;
+
+const LIGHT_FALLBACK = {
+	background: '#ffffff',
+	foreground: '#3b3b3b',
+	muted: '#616161',
+	seed: '#b8860b',
+	selected: '#c56e00',
+	fontFamily: '-apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif',
+} as const;
+
+function defaultFallback(): typeof DARK_FALLBACK | typeof LIGHT_FALLBACK {
+	const isLight =
+		document.body.classList.contains('vscode-light') ||
+		document.body.classList.contains('vscode-high-contrast-light');
+	return isLight ? LIGHT_FALLBACK : DARK_FALLBACK;
+}
 
 /**
  * Приводит значение CSS-переменной к цвету: запись, которую не разбирает
@@ -39,22 +55,23 @@ function resolveColor(value: string, probe: HTMLElement): Rgb | undefined {
 export function readErTheme(): ErTheme {
 	const styles = getComputedStyle(document.body);
 	const variable = (name: string): string => styles.getPropertyValue(name).trim();
+	const fallback = defaultFallback();
 	const probe = document.createElement('span');
 	probe.hidden = true;
 	document.body.appendChild(probe);
 	try {
-		const color = (name: string, fallback: string): Rgb =>
-			resolveColor(variable(name), probe) ?? (parseColor(fallback) as Rgb);
-		const background = opaque(color('--vscode-editor-background', FALLBACK.background), WHITE);
-		const read = (name: string, fallback: string): Rgb => opaque(color(name, fallback), background);
+		const color = (name: string, fb: string): Rgb =>
+			resolveColor(variable(name), probe) ?? (parseColor(fb) as Rgb);
+		const background = opaque(color('--vscode-editor-background', fallback.background), WHITE);
+		const read = (name: string, fb: string): Rgb => opaque(color(name, fb), background);
 		return {
 			kind: themeKind(document.body.dataset.vscodeThemeKind, background),
 			background,
-			foreground: read('--vscode-editor-foreground', FALLBACK.foreground),
-			muted: read('--vscode-descriptionForeground', FALLBACK.muted),
-			seed: read('--vscode-charts-yellow', FALLBACK.seed),
-			selected: read('--vscode-charts-orange', FALLBACK.selected),
-			fontFamily: variable('--vscode-font-family') || FALLBACK.fontFamily,
+			foreground: read('--vscode-editor-foreground', fallback.foreground),
+			muted: read('--vscode-descriptionForeground', fallback.muted),
+			seed: read('--vscode-charts-yellow', fallback.seed),
+			selected: read('--vscode-charts-orange', fallback.selected),
+			fontFamily: variable('--vscode-font-family') || fallback.fontFamily,
 		};
 	} finally {
 		probe.remove();
@@ -81,8 +98,26 @@ export function watchThemeChanges(onChange: () => void): () => void {
 	const observer = new MutationObserver(schedule);
 	observer.observe(document.documentElement, { attributes: true, attributeFilter: ['style', 'class'] });
 	observer.observe(document.body, { attributes: true, attributeFilter: ['class', 'data-vscode-theme-kind', 'data-vscode-theme-name'] });
+	const onMessage = (event: MessageEvent): void => {
+		const msg = event.data as {
+			type?: string;
+			uiTheme?: { visualStyle?: string; accentTheme?: string; colorThemeKind?: string };
+		} | undefined;
+		if (msg?.type === 'agyThemeChanged' && msg.uiTheme) {
+			document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+			document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (msg.uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
+			schedule();
+		}
+	};
+	window.addEventListener('message', onMessage);
 	return () => {
 		observer.disconnect();
+		window.removeEventListener('message', onMessage);
 		if (pending !== 0) {
 			cancelAnimationFrame(pending);
 		}

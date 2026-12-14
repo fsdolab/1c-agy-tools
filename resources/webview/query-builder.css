@@ -1,5 +1,17 @@
 :root {
-	color-scheme: light dark;
+	--qb-backdrop: rgba(0, 0, 0, 0.5);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+	--qb-backdrop: rgba(15, 23, 42, 0.25);
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+	--qb-backdrop: rgba(0, 0, 0, 0.54);
 }
 
 * {
@@ -11,7 +23,7 @@ body {
 	margin: 0;
 	padding: 0;
 	height: 100%;
-	background: var(--vscode-editor-background);
+	background-color: var(--vscode-editor-background);
 	color: var(--vscode-foreground);
 	font-family: var(--vscode-font-family);
 	font-size: var(--vscode-font-size, 13px);
@@ -75,7 +87,7 @@ body {
 
 .dl-tab:hover {
 	opacity: 1;
-	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.12));
+	background: var(--vscode-list-hoverBackground);
 }
 
 .dl-tab.is-active {
@@ -135,7 +147,7 @@ body {
 	font-size: 11px;
 	font-weight: 600;
 	border-bottom: 1px solid var(--vscode-panel-border);
-	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	background: var(--vscode-editorGroupHeader-tabsBackground, var(--agy-surface-2, var(--vscode-sideBar-background)));
 }
 
 .qb-search-input {
@@ -167,7 +179,7 @@ body {
 	font-size: 11px;
 	font-weight: 600;
 	border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
-	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+	background: var(--vscode-button-secondaryBackground, var(--agy-surface-2));
 	color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
 	border-radius: 2px;
 	cursor: pointer;
@@ -189,11 +201,11 @@ body {
 }
 
 .qb-node-row:hover {
-	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+	background: var(--vscode-list-hoverBackground);
 }
 
 .qb-node-row.is-selected {
-	background: var(--vscode-list-activeSelectionBackground, rgba(0, 120, 212, 0.35));
+	background: var(--vscode-list-activeSelectionBackground);
 	color: var(--vscode-list-activeSelectionForeground, inherit);
 }
 
@@ -215,7 +227,7 @@ body {
 	padding: 6px 8px;
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 2px;
-	background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+	background: var(--vscode-editorWidget-background, var(--agy-surface-1));
 	font-size: 12px;
 }
 
@@ -285,7 +297,7 @@ body {
 	z-index: 1;
 	text-align: left;
 	padding: 4px 6px;
-	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	background: var(--vscode-editorGroupHeader-tabsBackground, var(--agy-surface-2, var(--vscode-sideBar-background)));
 	border-bottom: 1px solid var(--vscode-panel-border);
 	border-right: 1px solid var(--vscode-panel-border);
 	white-space: nowrap;
@@ -364,7 +376,7 @@ body {
 	padding: 2px 7px;
 	font-size: 11px;
 	border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
-	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+	background: var(--vscode-button-secondaryBackground, var(--agy-surface-2));
 	color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
 	border-radius: 2px;
 	cursor: pointer;
@@ -408,7 +420,7 @@ body {
 	padding: 8px;
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 2px;
-	background: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.08));
+	background: var(--vscode-editorWidget-background, var(--agy-surface-1));
 	display: flex;
 	flex-wrap: wrap;
 	align-items: center;
@@ -450,7 +462,7 @@ body {
 	padding: 5px 14px;
 	border-radius: 2px;
 	border: 1px solid var(--vscode-button-border, var(--vscode-panel-border));
-	background: var(--vscode-button-secondaryBackground, rgba(128, 128, 128, 0.2));
+	background: var(--vscode-button-secondaryBackground, var(--agy-surface-2));
 	color: var(--vscode-button-secondaryForeground, var(--vscode-foreground));
 	font-family: inherit;
 	font-size: 12px;
@@ -575,7 +587,7 @@ body {
 	font-weight: 600;
 	cursor: pointer;
 	user-select: none;
-	background: var(--vscode-editorGroupHeader-tabsBackground, rgba(128, 128, 128, 0.12));
+	background: var(--vscode-editorGroupHeader-tabsBackground, var(--agy-surface-2, var(--vscode-sideBar-background)));
 	border-bottom: 1px solid var(--vscode-panel-border);
 }
 
@@ -618,7 +630,7 @@ body {
 }
 
 .qb-func-item:hover {
-	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.14));
+	background: var(--vscode-list-hoverBackground);
 }
 
 .qb-func-name {
@@ -653,11 +665,11 @@ body {
 
 .te-close-btn:hover {
 	opacity: 1;
-	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
+	background: var(--vscode-list-hoverBackground);
 }
 
 body.is-modal-frame {
-	background: rgba(0, 0, 0, 0.52);
+	background: var(--qb-backdrop);
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -670,7 +682,7 @@ body.is-modal-frame {
 	background: var(--vscode-editor-background);
 	border: 1px solid var(--vscode-focusBorder, var(--vscode-panel-border));
 	border-radius: 6px;
-	box-shadow: 0 12px 36px rgba(0, 0, 0, 0.45);
+	box-shadow: var(--agy-shadow-md, 0 12px 36px rgba(0, 0, 0, 0.35));
 	padding: 10px 14px;
 }
 
@@ -729,7 +741,7 @@ body.is-modal-frame {
 
 /* 1C-AGY Studio UI: модальный оверлей и акценты Конструктора запросов */
 body[data-agy-style="agy-studio"] .te-backdrop {
-	background: rgba(0, 0, 0, 0.56);
+	background: var(--qb-backdrop);
 	backdrop-filter: blur(2px);
 }
 
@@ -756,5 +768,73 @@ body[data-agy-style="agy-studio"] .te-btn-primary {
 
 body[data-agy-style="agy-studio"] .dl-tab {
 	border-radius: var(--agy-radius-xs, 4px) var(--agy-radius-xs, 4px) 0 0;
+}
+
+/* High Contrast support (dark & light) */
+body.vscode-high-contrast .qb-standalone-page.is-modal-frame,
+body.vscode-high-contrast .qb-pane,
+body.vscode-high-contrast .qb-pane-head,
+body.vscode-high-contrast .qb-vparams,
+body.vscode-high-contrast .dl-table-wrap,
+body.vscode-high-contrast .dl-settings-box,
+body.vscode-high-contrast .qb-result-box,
+body.vscode-high-contrast .qb-union-card,
+body.vscode-high-contrast .qb-ref-section,
+body.vscode-high-contrast .qb-ref-summary,
+body.vscode-high-contrast .qb-arrow-btn,
+body.vscode-high-contrast .data-tool-btn,
+body.vscode-high-contrast .te-btn,
+body.vscode-high-contrast .qb-search-input,
+body.vscode-high-contrast .qb-batch-select,
+body.vscode-high-contrast .qb-batch-vt-input,
+body.vscode-high-contrast .dl-query-textarea,
+body.vscode-high-contrast .qb-footer,
+body.vscode-high-contrast .qb-standalone-header,
+body.vscode-high-contrast .dl-tabs,
+body.vscode-high-contrast-light .qb-standalone-page.is-modal-frame,
+body.vscode-high-contrast-light .qb-pane,
+body.vscode-high-contrast-light .qb-pane-head,
+body.vscode-high-contrast-light .qb-vparams,
+body.vscode-high-contrast-light .dl-table-wrap,
+body.vscode-high-contrast-light .dl-settings-box,
+body.vscode-high-contrast-light .qb-result-box,
+body.vscode-high-contrast-light .qb-union-card,
+body.vscode-high-contrast-light .qb-ref-section,
+body.vscode-high-contrast-light .qb-ref-summary,
+body.vscode-high-contrast-light .qb-arrow-btn,
+body.vscode-high-contrast-light .data-tool-btn,
+body.vscode-high-contrast-light .te-btn,
+body.vscode-high-contrast-light .qb-search-input,
+body.vscode-high-contrast-light .qb-batch-select,
+body.vscode-high-contrast-light .qb-batch-vt-input,
+body.vscode-high-contrast-light .dl-query-textarea,
+body.vscode-high-contrast-light .qb-footer,
+body.vscode-high-contrast-light .qb-standalone-header,
+body.vscode-high-contrast-light .dl-tabs {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .qb-node-row.is-selected,
+body.vscode-high-contrast-light .qb-node-row.is-selected {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}
+
+body.vscode-high-contrast .dl-tab.is-active,
+body.vscode-high-contrast-light .dl-tab.is-active {
+	border-bottom-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
+body.vscode-high-contrast button:focus-visible,
+body.vscode-high-contrast input:focus-visible,
+body.vscode-high-contrast select:focus-visible,
+body.vscode-high-contrast textarea:focus-visible,
+body.vscode-high-contrast-light button:focus-visible,
+body.vscode-high-contrast-light input:focus-visible,
+body.vscode-high-contrast-light select:focus-visible,
+body.vscode-high-contrast-light textarea:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
 }
 

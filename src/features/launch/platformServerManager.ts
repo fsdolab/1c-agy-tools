@@ -780,7 +780,7 @@ export class PlatformServerManager {
 	}
 
 	/**
-	 * Загружает списки HTTP- и Web-сервisов из метаданных проекта (md-sparrow).
+	 * Загружает списки HTTP- и Web-сервисов из метаданных проекта 1C:EDT.
 	 *
 	 * @returns Имена сервисов по категориям или undefined при ошибке чтения
 	 */

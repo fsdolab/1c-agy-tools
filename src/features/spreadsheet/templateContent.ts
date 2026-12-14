@@ -11,7 +11,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { objectDirectoryOf } from '../../shared/objectPaths';
 
-const CONTENT_EXTENSIONS = ['.mxlx', '.xml', '.dcs', '.txt', '.html', '.htm', '.bin', '.addin'];
+const CONTENT_EXTENSIONS = ['.mxlx', '.xml', '.dcs', '.txt', '.html', '.htm', '.mxl', '.bin', '.addin'];
 
 export type TemplateContentKind = 'spreadsheet' | 'dcs' | 'text' | 'binary';
 
@@ -36,7 +36,7 @@ export async function classifyTemplateContent(filePath: string): Promise<Templat
 	if (extension === '.dcs') {
 		return 'dcs';
 	}
-	if (extension === '.bin' || extension === '.addin') {
+	if (extension === '.mxl' || extension === '.bin' || extension === '.addin') {
 		return 'binary';
 	}
 	if (extension !== '.xml') {
@@ -73,7 +73,7 @@ function classifyTemplateContentSync(filePath: string): TemplateContentKind {
 	if (extension === '.dcs') {
 		return 'dcs';
 	}
-	if (extension === '.bin' || extension === '.addin') {
+	if (extension === '.mxl' || extension === '.bin' || extension === '.addin') {
 		return 'binary';
 	}
 	if (extension !== '.xml') {

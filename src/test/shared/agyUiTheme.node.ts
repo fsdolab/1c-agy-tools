@@ -11,7 +11,6 @@ import {
 	normalizeAgyVisualStyle,
 	normalizeFormLayoutPreset,
 	normalizeMetadataNavigatorMode,
-	normalizePropertyPaletteMode,
 } from '../../shared/agyUiThemeCore';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -26,7 +25,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 		accentTheme: 'teal-indigo',
 		formLayoutPreset: 'studio',
 		metadataNavigatorMode: 'studio',
-		propertyPaletteMode: 'beside',
 	});
 
 	assert.equal(normalizeAgyVisualStyle('classic'), 'classic');
@@ -48,13 +46,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 	assert.equal(normalizeMetadataNavigatorMode(undefined), 'studio');
 	assert.equal(normalizeMetadataNavigatorMode(null), 'studio');
 
-	assert.equal(normalizePropertyPaletteMode('beside'), 'beside');
-	assert.equal(normalizePropertyPaletteMode('sidebar'), 'sidebar');
-	assert.equal(normalizePropertyPaletteMode('disabled'), 'disabled');
-	assert.equal(normalizePropertyPaletteMode('invalid'), 'beside');
-	assert.equal(normalizePropertyPaletteMode(undefined), 'beside');
-	assert.equal(normalizePropertyPaletteMode(null), 'beside');
-
 	assert.deepEqual(normalizeAgyUiTheme(), DEFAULT_AGY_UI_THEME);
 	assert.deepEqual(
 		normalizeAgyUiTheme({
@@ -67,7 +58,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 			accentTheme: 'amber-1c',
 			formLayoutPreset: 'edt-classic',
 			metadataNavigatorMode: 'studio',
-			propertyPaletteMode: 'beside',
 		},
 	);
 	assert.deepEqual(
@@ -76,27 +66,23 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 			accentTheme: 'amber-1c',
 			formLayoutPreset: 'edt-classic',
 			metadataNavigatorMode: 'native',
-			propertyPaletteMode: 'disabled',
 		}),
 		{
 			visualStyle: 'classic',
 			accentTheme: 'amber-1c',
 			formLayoutPreset: 'edt-classic',
 			metadataNavigatorMode: 'native',
-			propertyPaletteMode: 'disabled',
 		},
 	);
 	assert.deepEqual(
 		normalizeAgyUiTheme({
 			metadataNavigatorMode: 'native',
-			propertyPaletteMode: 'sidebar',
 		}),
 		{
 			visualStyle: 'agy-studio',
 			accentTheme: 'teal-indigo',
 			formLayoutPreset: 'studio',
 			metadataNavigatorMode: 'native',
-			propertyPaletteMode: 'sidebar',
 		},
 	);
 });
@@ -135,7 +121,7 @@ test('buildAgyEngineBadgeMeta builds telemetry metadata for native-edt and legac
 	assert.equal(legacyMeta.engine, 'legacy-xml');
 	assert.equal(legacyMeta.parseMs, undefined);
 	assert.match(legacyMeta.badgeText, /Config XML/);
-	assert.match(legacyMeta.badgeText, /md-sparrow/);
+	assert.match(legacyMeta.badgeText, /Стандартный парсер/);
 	assert.ok(legacyMeta.jreText.length > 0);
 });
 
@@ -170,9 +156,10 @@ test('package.json declares Studio UI settings and preserves VS Code ^1.107.0 en
 
 	assert.equal(props['1c-agy-tools.metadata.navigatorMode']?.default, 'studio');
 	assert.deepEqual(props['1c-agy-tools.metadata.navigatorMode']?.enum, ['studio', 'native']);
-
-	assert.equal(props['1c-agy-tools.ui.propertyPaletteMode']?.default, 'beside');
-	assert.deepEqual(props['1c-agy-tools.ui.propertyPaletteMode']?.enum, ['beside', 'sidebar', 'disabled']);
+	assert.deepEqual(
+		Object.keys(props).filter((k) => k.startsWith('1c-agy-tools.ui.')).sort(),
+		['1c-agy-tools.ui.accentTheme', '1c-agy-tools.ui.visualStyle'],
+	);
 
 	const metadataViews = pkg.contributes?.views?.['1c-agy-tools-metadata'] ?? [];
 	const navigatorView = metadataViews.find((v) => v.id === '1c-agy-tools-metadata-navigator');
@@ -180,14 +167,13 @@ test('package.json declares Studio UI settings and preserves VS Code ^1.107.0 en
 	assert.equal(navigatorView.type, 'webview');
 	assert.match(navigatorView.when ?? '', /navigatorMode\s*!=\s*'native'/);
 
-	const propsContainer = (pkg.contributes?.viewsContainers?.activitybar ?? []).find(
-		(c) => c.id === '1c-agy-tools-properties',
+	const hasPropsContainer = (pkg.contributes?.viewsContainers?.activitybar ?? []).some(
+		(c) => c.id?.endsWith('-properties'),
 	);
-	assert.ok(propsContainer, 'Expected 1c-agy-tools-properties container');
-	assert.match(propsContainer.when ?? '', /propertyPaletteMode\s*==\s*'sidebar'/);
+	assert.equal(hasPropsContainer, false, 'External properties activitybar container must be removed');
 });
 
-test('agy-studio-ui.css defines theme tokens and header/badge classes', () => {
+test('agy-studio-ui.css and studio-object-editor.css define theme tokens and header/badge classes', () => {
 	const css = readRepoFile('resources/webview/agy-studio-ui.css');
 	for (const selector of [
 		'[data-agy-accent="teal-indigo"]',
@@ -198,15 +184,19 @@ test('agy-studio-ui.css defines theme tokens and header/badge classes', () => {
 	]) {
 		assert.ok(css.includes(selector), `Expected ${selector} in agy-studio-ui.css`);
 	}
+
+	const studioCss = readRepoFile('resources/webview/studio-object-editor.css');
+	for (const selector of ['.mo-workspace', '.so-header', '.so-filter-bar', '.so-cfe-pill']) {
+		assert.ok(studioCss.includes(selector), `Expected ${selector} in studio-object-editor.css`);
+	}
 });
 
-test('all 10 webview HTML templates wire Studio UI stylesheet and theme attributes', () => {
+test('all 9 webview HTML templates wire Studio UI stylesheet and theme attributes', () => {
 	const htmlFiles = [
 		'resources/webview/form-viewer.html',
-		'resources/webview/property-palette.html',
 		'resources/webview/dcs-editor.html',
 		'resources/webview/query-builder.html',
-		'resources/webview/metadata-object.html',
+		'resources/webview/studio-object-editor.html',
 		'resources/webview/role-rights.html',
 		'resources/webview/predefined-editor.html',
 		'resources/webview/metadata-navigator.html',

@@ -15,7 +15,7 @@ function attr(svg: string, name: string): number {
 
 suite('Принадлежность объекта расширения', () => {
 	test('признак заимствования не зависит от написания', () => {
-		// Операции md-sparrow отдают значение по-разному: дерево - как в XML, свойства - как в модели.
+		// Значение может приходить в разном регистре: дерево - как в XML, свойства - как в модели.
 		assert.strictEqual(isAdopted('Adopted'), true);
 		assert.strictEqual(isAdopted('ADOPTED'), true);
 		assert.strictEqual(isAdopted('Own'), false);

@@ -398,7 +398,7 @@ suite('Свойства элемента формы для палитры', () =
 		assert.ok(byKey.get('Visible')?.hint?.includes('по умолчанию'), 'видно, что значение не записано');
 	});
 
-	test('правятся только те свойства, которые md-sparrow пишет точечно', () => {
+	test('правятся только те свойства, которые инспектор формы пишет точечно', () => {
 		const state = formItemProperties({ type: 'InputField', name: 'Код' }, {
 			InputField: [
 				{ name: 'name', kind: 'string', attribute: true },
@@ -904,5 +904,12 @@ suite('Вид данных таблицы', () => {
 			'Объект.Сотрудники': 'ObjectTablePart',
 			'Объект.Контакты': 'ObjectTablePart',
 		});
+	});
+
+	test('редактор формы использует встроенный инспектор (formInspectorTypes) без внешней палитры', () => {
+		const panelPath = path.resolve(__dirname, '../../../src/features/metadata/formViewerPanel.ts');
+		const src = fs.readFileSync(panelPath, 'utf8');
+		assert.ok(src.includes("from './formInspectorTypes'"));
+		assert.strictEqual(src.includes('fromExternalPalette'), false);
 	});
 });

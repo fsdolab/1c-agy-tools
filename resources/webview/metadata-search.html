@@ -10,6 +10,8 @@
 		padding: 2px 8px 3px 8px;
 		font-family: var(--vscode-font-family);
 		font-size: var(--vscode-font-size);
+		color: var(--vscode-foreground);
+		background-color: var(--vscode-sideBar-background);
 		overflow: hidden;
 	}
 	.wrap {
@@ -53,9 +55,28 @@
 	.clear.hidden {
 		display: none;
 	}
+	body.vscode-light,
+	body.vscode-high-contrast-light {
+		color-scheme: light;
+	}
+	body.vscode-dark,
+	body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+		color-scheme: dark;
+	}
+	body.vscode-high-contrast input,
+	body.vscode-high-contrast-light input {
+		border-color: var(--vscode-contrastBorder, var(--vscode-input-border, var(--vscode-panel-border)));
+	}
+	body.vscode-high-contrast input:focus,
+	body.vscode-high-contrast .clear:focus-visible,
+	body.vscode-high-contrast-light input:focus,
+	body.vscode-high-contrast-light .clear:focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
 </style>
 </head>
-<body class="agy-native-search" data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
+<body class="agy-native-search" data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-color-kind="{{AGY_UI_COLOR_KIND}}">
 	<label class="wrap">
 		<input id="q" type="text" placeholder="Поиск по метаданным…" autocomplete="off" />
 		<button id="clear" class="clear hidden" type="button" title="Очистить">×</button>
@@ -71,6 +92,11 @@
 			}
 			document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 			document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
 		}
 		function send() {
 			clearBtn.classList.toggle('hidden', input.value.length === 0);

@@ -1,8 +1,7 @@
 /**
  * Нативный Clean-Room парсер и редактор правил поддержки 1C:EDT (`Configuration/Configuration.distr`).
  *
- * Заменяет вызовы `md-sparrow cf-support-get`, `cf-support-object-get`, `cf-support-object-states`,
- * `cf-support-object-mode-set`, `cf-support-element-mode-set`, `cf-support-remove` без запуска Java/JRE.
+ * Нативно читает и обновляет правила поддержки и режимы редактирования объектов без запуска Java/JRE.
  *
  * @module edtSupportRules
  */

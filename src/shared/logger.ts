@@ -66,7 +66,7 @@ export interface ScopedLogger {
 /**
  * Выводит сообщения в панель Output поверх `LogOutputChannel`: уровень, таймстемп
  * и фильтрацию по уровню обеспечивает VS Code. В текст добавляется только префикс
- * компонента, который модули получают через scope(): `const log = logger.scope('md-sparrow');`
+ * компонента, который модули получают через scope(): `const log = logger.scope('metadata');`
  */
 export const logger = {
 	/** Критические ошибки */

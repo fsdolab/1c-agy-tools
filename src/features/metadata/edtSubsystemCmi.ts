@@ -1,10 +1,7 @@
 /**
  * Нативный Clean-Room парсер и мутатор командного интерфейса подсистем 1C:EDT (`CommandInterface.cmi`).
  *
- * Заменяет вызовы `md-sparrow cf-md-subsystem-command-interface-get`,
- * `cf-md-subsystem-command-visibility-set`, `cf-md-subsystem-command-placement-set`,
- * `cf-md-subsystem-command-order-set`, `cf-md-subsystem-subsystems-order-set`,
- * `cf-md-subsystem-groups-order-set` без запуска Java/JRE.
+ * Нативно читает и обновляет состав и порядок команд/подсистем в `CommandInterface.cmi` без запуска Java/JRE.
  *
  * @module edtSubsystemCmi
  */

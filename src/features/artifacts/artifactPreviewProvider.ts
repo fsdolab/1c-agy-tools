@@ -8,6 +8,7 @@
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { binaryArtifactKind, type BinaryArtifactKind } from './artifactKinds';
 import { formatBytes } from '../clusters/presentation';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
@@ -62,7 +63,13 @@ export class ArtifactPreviewProvider implements vscode.CustomReadonlyEditorProvi
 		watcher.onDidChange(() => void render());
 		watcher.onDidCreate(() => void render());
 		watcher.onDidDelete(() => void render());
-		webviewPanel.onDidDispose(() => watcher.dispose());
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+			void webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
+		webviewPanel.onDidDispose(() => {
+			watcher.dispose();
+			themeSubscription.dispose();
+		});
 
 		webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			if (message.type === 'decompile' && kind?.decompileCommand) {
@@ -112,6 +119,7 @@ async function buildHtml(
 	return fillWebviewTemplate(template, {
 		CSP_SOURCE: webview.cspSource,
 		NONCE: nonce,
+		AGY_UI_ATTRS: agyUiThemeHtmlAttrs(readAgyUiThemeConfig()),
 		ICONS: icons,
 		TITLE: escapeHtml(path.basename(uri.fsPath)),
 		KIND: escapeHtml(kind?.label ?? 'Файл 1С'),

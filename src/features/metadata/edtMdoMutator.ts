@@ -11,12 +11,12 @@ import {
 
 /**
  * Clean-room native 1C:EDT `.mdo` & project scaffold mutator.
- * Replaces `md-sparrow` CLI mutation commands (`write-md-properties`,
- * `write-cf-config-properties`, `add-md-object`, `rename-md-object`,
- * `duplicate-md-object`, `delete-md-object`, `add-md-child`, `rename-md-child`,
- * `delete-md-child`, `duplicate-md-child`, `reorder-md-child`, `add-md-form`,
- * `rename-md-form`, `delete-md-form`, `init-empty-cfe`, `add-external-artifact`)
- * with deterministic surgical XML edits preserving formatting and UUIDs.
+ * Implements deterministic surgical XML edits preserving formatting and UUIDs
+ * (`write-md-properties`, `write-cf-config-properties`, `add-md-object`,
+ * `rename-md-object`, `duplicate-md-object`, `delete-md-object`, `add-md-child`,
+ * `rename-md-child`, `delete-md-child`, `duplicate-md-child`, `reorder-md-child`,
+ * `add-md-form`, `rename-md-form`, `delete-md-form`, `init-empty-configuration`,
+ * `init-empty-cfe`, `add-external-artifact`).
  */
 
 export interface EdtObjectTypeInfo {
@@ -97,6 +97,10 @@ const CHILD_XML_TAG_BY_KIND: Record<EdtChildCollectionKind, string> = {
 	table: 'tables',
 	cube: 'cubes',
 	function: 'functions',
+	operationParameter: 'parameters',
+	httpMethod: 'methods',
+	tableField: 'fields',
+	dimensionTable: 'dimensionTables',
 };
 
 const NON_SCALAR_PATCH_KEYS = new Set<string>([
@@ -106,6 +110,8 @@ const NON_SCALAR_PATCH_KEYS = new Set<string>([
 	'localStringProperties',
 	'propertyStates',
 	'extendable',
+	'extendableProperties',
+	'standardAttributes',
 	'attributes',
 	'tabularSections',
 	'enumValues',
@@ -456,46 +462,19 @@ interface XmlTagBlock {
 }
 
 function findDirectChildBlocks(containerXml: string, tag: string): XmlTagBlock[] {
-	const openRe = new RegExp(`^[ \\t]*<${escapeRegex(tag)}(?:\\s[^>]*)?>`, 'gm');
-	const closeTag = `</${tag}>`;
-	const results: XmlTagBlock[] = [];
-	let match: RegExpExecArray | null;
-	while ((match = openRe.exec(containerXml)) !== null) {
-		const start = match.index;
-		const afterOpen = start + match[0].length;
-		// Check self-closing
-		if (match[0].trimEnd().endsWith('/>')) {
-			results.push({ start, end: afterOpen, text: match[0], name: '' });
-			continue;
-		}
-		// Walk nested tags of same name to find matching close
-		let depth = 1;
-		let cursor = afterOpen;
-		const anyTagRe = new RegExp(`<(\\/)?${escapeRegex(tag)}(?:\\s[^>]*)?>`, 'g');
-		anyTagRe.lastIndex = afterOpen;
-		let inner: RegExpExecArray | null;
-		let end = -1;
-		while ((inner = anyTagRe.exec(containerXml)) !== null) {
-			if (inner[1]) {
-				depth -= 1;
-				if (depth === 0) {
-					end = inner.index + closeTag.length;
-					break;
-				}
-			} else if (!inner[0].endsWith('/>')) {
-				depth += 1;
+	const { openTagEnd, closeTagStart } = getContainerBodyBounds(containerXml);
+	const spans = findDirectChildSpans(containerXml, openTagEnd, closeTagStart, tag);
+	return spans.map((sp) => {
+		const text = containerXml.slice(sp.start, sp.end);
+		let name = '';
+		if (!sp.selfClosing && sp.innerStart >= 0 && sp.innerEnd >= sp.innerStart) {
+			const nameSpans = findDirectChildSpans(containerXml, sp.innerStart, sp.innerEnd, 'name');
+			if (nameSpans.length > 0 && nameSpans[0].innerStart >= 0 && nameSpans[0].innerEnd >= nameSpans[0].innerStart) {
+				name = containerXml.slice(nameSpans[0].innerStart, nameSpans[0].innerEnd).trim();
 			}
-			cursor = inner.index + inner[0].length;
 		}
-		if (end === -1) {
-			end = cursor;
-		}
-		const text = containerXml.slice(start, end);
-		const nameMatch = /<name>([^<]*)<\/name>/.exec(text);
-		results.push({ start, end, text, name: nameMatch ? nameMatch[1].trim() : '' });
-		openRe.lastIndex = end;
-	}
-	return results;
+		return { start: sp.start, end: sp.end, text, name };
+	});
 }
 
 function extractDirectLocalStringEntries(sectionXml: string, tag: string): EdtLocalStringEntry[] {
@@ -548,6 +527,17 @@ function mergeLocalStringEntries(
 function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, languageCode: string, indent: string, eol: string): string {
 	let updated = blockXml;
 	const childIndent = indent;
+	if (patch.propertyStates && typeof patch.propertyStates === 'object' && !Array.isArray(patch.propertyStates)) {
+		const tagMatch = /^<([A-Za-z0-9_]+)\b/.exec(updated.trimStart());
+		const childTag = tagMatch ? tagMatch[1] : 'BasicFeature';
+		updated = patchExtensionBlockXml(
+			updated,
+			patch.propertyStates as Record<string, unknown>,
+			childTag,
+			childIndent,
+			eol,
+		);
+	}
 	const lsProps = (patch.localStringProperties && typeof patch.localStringProperties === 'object')
 		? patch.localStringProperties as Record<string, unknown>
 		: undefined;
@@ -613,6 +603,10 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 			k === 'localStringProperties' ||
 			k === 'scalars' ||
 			k === 'attributes' ||
+			k === 'parameters' ||
+			k === 'methods' ||
+			k === 'fields' ||
+			k === 'dimensionTables' ||
 			!VALID_XML_TAG_RE.test(k)
 		) {
 			continue;
@@ -671,6 +665,14 @@ function patchTopLevelBlocks(
 			let patched = patchChildBlockXml(block.text, p, languageCode, indent, eol);
 			if (tag === 'tabularSections' && Array.isArray(p.attributes)) {
 				patched = patchTopLevelBlocks(patched, 'attributes', p.attributes, languageCode, `${indent}  `, eol);
+			} else if (tag === 'operations' && Array.isArray(p.parameters)) {
+				patched = patchTopLevelBlocks(patched, 'parameters', p.parameters, languageCode, `${indent}  `, eol);
+			} else if (tag === 'urlTemplates' && Array.isArray(p.methods)) {
+				patched = patchTopLevelBlocks(patched, 'methods', p.methods, languageCode, `${indent}  `, eol);
+			} else if (tag === 'tables' && Array.isArray(p.fields)) {
+				patched = patchTopLevelBlocks(patched, 'fields', p.fields, languageCode, `${indent}  `, eol);
+			} else if (tag === 'cubes' && Array.isArray(p.dimensionTables)) {
+				patched = patchTopLevelBlocks(patched, 'dimensionTables', p.dimensionTables, languageCode, `${indent}  `, eol);
 			}
 			out += patched;
 		} else {
@@ -679,6 +681,131 @@ function patchTopLevelBlocks(
 		cursor = block.end;
 	}
 	out += xmlText.slice(cursor);
+	return out;
+}
+
+function patchExtensionBlockXml(
+	xmlText: string,
+	propertyStates: Record<string, unknown>,
+	rootTagName: string,
+	indent: string,
+	eol: string,
+): string {
+	const { openTagEnd, closeTagStart } = getContainerBodyBounds(xmlText);
+	const spans = findDirectChildSpans(xmlText, openTagEnd, closeTagStart, 'extension');
+	const entries = Object.entries(propertyStates).filter(
+		([k, v]) => VALID_XML_TAG_RE.test(k) && typeof v === 'string' && v.trim().length > 0,
+	) as Array<[string, string]>;
+
+	if (spans.length === 0) {
+		const nonNone = entries.filter(([, v]) => v !== 'None');
+		if (nonNone.length === 0) {
+			return xmlText;
+		}
+		const xsiType = `mdclassExtension:${rootTagName}Extension`;
+		const body = nonNone.map(([k, v]) => `${indent}  <${k}>${escapeXml(v)}</${k}>`).join(eol);
+		const block = `${indent}<extension xsi:type="${escapeXml(xsiType)}">${eol}${body}${eol}${indent}</extension>`;
+		return replaceOrInsertAllBlocks(xmlText, 'extension', block, indent, eol);
+	}
+
+	const first = spans[0];
+	const fullSpan = xmlText.slice(first.start, first.end);
+	let sectionXml: string;
+	if (first.selfClosing) {
+		const openOnly = fullSpan.replace(/\s*\/>$/, '>');
+		sectionXml = `${openOnly}${eol}${indent}</extension>`;
+	} else {
+		sectionXml = fullSpan;
+	}
+	for (const [k, rawState] of entries) {
+		const state = rawState.trim();
+		if (!state || state === 'None') {
+			sectionXml = replaceOrInsertAllBlocks(sectionXml, k, '', `${indent}  `, eol);
+		} else {
+			sectionXml = setScalarTagInSection(sectionXml, k, state, `${indent}  `, eol);
+		}
+	}
+	return xmlText.slice(0, first.start) + sectionXml + xmlText.slice(first.end);
+}
+
+function patchStandardAttributesBlocks(
+	xmlText: string,
+	stdPatches: unknown,
+	languageCode: string,
+	indent: string,
+	eol: string,
+): string {
+	if (!Array.isArray(stdPatches) || stdPatches.length === 0) {
+		return xmlText;
+	}
+	const patchByName = new Map<string, Record<string, unknown>>();
+	for (const entry of stdPatches) {
+		if (entry && typeof entry === 'object') {
+			const rec = entry as Record<string, unknown>;
+			if (typeof rec.name === 'string' && rec.name.trim()) {
+				patchByName.set(rec.name.trim(), rec);
+			}
+		}
+	}
+	if (patchByName.size === 0) {
+		return xmlText;
+	}
+
+	const blocks = findDirectChildBlocks(xmlText, 'standardAttributes');
+	const handledNames = new Set<string>();
+	let out = '';
+	let cursor = 0;
+	for (const block of blocks) {
+		out += xmlText.slice(cursor, block.start);
+		const p = patchByName.get(block.name);
+		if (p) {
+			handledNames.add(block.name);
+			let patched = patchChildBlockXml(block.text, p, languageCode, `${indent}  `, eol);
+			if (p.propertyStates && typeof p.propertyStates === 'object' && !Array.isArray(p.propertyStates)) {
+				patched = patchExtensionBlockXml(
+					patched,
+					p.propertyStates as Record<string, unknown>,
+					'StandardAttribute',
+					`${indent}  `,
+					eol,
+				);
+			}
+			out += patched;
+		} else {
+			out += block.text;
+		}
+		cursor = block.end;
+	}
+	out += xmlText.slice(cursor);
+
+	const newBlocks: string[] = [];
+	for (const [name, p] of patchByName.entries()) {
+		if (handledNames.has(name)) {
+			continue;
+		}
+		const hasEdits = Object.entries(p).some(([k, v]) => k !== 'name' && v !== undefined && v !== '');
+		if (!hasEdits) {
+			continue;
+		}
+		let fresh = `${indent}<standardAttributes>${eol}${indent}  <name>${escapeXml(name)}</name>${eol}${indent}</standardAttributes>`;
+		fresh = patchChildBlockXml(fresh, p, languageCode, `${indent}  `, eol);
+		if (p.propertyStates && typeof p.propertyStates === 'object' && !Array.isArray(p.propertyStates)) {
+			fresh = patchExtensionBlockXml(
+				fresh,
+				p.propertyStates as Record<string, unknown>,
+				'StandardAttribute',
+				`${indent}  `,
+				eol,
+			);
+		}
+		newBlocks.push(fresh);
+	}
+	if (newBlocks.length > 0) {
+		const { closeTagStart } = getRootBodyBounds(out);
+		const before = out.slice(0, closeTagStart).replace(/[ \t]+$/, '');
+		const sep = before.endsWith(eol) || before.length === 0 ? '' : eol;
+		out = `${before}${sep}${newBlocks.join(eol)}${eol}${out.slice(closeTagStart)}`;
+	}
 	return out;
 }
 
@@ -692,6 +819,21 @@ export function writeEdtObjectProperties(mdoPath: string, patch: Record<string, 
 	const { closeTagStart, rootIndent } = getRootBodyBounds(xmlText);
 	const headEnd = closeTagStart;
 	void headEnd;
+
+	const rootTagMatch = /<mdclass:([A-Za-z0-9_]+)\b/.exec(xmlText);
+	const rootTagName = rootTagMatch ? rootTagMatch[1] : 'MdObject';
+	if (patch.propertyStates && typeof patch.propertyStates === 'object' && !Array.isArray(patch.propertyStates)) {
+		xmlText = patchExtensionBlockXml(
+			xmlText,
+			patch.propertyStates as Record<string, unknown>,
+			rootTagName,
+			rootIndent,
+			eol,
+		);
+	}
+	if (Array.isArray(patch.standardAttributes)) {
+		xmlText = patchStandardAttributesBlocks(xmlText, patch.standardAttributes, languageCode, rootIndent, eol);
+	}
 
 	if (typeof patch.synonym === 'string') {
 		const synBlock = patch.synonym
@@ -732,7 +874,29 @@ export function writeEdtObjectProperties(mdoPath: string, patch: Record<string, 
 	if (registeredDocuments) {
 		xmlText = setScalarTagInSection(xmlText, 'registeredDocuments', registeredDocuments, rootIndent, eol);
 	}
-	if (Array.isArray(patch.contentRefs)) {
+	const caBridge = patch.commonAttribute && typeof patch.commonAttribute === 'object' && !Array.isArray(patch.commonAttribute)
+		? patch.commonAttribute as Record<string, unknown>
+		: undefined;
+	const rawContentMembers = Array.isArray(patch.contentMembers)
+		? patch.contentMembers
+		: (Array.isArray(caBridge?.content) ? caBridge.content : undefined);
+	if (rawContentMembers && rootTagName !== 'ExchangePlan') {
+		const blocks = rawContentMembers
+			.filter((entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object')
+			.map((entry) => ({
+				mdObject: String(entry.mdObject ?? entry.metadata ?? '').trim(),
+				use: String(entry.use ?? entry.autoRecord ?? 'Use').trim() || 'Use',
+			}))
+			.filter((entry) => entry.mdObject.length > 0)
+			.map((entry) =>
+				`${rootIndent}<content>${eol}` +
+				`${rootIndent}  <metadata>${escapeXml(entry.mdObject)}</metadata>${eol}` +
+				`${rootIndent}  <use>${escapeXml(entry.use)}</use>${eol}` +
+				`${rootIndent}</content>`,
+			)
+			.join(eol);
+		xmlText = replaceOrInsertAllBlocks(xmlText, 'content', blocks, rootIndent, eol);
+	} else if (Array.isArray(patch.contentRefs)) {
 		xmlText = setScalarTagInSection(xmlText, 'content', patch.contentRefs, rootIndent, eol);
 	}
 
@@ -818,7 +982,7 @@ export function writeEdtConfigurationProperties(configMdoPath: string, patch: Re
 		: readEdtConfigurationLanguageCode(configMdoPath);
 	const indent = '  ';
 
-	for (const lsKey of ['synonym', 'briefInformation', 'detailedInformation', 'copyright', 'vendorInformationAddress', 'configurationInformationAddress']) {
+	for (const lsKey of ['synonym', 'briefInformation', 'detailedInformation', 'copyright', 'vendorInformationAddress', 'configurationInformationAddress', 'caption', 'shortCaption']) {
 		if (typeof patch[lsKey] === 'string') {
 			const val = patch[lsKey] as string;
 			const block = val ? serializeLocalStringBlock(lsKey, [{ key: languageCode, value: val }], indent, eol) : '';
@@ -834,6 +998,16 @@ export function writeEdtConfigurationProperties(configMdoPath: string, patch: Re
 		}
 	}
 
+	if (patch.propertyStates && typeof patch.propertyStates === 'object' && !Array.isArray(patch.propertyStates)) {
+		xmlText = patchExtensionBlockXml(
+			xmlText,
+			patch.propertyStates as Record<string, unknown>,
+			'Configuration',
+			indent,
+			eol,
+		);
+	}
+
 	const scalarFields = [
 		'name',
 		'comment',
@@ -841,18 +1015,33 @@ export function writeEdtConfigurationProperties(configMdoPath: string, patch: Re
 		'usePurposes',
 		'scriptVariant',
 		'defaultRoles',
+		'defaultLanguage',
 		'vendor',
 		'version',
 		'updateCatalogAddress',
 		'dataLockControlMode',
 		'objectAutonumerationMode',
 		'modalityUseMode',
+		'synchronousExtensionAndAddInCallUseMode',
 		'synchronousPlatformExtensionAndAddInCallUseMode',
 		'interfaceCompatibilityMode',
 		'compatibilityMode',
 		'configurationExtensionCompatibilityMode',
 		'namePrefix',
 		'configurationExtensionPurpose',
+		'keepMappingToExtendedConfigurationObjectsByIDs',
+		'homePageWorkArea',
+		'startPageWorkingArea',
+		'mainClientApplicationWindowMode',
+		'clientApplicationTheme',
+		'mainClientApplicationWindowInterfaceVariant',
+		'clientApplicationWindowsOpenVariant',
+		'version85InterfaceMigrationMode',
+		'defaultStyle',
+		'defaultReportAppearanceTemplate',
+		'binaryDataStorageMode',
+		'databaseTablespacesUseMode',
+		'binaryDataBlockStorageUseMode',
 	];
 	for (const field of scalarFields) {
 		if (patch[field] !== undefined) {
@@ -1122,7 +1311,15 @@ function buildChildNodeXml(
 			`${indent}  </synonym>`,
 		);
 	}
-	if (childKind === 'attribute' || childKind === 'tabularAttribute' || childKind === 'dimension' || childKind === 'resource' || childKind === 'addressingAttribute') {
+	if (
+		childKind === 'attribute' ||
+		childKind === 'tabularAttribute' ||
+		childKind === 'dimension' ||
+		childKind === 'resource' ||
+		childKind === 'addressingAttribute' ||
+		childKind === 'tableField' ||
+		(childKind === 'operationParameter' && options?.type)
+	) {
 		const typeDto: EdtTypeDescriptionDto = options?.type ?? {
 			types: [childKind === 'resource' ? 'Number' : 'String'],
 			...(childKind === 'resource'
@@ -1130,6 +1327,9 @@ function buildChildNodeXml(
 				: { stringQualifiers: { length: 100, allowedLength: 'Variable' } }),
 		};
 		lines.push(serializeTypeDescriptionBlock(typeDto, `${indent}  `, eol));
+	}
+	if (childKind === 'httpMethod') {
+		lines.push(`${indent}  <httpMethod>GET</httpMethod>`);
 	}
 	if (childKind === 'form') {
 		lines.push(`${indent}  <formType>${escapeXml(options?.formType || 'Managed')}</formType>`);
@@ -1140,6 +1340,14 @@ function buildChildNodeXml(
 	lines.push(`${indent}</${xmlTag}>`);
 	return lines.join(eol);
 }
+
+const NESTED_PARENT_BY_CHILD_KIND: Partial<Record<EdtChildCollectionKind, { parentTag: string; childTag: string; label: string }>> = {
+	tabularAttribute: { parentTag: 'tabularSections', childTag: 'attributes', label: 'Tabular section' },
+	operationParameter: { parentTag: 'operations', childTag: 'parameters', label: 'Operation' },
+	httpMethod: { parentTag: 'urlTemplates', childTag: 'methods', label: 'URL template' },
+	tableField: { parentTag: 'tables', childTag: 'fields', label: 'External data source table' },
+	dimensionTable: { parentTag: 'cubes', childTag: 'dimensionTables', label: 'Cube' },
+};
 
 function mutateChildContainer(
 	mdoPath: string,
@@ -1152,17 +1360,18 @@ function mutateChildContainer(
 	const languageCode = readEdtConfigurationLanguageCode(mdoPath);
 	const xmlTag = CHILD_XML_TAG_BY_KIND[childKind];
 
-	if (childKind === 'tabularAttribute') {
+	const nested = NESTED_PARENT_BY_CHILD_KIND[childKind];
+	if (nested) {
 		if (!tabularName) {
-			throw new Error('tabularName is required for tabularAttribute operations.');
+			throw new Error(`Parent item name is required for ${childKind} operations.`);
 		}
-		const tsBlocks = findDirectChildBlocks(xmlText, 'tabularSections');
-		const targetTs = tsBlocks.find((b) => b.name === tabularName);
-		if (!targetTs) {
-			throw new Error(`Tabular section not found: ${tabularName}`);
+		const parentBlocks = findDirectChildBlocks(xmlText, nested.parentTag);
+		const targetParent = parentBlocks.find((b) => b.name === tabularName);
+		if (!targetParent) {
+			throw new Error(`${nested.label} not found: ${tabularName}`);
 		}
-		const updatedTs = mutator(targetTs.text, 'attributes', '    ', eol, languageCode);
-		const result = xmlText.slice(0, targetTs.start) + updatedTs + xmlText.slice(targetTs.end);
+		const updatedParent = mutator(targetParent.text, nested.childTag, '    ', eol, languageCode);
+		const result = xmlText.slice(0, targetParent.start) + updatedParent + xmlText.slice(targetParent.end);
 		fs.writeFileSync(mdoPath, result, 'utf8');
 		return;
 	}
@@ -1462,6 +1671,116 @@ export function initEmptyEdtCfe(
 			`  <usePurposes>PlatformApplication</usePurposes>`,
 			`  <scriptVariant>Russian</scriptVariant>`,
 			`  <defaultLanguage>Language.Русский</defaultLanguage>`,
+			`  <languages>Language.Русский</languages>`,
+			`</mdclass:Configuration>`,
+			``,
+		].join('\n'),
+		'utf8',
+	);
+
+	return { projectDir: targetDir, configMdoPath };
+}
+
+export function initEmptyEdtConfiguration(
+	targetDir: string,
+	options: {
+		name: string;
+		synonym?: string;
+		compatibilityMode?: string;
+		languageCode?: string;
+		platformVersion?: string;
+	},
+): { projectDir: string; configMdoPath: string } {
+	const name = options.name.trim();
+	const synonym = options.synonym ?? name;
+	const compat = options.compatibilityMode ?? '8.3.27';
+	const langCode = options.languageCode ?? 'ru';
+	const platformVer = options.platformVersion ?? '8.3.27';
+
+	const srcDir = path.join(targetDir, 'src');
+	const dtInfDir = path.join(targetDir, 'DT-INF');
+	const cfgDir = path.join(srcDir, 'Configuration');
+	const langDir = path.join(srcDir, 'Languages', 'Русский');
+	fs.mkdirSync(dtInfDir, { recursive: true });
+	fs.mkdirSync(cfgDir, { recursive: true });
+	fs.mkdirSync(langDir, { recursive: true });
+
+	fs.writeFileSync(
+		path.join(dtInfDir, 'PROJECT.PMF'),
+		`Manifest-Version: 1.0\nRuntime-Version: ${platformVer}\n`,
+		'utf8',
+	);
+	fs.writeFileSync(
+		path.join(targetDir, '.project'),
+		[
+			`<?xml version="1.0" encoding="UTF-8"?>`,
+			`<projectDescription>`,
+			`  <name>${escapeXml(name)}</name>`,
+			`  <comment></comment>`,
+			`  <projects></projects>`,
+			`  <buildSpec>`,
+			`    <buildCommand>`,
+			`      <name>org.eclipse.xtext.ui.shared.xtextBuilder</name>`,
+			`      <arguments></arguments>`,
+			`    </buildCommand>`,
+			`  </buildSpec>`,
+			`  <natures>`,
+			`    <nature>org.eclipse.xtext.ui.shared.xtextNature</nature>`,
+			`    <nature>com._1c.g5.v8.dt.core.V8ConfigurationNature</nature>`,
+			`  </natures>`,
+			`</projectDescription>`,
+			``,
+		].join('\n'),
+		'utf8',
+	);
+
+	const langUuid = crypto.randomUUID();
+	fs.writeFileSync(
+		path.join(langDir, 'Русский.mdo'),
+		[
+			`<?xml version="1.0" encoding="UTF-8"?>`,
+			`<mdclass:Language xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="${langUuid}">`,
+			`  <name>Русский</name>`,
+			`  <synonym>`,
+			`    <key>${escapeXml(langCode)}</key>`,
+			`    <value>Русский</value>`,
+			`  </synonym>`,
+			`  <languageCode>${escapeXml(langCode)}</languageCode>`,
+			`</mdclass:Language>`,
+			``,
+		].join('\n'),
+		'utf8',
+	);
+
+	const cfgUuid = crypto.randomUUID();
+	const configMdoPath = path.join(cfgDir, 'Configuration.mdo');
+	fs.writeFileSync(
+		configMdoPath,
+		[
+			`<?xml version="1.0" encoding="UTF-8"?>`,
+			`<mdclass:Configuration xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass" uuid="${cfgUuid}">`,
+			`  <name>${escapeXml(name)}</name>`,
+			`  <synonym>`,
+			`    <key>${escapeXml(langCode)}</key>`,
+			`    <value>${escapeXml(synonym)}</value>`,
+			`  </synonym>`,
+			`  <containedObjects classId="9cd510cd-abfc-11d4-9434-004095e12fc7" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="9fcd25a0-4822-11d4-9414-008048da11f9" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="e3687481-0a87-462c-a166-9f34594f9bba" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="9de14907-ec23-4a07-96f0-85521cb6b53b" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="51f2d5d8-ea4d-4064-8892-82951750031e" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="e68182ea-4237-4383-967f-90c1e3370bc7" objectId="${crypto.randomUUID()}"/>`,
+			`  <containedObjects classId="fb282519-a103-4dd3-bc12-cb271d631dfc" objectId="${crypto.randomUUID()}"/>`,
+			`  <configurationExtensionCompatibilityMode>${escapeXml(compat)}</configurationExtensionCompatibilityMode>`,
+			`  <defaultRunMode>ManagedApplication</defaultRunMode>`,
+			`  <usePurposes>PersonalComputer</usePurposes>`,
+			`  <scriptVariant>Russian</scriptVariant>`,
+			`  <defaultLanguage>Language.Русский</defaultLanguage>`,
+			`  <dataLockControlMode>Managed</dataLockControlMode>`,
+			`  <objectAutonumerationMode>NotAutoFree</objectAutonumerationMode>`,
+			`  <modalityUseMode>DontUse</modalityUseMode>`,
+			`  <synchronousPlatformExtensionAndAddInCallUseMode>DontUse</synchronousPlatformExtensionAndAddInCallUseMode>`,
+			`  <compatibilityMode>${escapeXml(compat)}</compatibilityMode>`,
 			`  <languages>Language.Русский</languages>`,
 			`</mdclass:Configuration>`,
 			``,

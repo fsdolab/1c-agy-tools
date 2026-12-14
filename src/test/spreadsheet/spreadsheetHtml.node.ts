@@ -1,5 +1,5 @@
 /**
- * Показ табличного документа из ответа md-sparrow.
+ * Показ табличного документа (Template.mxlx / SpreadsheetDto).
  * Запуск: npm run compile && node --test out/test/spreadsheet/spreadsheetHtml.node.js
  */
 import { describe, test } from 'node:test';

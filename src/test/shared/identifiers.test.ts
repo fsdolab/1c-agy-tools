@@ -46,7 +46,6 @@ const DOMAINS = new Set([
 	'pipelines',
 	'project',
 	'projects',
-	'properties',
 	'repoSync',
 	'run',
 	'server',
@@ -75,7 +74,6 @@ const OWN_CONTAINERS = new Set([
 	'1c-agy-tools-admin',
 	'1c-agy-tools-tools',
 	'1c-agy-tools-metadata',
-	'1c-agy-tools-properties',
 	'1c-agy-tools-service-files',
 	'1c-agy-tools-todo',
 ]);

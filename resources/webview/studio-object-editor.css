@@ -1,0 +1,751 @@
+/*
+ * 1C-AGY Studio: единая панель свойств объекта метаданных, конфигурации, внешнего артефакта и исходного файла.
+ * Работает поверх токенов `agy-studio-ui.css` в темах Light / Dark / High Contrast.
+ */
+
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+.so-page {
+	max-width: 1720px;
+	padding-bottom: 72px;
+}
+
+.so-header {
+	align-items: flex-start;
+	flex-wrap: wrap;
+	gap: 12px 16px;
+}
+
+.so-brand {
+	flex: 1 1 360px;
+	align-items: flex-start;
+}
+
+.so-header-actions {
+	flex: 1 1 auto;
+	justify-content: flex-end;
+	gap: 6px;
+}
+
+.so-modules-bar {
+	display: inline-flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.so-action-sep {
+	width: 1px;
+	height: 18px;
+	background: var(--agy-border);
+	margin: 0 2px;
+}
+
+/* Панель живой валидации */
+.so-validation-banner {
+	margin: 10px 0 0 0;
+	padding: 8px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-danger-border);
+	border-left: 3px solid var(--agy-danger);
+	background: var(--agy-danger-soft);
+	font-size: 12px;
+}
+
+.so-validation-banner.is-warn-only {
+	border-color: var(--agy-warn-border);
+	border-left-color: var(--agy-warn);
+	background: var(--agy-warn-soft);
+}
+
+.so-validation-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	font-weight: 600;
+}
+
+.so-validation-list {
+	margin: 6px 0 0 0;
+	padding: 0;
+	list-style: none;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.so-validation-item {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+}
+
+.so-validation-link {
+	border: none;
+	background: transparent;
+	padding: 1px 4px;
+	border-radius: var(--agy-radius-xs);
+	color: inherit;
+	font: inherit;
+	text-align: left;
+	cursor: pointer;
+}
+
+.so-validation-link:hover {
+	text-decoration: underline;
+	background: var(--vscode-list-hoverBackground, var(--agy-surface-2));
+}
+
+/* Поиск и CFE-фильтр */
+.so-filter-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin-top: 10px;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+}
+
+.so-search-wrap {
+	position: relative;
+	flex: 1 1 260px;
+	max-width: 420px;
+}
+
+.so-search-input {
+	padding-right: 26px;
+}
+
+.so-search-clear {
+	position: absolute;
+	right: 6px;
+	top: 50%;
+	transform: translateY(-50%);
+	border: none;
+	background: transparent;
+	color: var(--agy-muted);
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	padding: 0 4px;
+}
+
+.so-search-clear:hover {
+	color: var(--agy-text);
+}
+
+.so-cfe-toggle {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+	cursor: pointer;
+	user-select: none;
+}
+
+.so-cfe-toggle input[type="checkbox"] {
+	accent-color: var(--agy-accent);
+}
+
+.so-filter-meta {
+	display: inline-flex;
+	align-items: center;
+	gap: 8px;
+	margin-left: auto;
+}
+
+/* 2-колоночный макет Studio */
+.mo-workspace {
+	display: grid;
+	grid-template-columns: 232px minmax(0, 1fr);
+	gap: 14px;
+	align-items: start;
+	margin-top: 12px;
+}
+
+body[data-agy-style="classic"] .mo-workspace {
+	grid-template-columns: 1fr;
+}
+
+.mo-workspace > .tabs {
+	position: sticky;
+	top: 10px;
+	flex-direction: column;
+	flex-wrap: nowrap;
+	gap: 4px;
+	margin-bottom: 0;
+	padding: 8px;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+}
+
+body[data-agy-style="classic"] .mo-workspace > .tabs {
+	position: static;
+	flex-direction: row;
+	flex-wrap: wrap;
+	padding: 0;
+	border: none;
+	background: transparent;
+}
+
+.mo-workspace > .tabs > .tab {
+	width: 100%;
+	text-align: left;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid transparent;
+	padding: 7px 10px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+body[data-agy-style="classic"] .mo-workspace > .tabs > .tab {
+	width: auto;
+	border-color: var(--agy-border);
+}
+
+.so-tab-label {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.so-tab-dot {
+	width: 7px;
+	height: 7px;
+	border-radius: 50%;
+	flex-shrink: 0;
+}
+
+.so-tab-dot.is-error {
+	background: var(--agy-danger);
+}
+
+.so-tab-dot.is-warn {
+	background: var(--agy-warn);
+}
+
+.so-tab-dot.is-dirty {
+	background: var(--agy-cfe-extended-fg);
+}
+
+.mo-workspace > .content {
+	min-height: 360px;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	box-shadow: var(--agy-shadow-sm);
+}
+
+@media (max-width: 820px) {
+	.mo-workspace {
+		grid-template-columns: 1fr;
+	}
+	.mo-workspace > .tabs {
+		position: static;
+		flex-direction: row;
+		flex-wrap: wrap;
+	}
+	.mo-workspace > .tabs > .tab {
+		width: auto;
+	}
+}
+
+/* Поля и CFE пилюли */
+.so-group-card {
+	break-inside: avoid;
+	margin-bottom: 14px;
+	padding: 12px 14px;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-bg);
+}
+
+.so-field-row {
+	display: grid;
+	grid-template-columns: minmax(170px, 240px) minmax(0, 1fr);
+	align-items: start;
+	gap: 8px 12px;
+	padding: 5px 6px;
+	border-radius: var(--agy-radius-xs);
+}
+
+.so-field-row:hover {
+	background: var(--vscode-list-hoverBackground, transparent);
+}
+
+.so-field-row.is-focused {
+	outline: 1px solid var(--vscode-focusBorder);
+	background: var(--agy-accent-soft);
+}
+
+.so-field-row.has-error {
+	border-left: 2px solid var(--agy-danger);
+}
+
+.so-field-row.has-warning {
+	border-left: 2px solid var(--agy-warn);
+}
+
+@media (max-width: 680px) {
+	.so-field-row {
+		grid-template-columns: 1fr;
+	}
+}
+
+.so-field-meta {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	padding-top: 3px;
+}
+
+.so-field-label-line {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.so-field-hint {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.so-field-diag {
+	margin-top: 4px;
+	font-size: 11px;
+	color: var(--agy-danger);
+}
+
+.so-field-diag.is-warning {
+	color: var(--agy-warn);
+}
+
+.so-cfe-pill {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	padding: 1px 6px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 10px;
+	font-weight: 600;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-muted);
+	cursor: pointer;
+}
+
+.so-cfe-pill.is-extended {
+	border-color: var(--agy-cfe-extended-border);
+	background: var(--agy-cfe-extended-bg);
+	color: var(--agy-cfe-extended-fg);
+}
+
+.so-cfe-pill.is-checked {
+	border-color: var(--agy-cfe-checked-border);
+	background: var(--agy-cfe-checked-bg);
+	color: var(--agy-cfe-checked-fg);
+}
+
+.so-cfe-pill.is-notify {
+	border-color: var(--agy-cfe-notify-border);
+	background: var(--agy-cfe-notify-bg);
+	color: var(--agy-cfe-notify-fg);
+}
+
+/* Multi-enum */
+.so-multi-enum {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px 12px;
+	padding: 6px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	background: var(--vscode-input-background);
+}
+
+.so-multi-enum-opt {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+/* LocalString редактор */
+.so-localstring-box {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.so-localstring-main {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.so-localstring-langs {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 6px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+}
+
+.so-localstring-row {
+	display: grid;
+	grid-template-columns: 64px minmax(0, 1fr) auto;
+	gap: 6px;
+	align-items: center;
+}
+
+/* TypeDescription Picker */
+.so-type-box {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	background: var(--vscode-input-background);
+}
+
+.so-type-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.so-type-summary {
+	font-size: 12px;
+	font-weight: 600;
+	word-break: break-word;
+}
+
+.so-type-qualifiers {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 12px;
+	padding: 6px 8px;
+	border-radius: var(--agy-radius-xs);
+	background: var(--agy-surface-1);
+	border: 1px solid var(--agy-border-subtle);
+}
+
+.so-qual-field {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: 11.5px;
+}
+
+.so-qual-field input,
+.so-qual-field select {
+	width: auto;
+	min-width: 72px;
+}
+
+.so-type-picker-panel {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding-top: 6px;
+	border-top: 1px solid var(--agy-border-subtle);
+}
+
+.so-type-list {
+	max-height: 200px;
+	overflow: auto;
+	border: 1px solid var(--agy-border-subtle);
+	border-radius: var(--agy-radius-xs);
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	background: var(--agy-bg);
+}
+
+.so-type-opt {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 3px 6px;
+	border-radius: var(--agy-radius-xs);
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.so-type-opt:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.so-type-opt-left {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.so-type-opt-hint {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+/* Master-Detail редактор дочерних коллекций */
+.so-md-split {
+	display: grid;
+	grid-template-columns: minmax(260px, 340px) minmax(0, 1fr);
+	gap: 12px;
+	align-items: start;
+}
+
+@media (max-width: 960px) {
+	.so-md-split {
+		grid-template-columns: 1fr;
+	}
+}
+
+.so-md-list-pane {
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-bg);
+	overflow: hidden;
+}
+
+.so-md-pane-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 6px;
+	padding: 8px 10px;
+	border-bottom: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+}
+
+.so-md-toolbar {
+	display: inline-flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.so-md-filter {
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+}
+
+.so-md-items {
+	max-height: 460px;
+	overflow: auto;
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.so-md-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 5px 8px;
+	border-radius: var(--agy-radius-xs);
+	cursor: pointer;
+	font-size: 12px;
+}
+
+.so-md-row:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.so-md-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+.so-md-row-main {
+	min-width: 0;
+	flex: 1 1 auto;
+}
+
+.so-md-row-name {
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.so-md-row-sub {
+	font-size: 11px;
+	opacity: 0.78;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.so-md-row-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
+}
+
+.so-mini-btn {
+	border: 1px solid var(--agy-border-subtle);
+	background: transparent;
+	color: inherit;
+	border-radius: var(--agy-radius-xs);
+	padding: 2px 6px;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.so-mini-btn:hover:not(:disabled) {
+	border-color: var(--agy-border-strong);
+	background: var(--vscode-list-hoverBackground, var(--agy-surface-2));
+}
+
+.so-mini-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.so-mini-btn.danger:hover:not(:disabled) {
+	color: var(--agy-danger);
+	border-color: var(--agy-danger-border);
+}
+
+.so-md-detail-pane {
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-bg);
+	padding: 12px 14px;
+	min-width: 0;
+}
+
+.so-md-detail-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+	padding-bottom: 10px;
+	margin-bottom: 10px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+}
+
+.so-nested-box {
+	margin-top: 14px;
+	padding-top: 12px;
+	border-top: 1px solid var(--agy-border);
+}
+
+/* Матрица состава и стандартные реквизиты */
+.so-matrix-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.so-matrix-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.so-table-scroll {
+	max-height: 480px;
+	overflow: auto;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-bg);
+}
+
+/* Исходные свойства файла */
+.so-source-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+	gap: 10px;
+	margin-bottom: 14px;
+}
+
+.so-source-kv {
+	padding: 10px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-bg);
+}
+
+.so-source-k {
+	font-size: 11px;
+	color: var(--agy-muted);
+	margin-bottom: 4px;
+}
+
+.so-source-v {
+	font-size: 13px;
+	font-weight: 600;
+	word-break: break-word;
+}
+
+/* High Contrast дополнительные правила */
+body.vscode-high-contrast .so-group-card,
+body.vscode-high-contrast .so-md-list-pane,
+body.vscode-high-contrast .so-md-detail-pane,
+body.vscode-high-contrast .so-type-box,
+body.vscode-high-contrast .so-table-scroll,
+body.vscode-high-contrast .so-filter-bar,
+body.vscode-high-contrast .so-validation-banner,
+body.vscode-high-contrast .so-cfe-pill,
+body.vscode-high-contrast .so-source-kv,
+body.vscode-high-contrast-light .so-group-card,
+body.vscode-high-contrast-light .so-md-list-pane,
+body.vscode-high-contrast-light .so-md-detail-pane,
+body.vscode-high-contrast-light .so-type-box,
+body.vscode-high-contrast-light .so-table-scroll,
+body.vscode-high-contrast-light .so-filter-bar,
+body.vscode-high-contrast-light .so-validation-banner,
+body.vscode-high-contrast-light .so-cfe-pill,
+body.vscode-high-contrast-light .so-source-kv {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+body.vscode-high-contrast .so-md-row.is-selected,
+body.vscode-high-contrast-light .so-md-row.is-selected {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}

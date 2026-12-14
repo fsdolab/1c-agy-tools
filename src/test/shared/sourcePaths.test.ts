@@ -8,7 +8,7 @@ const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayo
 const DESIGNER_WORKSPACE = path.join(FIXTURES, 'designer');
 const EDT_WORKSPACE = path.join(FIXTURES, 'edt-workspace');
 
-suite('каталоги для md-sparrow', () => {
+suite('каталоги исходного кода проекта', () => {
 	setup(() => {
 		setLayoutExclusions(() => []);
 		invalidateProjectLayout();

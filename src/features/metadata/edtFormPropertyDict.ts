@@ -1,7 +1,7 @@
 /**
  * Нативный Clean-Room словарь свойств элементов управляемой формы 1C:EDT.
  *
- * Заменяет вызов `md-sparrow cf-form-item-properties` без запуска Java/JRE.
+ * Предоставляет нативный словарь доступных свойств по видам элементов формы без запуска Java/JRE.
  * Возвращает точный контракт `FormItemPropertyDictionary` (`Record<string, FormItemPropertySpecDto[]>`).
  *
  * @module edtFormPropertyDict

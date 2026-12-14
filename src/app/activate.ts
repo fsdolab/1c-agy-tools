@@ -1,6 +1,5 @@
 import * as vscode from 'vscode';
 import { logger } from '../shared/logger';
-import { stopMdSparrowResidents } from '../features/metadata/mdSparrowRunner';
 import { bootstrapApp } from './bootstrapApp';
 import type { AgyToolsApi } from './extensionApi';
 
@@ -22,7 +21,5 @@ export async function activate(context: vscode.ExtensionContext): Promise<AgyToo
 }
 
 export async function deactivate() {
-	// Запись, которая в работе, дописывается до выхода процесса
-	await stopMdSparrowResidents('now');
 	logger.dispose();
 }

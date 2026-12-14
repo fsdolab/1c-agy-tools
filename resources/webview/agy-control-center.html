@@ -3,11 +3,17 @@
 <head>
 	<meta charset="UTF-8" />
 	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}} 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';" />
 	<title>1C: AGY Фабрика &amp; Настройка</title>
-	<style>
-		:root {
-			color-scheme: light dark;
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<style nonce="{{NONCE}}">
+		body.vscode-light,
+		body.vscode-high-contrast-light {
+			color-scheme: light;
+		}
+		body.vscode-dark,
+		body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+			color-scheme: dark;
 		}
 		* {
 			box-sizing: border-box;
@@ -18,7 +24,7 @@
 			font-family: var(--vscode-font-family, system-ui, -apple-system, sans-serif);
 			font-size: var(--vscode-font-size, 13px);
 			color: var(--vscode-foreground);
-			background: var(--vscode-editor-background);
+			background-color: var(--vscode-editor-background);
 		}
 		h1 {
 			margin: 0 0 6px 0;
@@ -50,8 +56,8 @@
 			font-weight: 600;
 			word-break: break-word;
 		}
-		.ok { color: var(--vscode-testing-iconPassed, #3fb950); }
-		.warn { color: var(--vscode-editorWarning-foreground, #d29922); }
+		.ok { color: var(--vscode-testing-iconPassed, var(--agy-success, #2ea043)); }
+		.warn { color: var(--vscode-editorWarning-foreground, var(--agy-warning, #d29922)); }
 		.tabs {
 			display: flex;
 			flex-wrap: wrap;
@@ -72,7 +78,7 @@
 		.tab-btn.active {
 			color: var(--vscode-foreground);
 			font-weight: 600;
-			border-bottom-color: var(--vscode-focusBorder, #007acc);
+			border-bottom-color: var(--agy-accent, var(--vscode-focusBorder));
 		}
 		.tab-panel {
 			display: none;
@@ -163,11 +169,47 @@
 			overflow-y: auto;
 			border-radius: 4px;
 			border: 1px solid var(--vscode-panel-border, rgba(128,128,128,0.3));
-			background: var(--vscode-terminal-background, #111);
-			color: var(--vscode-terminal-foreground, #ddd);
+			background: var(--vscode-terminal-background, var(--vscode-editorWidget-background, var(--vscode-editor-background)));
+			color: var(--vscode-terminal-foreground, var(--vscode-foreground));
 			font-family: var(--vscode-editor-font-family, monospace);
 			font-size: 12px;
 			white-space: pre-wrap;
+		}
+		.mt-10 { margin-top: 10px; }
+		.mt-12 { margin-top: 12px; }
+		.mb-10 { margin-bottom: 10px; }
+		.log-header { display: flex; justify-content: space-between; align-items: center; }
+		body.vscode-high-contrast .status-card,
+		body.vscode-high-contrast .card,
+		body.vscode-high-contrast .tabs,
+		body.vscode-high-contrast .log-box pre,
+		body.vscode-high-contrast input[type="text"],
+		body.vscode-high-contrast input[type="password"],
+		body.vscode-high-contrast select,
+		body.vscode-high-contrast button.primary,
+		body.vscode-high-contrast button.secondary,
+		body.vscode-high-contrast-light .status-card,
+		body.vscode-high-contrast-light .card,
+		body.vscode-high-contrast-light .tabs,
+		body.vscode-high-contrast-light .log-box pre,
+		body.vscode-high-contrast-light input[type="text"],
+		body.vscode-high-contrast-light input[type="password"],
+		body.vscode-high-contrast-light select,
+		body.vscode-high-contrast-light button.primary,
+		body.vscode-high-contrast-light button.secondary {
+			border: 1px solid var(--vscode-contrastBorder, var(--vscode-panel-border));
+		}
+		body.vscode-high-contrast .tab-btn.active,
+		body.vscode-high-contrast-light .tab-btn.active {
+			border-bottom-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		}
+		body.vscode-high-contrast button:focus-visible,
+		body.vscode-high-contrast input:focus-visible,
+		body.vscode-high-contrast select:focus-visible,
+		body.vscode-high-contrast-light button:focus-visible,
+		body.vscode-high-contrast-light input:focus-visible,
+		body.vscode-high-contrast-light select:focus-visible {
+			outline: 1px solid var(--vscode-focusBorder);
 		}
 		@media (max-width: 720px) {
 			.form-grid {
@@ -176,7 +218,7 @@
 		}
 	</style>
 </head>
-<body>
+<body {{AGY_UI_ATTRS}}>
 	<h1>1C: AGY Фабрика &amp; Настройка</h1>
 	<p class="subtitle">Единый центр настройки 1C:EDT, базы знаний RAG pgvector, тестирования Vanessa Automation {{PINNED_VANESSA_TAG}} + VanessaExt, Языка 1С:Элемент Скрипт и 1С:СППР (Windows 11 / Ubuntu 24.04+)</p>
 
@@ -319,7 +361,7 @@
 				<button class="secondary" id="btn-init-db">3. Инициализировать схему SQL</button>
 				<button class="secondary" id="btn-load-kb">4. Загрузить KB в pgvector</button>
 			</div>
-			<div class="form-grid" style="margin-top: 12px;">
+			<div class="form-grid mt-12">
 				<label for="f-rag-query">Тестовый поиск RAG</label>
 				<input type="text" id="f-rag-query" placeholder="Например: v8std:455 запросы в цикле или БлокировкаДанных" />
 				<button class="primary" id="btn-query-rag">Искать</button>
@@ -377,7 +419,7 @@
 		<div class="card">
 			<h2>Установка плагина 1c-agy-plugin в Google Antigravity IDE</h2>
 			<p class="hint">Копирует агентов фабрики (<code>1c-functional-architect</code>, <code>1c-technical-architect</code>, <code>1c-senior-developer-*</code>, <code>1c-expert-tech</code>, <code>1c-qa-automation</code>), скиллы и правила v8std в <code>~/.gemini/config/plugins/1c-agy-plugin</code> и настраивает <code>mcp_config.json</code> только для активных модулей.</p>
-			<div class="form-grid" style="margin-bottom: 10px;">
+			<div class="form-grid mb-10">
 				<label for="s-agyPluginPath">Внешний/Pro каталог плагина (опционально)</label>
 				<input id="s-agyPluginPath" type="text" placeholder="Пусто — использовать встроенный resources/agy-plugin">
 				<button class="secondary pick-folder" data-target="AGY_PLUGIN_PATH">Обзор…</button>
@@ -414,7 +456,7 @@
 				<input id="f-DATA_IB_TIMEOUT" type="text" placeholder="30">
 				<span></span>
 			</div>
-			<div class="checkbox-row" style="margin-top: 10px;">
+			<div class="checkbox-row mt-10">
 				<input id="f-DATA_IB_ANONYMIZE_chk" type="checkbox">
 				<label for="f-DATA_IB_ANONYMIZE_chk">Включить анонимизацию ПДн (<code>&lt;ORG_N&gt;</code>, <code>&lt;PERSON_N&gt;</code>, ИНН, телефоны) с поддержкой <code>reveal</code></label>
 			</div>
@@ -521,7 +563,7 @@
 				<input id="f-YAXUNIT_CONFIG_PATH" type="text" placeholder="./tests/yaxunit.json">
 				<button class="secondary pick-file" data-target="YAXUNIT_CONFIG_PATH">Обзор…</button>
 			</div>
-			<div class="checkbox-row" style="margin-top: 10px;">
+			<div class="checkbox-row mt-10">
 				<input id="f-RUNTIME_1C_EDT_PERSISTENT_chk" type="checkbox" checked>
 				<label for="f-RUNTIME_1C_EDT_PERSISTENT_chk">Постоянный сеанс <code>1cedtcli</code> (<code>RUNTIME_1C_EDT_PERSISTENT</code>, ускорение 3–10×)</label>
 			</div>
@@ -636,7 +678,7 @@
 	</div>
 
 	<div class="log-box">
-		<div style="display:flex; justify-content:space-between; align-items:center;">
+		<div class="log-header">
 			<strong>Журнал операций</strong>
 			<button class="secondary" id="btn-clear-log">Очистить</button>
 		</div>
@@ -883,6 +925,16 @@
 			window.addEventListener('message', (event) => {
 				const msg = event.data;
 				if (!msg) return;
+				if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
+					document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+					document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+					if (msg.uiTheme.colorThemeKind) {
+						document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+					} else {
+						delete document.body.dataset.agyColorKind;
+					}
+					return;
+				}
 				if (msg.type === 'state') {
 					const st = msg.state;
 					for (const key of envKeys) {

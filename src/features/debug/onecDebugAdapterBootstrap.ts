@@ -1,5 +1,5 @@
 /**
- * Загрузка onec-debug-adapter (DAP) с GitHub Releases в рантайме — тем же механизмом, что и md-sparrow
+ * Загрузка onec-debug-adapter (DAP) с GitHub Releases в рантайме через единый загрузчик релизов
  * (см. {@link githubReleaseLoader}).
  *
  * Релиз адаптера содержит самостоятельные (self-contained) сборки под платформы: в них входит рантайм

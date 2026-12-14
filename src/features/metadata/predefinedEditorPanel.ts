@@ -16,7 +16,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
-import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { registerFormPanel } from '../editors/formPanels';
 import {
 	metadataFileVersion,
@@ -294,7 +294,7 @@ export async function openPredefinedEditorPanel(
 	});
 
 	let messageSubscription: vscode.Disposable | undefined;
-	const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+	const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
 		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 	});
 	panel.onDidDispose(() => {
@@ -388,9 +388,6 @@ async function loadHtml(
 	const template = new TextDecoder('utf-8').decode(bytes);
 	const agyCssUri = agyUiCssUri(webview, extensionUri);
 	const uiTheme = readAgyUiThemeConfig();
-	const baseCssUri = webview.asWebviewUri(
-		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css')
-	);
 	const cssUri = webview.asWebviewUri(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'predefined-editor.css')
 	);
@@ -405,7 +402,7 @@ async function loadHtml(
 		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyCssUri)
 		.replaceAll('{{AGY_UI_STYLE}}', () => uiTheme.visualStyle)
 		.replaceAll('{{AGY_UI_ACCENT}}', () => uiTheme.accentTheme)
-		.replaceAll('{{BASE_CSS_URI}}', () => baseCssUri.toString())
+		.replaceAll('{{AGY_UI_COLOR_KIND}}', () => uiTheme.colorThemeKind ?? '')
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{OBJECT_NAME}}', () => escapeHtml(initialData.objectName))

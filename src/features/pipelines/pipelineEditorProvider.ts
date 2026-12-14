@@ -15,6 +15,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { VRunnerManager } from '../../shared/vrunnerManager';
@@ -111,6 +112,9 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		const post = (): void => {
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
 		};
+		const postTheme = (uiTheme = readAgyUiThemeConfig()): void => {
+			void webviewPanel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		};
 
 		const launchFiles = vscode.workspace.createFileSystemWatcher(
 			new vscode.RelativePattern(root, '{env*.json,autumn-properties*.json,.env,.env.*}')
@@ -124,6 +128,7 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 			onPipelineRunEvent((event) => {
 				void webviewPanel.webview.postMessage({ type: 'run', event });
 			}),
+			onDidChangeAnyTheme((uiTheme) => postTheme(uiTheme)),
 			launchFiles,
 			launchFiles.onDidCreate(post),
 			launchFiles.onDidDelete(post),
@@ -162,6 +167,7 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 			}
 		});
 
+		postTheme();
 		post();
 
 		if (PipelineEditorProvider.pending !== undefined) {

@@ -1,5 +1,5 @@
 /**
- * Ограничения на имя справочника — в духе md-sparrow {@code CatalogNameConstraints}.
+ * Ограничения на имя справочника по правилам идентификаторов 1C:EDT.
  * @module catalogNameConstraints
  */
 

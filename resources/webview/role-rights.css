@@ -1,3 +1,18 @@
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
 .rr-page {
 	display: flex;
 	flex-direction: column;
@@ -274,9 +289,9 @@
 }
 
 .rr-badge-rls {
-	background: color-mix(in srgb, var(--vscode-charts-orange, #d18616) 24%, transparent);
-	color: var(--vscode-charts-orange, #e0a040);
-	border: 1px solid color-mix(in srgb, var(--vscode-charts-orange, #d18616) 45%, transparent);
+	background: color-mix(in srgb, var(--vscode-charts-orange, var(--agy-warn)) 24%, transparent);
+	color: var(--vscode-charts-orange, var(--agy-warn));
+	border: 1px solid color-mix(in srgb, var(--vscode-charts-orange, var(--agy-warn)) 45%, transparent);
 }
 
 .rr-badge-muted {
@@ -411,8 +426,8 @@
 }
 
 .rr-rls-btn.has-rls {
-	border-color: var(--vscode-charts-orange, #d18616);
-	color: var(--vscode-charts-orange, #e0a040);
+	border-color: var(--vscode-charts-orange, var(--agy-warn));
+	color: var(--vscode-charts-orange, var(--agy-warn));
 	font-weight: 600;
 }
 
@@ -563,4 +578,39 @@
 	.rr-sidebar {
 		max-height: 260px;
 	}
+}
+
+body.vscode-high-contrast .rr-global-flags,
+body.vscode-high-contrast .rr-sidebar,
+body.vscode-high-contrast .rr-main,
+body.vscode-high-contrast .rr-rls-editor,
+body.vscode-high-contrast .rr-rls-rule,
+body.vscode-high-contrast .rr-rls-fields-box,
+body.vscode-high-contrast .rr-rls-textarea,
+body.vscode-high-contrast .rr-tpl-textarea,
+body.vscode-high-contrast .rr-template-card,
+body.vscode-high-contrast .rr-rls-btn,
+body.vscode-high-contrast .rr-danger-btn,
+body.vscode-high-contrast .rr-dirty-badge,
+body.vscode-high-contrast .rr-badge,
+body.vscode-high-contrast-light .rr-global-flags,
+body.vscode-high-contrast-light .rr-sidebar,
+body.vscode-high-contrast-light .rr-main,
+body.vscode-high-contrast-light .rr-rls-editor,
+body.vscode-high-contrast-light .rr-rls-rule,
+body.vscode-high-contrast-light .rr-rls-fields-box,
+body.vscode-high-contrast-light .rr-rls-textarea,
+body.vscode-high-contrast-light .rr-tpl-textarea,
+body.vscode-high-contrast-light .rr-template-card,
+body.vscode-high-contrast-light .rr-rls-btn,
+body.vscode-high-contrast-light .rr-danger-btn,
+body.vscode-high-contrast-light .rr-dirty-badge,
+body.vscode-high-contrast-light .rr-badge {
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+body.vscode-high-contrast .rr-tree-row.active,
+body.vscode-high-contrast-light .rr-tree-row.active {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
 }

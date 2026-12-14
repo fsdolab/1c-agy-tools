@@ -6,6 +6,7 @@ import {
 	type MeasureLineInput,
 	type MeasureProcedureRow,
 } from './measureProcedures';
+import { agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 interface MeasureRow {
@@ -26,6 +27,7 @@ interface BuiltMeasureData {
 }
 
 let panel: vscode.WebviewPanel | undefined;
+let themeSubscription: vscode.Disposable | undefined;
 
 /**
  * Таблица результатов замера производительности: вкладки «Строки» и «Процедуры»,
@@ -41,7 +43,13 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 			{ viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
 			{ enableScripts: true, retainContextWhenHidden: true }
 		);
+		themeSubscription?.dispose();
+		themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+			void panel?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
 		panel.onDidDispose(() => {
+			themeSubscription?.dispose();
+			themeSubscription = undefined;
 			panel = undefined;
 		});
 		panel.webview.onDidReceiveMessage(async (msg: { path?: string; line?: number }) => {
@@ -65,6 +73,8 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 }
 
 export function disposeMeasureResultsPanel(): void {
+	themeSubscription?.dispose();
+	themeSubscription = undefined;
 	panel?.dispose();
 	panel = undefined;
 }
@@ -127,6 +137,7 @@ async function renderHtml(
 	const template = await loadWebviewTemplate(extensionUri, 'measure-results.html');
 	return fillWebviewTemplate(template, {
 		NONCE: nonce,
+		AGY_UI_ATTRS: agyUiThemeHtmlAttrs(readAgyUiThemeConfig()),
 		TOTAL: total,
 		DATA: data,
 		PROCEDURES_DATA: proceduresData,

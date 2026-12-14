@@ -8,9 +8,11 @@
  * Контент шагов читается из `contributes.walkthroughs` и `walkthrough/*.md`.
  */
 
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { logger } from '../../shared/logger';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
@@ -311,8 +313,14 @@ async function buildWalkthroughWebviewContent(
 		}
 	).join('');
 
+	const nonce = randomBytes(16).toString('base64');
+	const uiTheme = readAgyUiThemeConfig();
 	const template = await loadWebviewTemplate(extensionUri, 'get-started.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: webview.cspSource,
+		NONCE: nonce,
+		AGY_UI_CSS_URI: agyUiCssUri(webview, extensionUri),
+		AGY_UI_ATTRS: agyUiThemeHtmlAttrs(uiTheme),
 		WALKTHROUGH_TITLE: escapeHtml(walkthroughTitle),
 		WALKTHROUGH_DESCRIPTION: escapeHtml(walkthroughDescription),
 		STEPS_NAV: stepsForNav,
@@ -369,9 +377,17 @@ async function openWalkthroughWebview(context: vscode.ExtensionContext): Promise
 			enableScripts: true,
 			localResourceRoots: [
 				vscode.Uri.joinPath(context.extensionUri, 'walkthrough', 'images'),
+				vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview'),
 			],
 		}
 	);
+
+	const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+	});
+	panel.onDidDispose(() => {
+		themeSubscription.dispose();
+	});
 
 	panel.webview.html = await buildWalkthroughWebviewContent(
 		panel.webview,

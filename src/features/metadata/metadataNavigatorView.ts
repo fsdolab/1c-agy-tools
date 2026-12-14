@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import {
 	agyUiCssUri,
 	buildAgyEngineBadgeMeta,
-	onDidChangeAgyUiTheme,
+	onDidChangeAnyTheme,
 	readAgyUiThemeConfig,
 	type AgyEngineBadgeMeta,
 } from '../../shared/agyUiTheme';
@@ -197,7 +197,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 					void this.reloadSubsystems();
 				}
 			}),
-			onDidChangeAgyUiTheme((uiTheme) => {
+			onDidChangeAnyTheme((uiTheme) => {
 				this.postMessage({ type: 'agyThemeChanged', uiTheme });
 			})
 		);

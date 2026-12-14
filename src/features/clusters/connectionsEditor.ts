@@ -18,6 +18,7 @@
  */
 
 import * as vscode from 'vscode';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { notifyQuiet } from '../../shared/notify';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
@@ -215,6 +216,7 @@ export function resolveEditorSelection(
 /** Форма подключений и учётных данных: одна вкладка на окно. */
 export class ClusterConnectionsEditor {
 	private panel: vscode.WebviewPanel | undefined;
+	private themeSubscription: vscode.Disposable | undefined;
 
 	constructor(
 		private readonly store: ConnectionStore,
@@ -239,15 +241,22 @@ export class ClusterConnectionsEditor {
 			);
 			this.panel.webview.html = await buildHtml(this.extensionUri);
 			registerFormPanel(this.panel);
+			this.themeSubscription?.dispose();
+			this.themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+				void this.panel?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+			});
 			this.panel.webview.onDidReceiveMessage((message: EditorMessage) =>
 				this.handleMessage(message)
 			);
 			this.panel.onDidDispose(() => {
+				this.themeSubscription?.dispose();
+				this.themeSubscription = undefined;
 				this.panel = undefined;
 			});
 		} else {
 			this.panel.reveal(vscode.ViewColumn.Active);
 		}
+		void this.panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
 		await this.postModel(target);
 	}
 
@@ -259,6 +268,8 @@ export class ClusterConnectionsEditor {
 	}
 
 	dispose(): void {
+		this.themeSubscription?.dispose();
+		this.themeSubscription = undefined;
 		this.panel?.dispose();
 		this.panel = undefined;
 	}

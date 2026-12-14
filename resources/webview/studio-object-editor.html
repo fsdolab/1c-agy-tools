@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta
+		http-equiv="Content-Security-Policy"
+		content="default-src 'none'; img-src {{CSP_SOURCE}} data:; style-src {{CSP_SOURCE}} 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';"
+	/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>{{TITLE}}</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body
+	class="agy-page-body"
+	data-agy-style="{{AGY_UI_STYLE}}"
+	data-agy-accent="{{AGY_UI_ACCENT}}"
+	data-agy-color-kind="{{AGY_UI_COLOR_KIND}}"
+>
+	<div class="page so-page">
+		<header class="page-header agy-workbench-header so-header">
+			<div class="agy-brand-group so-brand">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24">
+						<path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+						<polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+						<line x1="12" y1="22.08" x2="12" y2="12" />
+					</svg>
+				</span>
+				<div class="header-main">
+					<div class="badges">
+						<span id="kindBadge" class="kind-badge">{{KIND_LABEL}}</span>
+						<span id="originBadges" class="origin-badges"></span>
+						<div class="agy-engine-wrap">
+							<button
+								type="button"
+								id="engineBadge"
+								class="agy-engine-badge is-native"
+								title="Телеметрия нативного движка 1C:EDT"
+							>⚡ · Native EDT · Без JRE</button>
+							<div
+								id="enginePopover"
+								class="agy-engine-popover hidden"
+								role="dialog"
+								aria-label="Сведения о движке"
+							></div>
+						</div>
+						<span id="dirtyBadge" class="agy-pill is-warn hidden">Есть несохранённые изменения</span>
+					</div>
+					<h1 id="pageTitle" class="title">{{OBJECT_NAME}}</h1>
+					<div id="pageSubtitle" class="subtitle" title="{{FILE_PATH}}">{{FILE_PATH}}</div>
+				</div>
+			</div>
+
+			<div class="header-actions so-header-actions">
+				<div id="modulesBar" class="so-modules-bar"></div>
+				<button type="button" id="openMdoBtn" class="ghost-btn" title="Открыть исходный файл в текстовом редакторе">.mdo</button>
+				<button type="button" id="openRightsBtn" class="ghost-btn hidden" title="Открыть редактор прав ролей">Права</button>
+				<button type="button" id="openPredefinedBtn" class="ghost-btn hidden" title="Открыть редактор предопределённых данных">Предопределённые</button>
+				<button type="button" id="openDcsBtn" class="ghost-btn hidden" title="Открыть редактор схемы компоновки данных">СКД</button>
+				<button type="button" id="revealTreeBtn" class="ghost-btn hidden" title="Показать объект в дереве метаданных">В дереве</button>
+				<span class="so-action-sep" aria-hidden="true"></span>
+				<button type="button" id="undoBtn" class="ghost-btn" disabled title="Отменить действие (Ctrl+Z)">↶ Отменить</button>
+				<button type="button" id="redoBtn" class="ghost-btn" disabled title="Повторить действие (Ctrl+Y)">↷ Повторить</button>
+				<button type="button" id="discardBtn" class="ghost-btn" disabled title="Сбросить все несохранённые изменения">Сбросить</button>
+				<button type="button" id="saveBtn" class="primary-btn" disabled title="Сохранить изменения (Ctrl+S)">Сохранить</button>
+			</div>
+		</header>
+
+		<section id="externalChangeBanner" class="external-change hidden" role="alert">
+			<span id="externalChangeText" class="external-change-text">Файл изменён на диске.</span>
+			<button type="button" id="externalReloadBtn" class="primary-btn">Перезагрузить</button>
+			<button type="button" id="externalKeepBtn" class="ghost-btn">Оставить правки</button>
+			<button type="button" id="externalOverwriteBtn" class="ghost-btn hidden">Перезаписать при сохранении</button>
+		</section>
+
+		<section id="validationBanner" class="so-validation-banner hidden" role="status" aria-live="polite"></section>
+
+		<div id="filterBar" class="so-filter-bar">
+			<div class="so-search-wrap">
+				<input
+					type="search"
+					id="propSearchInput"
+					class="edit-input so-search-input"
+					placeholder="Поиск по свойствам..."
+					autocomplete="off"
+				/>
+				<button type="button" id="propSearchClearBtn" class="so-search-clear hidden" title="Очистить поиск">×</button>
+			</div>
+			<label id="cfeModifiedOnlyWrap" class="so-cfe-toggle hidden">
+				<input type="checkbox" id="cfeModifiedOnlyChk" />
+				<span>Только изменённые (CFE)</span>
+			</label>
+			<div class="so-filter-meta">
+				<span id="editLangBadge" class="agy-pill hidden"></span>
+				<span id="validationSummaryPill" class="agy-status-pill-btn is-ok">✓ Без ошибок</span>
+			</div>
+		</div>
+
+		<div id="workspace" class="mo-workspace so-workspace">
+			<nav id="tabs" class="tabs so-tabs" role="tablist" aria-label="Секции объекта метаданных"></nav>
+			<main id="content" class="content so-content"></main>
+		</div>
+
+		<footer id="statusBar" class="agy-status-bar so-status-bar">
+			<div class="agy-status-group">
+				<span id="statusText">Готово</span>
+				<span class="agy-status-sep"></span>
+				<span id="undoDepthText">История: 0 / 0</span>
+			</div>
+			<div class="agy-status-group">
+				<span class="agy-kbd">Ctrl+S</span><span>Сохранить</span>
+				<span class="agy-kbd">Ctrl+Z</span><span>Отменить</span>
+				<span class="agy-kbd">Ctrl+Y</span><span>Повторить</span>
+			</div>
+		</footer>
+	</div>
+
+	<footer id="saveBar" class="save-bar hidden">
+		<span id="saveStatus" class="save-status"></span>
+		<button type="button" id="saveBarDiscardBtn" class="ghost-btn">Отменить все</button>
+		<button type="button" id="saveBarSaveBtn" class="primary-btn">Сохранить</button>
+	</footer>
+
+	<script nonce="{{NONCE}}">
+		window.__INITIAL_DATA__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{WIDGETS_JS_URI}}"></script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

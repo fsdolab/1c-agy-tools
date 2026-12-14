@@ -8,7 +8,7 @@ body {
 	height: 100%;
 	margin: 0;
 	padding: 0;
-	background: var(--vscode-editor-background);
+	background-color: var(--vscode-editor-background);
 	color: var(--vscode-foreground);
 	font-family: var(--vscode-font-family);
 	font-size: var(--vscode-font-size);
@@ -123,7 +123,7 @@ body {
 	background: var(--vscode-dropdown-background, var(--vscode-editor-background));
 	color: var(--vscode-dropdown-foreground, var(--vscode-foreground));
 	border: 1px solid var(--vscode-dropdown-border, var(--vscode-panel-border));
-	box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+	box-shadow: 0 4px 14px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.24));
 	z-index: 50;
 }
 
@@ -236,6 +236,11 @@ select.er-input {
 	border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--vscode-panel-border)));
 }
 
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
 body.vscode-dark,
 body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	color-scheme: dark;
@@ -316,7 +321,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	background: var(--vscode-dropdown-background);
 	border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border));
 	border-radius: 3px;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.3);
+	box-shadow: 0 4px 12px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.24));
 }
 
 .er-label-picker-panel[hidden] {
@@ -377,7 +382,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-chip-remove:hover {
-	background: rgba(255, 255, 255, 0.18);
+	background: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.22));
 }
 
 .er-link-btn {
@@ -412,7 +417,7 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	display: flex;
 	flex-direction: column;
 	border-right: 1px solid var(--vscode-panel-border);
-	box-shadow: 3px 0 8px rgba(0, 0, 0, 0.18);
+	box-shadow: 3px 0 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18));
 	background: var(--vscode-sideBar-background, var(--vscode-editor-background));
 	font-size: 12px;
 }
@@ -723,4 +728,42 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	text-overflow: ellipsis;
 	white-space: nowrap;
 	max-width: 65%;
+}
+
+/* ── High Contrast ───────────────────────────────────────────────────────── */
+body.vscode-high-contrast .er-header,
+body.vscode-high-contrast .er-filter-sidebar,
+body.vscode-high-contrast .er-side,
+body.vscode-high-contrast .er-footer,
+body.vscode-high-contrast .er-combo-dropdown,
+body.vscode-high-contrast .er-label-picker-panel,
+body.vscode-high-contrast-light .er-header,
+body.vscode-high-contrast-light .er-filter-sidebar,
+body.vscode-high-contrast-light .er-side,
+body.vscode-high-contrast-light .er-footer,
+body.vscode-high-contrast-light .er-combo-dropdown,
+body.vscode-high-contrast-light .er-label-picker-panel {
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	box-shadow: none;
+}
+
+body.vscode-high-contrast .er-btn,
+body.vscode-high-contrast .er-input,
+body.vscode-high-contrast .er-hops-input,
+body.vscode-high-contrast .er-chip,
+body.vscode-high-contrast .er-side-actions button,
+body.vscode-high-contrast-light .er-btn,
+body.vscode-high-contrast-light .er-input,
+body.vscode-high-contrast-light .er-hops-input,
+body.vscode-high-contrast-light .er-chip,
+body.vscode-high-contrast-light .er-side-actions button {
+	border: 1px solid var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
+}
+
+body.vscode-high-contrast .er-btn:focus-visible,
+body.vscode-high-contrast .er-input:focus-visible,
+body.vscode-high-contrast-light .er-btn:focus-visible,
+body.vscode-high-contrast-light .er-input:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
 }

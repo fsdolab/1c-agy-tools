@@ -25,7 +25,6 @@ import {
 	metadataCommandConfiguration,
 } from '../../features/metadata/metadataTreeView';
 import { resolveMetadataOpen, type ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
-import { metadataLeafReadsObjectProperties } from '../../features/properties/metadataPaletteSource';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 import { configurationScope } from '../../shared/activeConfiguration';
 import { resolveProjectLayout } from '../../shared/projectLayout';
@@ -471,34 +470,27 @@ suite('metadataTreeView object modules', () => {
 		assert.strictEqual(commonForm.contextValue, 'metadataObjectProperties mdMainSource mdFormModule mdDesigner');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(commonForm), '1c-agy-tools.metadata.openForm');
 		assert.strictEqual(commonForm.command?.command, '1c-agy-tools.metadata.openForm');
-		// Свойства общей формы лежат в её собственном XML: палитра их читает
-		assert.strictEqual(metadataLeafReadsObjectProperties(commonForm), true);
 
 		const commonModule = leaf('CommonModule', 'Общий', 'src/cf/CommonModules/Общий.xml');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(commonModule), '1c-agy-tools.metadata.openModule');
 		assert.strictEqual(commonModule.command?.command, '1c-agy-tools.metadata.openModule');
-		assert.strictEqual(metadataLeafReadsObjectProperties(commonModule), true);
 
-		// У объекта без формы и модуля щелчок ничего не открывает: свойства показывает палитра
+		// У объекта без формы и модуля щелчок открывает редактор свойств
 		const catalog = leaf('Catalog', 'Контрагенты', 'src/cf/Catalogs/Контрагенты.xml');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(catalog), '1c-agy-tools.metadata.openProperties');
 		assert.strictEqual(catalog.command?.command, '1c-agy-tools.metadata.openProperties');
-		assert.strictEqual(metadataLeafReadsObjectProperties(catalog), true);
 
 		const register = leaf('InformationRegister', 'Курсы', 'src/cf/InformationRegisters/Курсы.xml');
 		assert.strictEqual(register.command?.command, '1c-agy-tools.metadata.openProperties');
-		assert.strictEqual(metadataLeafReadsObjectProperties(register), true);
 
 		const httpService = leaf('HTTPService', 'Обмен', 'src/cf/HTTPServices/Обмен.xml');
 		assert.strictEqual(httpService.contextValue, 'metadataObjectProperties mdMainSource mdModule mdDesigner');
 		assert.strictEqual(httpService.command?.command, '1c-agy-tools.metadata.openModule');
-		assert.strictEqual(metadataLeafReadsObjectProperties(httpService), true);
 
 		const language = leaf('Language', 'Русский', 'src/cf/Languages/Русский.xml');
 		assert.strictEqual(language.contextValue, 'metadataObjectProperties mdMainSource mdDesigner');
 		assert.strictEqual(defaultMetadataLeafOpenCommand(language), '1c-agy-tools.metadata.openProperties');
 		assert.strictEqual(language.command?.command, '1c-agy-tools.metadata.openProperties');
-		assert.strictEqual(metadataLeafReadsObjectProperties(language), true);
 	});
 
 	test('поле open из дерева не меняет команду клика', () => {
@@ -664,7 +656,7 @@ suite('Скрытые отбором узлы', () => {
 });
 
 suite('resolveMetadataOpen', () => {
-	test('склеивает пути из дерева md-sparrow с корнем проекта', () => {
+	test('склеивает пути из дерева метаданных с корнем проекта', () => {
 		assert.deepStrictEqual(resolveMetadataOpen({ action: 'properties' }, 'C:/ws'), { action: 'properties' });
 		assert.deepStrictEqual(
 			resolveMetadataOpen(
@@ -697,7 +689,7 @@ suite('resolveMetadataOpen', () => {
 });
 
 suite('metadataTreeView: расширение неподдерживаемого формата', () => {
-	/** Ответ md-sparrow на fixtures/unsupported-extension из его репозитория. */
+	/** Фикстура ответа дерева с неподдерживаемым расширением. */
 	function fixtureTree(): ProjectMetadataTreeDto {
 		const file = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'metadata', 'unsupported-extension-tree.json');
 		return JSON.parse(fs.readFileSync(file, 'utf8')) as ProjectMetadataTreeDto;

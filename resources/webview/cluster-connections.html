@@ -15,6 +15,10 @@
 	.check-result.fail { color: var(--fail); }
 	.binding { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
 	.binding .text { min-width: 0; flex: 1; }
+	body.vscode-high-contrast .binding,
+	body.vscode-high-contrast-light .binding {
+		border-bottom: 1px solid var(--vscode-contrastBorder, transparent);
+	}
 </style>
 </head>
 <body>

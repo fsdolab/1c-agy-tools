@@ -1,5 +1,5 @@
 // Просмотр управляемой формы: дерево элементов, схематичное превью, данные формы и свойства.
-// Модель приходит из md-sparrow через window.__FORM_DATA__.
+// Модель приходит из нативного парсера EDT через window.__FORM_DATA__.
 
 (function () {
 	'use strict';
@@ -180,7 +180,6 @@
 	 * по-старому и перекосило бы раскладку.
 	 */
 	const SPLIT_STORAGE_KEY = 'form-viewer.split.2.';
-	const THEME_STORAGE_KEY = 'form-viewer.previewTheme';
 	const PREVIEW_VIEWPORTS = {
 		auto: null,
 		'1280x1024': { width: 1280, height: 1024 },
@@ -2554,7 +2553,7 @@
 	/**
 	 * Кнопки, которыми платформа наполняет панель самой формы.
 	 *
-	 * Набор приходит из md-sparrow по виду главного реквизита формы, а у панели таблицы - по виду
+	 * Набор приходит от нативного движка по виду главного реквизита формы, а у панели таблицы - по виду
 	 * её данных; из него уже вычтены команды, которые форма положила своими кнопками. Группа кнопок
 	 * берёт набор того источника команд, который у неё записан.
 	 *
@@ -2652,7 +2651,7 @@
 	 * Кнопка стоит у правого края панели.
 	 *
 	 * Своего выравнивания у такой кнопки нет, а умолчание у панели левое: правый край ей задаёт
-	 * то, что команда стандартная. Набор таких команд приходит от md-sparrow.
+	 * то, что команда стандартная. Набор таких команд формируется нативным движком.
 	 */
 	function atRightOfCommandBar(item) {
 		const command = item.properties && item.properties.CommandName;
@@ -3928,6 +3927,8 @@
 		}
 	}
 
+	let syncAutoHostTheme = null;
+
 	function applyAgyUiTheme(uiTheme) {
 		const t = uiTheme || data.uiTheme || {};
 		const style = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
@@ -3936,6 +3937,11 @@
 		document.body.dataset.agyStyle = style;
 		document.body.dataset.agyAccent = accent;
 		document.body.dataset.agyLayout = layoutPreset;
+		if (t.colorThemeKind) {
+			document.body.dataset.agyColorKind = t.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
 		const presetLabel = document.getElementById('layoutPresetLabel');
 		if (presetLabel) {
 			presetLabel.textContent = layoutPreset === 'studio' ? 'Раскладка: Studio' : 'Раскладка: EDT Классика';
@@ -3943,6 +3949,9 @@
 		const presetBtn = document.getElementById('layoutPresetBtn');
 		if (presetBtn) {
 			presetBtn.classList.toggle('is-active', layoutPreset === 'studio');
+		}
+		if (typeof syncAutoHostTheme === 'function') {
+			syncAutoHostTheme(t.colorThemeKind);
 		}
 	}
 
@@ -3990,7 +3999,7 @@
 			popover.textContent = '';
 			const title = element('div', 'agy-engine-popover-title');
 			title.append(element('span', null, meta.isNative ? 'Нативный движок 1C-AGY Studio' : 'Режим совместимости (Legacy XML)'));
-			title.append(element('span', 'agy-pill ' + (meta.isNative ? 'is-accent' : ''), meta.isNative ? 'Без JVM' : 'md-sparrow'));
+			title.append(element('span', 'agy-pill ' + (meta.isNative ? 'is-accent' : ''), meta.isNative ? 'Без JVM' : 'Стандартный XML'));
 			popover.append(title);
 			const addRow = (k, v) => {
 				const row = element('div', 'agy-engine-popover-row');
@@ -3998,7 +4007,7 @@
 				row.append(element('span', 'agy-engine-popover-val', v));
 				popover.append(row);
 			};
-			addRow('Движок', meta.isNative ? 'Native TypeScript Parser' : 'md-sparrow XML');
+			addRow('Движок', meta.isNative ? 'Native TypeScript Parser' : 'Нативный TypeScript');
 			addRow('Java / JRE', meta.jreText || (meta.isNative ? 'Не требуется' : 'Требуется'));
 			addRow('Время чтения', typeof meta.parseMs === 'number' ? (meta.parseMs < 1 ? '<1 мс' : meta.parseMs.toFixed(1) + ' мс') : '—');
 			addRow('Узлы формы', `${itemsTotal} эл. / ${attrsTotal} рекв. / ${cmdsTotal} ком.`);
@@ -4278,7 +4287,7 @@
 			addItemTypeModal.open(selectedContainerContext());
 		});
 	}
-	setUpPreviewTheme();
+	setUpAutoHostTheme();
 	setUpPreviewViewportControls();
 	setUpContextMenu();
 	setUpSplitters();
@@ -4921,47 +4930,45 @@
 	renderData();
 	renderCommandInterface();
 
-	function setUpPreviewTheme() {
+	function setUpAutoHostTheme() {
 		const previewPane = document.querySelector('.pane-preview');
-		const btnLight = document.getElementById('themeTaxi');
-		const btnDark = document.getElementById('themeVscode');
+		const deriveThemeFromHost = (colorKind) => {
+			const effectiveKind = colorKind || (document.body && document.body.dataset ? document.body.dataset.agyColorKind : '');
+			if (effectiveKind === 'dark' || effectiveKind === 'highContrast' || effectiveKind === 'high-contrast') {
+				return 'dark';
+			}
+			if (effectiveKind === 'light' || effectiveKind === 'highContrastLight' || effectiveKind === 'high-contrast-light') {
+				return 'light';
+			}
+			const cls = document.body.classList;
+			if (cls.contains('vscode-dark') || (cls.contains('vscode-high-contrast') && !cls.contains('vscode-high-contrast-light'))) {
+				return 'dark';
+			}
+			return 'light';
+		};
 		const applyTheme = (theme) => {
-			const isDark = theme === 'dark' || theme === 'vscode';
+			const isDark = theme === 'dark';
 			if (previewPane) {
 				previewPane.classList.toggle('is-theme-taxi', !isDark);
 				previewPane.classList.toggle('is-theme-taxi-dark', isDark);
 			}
-			if (btnLight) {
-				btnLight.classList.toggle('is-active', !isDark);
-			}
-			if (btnDark) {
-				btnDark.classList.toggle('is-active', isDark);
-			}
 		};
-		let initial = 'light';
-		try {
-			initial = localStorage.getItem(THEME_STORAGE_KEY) || 'light';
-		} catch (error) {
-			initial = 'light';
-		}
-		applyTheme(initial);
-		const choose = (theme) => {
-			try {
-				localStorage.setItem(THEME_STORAGE_KEY, theme);
-			} catch (error) {
-				// Хранилище недоступно
-			}
-			applyTheme(theme);
+		syncAutoHostTheme = (colorKind) => {
+			applyTheme(deriveThemeFromHost(colorKind));
 			const host = document.getElementById('preview');
 			if (host) {
 				syncPreviewViewportLayout(host);
 			}
 		};
-		if (btnLight) {
-			btnLight.addEventListener('click', () => choose('light'));
-		}
-		if (btnDark) {
-			btnDark.addEventListener('click', () => choose('dark'));
+		applyTheme(deriveThemeFromHost(data.uiTheme && data.uiTheme.colorThemeKind));
+		if (typeof MutationObserver === 'function' && document.body) {
+			const themeObserver = new MutationObserver(() => {
+				applyTheme(deriveThemeFromHost());
+			});
+			themeObserver.observe(document.body, {
+				attributes: true,
+				attributeFilter: ['class', 'data-agy-color-kind'],
+			});
 		}
 	}
 
@@ -5252,7 +5259,7 @@
 				btn.title = 'Выбрать путь к данным из реквизитов формы';
 				btn.addEventListener('click', (ev) => {
 					ev.stopPropagation();
-					dataPathModal.open({ key: row.key, currentValue: draftValue(row), fromExternalPalette: false });
+					dataPathModal.open({ key: row.key, currentValue: draftValue(row) });
 				});
 				wrap.append(btn);
 				if (row.clearable) {
@@ -6403,7 +6410,6 @@
 		const treeHost = document.getElementById('dpTree');
 
 		let activeKey = 'DataPath';
-		let fromExternal = false;
 		let selectedPath = '';
 		const expandedNodes = new Set();
 
@@ -6413,18 +6419,14 @@
 
 		const applyChoice = (value) => {
 			close();
-			if (fromExternal) {
-				vscode.postMessage({ type: 'dataPathSelected', key: activeKey, value: value });
-			} else {
-				const selectedNode = state.selected && state.selected !== '__form__' ? findNode(tree, state.selected) : null;
-				const isTableDataPath = activeKey === 'DataPath' && selectedNode && selectedNode.item && selectedNode.item.type === 'Table';
-				const prevVal = selectedNode && selectedNode.item ? String(selectedNode.item.dataPath || '').trim() : '';
-				handlePaletteMessage({ type: 'setDraftValue', key: activeKey, value: value });
-				if (isTableDataPath && String(value || '').trim() && String(value || '').trim() !== prevVal) {
-					const saveBtnEl = document.getElementById('propsSaveBtn');
-					if (saveBtnEl && !saveBtnEl.disabled) {
-						saveBtnEl.click();
-					}
+			const selectedNode = state.selected && state.selected !== '__form__' ? findNode(tree, state.selected) : null;
+			const isTableDataPath = activeKey === 'DataPath' && selectedNode && selectedNode.item && selectedNode.item.type === 'Table';
+			const prevVal = selectedNode && selectedNode.item ? String(selectedNode.item.dataPath || '').trim() : '';
+			handlePaletteMessage({ type: 'setDraftValue', key: activeKey, value: value });
+			if (isTableDataPath && String(value || '').trim() && String(value || '').trim() !== prevVal) {
+				const saveBtnEl = document.getElementById('propsSaveBtn');
+				if (saveBtnEl && !saveBtnEl.disabled) {
+					saveBtnEl.click();
 				}
 			}
 		};
@@ -6583,7 +6585,6 @@
 		return {
 			open: (payload) => {
 				activeKey = (payload && payload.key) || 'DataPath';
-				fromExternal = Boolean(payload && payload.fromExternalPalette);
 				selectedPath = (payload && payload.currentValue) || '';
 				if (selectedPath && selectedPath.includes('.')) {
 					const parts = selectedPath.split('.');
@@ -8264,11 +8265,7 @@
 		const applyChoice = (val) => {
 			if (!activePayload) { close(); return; }
 			const value = val || '';
-			if (activePayload.fromExternalPalette) {
-				vscode.postMessage({ type: 'commandPicked', key: activePayload.key, value });
-			} else {
-				handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
-			}
+			handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
 			close();
 		};
 
@@ -8371,11 +8368,7 @@
 		const applyChoice = (val) => {
 			if (!activePayload) { close(); return; }
 			const value = val || '';
-			if (activePayload.fromExternalPalette) {
-				vscode.postMessage({ type: 'picturePicked', key: activePayload.key, value });
-			} else {
-				handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
-			}
+			handlePaletteMessage({ type: 'setDraftValue', key: activePayload.key, value });
 			close();
 		};
 

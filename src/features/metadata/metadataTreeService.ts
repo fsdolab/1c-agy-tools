@@ -1,22 +1,23 @@
 /**
- * Загрузка JSON-дерева метаданных из md-sparrow (`project-metadata-tree`).
+ * Загрузка нативного дерева метаданных проекта 1C:EDT (`project-metadata-tree`).
  * @module metadataTreeService
  */
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { clearMdSparrowJarCache, ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { isMdSparrowUnknownCommandError, MdSparrowOutdatedError } from './mdSparrowErrors';
 import { logger } from '../../shared/logger';
 import { detectedSourceDirs } from '../../shared/sourcePaths';
 import { resolveProjectLayout } from '../../shared/projectLayout';
 import { buildEdtProjectMetadataTree, discoverEdtSources } from './edtMetadataTree';
-import { runMdSparrowParamsRead, supportEnabled, type MdSparrowParams } from './mdSparrowParams';
-import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from './mdSparrowCache';
+import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from './metadataCache';
 
 const log = logger.scope('metadata');
 
-/** Контракт с md-sparrow {@link io.github.yellowhammer.designerxml.cf.ProjectMetadataTreeDto}. */
+function supportEnabled(): boolean {
+	return vscode.workspace.getConfiguration('1c-agy-tools').get<boolean>('metadata.supportEnabled') !== false;
+}
+
+/** Структура дерева метаданных проекта. */
 export interface ProjectMetadataTreeDto {
 	readonly projectRoot: string;
 	readonly mainSchemaVersion: string;
@@ -30,15 +31,15 @@ export interface MetadataSourceDto {
 	readonly label: string;
 	readonly configurationXmlRelativePath: string;
 	readonly metadataRootRelativePath: string;
-	/** Версия выгрузки источника (`MetaDataObject/@version`); у внешних файлов пусто. */
+	/** Версия совместимости или выгрузки источника; у внешних файлов пусто. */
 	readonly schemaVersion?: string;
 	/** Версия конфигурации или расширения (`Version`). Пусто у внешних отчётов и обработок. */
 	readonly version?: string;
-	/** Формат выгрузки читается md-sparrow; `false` у расширения чужого формата: состав пуст. */
+	/** Формат поддерживается нативным анализатором; `false` у неподдерживаемого источника: состав пуст. */
 	readonly schemaSupported?: boolean;
 	/** Правило поддержки самого корня конфигурации: locked либо editable. */
 	readonly support?: string;
-	/** Возможность изменения включена конфигуратором: без неё правила не правятся. */
+	/** Возможность изменения включена: без неё правила не правятся. */
 	readonly supportEditingEnabled?: boolean;
 	/** Отпечаток правил поддержки на момент чтения дерева. */
 	readonly supportGeneration?: string;
@@ -60,7 +61,7 @@ export interface MetadataGroupDto {
 	readonly subgroups?: MetadataSubgroupDto[];
 }
 
-/** Что открывать по клику: контракт {@code MdObjectOpen.Target} из md-sparrow. */
+/** Что открывать по клику: форма, модуль или свойства объекта. */
 export type MetadataOpenAction = 'form' | 'module' | 'properties';
 
 export interface MetadataItemOpenDto {
@@ -79,7 +80,7 @@ export interface MetadataItemDto {
 	readonly support?: string;
 	/** Синоним объекта: участвует в поиске по дереву. */
 	readonly synonym?: string;
-	/** Необязательная цель открытия из md-sparrow; клик в IDE работает и без неё. */
+	/** Необязательная цель открытия; клик в IDE работает и без неё. */
 	readonly open?: MetadataItemOpenDto;
 }
 
@@ -91,9 +92,9 @@ export interface MetadataObjectOpen {
 }
 
 /**
- * Переводит цель открытия из JSON дерева в абсолютные пути.
+ * Переводит цель открытия из DTO дерева в абсолютные пути.
  *
- * @param dto Поле {@code open} объекта из md-sparrow.
+ * @param dto Поле {@code open} объекта из дерева метаданных.
  * @param workspaceRoot Корень проекта.
  * @returns Цель с абсолютными путями или {@code undefined}, если открывать нечего.
  */
@@ -183,180 +184,49 @@ function normalizeEdtTreeSources(tree: ProjectMetadataTreeDto): ProjectMetadataT
 	return { ...tree, sources };
 }
 
-function mergeMetadataTrees(primary: ProjectMetadataTreeDto, secondary: ProjectMetadataTreeDto): ProjectMetadataTreeDto {
-	const seenIds = new Set<string>();
-	const seenConfigs = new Set<string>();
-	const seenExternalPaths = new Set<string>();
-	for (const src of primary.sources) {
-		if (src.kind === 'externalErf' || src.kind === 'externalEpf') {
-			for (const g of src.groups) {
-				for (const item of g.items) {
-					if (item.relativePath) {
-						seenExternalPaths.add(item.relativePath.replaceAll('\\', '/').toLowerCase());
-					}
-				}
-			}
-		}
-	}
-	const sources: MetadataSourceDto[] = [];
-	const pushUnique = (src: MetadataSourceDto, prefix: string): void => {
-		const cfgKey = src.configurationXmlRelativePath.replaceAll('\\', '/').toLowerCase();
-		if (cfgKey.length > 0 && seenConfigs.has(cfgKey)) {
-			return;
-		}
-		if (cfgKey.length > 0) {
-			seenConfigs.add(cfgKey);
-		}
-		let nextSrc = src;
-		if (prefix === 'designer' && (src.kind === 'externalErf' || src.kind === 'externalEpf')) {
-			const filteredGroups = src.groups
-				.map((g) => ({
-					...g,
-					items: g.items.filter((item) => {
-						const rel = item.relativePath.replaceAll('\\', '/').toLowerCase();
-						return !rel.endsWith('.mdo') && !seenExternalPaths.has(rel);
-					}),
-				}))
-				.filter((g) => g.items.length > 0);
-			if (filteredGroups.length === 0) {
-				return;
-			}
-			nextSrc = { ...src, groups: filteredGroups };
-		}
-		let id = nextSrc.id;
-		if (seenIds.has(id)) {
-			id = `${prefix}:${nextSrc.id}`;
-			let suffix = 2;
-			while (seenIds.has(id)) {
-				id = `${prefix}:${nextSrc.id}:${suffix}`;
-				suffix += 1;
-			}
-		}
-		seenIds.add(id);
-		sources.push(id === nextSrc.id ? nextSrc : { ...nextSrc, id });
-	};
-	for (const src of primary.sources) {
-		pushUnique(src, 'edt');
-	}
-	for (const src of secondary.sources) {
-		pushUnique(src, 'designer');
-	}
-	return { ...primary, sources };
-}
-
 /**
- * Дерево метаданных корня рабочей области: нативно для 1C:EDT и через md-sparrow для выгрузок конфигуратора.
+ * Дерево метаданных корня рабочей области (нативный разбор 1C:EDT без Java).
+ * Для выгрузок конфигуратора без `.mdo` возвращает пустой список источников.
  */
 export async function loadProjectMetadataTree(
 	context: vscode.ExtensionContext,
 	projectRoot: string
 ): Promise<ProjectMetadataTreeDto> {
 	const abs = path.normalize(path.resolve(projectRoot));
-	const params = await projectMetadataTreeParams(abs);
-	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, params.cfDir);
+	const dirs = await detectedSourceDirs(abs);
 	const { hasDesigner, hasEdt, edtExternalFolders } = await detectWorkspaceFormats(abs);
 
-	if (!hasDesigner && hasEdt) {
-		const salt = [
-			'project-metadata-tree-edt-native',
-			`поддержка:${supportEnabled()}`,
-			JSON.stringify(params),
-		];
-		const entry = await readCachedEntry(cacheFile, isProjectMetadataTreeDto);
-		if (entry && (await sourceFingerprint(abs, salt)) === entry.fingerprint) {
-			log.debug('дерево метаданных (EDT) из кэша');
-			return entry.payload;
+	if (!hasEdt) {
+		if (hasDesigner) {
+			log.info('дерево метаданных: выгрузка конфигуратора без 1C:EDT (.mdo) не поддерживается');
 		}
-		const [rawTree, fingerprint] = await Promise.all([
-			buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }),
-			sourceFingerprint(abs, salt),
-		]);
-		const tree = normalizeEdtTreeSources(rawTree);
-		await writeCached(cacheFile, fingerprint, tree);
-		return tree;
+		return {
+			projectRoot: abs,
+			mainSchemaVersion: '',
+			mainSchemaVersionFlag: '',
+			sources: [],
+		};
 	}
 
-	const runtime = await ensureMdSparrowRuntime(context, abs);
-	const salt = async () => [
-		await runtimeSalt(runtime),
-		hasEdt ? 'with-edt-native' : 'designer-only',
+	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, dirs.cf);
+	const salt = [
+		'project-metadata-tree-edt-native',
+		await runtimeSalt(),
 		`поддержка:${supportEnabled()}`,
-		JSON.stringify(params),
+		JSON.stringify(edtExternalFolders),
 	];
 	const entry = await readCachedEntry(cacheFile, isProjectMetadataTreeDto);
-	if (entry) {
-		if ((await sourceFingerprint(abs, await salt())) === entry.fingerprint) {
-			log.debug('дерево метаданных из кэша');
-			return entry.payload;
-		}
+	if (entry && (await sourceFingerprint(abs, salt)) === entry.fingerprint) {
+		log.debug('дерево метаданных (EDT) из кэша');
+		return entry.payload;
 	}
-	// Отпечаток берётся одновременно с чтением: обход не задерживает первый ответ,
-	// а правка во время чтения меняет отпечаток и кэш не переживёт её
-	const [res, edtTreeRaw, fingerprint] = await Promise.all([
-		runProjectMetadataTreeWithRepair(context, abs),
-		hasEdt ? buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }) : Promise.resolve(undefined),
-		salt().then((items) => sourceFingerprint(abs, items)),
+	const [rawTree, fingerprint] = await Promise.all([
+		buildEdtProjectMetadataTree(abs, { externalFolders: edtExternalFolders }),
+		sourceFingerprint(abs, salt),
 	]);
-	
-	if (res.exitCode !== 0) {
-		const errText = res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`;
-		if (isMdSparrowUnknownCommandError(res.stderr, res.stdout)) {
-			throw new MdSparrowOutdatedError();
-		}
-		throw new Error(errText);
-	}
-	const line = res.stdout.trim();
-	let parsed: unknown;
-	try {
-		parsed = JSON.parse(line) as unknown;
-	} catch {
-		throw new Error(`Ожидался JSON, получено: ${line.slice(0, 200)}`);
-	}
-	if (!isProjectMetadataTreeDto(parsed)) {
-		log.error('дерево: неожиданная форма JSON ответа md-sparrow');
-		throw new Error('Не удалось разобрать ответ md-sparrow.');
-	}
-	const merged = edtTreeRaw ? mergeMetadataTrees(normalizeEdtTreeSources(edtTreeRaw), parsed) : parsed;
-	await writeCached(cacheFile, fingerprint, merged);
-	return merged;
-}
-
-/** Параметры project-metadata-tree с каталогами исходного кода из раскладки. */
-export async function projectMetadataTreeParams(projectRootAbs: string): Promise<MdSparrowParams> {
-	const dirs = await detectedSourceDirs(projectRootAbs);
-	return {
-		op: 'project-metadata-tree',
-		projectRoot: projectRootAbs,
-		cfDir: dirs.cf,
-		cfeDir: dirs.cfe,
-		epfDir: dirs.epf,
-		erfDir: dirs.erf,
-		cfeDirs: dirs.cfeDirs,
-		epfDirs: dirs.epfDirs,
-		erfDirs: dirs.erfDirs,
-	};
-}
-
-async function runProjectMetadataTreeWithRepair(context: vscode.ExtensionContext, abs: string) {
-	const initialRes = await runMdSparrowParamsRead(
-		await ensureMdSparrowRuntime(context, abs),
-		await projectMetadataTreeParams(abs),
-		{ cwd: abs }
-	);
-	if (initialRes.exitCode !== 0 && shouldRepairJarAndRetry(initialRes.stderr, initialRes.stdout)) {
-		log.warn('ошибка загрузки классов md-sparrow: очищаем кэш JAR и повторяем запуск');
-		await clearMdSparrowJarCache(context);
-		const repairedRuntime = await ensureMdSparrowRuntime(context, abs);
-		return runMdSparrowParamsRead(repairedRuntime, await projectMetadataTreeParams(abs), {
-			cwd: abs,
-		});
-	}
-	return initialRes;
-}
-
-function shouldRepairJarAndRetry(stderr: string, stdout: string): boolean {
-	const text = `${stderr}\n${stdout}`;
-	return /NoClassDefFoundError|ClassNotFoundException/i.test(text);
+	const tree = normalizeEdtTreeSources(rawTree);
+	await writeCached(cacheFile, fingerprint, tree);
+	return tree;
 }
 
 function isProjectMetadataTreeDto(v: unknown): v is ProjectMetadataTreeDto {

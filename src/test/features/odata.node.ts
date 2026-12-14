@@ -411,7 +411,7 @@ describe('odataComposition', () => {
 		assert.equal(request.exclude.length, 0);
 	});
 
-	test('объекты проекта из дерева md-sparrow: только виды интерфейса, без заимствованных', () => {
+	test('объекты проекта из дерева метаданных: только виды интерфейса, без заимствованных', () => {
 		const tree = {
 			projectRoot: '/p',
 			mainSchemaVersion: '2.20',

@@ -9,16 +9,13 @@
  */
 
 import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { configurationScope } from '../../shared/activeConfiguration';
 import type { SourceFormat } from '../../shared/projectLayout';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { logger } from '../../shared/logger';
-import { edtVersionPickRows, findEdtInstallations, type EdtInstallation } from '../../shared/edtLocator';
-import { configurationWriteTarget, showWorkspaceRequired } from '../../shared/configurationWriteTarget';
-import { projectConfiguration } from '../../shared/projectConfiguration';
+import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import {
 	EDT_NOT_FOUND_MESSAGE,
 	edtEditorTaskDefinition,
@@ -32,13 +29,50 @@ import {
 import { showValidationFindings } from './edtDiagnostics';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { createVRunnerTask, TaskOutputChain } from '../tasks/vrunnerTask';
-import { pickEdtPlatform } from '../metadata/dumpFormatPick';
-import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
-import { runMdSparrowParamsMutation } from '../metadata/mdSparrowParams';
+import { initEmptyEdtConfiguration } from '../metadata/edtMdoMutator';
 import { notifyQuiet } from '../../shared/notify';
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 
 const log = logger.scope('edt');
+
+/** Платформа нового проекта 1С:EDT и режим совместимости. */
+export interface EdtPlatformChoice {
+	readonly platform: '8.3.27' | '8.3.26' | '8.3.25' | '8.3.24' | '8.3.23' | '8.3.22' | '8.3.21' | '8.3.20';
+	readonly compatibilityMode: string;
+}
+
+const EDT_PLATFORM_CHOICES: readonly {
+	readonly platform: EdtPlatformChoice['platform'];
+	readonly compatibilityMode: string;
+	readonly description: string;
+}[] = [
+	{ platform: '8.3.27', compatibilityMode: '8.3.27', description: 'Рекомендуемая (LTS)' },
+	{ platform: '8.3.26', compatibilityMode: '8.3.26', description: 'Платформа 8.3.26' },
+	{ platform: '8.3.25', compatibilityMode: '8.3.25', description: 'Платформа 8.3.25' },
+	{ platform: '8.3.24', compatibilityMode: '8.3.24', description: 'Платформа 8.3.24' },
+	{ platform: '8.3.23', compatibilityMode: '8.3.23', description: 'Платформа 8.3.23' },
+	{ platform: '8.3.22', compatibilityMode: '8.3.22', description: 'Платформа 8.3.22' },
+	{ platform: '8.3.21', compatibilityMode: '8.3.21', description: 'Платформа 8.3.21' },
+	{ platform: '8.3.20', compatibilityMode: '8.3.20', description: 'Платформа 8.3.20' },
+];
+
+/**
+ * Нативный выбор линейки платформы для нового проекта 1С:EDT.
+ */
+export async function pickEdtPlatform(): Promise<EdtPlatformChoice | undefined> {
+	const picked = await vscode.window.showQuickPick(
+		EDT_PLATFORM_CHOICES.map((item) => ({
+			label: item.platform,
+			description: item.description,
+			choice: { platform: item.platform, compatibilityMode: item.compatibilityMode } satisfies EdtPlatformChoice,
+		})),
+		{
+			title: 'Версия платформы 1С:Предприятие',
+			placeHolder: 'Попадёт в DT-INF/PROJECT.PMF и режим совместимости Configuration.mdo',
+		}
+	);
+	return picked?.choice;
+}
 
 /** Проект EDT, над которым идёт работа. */
 interface EdtTarget {
@@ -156,15 +190,12 @@ export async function importToEdt(): Promise<void> {
 }
 
 /**
- * Создаёт пустую конфигурацию в формате 1С:EDT.
+ * Создаёт пустую конфигурацию в формате 1С:EDT нативно без Java и 1cedtcli.
  *
- * Своей команды создания у 1С:EDT нет: заготовкой служит пустая выгрузка
- * конфигуратора, а 1cedtcli превращает её в проект рядом с остальными.
- *
- * @param context - Контекст расширения: нужен для запуска md-sparrow
+ * @param _context - Контекст расширения (сохраняется для совместимости сигнатуры)
  * @returns Каталог созданного проекта либо undefined, если создание не состоялось
  */
-export async function createEdtProject(context: vscode.ExtensionContext): Promise<string | undefined> {
+export async function createEdtProject(_context?: vscode.ExtensionContext): Promise<string | undefined> {
 	const vrunner = VRunnerManager.getInstance();
 	const workspaceRoot = vrunner.getWorkspaceRoot();
 	if (!workspaceRoot) {
@@ -172,14 +203,15 @@ export async function createEdtProject(context: vscode.ExtensionContext): Promis
 		return undefined;
 	}
 
-	const projectName = await vscode.window.showInputBox({
+	const rawName = await vscode.window.showInputBox({
 		title: 'Новая конфигурация в формате 1С:EDT',
 		prompt: 'Имя конфигурации: так же назовётся каталог проекта',
 		validateInput: (value) => (value.trim().length > 0 ? undefined : 'Введите имя конфигурации'),
 	});
-	if (!projectName) {
+	if (!rawName) {
 		return undefined;
 	}
+	const projectName = rawName.trim();
 
 	const projectDir = path.join(workspaceRoot, projectName);
 	if (await exists(projectDir)) {
@@ -187,81 +219,25 @@ export async function createEdtProject(context: vscode.ExtensionContext): Promis
 		return undefined;
 	}
 
-	// Платформа пишется в манифест и потом не меняется. Версия 1С:EDT в файлах проекта
-	// не хранится: проект импортирует выбранная 1cedtcli.
-	const settings = readEdtSettings(workspaceRoot);
-	const found = findEdtInstallations(settings.path);
-	if (found.installations.length === 0) {
-		void vscode.window.showErrorMessage(EDT_NOT_FOUND_MESSAGE);
-		return undefined;
-	}
-	const platform = await pickEdtPlatform(context);
+	const platform = await pickEdtPlatform();
 	if (!platform) {
 		return undefined;
 	}
-	const picked = await vscode.window.showQuickPick(
-		edtVersionPickRows(found.installations, settings.version).map((row) =>
-			row.kind === 'separator'
-				? { label: row.label, kind: vscode.QuickPickItemKind.Separator }
-				: {
-						label: row.installation.version || 'без номера',
-						description: `платформа ${platform.platform}`,
-						installation: row.installation,
-					}
-		),
-		{
-			title: 'Версия 1С:EDT',
-			placeHolder: 'Этой версией создаётся проект. Младшая его не откроет',
-		}
-	);
-	if (!picked || !('installation' in picked) || picked.installation === undefined) {
-		return undefined;
-	}
-	const installation: EdtInstallation = picked.installation;
-	if (installation.version) {
-		try {
-			await projectConfiguration(workspaceRoot).update(
-				'edt.version',
-				installation.version,
-				configurationWriteTarget(workspaceRoot)
-			);
-		} catch (error) {
-			log.warn(`не удалось запомнить версию EDT: ${error instanceof Error ? error.message : String(error)}`);
-			void vscode.window.showErrorMessage('Не удалось запомнить версию 1С:EDT.');
-			return undefined;
-		}
-	}
 
-	const emptyDump = path.join(os.tmpdir(), `edt-empty-${Date.now()}`);
 	try {
-		await fs.mkdir(emptyDump, { recursive: true });
-		const runtime = await ensureMdSparrowRuntime(context, workspaceRoot);
-		const created = await runMdSparrowParamsMutation(
-			runtime,
-			{ op: 'init-empty-cf', targetCfRoot: emptyDump, schemaVersion: platform.schemaVersion, name: projectName },
-			{ cwd: workspaceRoot }
-		);
-		if (created.exitCode !== 0) {
-			void vscode.window.showErrorMessage(created.stderr.trim() || created.stdout.trim());
-			return undefined;
-		}
-
-		const imported = await runEdtCommand({
-			command: 'import',
-			args: ['--configuration-files', emptyDump, '--project', projectDir],
-			title: `EDT: новая конфигурация ${projectName}`,
-			workspaceDir: edtWorkspaceDir(workspaceRoot, vrunner.getOutPath()),
-			cwd: workspaceRoot,
-			installation,
+		initEmptyEdtConfiguration(projectDir, {
+			name: projectName,
+			synonym: projectName,
+			compatibilityMode: platform.compatibilityMode,
+			platformVersion: platform.platform,
 		});
-		if (imported.exitCode !== 0) {
-			return undefined;
-		}
-		const edt = installation.version ? `1С:EDT ${installation.version}` : '1С:EDT';
-		notifyQuiet(`Пустая конфигурация создана: ${projectName}, ${edt}, платформа ${platform.platform}`);
+		notifyQuiet(`Пустая конфигурация 1С:EDT создана: ${projectName}, платформа ${platform.platform}`);
 		return projectDir;
-	} finally {
-		await fs.rm(emptyDump, { recursive: true, force: true });
+	} catch (error) {
+		const msg = error instanceof Error ? error.message : String(error);
+		log.error(`не удалось создать проект EDT: ${msg}`);
+		void vscode.window.showErrorMessage(`Не удалось создать конфигурацию EDT: ${msg}`);
+		return undefined;
 	}
 }
 

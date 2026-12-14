@@ -1436,6 +1436,11 @@
 		const t = uiTheme || initData.uiTheme || {};
 		document.body.dataset.agyStyle = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 		document.body.dataset.agyAccent = t.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		if (t.colorThemeKind) {
+			document.body.dataset.agyColorKind = t.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
 	}
 
 	function renderEngineBadge() {

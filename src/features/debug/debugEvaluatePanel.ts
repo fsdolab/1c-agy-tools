@@ -13,6 +13,7 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { DEBUG_TYPE } from './debugConstants';
 import {
 	buildIndexedTable,
@@ -275,6 +276,9 @@ class DebugEvaluateController implements vscode.Disposable {
 				if (ev.session.type === DEBUG_TYPE && ev.event === 'stopped') {
 					void this.refreshFramesAndPush();
 				}
+			}),
+			onDidChangeAnyTheme((uiTheme) => {
+				void this.panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 			})
 		);
 	}
@@ -1091,7 +1095,8 @@ async function renderEvaluateHtml(webview: vscode.Webview, extensionUri: vscode.
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
-		.replaceAll('{{JS_URI}}', () => jsUri.toString());
+		.replaceAll('{{JS_URI}}', () => jsUri.toString())
+		.replaceAll('{{AGY_UI_ATTRS}}', () => agyUiThemeHtmlAttrs(readAgyUiThemeConfig()));
 }
 
 /**

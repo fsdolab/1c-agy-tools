@@ -10,6 +10,7 @@
 		font-family: var(--vscode-font-family);
 		font-size: var(--vscode-font-size);
 		color: var(--vscode-foreground);
+		background-color: var(--vscode-sideBar-background);
 	}
 	.search {
 		position: relative;
@@ -127,13 +128,37 @@
 		cursor: pointer;
 		color: var(--vscode-descriptionForeground);
 	}
+	body.vscode-light,
+	body.vscode-high-contrast-light {
+		color-scheme: light;
+	}
 	body.vscode-dark,
 	body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 		color-scheme: dark;
 	}
+	body.vscode-high-contrast .search input,
+	body.vscode-high-contrast .options,
+	body.vscode-high-contrast-light .search input,
+	body.vscode-high-contrast-light .options {
+		border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	}
+	body.vscode-high-contrast .row:hover,
+	body.vscode-high-contrast-light .row:hover {
+		outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+		outline-offset: -1px;
+	}
+	body.vscode-high-contrast .search input:focus,
+	body.vscode-high-contrast input[type="checkbox"]:focus-visible,
+	body.vscode-high-contrast .twisty:focus-visible,
+	body.vscode-high-contrast-light .search input:focus,
+	body.vscode-high-contrast-light input[type="checkbox"]:focus-visible,
+	body.vscode-high-contrast-light .twisty:focus-visible {
+		outline: 1px solid var(--vscode-focusBorder);
+		outline-offset: -1px;
+	}
 </style>
 </head>
-<body class="agy-native-filters" data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}">
+<body class="agy-native-filters" data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-color-kind="{{AGY_UI_COLOR_KIND}}">
 	<div class="search">
 		<input id="q" type="text" placeholder="Поиск подсистем…" autocomplete="off" />
 		<button id="clearSearch" class="search-clear hidden" type="button" title="Очистить">×</button>
@@ -166,6 +191,11 @@
 			}
 			document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 			document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
 		}
 
 		function matches(node) {

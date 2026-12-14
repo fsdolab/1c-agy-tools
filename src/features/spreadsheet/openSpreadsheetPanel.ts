@@ -1,11 +1,12 @@
 /**
- * Вкладка табличного документа: лист читает md-sparrow, расширение его показывает.
+ * Вкладка табличного документа: нативный движок 1C:EDT (`Template.mxlx`).
  */
 
+import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
+import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel } from '../editors/openPanels';
-import { ensureMdSparrowRuntime } from '../metadata/mdSparrowBootstrap';
-import { runMdSparrowParamsRead } from '../metadata/mdSparrowParams';
+import { isBinaryMxlContent, parseMxlxDocument } from './edtMxlxParser';
 import { renderSpreadsheetHtml, spreadsheetWebviewDir, type SpreadsheetDto } from './spreadsheetHtml';
 import { saveSpreadsheetCell } from './saveSpreadsheetCell';
 
@@ -13,7 +14,7 @@ export interface SpreadsheetPanelInput {
 	templateXmlFsPath: string;
 	title: string;
 	cwd: string;
-	schemaFlag: string;
+	schemaFlag?: string;
 }
 
 /** Открывает макет табличного документа. Повторный щелчок показывает ту же вкладку. */
@@ -28,34 +29,46 @@ export async function openSpreadsheetPanel(
 		return;
 	}
 	try {
-		const runtime = await ensureMdSparrowRuntime(context);
-		const result = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-spreadsheet-get', objectXml: input.templateXmlFsPath, schemaVersion: input.schemaFlag || 'V2_21' },
-			{ cwd: input.cwd }
-		);
-		if (result.exitCode !== 0) {
-			const detail = (result.stderr.trim() || result.stdout.trim() || `код ${result.exitCode}`).slice(0, 400);
-			void vscode.window.showErrorMessage(`Табличный документ не прочитан. ${detail}`);
-			return;
-		}
-		let sheet: SpreadsheetDto;
+		let buf: Buffer;
 		try {
-			sheet = JSON.parse(result.stdout.trim()) as SpreadsheetDto;
-		} catch {
-			void vscode.window.showErrorMessage('Табличный документ не прочитан.');
+			buf = await fs.readFile(input.templateXmlFsPath);
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			void vscode.window.showErrorMessage(`Табличный документ не прочитан. ${detail.slice(0, 400)}`);
 			return;
 		}
+		if (isBinaryMxlContent(input.templateXmlFsPath, buf)) {
+			void vscode.window.showInformationMessage(
+				'Двоичный макет (.mxl) не поддерживается встроенным просмотрщиком: откройте его во внешнем редакторе 1С:Предприятия или пересохраните в формате 1C:EDT (.mxlx).'
+			);
+			return;
+		}
+		const sheet = parseMxlxDocument(buf.toString('utf8'));
+
 		const panel = vscode.window.createWebviewPanel(
 			'1cSpreadsheet',
 			input.title,
 			vscode.ViewColumn.Active,
-			{ enableScripts: true, retainContextWhenHidden: true }
+			{
+				enableScripts: true,
+				retainContextWhenHidden: true,
+				localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'resources', 'webview')],
+			}
 		);
 		trackOpenPanel('spreadsheet', input.templateXmlFsPath, panel);
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
+		panel.onDidDispose(() => {
+			themeSubscription.dispose();
+		});
 		const show = (next: SpreadsheetDto): void => {
 			const nonce = Math.random().toString(36).slice(2);
-			panel.webview.html = renderSpreadsheetHtml(next, input.title, nonce, spreadsheetWebviewDir(context.extensionUri.fsPath));
+			panel.webview.html = renderSpreadsheetHtml(next, input.title, nonce, spreadsheetWebviewDir(context.extensionUri.fsPath), {
+				uiTheme: readAgyUiThemeConfig(),
+				agyUiCssUri: agyUiCssUri(panel.webview, context.extensionUri),
+				cspSource: panel.webview.cspSource,
+			});
 		};
 		show(sheet);
 		panel.webview.onDidReceiveMessage(async (message: { type?: string; row?: number; column?: number; text?: string; parameter?: boolean }) => {
@@ -77,13 +90,12 @@ export async function openSpreadsheetPanel(
 				void vscode.window.showErrorMessage(error);
 				return;
 			}
-			const refreshed = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-spreadsheet-get', objectXml: input.templateXmlFsPath, schemaVersion: input.schemaFlag || 'V2_21' },
-				{ cwd: input.cwd }
-			);
-			if (refreshed.exitCode === 0) {
-				show(JSON.parse(refreshed.stdout.trim()) as SpreadsheetDto);
+			try {
+				const updatedXml = await fs.readFile(input.templateXmlFsPath, 'utf8');
+				show(parseMxlxDocument(updatedXml));
+			} catch (readError) {
+				const detail = readError instanceof Error ? readError.message : String(readError);
+				void vscode.window.showErrorMessage(`Табличный документ не прочитан. ${detail.slice(0, 400)}`);
 			}
 		});
 	} finally {

@@ -17,6 +17,7 @@ import { parseDotEnv } from '../../shared/dotEnv';
 import { defaultExecutorCandidates } from '../../shared/elementScriptCore';
 import { bundledSbslScriptPath, resolveProjectElementExecutor, runElementScript } from '../../shared/elementScriptRunner';
 import { logger } from '../../shared/logger';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { notifyQuiet } from '../../shared/notify';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { resolveAgyVenvDir, resolveConfiguredFileOrDir } from '../../shared/sharedStorageCore';
@@ -223,6 +224,7 @@ function detectDefaultEdtSrc(root: string): string {
 
 export class AgyControlCenterProvider {
 	private panel: vscode.WebviewPanel | undefined;
+	private themeSubscription: vscode.Disposable | undefined;
 
 	constructor(private readonly context: vscode.ExtensionContext) {}
 
@@ -244,7 +246,14 @@ export class AgyControlCenterProvider {
 			}
 		);
 
+		this.themeSubscription?.dispose();
+		this.themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+			void this.panel?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
+
 		this.panel.onDidDispose(() => {
+			this.themeSubscription?.dispose();
+			this.themeSubscription = undefined;
 			this.panel = undefined;
 		});
 
@@ -253,10 +262,13 @@ export class AgyControlCenterProvider {
 		});
 
 		const nonce = crypto.randomBytes(16).toString('hex');
+		const uiTheme = readAgyUiThemeConfig();
 		const template = await loadWebviewTemplate(this.context.extensionUri, 'agy-control-center.html');
 		this.panel.webview.html = fillWebviewTemplate(template, {
 			NONCE: nonce,
 			CSP_SOURCE: this.panel.webview.cspSource,
+			AGY_UI_CSS_URI: agyUiCssUri(this.panel.webview, this.context.extensionUri),
+			AGY_UI_ATTRS: agyUiThemeHtmlAttrs(uiTheme),
 			PINNED_VANESSA_TAG,
 		});
 	}

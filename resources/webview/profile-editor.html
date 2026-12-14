@@ -33,6 +33,12 @@
 	.section-add { margin: 10px 0 0; }
 	.error { color: var(--vscode-errorForeground); padding: 24px 0; }
 	.empty { color: var(--vscode-descriptionForeground); padding: 18px 0; }
+	body.vscode-high-contrast .row,
+	body.vscode-high-contrast-light .row,
+	body.vscode-high-contrast .key .badge,
+	body.vscode-high-contrast-light .key .badge {
+		border-color: var(--vscode-contrastBorder, var(--line));
+	}
 </style>
 </head>
 <body>
@@ -57,6 +63,17 @@ const vscodeApi = acquireVsCodeApi();
 let model;
 
 window.addEventListener('message', (event) => {
+	if (event.data && event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
+		const uiTheme = event.data.uiTheme;
+		document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+		document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+		if (uiTheme.colorThemeKind) {
+			document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
+		} else {
+			delete document.body.dataset.agyColorKind;
+		}
+		return;
+	}
 	if (event.data.type === 'model') { model = event.data.model; render(); }
 });
 document.getElementById('openJson').addEventListener('click', () => post({ type: 'openJson' }));
@@ -225,7 +242,10 @@ function render() {
 					details.className = 'other';
 					details.open = false;
 					const summary = document.createElement('summary');
-					summary.innerHTML = 'Прочее <span class="count">· ' + entries.length + '</span>';
+					const count = document.createElement('span');
+					count.className = 'count';
+					count.textContent = '· ' + entries.length;
+					summary.append('Прочее ', count);
 					details.appendChild(summary);
 					for (const entry of entries) { details.appendChild(renderRow(section.id, entry)); }
 					content.appendChild(details);

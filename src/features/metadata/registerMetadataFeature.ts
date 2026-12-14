@@ -13,7 +13,7 @@ import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
 import { logger } from '../../shared/logger';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { createEdtProject, validateEdtProject } from '../edt/edtCommands';
+import { createEdtProject, pickEdtPlatform, validateEdtProject } from '../edt/edtCommands';
 import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
 import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
 import { removePackageMember } from '../../shared/packagedef';
@@ -26,43 +26,36 @@ import { BSP_REGISTRATION_MARKER, buildBspRegistration } from './bspRegistration
 import { findBslQueryResultBlocks, isQueryStringLiteralAt } from './bslQueryWizard';
 import { openBslQueryBuilderPanel } from './queryBuilderPanel';
 import {
-	ensureMdSparrowRuntime,
-	type MdSparrowRuntime,
-} from './mdSparrowBootstrap';
-import {
-	listEdtConfigurationObjectsByTag,
 	parseMdBoilerplateKindFromCommandArgs,
 } from './metadataBoilerplateNames';
 import { createEdtObject, isEdtObjectKind, suggestEdtObjectName } from './edtRegisterBuilder';
 import {
 	childKindAddedMessage,
 	childKindIsMutatable,
-	childKindNeedsTabularSection,
 	childKindOfSection,
 	childKindTitle,
-	childMutationOp,
 	childSupportElementKey,
 	type ChildMutationMode,
 	type MutatableChildKind,
 } from './metadataChildMutations';
-import { createMdSparrowMutationRunner } from './mdSparrowMutationQueue';
-import { stopMdSparrowResidents } from './mdSparrowRunner';
 import type { MetadataFilterViewProvider } from './metadataFilterView';
 import { METADATA_NAVIGATOR_VIEW_ID, type MetadataNavigatorViewProvider } from './metadataNavigatorView';
 import { MetadataSearchViewProvider } from './metadataSearchView';
 import { readAgyUiThemeConfig, updateMetadataNavigatorMode } from '../../shared/agyUiTheme';
 import { computeSubsystemFilter, findSubsystemByName, loadSubsystemTrees } from './metadataSubsystemFilter';
 import {
-	getEdtEnumValueLabels,
-	mdObjectKindLabel,
-	openMetadataObjectPropertiesEditor,
-	readEdtConfigurationPropertiesAdapted,
 	readEdtObjectPropertiesAdapted,
 	readEdtRefTypesDictionary,
-	runMdSparrowJson,
-	writeEdtConfigurationPropertiesAdapted,
 	writeEdtObjectPropertiesAdapted,
-} from './metadataObjectPropertiesPanel';
+} from './edtObjectAdapter';
+import { mdObjectKindLabel } from './edtObjectRegistry';
+import {
+	openConfigurationEditor,
+	openExternalArtifactEditor,
+	openObjectEditor,
+	openSourcePropertiesEditor,
+	type StudioSelectChildTarget,
+} from './studioObjectEditorPanel';
 import {
 	readEdtConfigurationProperties,
 	readEdtObjectStructure,
@@ -82,20 +75,16 @@ import {
 	renameEdtMdObject,
 } from './edtMdoMutator';
 import {
-	readEdtObjectSupport,
-	readEdtSupportRules,
 	removeEdtSupport,
 	setEdtSupportElementMode,
 	setEdtSupportObjectMode,
 } from './edtSupportRules';
-import { getEdtObjectEnums } from './edtEnumCatalog';
 import {
 	adoptObjectToEdtExtension,
 	getAvailableModulesForObjectKind,
 	parseExtensionConfigurationMdo,
 } from '../extensions/cfeAdoptCore';
-import { PRIMITIVE_TYPES, refTypeName } from './metadataObjectEditSpec';
-import { childNodeDtoList } from '../properties/childNodePropertiesSpec';
+import { EDT_PRIMITIVE_TYPES, refTypeName } from './edtObjectFieldTypes';
 import { openFormViewer } from './formViewerPanel';
 import {
 	configurationModuleFile,
@@ -107,27 +96,9 @@ import {
 	moduleFileOf,
 	objectDirectoryOf,
 	templateContentFileOf,
-	templateDescriptorFileOf,
 } from '../../shared/objectPaths';
 import { ensureBslModuleFile } from './bslModuleFile';
-import type { PropertyPaletteViewProvider } from '../properties/propertyPaletteView';
-import { registerMetadataPaletteSource, showItemInPropertyPalette } from '../properties/metadataPaletteSource';
-import {
-	openMetadataSourcePropertiesPanel,
-	type SourcePropertiesDto,
-	type SourcePropertyDictionaries,
-	type SourceSupportState,
-} from './metadataSourcePropertiesPanel';
-import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
-import { pickDumpFormat, pickEdtPlatform } from './dumpFormatPick';
 import { externalArtifactTarget } from './externalArtifactTarget';
-import { sourceFormatPicks } from './sourceFormatPick';
-import {
-	runMdSparrowParamsMutation,
-	runMdSparrowParamsRead,
-	type MdSparrowParams,
-	supportEnabled,
-} from './mdSparrowParams';
 import { openDcsEditorPanel } from './dcsEditorPanel';
 import { resolveDcsTemplatePath } from './edtDcsModel';
 import { openRoleRightsPanel } from './roleRightsPanel';
@@ -159,11 +130,20 @@ import { notifyQuiet } from '../../shared/notify';
 import { showComponentError } from '../../shared/githubToken';
 import { uiOnlyHandler } from '../../shared/agentGate';
 import { describeComponentState, readComponentStates } from '../../shared/componentsRegistry';
-import { CfDumpFinding, DumpValidationDiagnostics } from './dumpValidationDiagnostics';
 import { edtProjectDirOf, metadataCompileTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
 import { ArtifactCommands } from '../../commands/artifactCommands';
-import { pickProjectDirectory } from '../../commands/baseCommand';
-import { projectRelativePath } from '../../commands/projectScope';
+
+const EDT_ONLY_MESSAGE = 'Операция поддерживается только в формате 1C:EDT (.mdo).';
+const EDT_ONLY_PROPERTIES_MESSAGE = '100% 1C:EDT-first: редактирование свойств поддерживается только в формате 1C:EDT (.mdo).';
+
+function createMetadataMutationRunner(): <T>(fn: () => Promise<T>) => Promise<T> {
+	let tail: Promise<unknown> = Promise.resolve();
+	return <T>(fn: () => Promise<T>): Promise<T> => {
+		const next = tail.then(fn, fn);
+		tail = next.catch(() => undefined);
+		return next;
+	};
+}
 
 export interface RegisterMetadataFeatureParams {
 	context: vscode.ExtensionContext;
@@ -172,7 +152,6 @@ export interface RegisterMetadataFeatureParams {
 	metadataSearchProvider: MetadataSearchViewProvider;
 	metadataFilterProvider: MetadataFilterViewProvider;
 	metadataNavigatorProvider?: MetadataNavigatorViewProvider;
-	propertyPaletteProvider: PropertyPaletteViewProvider;
 }
 
 /** Правила поддержки: слова и порядок окна правила поддержки конфигуратора. */
@@ -296,7 +275,6 @@ export function registerMetadataFeature(
 		metadataSearchProvider,
 		metadataFilterProvider,
 		metadataNavigatorProvider,
-		propertyPaletteProvider,
 	} = params;
 
 	const registerMetadataCommand = (id: string, handler: CommandHandler): vscode.Disposable =>
@@ -316,19 +294,8 @@ export function registerMetadataFeature(
 		return metadataTreeView.selection[0];
 	}
 
-	const MD_SPARROW_CLI_ERR_PREVIEW = 500;
+	const CLI_ERR_PREVIEW = 500;
 	const artifactCommands = new ArtifactCommands();
-
-	// Палитра показывает свойства выделенного в дереве: объект, конфигурацию, внешний отчёт.
-	const paletteSource = registerMetadataPaletteSource({
-		context,
-		metadataTreeProvider,
-		metadataTreeView,
-		propertyPaletteProvider,
-		navigatorSelectionChanges: metadataNavigatorProvider?.onDidChangeSelection,
-		getActiveSelection: () => getActiveMetadataSelection(),
-		getPaletteMode: () => readAgyUiThemeConfig().propertyPaletteMode,
-	});
 
 	/**
 	 * Показывает в дереве объект, которому принадлежит файл: сам XML, модуль, форму или макет.
@@ -379,10 +346,7 @@ export function registerMetadataFeature(
 		await metadataTreeView.reveal(leaf, { select: true, focus: true, expand: false });
 	}
 
-	const runMdSparrowMutation = createMdSparrowMutationRunner();
-
-	/** Находки проверки выгрузки живут в своей коллекции: их снимает и ставит только проверка. */
-	const dumpValidation = new DumpValidationDiagnostics();
+	const runMetadataMutation = createMetadataMutationRunner();
 
 	/** Конфигурация для команды дерева: по узлу или выделению, из палитры команд основная. */
 	function resolveCfPathsFromMetadataTree(commandArgs: readonly unknown[] = []): { cfgPath: string; cfRoot: string } | undefined {
@@ -467,18 +431,6 @@ export function registerMetadataFeature(
 			return selected;
 		}
 		return undefined;
-	}
-
-	/** Каталоги расширений выгрузки конфигуратора из раскладки. */
-	async function listExtensionRoots(): Promise<string[]> {
-		const root = currentRoot();
-		if (!root) {
-			return [];
-		}
-		const layout = await resolveProjectLayout(root);
-		return [...layout.extensions, ...layout.testExtensions]
-			.filter((extension) => extension.format === 'designer')
-			.map((extension) => extension.dir);
 	}
 
 	async function openTextFile(pathToOpen: string): Promise<void> {
@@ -627,22 +579,6 @@ async function duplicateEdtExternalArtifact(
 	}
 }
 
-/** Версия формата основной конфигурации для выгрузки конфигуратора (у EDT пустая метка). */
-	async function mainSchemaFlag(): Promise<string | undefined> {
-		if (metadataTreeProvider.configurationXml && formatOfFile(metadataTreeProvider.configurationXml) === 'edt') {
-			return '';
-		}
-		const workspaceRoot = currentRoot();
-		const cached = metadataTreeProvider.cachedTreeOf(workspaceRoot)?.mainSchemaVersionFlag;
-		if (cached !== undefined) {
-			return cached;
-		}
-		if (!workspaceRoot) {
-			return undefined;
-		}
-		return (await loadProjectMetadataTree(context, workspaceRoot)).mainSchemaVersionFlag;
-	}
-
 	async function openFormViewerForXml(
 		formXml: string,
 		moduleFsPath: string,
@@ -655,8 +591,6 @@ async function duplicateEdtExternalArtifact(
 			title,
 			cwd: owner.metadataRootAbs ?? path.dirname(owner.resourceUri.fsPath),
 			cfgPath: owner.configurationXmlAbs,
-			schemaFlag: owner.configurationXmlAbs ? undefined : await mainSchemaFlag(),
-			propertyPalette: propertyPaletteProvider,
 		});
 	}
 
@@ -702,44 +636,29 @@ async function duplicateEdtExternalArtifact(
 		if (answer !== 'Удалить') {
 			return;
 		}
-		if (formatOfFile(owner.resourceUri.fsPath) === 'edt') {
-			try {
-				deleteEdtObjectForm(owner.resourceUri.fsPath, node.name);
-				notifyQuiet(`Форма «${node.name}» удалена`);
-				void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					`Не удалось удалить форму. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-				);
-			}
+		if (formatOfFile(owner.resourceUri.fsPath) !== 'edt') {
+			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 			return;
 		}
-		const schema = owner.configurationXmlAbs
-			? await mdSparrowSchemaFlagFromConfigurationXml(owner.configurationXmlAbs)
-			: await mainSchemaFlag();
-		if (schema === undefined) {
-			return;
-		}
-		const runtime = await ensureMdSparrowRuntime(context);
-		const res = await runMdSparrowParamsMutation(
-			runtime,
-			{ op: 'cf-md-form-delete', objectXml: owner.resourceUri.fsPath, name: node.name, schemaVersion: schema },
-			{ cwd: owner.metadataRootAbs ?? path.dirname(owner.resourceUri.fsPath) }
-		);
-		if (res.exitCode !== 0) {
+		try {
+			deleteEdtObjectForm(owner.resourceUri.fsPath, node.name);
+			notifyQuiet(`Форма «${node.name}» удалена`);
+			void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+		} catch (e) {
 			void vscode.window.showErrorMessage(
-				`Не удалось удалить форму. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+				`Не удалось удалить форму. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
 			);
-			return;
 		}
-		notifyQuiet(`Форма «${node.name}» удалена`);
-		void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 	}
 
-	/** Создаёт пустую управляемую форму объекта из эталона платформы. */
+	/** Создаёт пустую управляемую форму объекта в проекте 1C:EDT. */
 	async function addObjectFormFromTree(leaf: MetadataLeafTreeItem): Promise<void> {
 		if (!leaf.resourceUri) {
-			void vscode.window.showInformationMessage('У объекта нет файла в выгрузке.');
+			void vscode.window.showInformationMessage('У объекта нет файла в проекте.');
+			return;
+		}
+		if (formatOfFile(leaf.resourceUri.fsPath) !== 'edt') {
+			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 			return;
 		}
 		if (refuseLockedBySupport(leaf.support)) {
@@ -753,39 +672,15 @@ async function duplicateEdtExternalArtifact(
 		if (!name) {
 			return;
 		}
-		if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
-			try {
-				addEdtObjectForm(leaf.resourceUri.fsPath, name.trim());
-				notifyQuiet(`Форма «${name.trim()}» создана`);
-				void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					`Не удалось создать форму. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-				);
-			}
-			return;
-		}
-		const schema = leaf.configurationXmlAbs
-			? await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs)
-			: await mainSchemaFlag();
-		if (schema === undefined) {
-			void vscode.window.showWarningMessage('Не удалось определить схему для правки состава.');
-			return;
-		}
-		const runtime = await ensureMdSparrowRuntime(context);
-		const res = await runMdSparrowParamsMutation(
-			runtime,
-			{ op: 'cf-form-add', objectXml: leaf.resourceUri.fsPath, name: name.trim(), schemaVersion: schema },
-			{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri.fsPath) }
-		);
-		if (res.exitCode !== 0) {
+		try {
+			addEdtObjectForm(leaf.resourceUri.fsPath, name.trim());
+			notifyQuiet(`Форма «${name.trim()}» создана`);
+			void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+		} catch (e) {
 			void vscode.window.showErrorMessage(
-				`Не удалось создать форму. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+				`Не удалось создать форму. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
 			);
-			return;
 		}
-		notifyQuiet(`Форма «${name.trim()}» создана`);
-		void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 	}
 
 	async function openObjectPropertiesTab(node: MetadataLeafTreeItem, initialTabId?: string): Promise<void> {
@@ -793,20 +688,17 @@ async function duplicateEdtExternalArtifact(
 			void vscode.window.showInformationMessage('У объекта нет файла в выгрузке.');
 			return;
 		}
-		const isEdt = formatOfFile(node.resourceUri.fsPath) === 'edt';
-		const schemaFlagFallback = isEdt ? '' : (node.configurationXmlAbs ? undefined : await mainSchemaFlag());
-		if (!isEdt && !node.configurationXmlAbs && schemaFlagFallback === undefined) {
-			void vscode.window.showWarningMessage('Не удалось определить схему для чтения свойств.');
+		if (formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+			void vscode.window.showWarningMessage(
+				`100% 1C:EDT-first: редактирование свойств объекта поддерживается только в формате 1C:EDT (.mdo): ${path.basename(node.resourceUri.fsPath)}`
+			);
 			return;
 		}
-		await openMetadataObjectPropertiesEditor(context, {
-			objectXmlFsPath: node.resourceUri.fsPath,
-			cfgPath: node.configurationXmlAbs,
-			schemaFlag: schemaFlagFallback,
-			cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath),
+		await openObjectEditor(context, {
+			mdoPath: node.resourceUri.fsPath,
+			section: initialTabId,
 			objectType: node.objectType,
-			initialTabId,
-			enqueueMutation: runMdSparrowMutation,
+			title: `${mdObjectKindLabel(node.objectType) ?? node.objectType}: ${node.name}`,
 		});
 	}
 
@@ -882,36 +774,15 @@ async function duplicateEdtExternalArtifact(
 		void vscode.window.showInformationMessage('Выберите форму в дереве метаданных.');
 	}
 
-	/** Состав подчинённых объектов от md-sparrow: у формы и макета оттуда вид и файл содержимого. */
+	/** Нативное чтение состава подчинённых объектов 1C:EDT. */
 	async function readObjectStructure(
-		objectXml: string,
-		cwd: string,
-		configurationXmlAbs?: string
+		objectXml: string
 	): Promise<ObjectChildrenDto | undefined> {
-		if (formatOfFile(objectXml) === 'edt') {
-			try {
-				return readEdtObjectStructure(objectXml) as unknown as ObjectChildrenDto;
-			} catch {
-				return undefined;
-			}
-		}
-		const runtime = await ensureMdSparrowRuntime(context);
-		if (!runtime) {
-			return undefined;
-		}
-		const schema = configurationXmlAbs
-			? await mdSparrowSchemaFlagFromConfigurationXml(configurationXmlAbs)
-			: await mainSchemaFlag();
-		const result = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-md-object-structure-get', objectXml, schemaVersion: schema },
-			{ cwd }
-		);
-		if (result.exitCode !== 0) {
+		if (formatOfFile(objectXml) !== 'edt') {
 			return undefined;
 		}
 		try {
-			return JSON.parse(result.stdout.trim()) as ObjectChildrenDto;
+			return readEdtObjectStructure(objectXml) as unknown as ObjectChildrenDto;
 		} catch {
 			return undefined;
 		}
@@ -1004,215 +875,21 @@ async function duplicateEdtExternalArtifact(
 		return out;
 	}
 
-	async function loadSourcePropertiesDto(
-		cfgPath: string,
-		cfRoot: string
-	): Promise<{
-		schema: string;
-		dto: SourcePropertiesDto;
-		dictionaries: SourcePropertyDictionaries;
-		support: SourceSupportState | undefined;
-	}> {
-		if (formatOfFile(cfgPath) === 'edt') {
-			const dto = (await readEdtConfigurationPropertiesAdapted(cfgPath)) as unknown as SourcePropertiesDto;
-			return {
-				schema: 'EDT',
-				dto,
-				dictionaries: await loadSourcePropertyDictionaries(cfgPath, cfRoot, 'EDT'),
-				support: await loadSourceSupportState(cfgPath, cfRoot),
-			};
-		}
-		const schema = await mdSparrowSchemaFlagFromConfigurationXml(cfgPath);
-		const runtime = await ensureMdSparrowRuntime(context);
-		const getRes = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-configuration-properties-get', configurationXml: cfgPath, schemaVersion: schema },
-			{ cwd: cfRoot }
-		);
-		if (getRes.exitCode !== 0) {
-			const errText = (getRes.stderr.trim() || getRes.stdout.trim() || `код ${getRes.exitCode}`).slice(
-				0,
-				MD_SPARROW_CLI_ERR_PREVIEW
-			);
-			throw new Error(errText);
-		}
-		let dto: SourcePropertiesDto;
-		try {
-			dto = JSON.parse(getRes.stdout.trim()) as SourcePropertiesDto;
-		} catch {
-			throw new Error('Не удалось разобрать свойства Configuration.xml.');
-		}
-		return {
-			schema,
-			dto,
-			dictionaries: await loadSourcePropertyDictionaries(cfgPath, cfRoot, schema),
-			support: await loadSourceSupportState(cfgPath, cfRoot),
-		};
-	}
-
-	/** Поддержка выгрузки: поставщик и состояние правил; без правил - пусто. */
-	async function loadSourceSupportState(
-		cfgPath: string,
-		cfRoot: string
-	): Promise<SourceSupportState | undefined> {
-		if (!supportEnabled()) {
-			return undefined;
-		}
-		try {
-			if (formatOfFile(cfgPath) === 'edt') {
-				const rules = await readEdtSupportRules(cfgPath);
-				const configurationState = rules.configurationState();
-				if (!configurationState) {
-					return undefined;
-				}
-				const rootSupport = await readEdtObjectSupport(cfgPath);
-				return {
-					vendor: rules.vendor || undefined,
-					version: rules.version || undefined,
-					configurationState,
-					editingEnabled: rules.editingEnabled,
-					rootState: rootSupport.state,
-				};
-			}
-			const runtime = await ensureMdSparrowRuntime(context);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-support-get', configurationXml: cfgPath },
-				{ cwd: cfRoot }
-			);
-			if (res.exitCode !== 0) {
-				return undefined;
-			}
-			const state = JSON.parse(res.stdout.trim()) as SourceSupportState;
-			return state.configurationState ? state : undefined;
-		} catch {
-			return undefined;
-		}
-	}
-
-	/** Перечисления и подписи значений: панель показывает словами то, что в файле кодами. */
-	async function loadSourcePropertyDictionaries(
-		cfgPath: string,
-		cfRoot: string,
-		schema: string
-	): Promise<SourcePropertyDictionaries> {
-		const empty: SourcePropertyDictionaries = { enums: {}, labels: { values: {}, byProperty: {} } };
-		try {
-			if (formatOfFile(cfgPath) === 'edt') {
-				const enumsAll = getEdtObjectEnums();
-				const enums: Record<string, string[]> = {};
-				for (const [key, values] of Object.entries(enumsAll)) {
-					if (key.startsWith('configuration.')) {
-						enums[key.slice('configuration.'.length)] = values;
-					}
-				}
-				const enumLabels = getEdtEnumValueLabels();
-				const roleNames = await listEdtConfigurationObjectsByTag(cfgPath, 'Role');
-				return {
-					enums,
-					labels: {
-						values: enumLabels.values ?? {},
-						byProperty: enumLabels.byProperty ?? {},
-					},
-					roleNames,
-				};
-			}
-			const runtime = await ensureMdSparrowRuntime(context);
-			const [enumsRes, labelsRes] = await Promise.all([
-				runMdSparrowParamsRead(
-					runtime,
-					{ op: 'cf-md-object-enums', configurationXml: cfgPath, schemaVersion: schema },
-					{ cwd: cfRoot }
-				),
-				runMdSparrowParamsRead(runtime, { op: 'cf-enum-labels' }, { cwd: cfRoot }),
-			]);
-			const enumsAll =
-				enumsRes.exitCode === 0
-					? (JSON.parse(enumsRes.stdout.trim()) as Record<string, string[]>)
-					: {};
-			const enums: Record<string, string[]> = {};
-			for (const [key, values] of Object.entries(enumsAll)) {
-				if (key.startsWith('configuration.')) {
-					enums[key.slice('configuration.'.length)] = values;
-				}
-			}
-			const labels =
-				labelsRes.exitCode === 0
-					? (JSON.parse(labelsRes.stdout.trim()) as SourcePropertyDictionaries['labels'])
-					: empty.labels;
-			const rolesRes = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-list-child-objects', configurationXml: cfgPath, tag: 'Role', schemaVersion: schema },
-				{ cwd: cfRoot }
-			);
-			const roleNames =
-				rolesRes.exitCode === 0 ? (JSON.parse(rolesRes.stdout.trim()) as string[]) : [];
-			return { enums, labels, roleNames };
-		} catch {
-			return empty;
-		}
-	}
-
-	async function saveSourcePropertiesDto(
-		cfgPath: string,
-		cfRoot: string,
-		schema: string,
-		dto: SourcePropertiesDto
-	): Promise<boolean> {
-		try {
-			if (formatOfFile(cfgPath) === 'edt') {
-				await writeEdtConfigurationPropertiesAdapted(cfgPath, dto as unknown as Record<string, unknown>);
-				return true;
-			}
-			const runtime = await ensureMdSparrowRuntime(context);
-			const setRes = await runMdSparrowParamsMutation(
-				runtime,
-				{
-					op: 'cf-configuration-properties-set',
-					configurationXml: cfgPath,
-					schemaVersion: schema,
-					payloadJson: JSON.stringify(dto),
-				},
-				{ cwd: cfRoot }
-			);
-			if (setRes.exitCode !== 0) {
-				const errText = (setRes.stderr.trim() || setRes.stdout.trim() || `код ${setRes.exitCode}`).slice(
-					0,
-					MD_SPARROW_CLI_ERR_PREVIEW
-				);
-				void vscode.window.showErrorMessage(errText);
-				return false;
-			}
-			return true;
-		} catch (e) {
-			const msg = e instanceof Error ? e.message : String(e);
-			void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-			return false;
-		}
-	}
-
 	/**
-	 * Свойства внешнего отчёта или обработки: та же вкладка, что у объекта
-	 * конфигурации. Отдельная форма показывала только имя, синоним и комментарий
-	 * и выглядела совсем иначе.
+	 * Свойства внешнего отчёта или обработки: открываются в единой панели 1C-AGY Studio.
 	 */
 	async function openExternalArtifactPropertiesEditor(
 		objectXmlPath: string,
-		objectType: 'ExternalReport' | 'ExternalDataProcessor'
+		_objectType: 'ExternalReport' | 'ExternalDataProcessor'
 	): Promise<void> {
-		const cwd = currentRoot() ?? path.dirname(objectXmlPath);
-		const isEdt = formatOfFile(objectXmlPath) === 'edt';
-		const schemaFlag = isEdt ? '' : await mainSchemaFlag();
-		if (!isEdt && schemaFlag === undefined) {
-			void vscode.window.showWarningMessage('Не удалось определить схему для чтения свойств.');
+		if (formatOfFile(objectXmlPath) !== 'edt') {
+			void vscode.window.showWarningMessage(
+				`100% 1C:EDT-first: редактирование свойств внешнего файла поддерживается только в формате 1C:EDT (.mdo): ${path.basename(objectXmlPath)}`
+			);
 			return;
 		}
-		await openMetadataObjectPropertiesEditor(context, {
-			objectXmlFsPath: objectXmlPath,
-			schemaFlag,
-			cwd,
-			objectType,
-			enqueueMutation: runMdSparrowMutation,
+		await openExternalArtifactEditor(context, {
+			mdoPath: objectXmlPath,
 		});
 	}
 
@@ -1229,27 +906,18 @@ async function duplicateEdtExternalArtifact(
 			: paths.processorsContainer ?? CONVENTIONAL_PATHS.epf;
 		const layout = await resolveProjectLayout(workspaceRoot);
 		const configuration = layout.configuration;
-		let format: 'designer' | 'edt';
-		if (configuration?.format === 'edt' || configuration?.format === 'designer') {
-			format = configuration.format;
-		} else {
-			const picked = await vscode.window.showQuickPick(
-				sourceFormatPicks(isReport ? 'report' : 'processor'),
-				{ title: isReport ? 'Формат внешнего отчёта' : 'Формат внешней обработки' }
-			);
-			if (!picked) {
-				return;
-			}
-			format = picked.format;
+		if (configuration?.format === 'designer') {
+			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+			return;
 		}
-		const target = externalArtifactTarget(workspaceRoot, rootRelative, format, configuration);
+		const target = externalArtifactTarget(workspaceRoot, rootRelative, 'edt', configuration);
 		if (target.configurationMdo !== undefined && !fs.existsSync(target.configurationMdo)) {
 			void vscode.window.showErrorMessage('Не найдена конфигурация.');
 			return;
 		}
 		let runtimeVersion: string | undefined;
-		if (format === 'edt' && target.configurationMdo === undefined) {
-			const platform = await pickEdtPlatform(context);
+		if (target.configurationMdo === undefined) {
+			const platform = await pickEdtPlatform();
 			if (!platform) {
 				return;
 			}
@@ -1259,7 +927,7 @@ async function duplicateEdtExternalArtifact(
 			await fs.promises.mkdir(target.artifactsRoot, { recursive: true });
 		} catch (e) {
 			const msg = e instanceof Error ? e.message : String(e);
-			void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+			void vscode.window.showErrorMessage(msg.slice(0, CLI_ERR_PREVIEW));
 			return;
 		}
 		let existingNames: string[] = [];
@@ -1274,97 +942,61 @@ async function duplicateEdtExternalArtifact(
 		for (;;) {
 			const candidate = `${prefix}${nextIndex}`;
 			if (!existingNames.includes(candidate)) {
-				if (format === 'edt') {
-					try {
-						const projDir = path.join(target.artifactsRoot, candidate);
-						const srcDir = path.join(projDir, 'src');
-						const dtInfDir = path.join(projDir, 'DT-INF');
-						await fs.promises.mkdir(dtInfDir, { recursive: true });
-						const platformVer = runtimeVersion ?? '8.3.27';
+				try {
+					const projDir = path.join(target.artifactsRoot, candidate);
+					const srcDir = path.join(projDir, 'src');
+					const dtInfDir = path.join(projDir, 'DT-INF');
+					await fs.promises.mkdir(dtInfDir, { recursive: true });
+					const platformVer = runtimeVersion ?? '8.3.27';
+					await fs.promises.writeFile(
+						path.join(dtInfDir, 'PROJECT.PMF'),
+						`Manifest-Version: 1.0\nRuntime-Version: ${platformVer}\n`,
+						'utf8'
+					);
+					await fs.promises.writeFile(
+						path.join(projDir, '.project'),
+						[
+							'<?xml version="1.0" encoding="UTF-8"?>',
+							'<projectDescription>',
+							`  <name>${escapeEdtXmlText(candidate)}</name>`,
+							'  <comment></comment>',
+							'  <projects></projects>',
+							'  <buildSpec>',
+							'    <buildCommand>',
+							'      <name>org.eclipse.xtext.ui.shared.xtextBuilder</name>',
+							'      <arguments></arguments>',
+							'    </buildCommand>',
+							'  </buildSpec>',
+							'  <natures>',
+							'    <nature>org.eclipse.xtext.ui.shared.xtextNature</nature>',
+							'    <nature>com._1c.g5.v8.dt.core.V8ExternalObjectNature</nature>',
+							'  </natures>',
+							'</projectDescription>',
+							'',
+						].join('\n'),
+						'utf8'
+					);
+					if (target.configurationMdo) {
+						const baseCfg = readEdtConfigurationProperties(target.configurationMdo);
+						const metaInfDir = path.join(projDir, 'META-INF');
+						await fs.promises.mkdir(metaInfDir, { recursive: true });
 						await fs.promises.writeFile(
-							path.join(dtInfDir, 'PROJECT.PMF'),
-							`Manifest-Version: 1.0\nRuntime-Version: ${platformVer}\n`,
+							path.join(metaInfDir, 'MANIFEST.MF'),
+							`Manifest-Version: 1.0\nBundle-ManifestVersion: 2\nBase-Project: ${baseCfg.name}\n`,
 							'utf8'
 						);
-						await fs.promises.writeFile(
-							path.join(projDir, '.project'),
-							[
-								'<?xml version="1.0" encoding="UTF-8"?>',
-								'<projectDescription>',
-								`  <name>${escapeEdtXmlText(candidate)}</name>`,
-								'  <comment></comment>',
-								'  <projects></projects>',
-								'  <buildSpec>',
-								'    <buildCommand>',
-								'      <name>org.eclipse.xtext.ui.shared.xtextBuilder</name>',
-								'      <arguments></arguments>',
-								'    </buildCommand>',
-								'  </buildSpec>',
-								'  <natures>',
-								'    <nature>org.eclipse.xtext.ui.shared.xtextNature</nature>',
-								'    <nature>com._1c.g5.v8.dt.core.V8ExternalObjectNature</nature>',
-								'  </natures>',
-								'</projectDescription>',
-								'',
-							].join('\n'),
-							'utf8'
-						);
-						if (target.configurationMdo) {
-							const baseCfg = readEdtConfigurationProperties(target.configurationMdo);
-							const metaInfDir = path.join(projDir, 'META-INF');
-							await fs.promises.mkdir(metaInfDir, { recursive: true });
-							await fs.promises.writeFile(
-								path.join(metaInfDir, 'MANIFEST.MF'),
-								`Manifest-Version: 1.0\nBundle-ManifestVersion: 2\nBase-Project: ${baseCfg.name}\n`,
-								'utf8'
-							);
-						}
-						addEdtExternalArtifact(
-							srcDir,
-							isReport ? 'ExternalReport' : 'ExternalDataProcessor',
-							candidate
-						);
-					} catch (e) {
-						void vscode.window.showErrorMessage(
-							(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-						);
-						return;
 					}
-					invalidateProjectLayout(workspaceRoot);
-					await metadataTreeProvider.refresh();
-					notifyQuiet(
-						isReport
-							? `Внешний отчёт «${candidate}» добавлен.`
-							: `Внешняя обработка «${candidate}» добавлена.`
+					addEdtExternalArtifact(
+						srcDir,
+						isReport ? 'ExternalReport' : 'ExternalDataProcessor',
+						candidate
+					);
+				} catch (e) {
+					void vscode.window.showErrorMessage(
+						(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 					);
 					return;
 				}
-				const kind = isReport ? 'REPORT' : 'DATA_PROCESSOR';
-				const schema = await pickSchemaFlagInitEmptyCf(
-					metadataTreeProvider.configurationXml
-						?? path.join(workspaceRoot, CONVENTIONAL_PATHS.cf, 'Configuration.xml')
-				);
-				if (schema === undefined) {
-					return;
-				}
-				const params: MdSparrowParams = {
-					op: 'external-artifact-add',
-					artifactsRoot: target.artifactsRoot,
-					name: candidate,
-					kind,
-					schemaVersion: schema,
-				};
-				const runtime = await ensureMdSparrowRuntime(context);
-				const res = await runMdSparrowParamsMutation(runtime, params, { cwd: workspaceRoot });
-				if (res.exitCode !== 0) {
-					const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-						0,
-						MD_SPARROW_CLI_ERR_PREVIEW
-					);
-					void vscode.window.showErrorMessage(errText);
-					return;
-				}
-				// Иначе дерево читает прежнюю раскладку без нового каталога и кэш отвечает старым составом
 				invalidateProjectLayout(workspaceRoot);
 				await metadataTreeProvider.refresh();
 				notifyQuiet(
@@ -1407,31 +1039,8 @@ async function duplicateEdtExternalArtifact(
 	};
 
 	/**
-	 * Возвращает выбранный узел состава для операций rename/delete/duplicate.
-	 *
-	 * @param item Узел из контекстного меню.
-	 * @param unsupportedMessage Текст для видов узлов, которых md-sparrow не правит.
-	 * @returns Узел с поддерживаемым видом или {@code undefined}.
-	 */
-	/** Файл описания формы или макета: у них свои свойства и своё правило поддержки. */
-	/** Свой файл описания формы или макета; у EDT их свойства записаны в описании владельца. */
-	function childDescriptorXmlPath(node: MetadataObjectNodeTreeItem): string | undefined {
-		const owner = node.owner;
-		if (!owner.resourceUri) {
-			return undefined;
-		}
-		if (node.nodeKind === 'form') {
-			return formDescriptorFileOf(owner.resourceUri.fsPath, node.name);
-		}
-		if (node.nodeKind === 'template') {
-			return templateDescriptorFileOf(owner.resourceUri.fsPath, node.name);
-		}
-		return undefined;
-	}
-
-	/**
 	 * Субъект правила поддержки у формы и макета: у выгрузки их описание, у
-	 * проекта EDT их каталог, по которому md-sparrow находит запись в описании владельца.
+	 * проекта EDT их каталог, по которому правило находится в описании владельца.
 	 */
 	function childSupportSubjectPath(node: MetadataObjectNodeTreeItem): string | undefined {
 		const owner = node.owner;
@@ -1439,7 +1048,7 @@ async function duplicateEdtExternalArtifact(
 			return undefined;
 		}
 		if (formatOfFile(owner.resourceUri.fsPath) !== 'edt') {
-			return childDescriptorXmlPath(node);
+			return undefined;
 		}
 		if (node.nodeKind === 'form') {
 			return path.dirname(formContentFileOf(owner.resourceUri.fsPath, node.name));
@@ -1467,10 +1076,13 @@ async function duplicateEdtExternalArtifact(
 			void vscode.window.showInformationMessage('Выберите конфигурацию в дереве.');
 			return;
 		}
+		if (formatOfFile(source.configurationXmlAbs) !== 'edt') {
+			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+			return;
+		}
 		if (source.supportEditingEnabled !== true) {
 			void vscode.window.showInformationMessage(
-				'Возможность изменения конфигурации не включена: включите её в конфигураторе'
-					+ ' или 1С:EDT, либо снимите конфигурацию с поддержки.'
+				'Возможность изменения конфигурации не включена: включите её в 1С:EDT, либо снимите конфигурацию с поддержки.'
 			);
 			return;
 		}
@@ -1478,44 +1090,20 @@ async function duplicateEdtExternalArtifact(
 		if (!picked) {
 			return;
 		}
-		if (formatOfFile(source.configurationXmlAbs) === 'edt') {
-			try {
-				await setEdtSupportObjectMode(
-					source.configurationXmlAbs,
-					Number(picked.mode),
-					picked.children,
-					source.supportGeneration
-				);
-				notifyQuiet(`${picked.label}${picked.children ? ', включая подчинённые' : ''}`);
-				void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					`Не удалось сменить правило поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-				);
-			}
-			return;
-		}
-		const runtime = await ensureMdSparrowRuntime(context);
-		const res = await runMdSparrowParamsMutation(
-			runtime,
-			{
-				op: 'cf-support-object-mode-set',
-				objectXml: source.configurationXmlAbs,
-				configurationXml: source.configurationXmlAbs,
-				name: picked.mode,
-				tag: picked.children ? 'children' : undefined,
-				expectedGeneration: source.supportGeneration,
-			},
-			{ cwd: source.metadataRootAbs ?? path.dirname(source.configurationXmlAbs) }
-		);
-		if (res.exitCode !== 0) {
-			void vscode.window.showErrorMessage(
-				`Не удалось сменить правило поддержки. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+		try {
+			await setEdtSupportObjectMode(
+				source.configurationXmlAbs,
+				Number(picked.mode),
+				picked.children,
+				source.supportGeneration
 			);
-			return;
+			notifyQuiet(`${picked.label}${picked.children ? ', включая подчинённые' : ''}`);
+			void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+		} catch (e) {
+			void vscode.window.showErrorMessage(
+				`Не удалось сменить правило поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
+			);
 		}
-		notifyQuiet(`${picked.label}${picked.children ? ', включая подчинённые' : ''}`);
-		void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 	}
 
 	function refuseLockedBySupport(support: string | undefined, subject = 'Объект'): boolean {
@@ -1557,47 +1145,8 @@ async function duplicateEdtExternalArtifact(
 	}
 
 	/**
-	 * Строит аргументы CLI md-sparrow для мутаций дочерних узлов объекта.
-	 *
-	 * @param node Узел реквизита/табличной части/реквизита ТЧ.
-	 * @param mode Режим мутации: rename, delete или duplicate.
-	 * @param name Имя для операции (`new-name`/`name` в зависимости от режима).
-	 * @returns Аргументы для вызова `runMdSparrow`.
-	 */
-	function buildChildNodeMutationParams(
-		node: MutatableChildNode,
-		mode: Exclude<ChildMutationMode, 'add'>,
-		name: string
-	): MdSparrowParams {
-		const objectXml = node.owner.resourceUri.fsPath;
-		const op = childMutationOp(node.nodeKind, mode);
-		const inside = childKindNeedsTabularSection(node.nodeKind)
-			? { tabularSection: node.tabularSectionName ?? '' }
-			: {};
-		if (mode === 'rename') {
-			return { op, objectXml, ...inside, oldName: node.name, newName: name };
-		}
-		if (mode === 'delete') {
-			return { op, objectXml, ...inside, name };
-		}
-		return { op, objectXml, ...inside, sourceName: node.name, newName: name };
-	}
-
-	/**
-	 * Выполняет мутацию дочернего узла объекта через md-sparrow и обновляет дерево.
-	 *
-	 * @param node Узел, к которому относится операция.
-	 * @param params Параметры мутации без версии схемы.
-	 * @param successMessage Сообщение после успешного завершения.
-	 * @returns Промис, который разрешается после выполнения операции.
-	 */
-	/**
 	 * Меняет тип узла состава: список типов отмечается галочками, поэтому одним
 	 * окном задаётся и простой, и составной тип.
-	 *
-	 * Кандидаты приходят от md-sparrow: примитивы платформы и ссылочные типы
-	 * конфигурации. Квалификаторы примитивов остаются как в файле - панель их
-	 * не трогает, для них есть свойства объекта.
 	 *
 	 * @param node - Узел состава: реквизит, измерение, ресурс
 	 */
@@ -1606,42 +1155,23 @@ async function duplicateEdtExternalArtifact(
 		if (!objectXml) {
 			return;
 		}
-		const isEdt = formatOfFile(objectXml) === 'edt';
-		const schema = isEdt
-			? 'EDT'
-			: node.owner.configurationXmlAbs
-				? await mdSparrowSchemaFlagFromConfigurationXml(node.owner.configurationXmlAbs)
-				: await mainSchemaFlag();
-		if (schema === undefined) {
-			void vscode.window.showWarningMessage('Не удалось определить схему для правки типа.');
+		if (formatOfFile(objectXml) !== 'edt') {
+			void vscode.window.showWarningMessage(
+				'100% 1C:EDT-first: изменение типа реквизита поддерживается только в формате 1C:EDT (.mdo).'
+			);
 			return;
 		}
-		const runtime = isEdt ? undefined : await ensureMdSparrowRuntime(context);
-		const cwd = node.owner.metadataRootAbs ?? path.dirname(objectXml);
 		let dtoValue: Record<string, unknown>;
-		if (isEdt || !runtime) {
-			try {
-				dtoValue = (await readEdtObjectPropertiesAdapted(objectXml)) as unknown as Record<string, unknown>;
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					`Не удалось прочитать свойства объекта. ${e instanceof Error ? e.message : String(e)}`.slice(
-						0,
-						MD_SPARROW_CLI_ERR_PREVIEW
-					)
-				);
-				return;
-			}
-		} else {
-			const dto = await runMdSparrowJson<Record<string, unknown>>(
-				runtime,
-				{ op: 'cf-md-object-get', objectXml, schemaVersion: schema },
-				cwd
+		try {
+			dtoValue = (await readEdtObjectPropertiesAdapted(objectXml)) as unknown as Record<string, unknown>;
+		} catch (e) {
+			void vscode.window.showErrorMessage(
+				`Не удалось прочитать свойства объекта. ${e instanceof Error ? e.message : String(e)}`.slice(
+					0,
+					CLI_ERR_PREVIEW
+				)
 			);
-			if (!dto.ok) {
-				void vscode.window.showErrorMessage(`Не удалось прочитать свойства объекта. ${dto.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-				return;
-			}
-			dtoValue = dto.value;
+			return;
 		}
 		const target = findNodeInDto(dtoValue, node);
 		if (!target) {
@@ -1649,7 +1179,7 @@ async function duplicateEdtExternalArtifact(
 			return;
 		}
 		const current = typeListOf(target.type);
-		const options = await typePickItems(runtime, node, schema, cwd, current);
+		const options = typePickItems(node, current);
 		const picked = await vscode.window.showQuickPick(options, {
 			title: `Тип: ${node.name}`,
 			placeHolder: 'Отметьте типы; несколько отмеченных дают составной тип',
@@ -1668,41 +1198,46 @@ async function duplicateEdtExternalArtifact(
 			return;
 		}
 		target.type = { ...(target.type as Record<string, unknown> | undefined), types: next };
-		if (isEdt || !runtime) {
-			try {
-				await writeEdtObjectPropertiesAdapted(objectXml, dtoValue);
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					`Не удалось записать тип. ${e instanceof Error ? e.message : String(e)}`.slice(
-						0,
-						MD_SPARROW_CLI_ERR_PREVIEW
-					)
-				);
-				return;
-			}
-		} else {
-			const res = await runMdSparrowParamsMutation(
-				runtime,
-				{ op: 'cf-md-object-set', objectXml, schemaVersion: schema, payloadJson: JSON.stringify(dtoValue) },
-				{ cwd }
+		try {
+			await writeEdtObjectPropertiesAdapted(objectXml, dtoValue);
+		} catch (e) {
+			void vscode.window.showErrorMessage(
+				`Не удалось записать тип. ${e instanceof Error ? e.message : String(e)}`.slice(
+					0,
+					CLI_ERR_PREVIEW
+				)
 			);
-			if (res.exitCode !== 0) {
-				void vscode.window.showErrorMessage(
-					`Не удалось записать тип. ${(res.stderr || res.stdout).trim()}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-				);
-				return;
-			}
+			return;
 		}
 		notifyQuiet(`Тип «${node.name}» записан`);
 		void metadataTreeProvider.refresh();
 	}
+
+	const DTO_LIST_BY_NODE_KIND: Readonly<Record<string, string>> = {
+		attribute: 'attributes',
+		tabularSection: 'tabularSections',
+		value: 'enumValues',
+		dimension: 'dimensions',
+		resource: 'resources',
+		form: 'forms',
+		command: 'commands',
+		template: 'templates',
+		column: 'columns',
+		accountingFlag: 'accountingFlags',
+		extDimensionAccountingFlag: 'extDimensionAccountingFlags',
+		addressingAttribute: 'addressingAttributes',
+		operation: 'operations',
+		urlTemplate: 'urlTemplates',
+		channel: 'channels',
+		function: 'functions',
+	};
 
 	/** Узел состава в свойствах объекта: реквизит табличной части лежит внутри своей части. */
 	function findNodeInDto(
 		dto: Record<string, unknown>,
 		node: MutatableChildNode
 	): Record<string, unknown> | undefined {
-		const listName = childNodeDtoList(node.nodeKind);
+		const listName = DTO_LIST_BY_NODE_KIND[node.nodeKind];
 		if (node.nodeKind === 'tabularAttribute' && node.tabularSectionName) {
 			const sections = dto.tabularSections;
 			const section = Array.isArray(sections)
@@ -1727,48 +1262,34 @@ async function duplicateEdtExternalArtifact(
 		return Array.isArray(types) ? types.filter((item): item is string => typeof item === 'string') : [];
 	}
 
-	/** Кандидаты в тип: примитивы платформы и ссылочные типы конфигурации. */
-	async function typePickItems(
-		runtime: MdSparrowRuntime | undefined,
+	/** Кандидаты в тип: примитивы платформы и ссылочные типы конфигурации 1C:EDT. */
+	function typePickItems(
 		node: MutatableChildNode,
-		schema: string,
-		cwd: string,
 		current: readonly string[]
-	): Promise<(vscode.QuickPickItem & { value: string })[]> {
-		const items: (vscode.QuickPickItem & { value: string })[] = PRIMITIVE_TYPES.map((option) => ({
+	): (vscode.QuickPickItem & { value: string })[] {
+		const items: (vscode.QuickPickItem & { value: string })[] = EDT_PRIMITIVE_TYPES.map((option) => ({
 			label: option.label,
 			description: option.value,
 			value: option.value,
 			picked: current.includes(option.value),
 		}));
-		const configurationXml = node.owner.configurationXmlAbs;
-		if (!configurationXml) {
+		const edtSrcRoot =
+			node.owner.metadataRootAbs ??
+			(node.owner.configurationXmlAbs ? path.dirname(path.dirname(node.owner.configurationXmlAbs)) : undefined);
+		if (!edtSrcRoot) {
 			return items;
 		}
 		let refTypesMap: Record<string, readonly string[]>;
-		if (formatOfFile(configurationXml) === 'edt' || !runtime) {
-			try {
-				refTypesMap = await readEdtRefTypesDictionary(configurationXml);
-			} catch (e) {
-				void vscode.window.showWarningMessage(
-					`Не удалось прочитать ссылочные типы: ${e instanceof Error ? e.message : String(e)}`.slice(
-						0,
-						MD_SPARROW_CLI_ERR_PREVIEW
-					)
-				);
-				return items;
-			}
-		} else {
-			const refTypes = await runMdSparrowJson<Record<string, string[]>>(
-				runtime,
-				{ op: 'cf-list-ref-types', configurationXml, schemaVersion: schema },
-				cwd
+		try {
+			refTypesMap = readEdtRefTypesDictionary(edtSrcRoot);
+		} catch (e) {
+			void vscode.window.showWarningMessage(
+				`Не удалось прочитать ссылочные типы: ${e instanceof Error ? e.message : String(e)}`.slice(
+					0,
+					CLI_ERR_PREVIEW
+				)
 			);
-			if (!refTypes.ok) {
-				void vscode.window.showWarningMessage(`Не удалось прочитать ссылочные типы: ${refTypes.error}`.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-				return items;
-			}
-			refTypesMap = refTypes.value;
+			return items;
 		}
 		for (const [objectType, types] of Object.entries(refTypesMap)) {
 			const kind = mdObjectKindLabel(objectType) ?? objectType;
@@ -1796,56 +1317,32 @@ async function duplicateEdtExternalArtifact(
 
 	async function runChildNodeMutation(
 		node: MutatableChildNode,
-		params: MdSparrowParams,
+		mode: Exclude<ChildMutationMode, 'add'>,
+		name: string,
 		successMessage: string
 	): Promise<void> {
-		if (formatOfFile(node.owner.resourceUri.fsPath) === 'edt') {
-			try {
-				const edtKind = CHILD_KIND_TO_EDT[node.nodeKind];
-				const mdoPath = node.owner.resourceUri.fsPath;
-				const tabularName = node.tabularSectionName;
-				if (params.op.endsWith('-rename')) {
-					renameEdtMdChildNode(mdoPath, edtKind, String(params.oldName ?? node.name), String(params.newName ?? ''), tabularName);
-				} else if (params.op.endsWith('-delete')) {
-					deleteEdtMdChildNode(mdoPath, edtKind, String(params.name ?? node.name), tabularName);
-				} else if (params.op.endsWith('-duplicate')) {
-					duplicateEdtMdChildNode(mdoPath, edtKind, String(params.sourceName ?? node.name), String(params.newName ?? ''), tabularName);
-				} else {
-					addEdtMdChildNode(mdoPath, edtKind, String(params.name ?? ''), { tabularName });
-				}
-				notifyQuiet(successMessage);
-				await metadataTreeProvider.refresh();
-			} catch (e) {
-				void vscode.window.showErrorMessage(
-					(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-				);
+		if (formatOfFile(node.owner.resourceUri.fsPath) !== 'edt') {
+			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+			return;
+		}
+		try {
+			const edtKind = CHILD_KIND_TO_EDT[node.nodeKind];
+			const mdoPath = node.owner.resourceUri.fsPath;
+			const tabularName = node.tabularSectionName;
+			if (mode === 'rename') {
+				renameEdtMdChildNode(mdoPath, edtKind, node.name, name, tabularName);
+			} else if (mode === 'delete') {
+				deleteEdtMdChildNode(mdoPath, edtKind, node.name, tabularName);
+			} else {
+				duplicateEdtMdChildNode(mdoPath, edtKind, node.name, name, tabularName);
 			}
-			return;
-		}
-		// У внешних отчётов и обработок Configuration.xml нет: версия берётся у основной
-		const schema = node.owner.configurationXmlAbs
-			? await mdSparrowSchemaFlagFromConfigurationXml(node.owner.configurationXmlAbs)
-			: await mainSchemaFlag();
-		if (schema === undefined) {
-			void vscode.window.showWarningMessage('Не удалось определить схему для правки состава.');
-			return;
-		}
-		const runtime = await ensureMdSparrowRuntime(context);
-		const res = await runMdSparrowParamsMutation(
-			runtime,
-			{ ...params, schemaVersion: schema },
-			{ cwd: node.owner.metadataRootAbs ?? path.dirname(node.owner.resourceUri.fsPath) }
-		);
-		if (res.exitCode !== 0) {
-			const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-				0,
-				MD_SPARROW_CLI_ERR_PREVIEW
+			notifyQuiet(successMessage);
+			await metadataTreeProvider.refresh();
+		} catch (e) {
+			void vscode.window.showErrorMessage(
+				(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 			);
-			void vscode.window.showErrorMessage(errText);
-			return;
 		}
-		notifyQuiet(successMessage);
-		await metadataTreeProvider.refresh();
 	}
 
 	/** Группа OneScript, с которой вызвано «Добавить объект». */
@@ -1887,16 +1384,6 @@ async function duplicateEdtExternalArtifact(
 		}
 		await metadataTreeProvider.refresh();
 		await vscode.window.showTextDocument(vscode.Uri.file(file));
-	}
-
-	/** Флаг `-v` для init-empty-cf: из существующего Configuration.xml или выбор, если файла нет. */
-	async function pickSchemaFlagInitEmptyCf(configurationXmlPath: string): Promise<string | undefined> {
-		try {
-			await fs.promises.access(configurationXmlPath);
-			return await mdSparrowSchemaFlagFromConfigurationXml(configurationXmlPath);
-		} catch {
-			return pickDumpFormat(context, 'Версия формата выгрузки');
-		}
 	}
 
 	function resolveErWorkspaceRoot(): string | undefined {
@@ -1951,7 +1438,7 @@ async function duplicateEdtExternalArtifact(
 					});
 				} catch (error) {
 					const message = error instanceof Error ? error.message : String(error);
-					void vscode.window.showErrorMessage(message.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+					void vscode.window.showErrorMessage(message.slice(0, CLI_ERR_PREVIEW));
 				}
 			}
 		),
@@ -1974,7 +1461,7 @@ async function duplicateEdtExternalArtifact(
 				});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : String(error);
-				void vscode.window.showErrorMessage(message.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+				void vscode.window.showErrorMessage(message.slice(0, CLI_ERR_PREVIEW));
 			}
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.refresh', () => {
@@ -2045,45 +1532,6 @@ async function duplicateEdtExternalArtifact(
 				next === 'native' ? `${METADATA_TREE_VIEW_ID}.focus` : `${METADATA_NAVIGATOR_VIEW_ID}.focus`
 			);
 		}),
-		registerMetadataCommand('1c-agy-tools.properties.openForEditor', async (uri?: vscode.Uri) => {
-			const targetUri = uri ?? vscode.window.activeTextEditor?.document.uri;
-			if (!targetUri || targetUri.scheme !== 'file') {
-				void vscode.window.showInformationMessage('Нет открытого файла, для которого открыть свойства.');
-				return;
-			}
-			if (!metadataTreeProvider.getCachedTree()) {
-				await metadataTreeProvider.refresh();
-			}
-			const location = await metadataTreeProvider.locateFile(targetUri.fsPath, projectOf(targetUri));
-			if (location && 'otherProject' in location) {
-				const project = projectByRoot(location.otherProject);
-				void vscode.window.showInformationMessage(
-					`Файл относится к проекту ${project ? projectDisplayName(project) : location.otherProject}, а дерево метаданных показывает текущий проект.`
-				);
-				return;
-			}
-			if (!location) {
-				void vscode.window.showInformationMessage(
-					`Объект метаданных для файла не найден: ${path.basename(targetUri.fsPath)}`
-				);
-				return;
-			}
-			if (!metadataTreeProvider.isHiddenByFilter(location.node)) {
-				if (readAgyUiThemeConfig().metadataNavigatorMode !== 'native' && metadataNavigatorProvider) {
-					await metadataNavigatorProvider.revealItem(location.node);
-				} else {
-					await metadataTreeView.reveal(location.node, { select: true, focus: false, expand: false });
-				}
-			}
-			const shown = await showItemInPropertyPalette(context, propertyPaletteProvider, location.node);
-			if (!shown) {
-				void vscode.window.showInformationMessage(
-					`Свойства для выбранного объекта недоступны: ${path.basename(targetUri.fsPath)}`
-				);
-				return;
-			}
-			await vscode.commands.executeCommand('1c-agy-tools.properties.show');
-		}),
 		registerMetadataCommand('1c-agy-tools.metadata.filters.reset', () => {
 			metadataFilterProvider.clear();
 		}),
@@ -2104,12 +1552,12 @@ async function duplicateEdtExternalArtifact(
 				}
 				const sourceKind = parseExternalArtifactSourceKindFromArgs(commandArgs);
 				if (sourceKind) {
-					await runMdSparrowMutation(async () => {
+					await runMetadataMutation(async () => {
 						await addExternalArtifact(sourceKind);
 					});
 					return;
 				}
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const kind = parseMdBoilerplateKindFromCommandArgs(commandArgs);
 					if (!kind) {
 						void vscode.window.showInformationMessage('Выберите группу метаданных для добавления.');
@@ -2117,96 +1565,46 @@ async function duplicateEdtExternalArtifact(
 					}
 					const paths = resolveCfPathsFromMetadataTree(commandArgs);
 					if (!paths) {
-						void vscode.window.showInformationMessage('Нет открытой папки проекта или выгрузки CF.');
+						void vscode.window.showInformationMessage('Нет открытой папки проекта 1C:EDT.');
 						return;
 					}
-					const { cfgPath, cfRoot } = paths;
+					const { cfgPath } = paths;
 					try {
 						await fs.promises.access(cfgPath);
 					} catch {
-						void vscode.window.showInformationMessage('Не найден файл описания конфигурации (.xml / .mdo).');
+						void vscode.window.showInformationMessage('Не найден файл описания конфигурации (Configuration.mdo).');
 						return;
 					}
-					if (cfgPath.toLowerCase().endsWith('.mdo')) {
-						if (!isEdtObjectKind(kind)) {
-							void vscode.window.showInformationMessage(
-								`Добавление типа «${kind}» в формате 1C:EDT пока не поддерживается.`
-							);
-							return;
-						}
-						const suggested = await suggestEdtObjectName(cfgPath, kind);
-						const entered = await vscode.window.showInputBox({
-							title: 'Новый объект 1C:EDT',
-							prompt: 'Введите имя объекта метаданных',
-							value: suggested,
-							validateInput: (v) =>
-								/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(v.trim())
-									? undefined
-									: 'Допустимы буквы, цифры и подчёркивание; имя не должно начинаться с цифры.',
-						});
-						if (!entered?.trim()) {
-							return;
-						}
-						try {
-							await createEdtObject(cfgPath, kind, entered.trim());
-							await metadataTreeProvider.refresh();
-							notifyQuiet(`Объект метаданных «${entered.trim()}» добавлен`);
-						} catch (e) {
-							const msg = e instanceof Error ? e.message : String(e);
-							void vscode.window.showErrorMessage(msg);
-						}
+					if (!cfgPath.toLowerCase().endsWith('.mdo')) {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
-					if (!['CATALOG','ENUM','CONSTANT','DOCUMENT','REPORT','DATA_PROCESSOR','TASK','CHART_OF_ACCOUNTS','CHART_OF_CHARACTERISTIC_TYPES','CHART_OF_CALCULATION_TYPES','COMMON_MODULE','SUBSYSTEM','SESSION_PARAMETER','EXCHANGE_PLAN','COMMON_ATTRIBUTE','COMMON_PICTURE','DOCUMENT_NUMERATOR','EXTERNAL_DATA_SOURCE','ROLE'].includes(kind)) {
+					if (!isEdtObjectKind(kind)) {
 						void vscode.window.showInformationMessage(
-							`Добавление типа «${kind}» поддерживается в проектах и расширениях формата 1C:EDT.`
+							`Добавление типа «${kind}» в формате 1C:EDT пока не поддерживается.`
 						);
 						return;
 					}
-					// Состав закрыт, пока корень конфигурации не открыт своим правилом
-					const support = await loadSourceSupportState(cfgPath, cfRoot);
-					if (support && (support.editingEnabled === false || support.rootState === 'locked')) {
-						void vscode.window.showInformationMessage(
-							support.editingEnabled === false
-								? 'Возможность изменения конфигурации не включена: включите её в конфигураторе'
-									+ ' или снимите конфигурацию с поддержки.'
-								: 'Корень конфигурации не редактируется: смените его правило поддержки.'
-						);
+					const suggested = await suggestEdtObjectName(cfgPath, kind);
+					const entered = await vscode.window.showInputBox({
+						title: 'Новый объект 1C:EDT',
+						prompt: 'Введите имя объекта метаданных',
+						value: suggested,
+						validateInput: (v) =>
+							/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(v.trim())
+								? undefined
+								: 'Допустимы буквы, цифры и подчёркивание; имя не должно начинаться с цифры.',
+					});
+					if (!entered?.trim()) {
 						return;
 					}
 					try {
-						const schema = await mdSparrowSchemaFlagFromConfigurationXml(cfgPath);
-						const runtime = await ensureMdSparrowRuntime(context);
-						const res = await runMdSparrowParamsMutation(
-							runtime,
-							{
-								op: 'add-md-object',
-								configurationXml: cfgPath,
-								schemaVersion: schema,
-								type: kind,
-								autoName: true,
-								synonymEmpty: kind === 'CATALOG' ? true : undefined,
-							},
-							{ cwd: cfRoot }
-						);
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
-							);
-							void vscode.window.showErrorMessage(errText);
-							return;
-						}
-						const name = res.stdout.trim();
-						if (!name) {
-							void vscode.window.showErrorMessage('md-sparrow не вернул имя созданного объекта.');
-							return;
-						}
+						await createEdtObject(cfgPath, kind, entered.trim());
 						await metadataTreeProvider.refresh();
-						notifyQuiet(`Объект метаданных «${name}» добавлен`);
+						notifyQuiet(`Объект метаданных «${entered.trim()}» добавлен`);
 					} catch (e) {
 						const msg = e instanceof Error ? e.message : String(e);
-						void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+						void vscode.window.showErrorMessage(msg);
 					}
 				});
 			}
@@ -2214,7 +1612,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.renameObject',
 			async (item?: MetadataLeafTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveSelectedMetadataLeaf(item);
 					if (!(node instanceof MetadataLeafTreeItem) || !node.resourceUri) {
 						void vscode.window.showInformationMessage('Выберите объект в дереве метаданных.');
@@ -2224,6 +1622,10 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
+						if (formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+							void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+							return;
+						}
 						const nextName = await vscode.window.showInputBox({
 							title: 'Переименование внешнего файла',
 							placeHolder: 'Новое имя',
@@ -2243,54 +1645,38 @@ async function duplicateEdtExternalArtifact(
 							return;
 						}
 						const workspaceRoot = currentRoot();
-						if (formatOfFile(node.resourceUri.fsPath) === 'edt') {
-							try {
-								await renameEdtExternalArtifact(
-									node.resourceUri.fsPath,
-									node.objectType,
-									node.name,
-									nextName.trim()
-								);
-								if (workspaceRoot) {
-									invalidateProjectLayout(workspaceRoot);
-								}
-								await metadataTreeProvider.refresh();
-								notifyQuiet(`Внешний файл переименован: ${node.name} -> ${nextName.trim()}`);
-							} catch (e) {
-								void vscode.window.showErrorMessage(
-									(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-								);
-							}
-							return;
-						}
-						const cwd = workspaceRoot ?? path.dirname(node.resourceUri.fsPath);
-						const schema = await mdSparrowSchemaFlagFromConfigurationXml(node.resourceUri.fsPath);
-						const runtime = await ensureMdSparrowRuntime(context);
-						const res = await runMdSparrowParamsMutation(
-							runtime,
-							{
-								op: 'external-artifact-rename',
-								objectXml: node.resourceUri.fsPath,
-								newName: nextName.trim(),
-								schemaVersion: schema,
-							},
-							{ cwd }
-						);
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
+						try {
+							await renameEdtExternalArtifact(
+								node.resourceUri.fsPath,
+								node.objectType,
+								node.name,
+								nextName.trim()
 							);
-							void vscode.window.showErrorMessage(errText);
-							return;
+							if (workspaceRoot) {
+								invalidateProjectLayout(workspaceRoot);
+							}
+							await metadataTreeProvider.refresh();
+							notifyQuiet(`Внешний файл переименован: ${node.name} -> ${nextName.trim()}`);
+						} catch (e) {
+							void vscode.window.showErrorMessage(
+								(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
+							);
 						}
-						await metadataTreeProvider.refresh();
-						notifyQuiet(`Внешний файл переименован: ${node.name} -> ${nextName.trim()}`);
 						return;
 					}
 					const tag = metadataObjectTypeToXmlTag[node.objectType];
 					if (!tag) {
 						void vscode.window.showInformationMessage('Переименование для этого типа пока недоступно.');
+						return;
+					}
+					const cfgPath = node.configurationXmlAbs;
+					const cfRoot = node.metadataRootAbs;
+					if (!cfgPath || !cfRoot) {
+						void vscode.window.showInformationMessage('Не найден Configuration.mdo проекта.');
+						return;
+					}
+					if (formatOfFile(cfgPath) !== 'edt' && formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					const nextName = await vscode.window.showInputBox({
@@ -2311,54 +1697,22 @@ async function duplicateEdtExternalArtifact(
 					if (!nextName) {
 						return;
 					}
-					const cfgPath = node.configurationXmlAbs;
-					const cfRoot = node.metadataRootAbs;
-					if (!cfgPath || !cfRoot) {
-						void vscode.window.showInformationMessage('Нет выгрузки CF или Configuration.xml.');
-						return;
-					}
-					if (formatOfFile(cfgPath) === 'edt' || formatOfFile(node.resourceUri.fsPath) === 'edt') {
-						try {
-							renameEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name, nextName.trim());
-							await metadataTreeProvider.refresh();
-							notifyQuiet(`Объект переименован: ${node.name} -> ${nextName.trim()}`);
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-							);
-						}
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cf-md-object-rename',
-							configurationXml: cfgPath,
-							objectXml: node.resourceUri.fsPath,
-							tag,
-							oldName: node.name,
-							newName: nextName.trim(),
-						},
-						{ cwd: cfRoot }
-					);
-					if (res.exitCode !== 0) {
-						const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-							0,
-							MD_SPARROW_CLI_ERR_PREVIEW
+					try {
+						renameEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name, nextName.trim());
+						await metadataTreeProvider.refresh();
+						notifyQuiet(`Объект переименован: ${node.name} -> ${nextName.trim()}`);
+					} catch (e) {
+						void vscode.window.showErrorMessage(
+							(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 						);
-						void vscode.window.showErrorMessage(errText);
-						return;
 					}
-					await metadataTreeProvider.refresh();
-					notifyQuiet(`Объект переименован: ${node.name} -> ${nextName.trim()}`);
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.deleteObject',
 			async (item?: MetadataLeafTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveSelectedMetadataLeaf(item);
 					if (!(node instanceof MetadataLeafTreeItem) || !node.resourceUri) {
 						void vscode.window.showInformationMessage('Выберите объект в дереве метаданных.');
@@ -2368,6 +1722,10 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
+						if (formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+							void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+							return;
+						}
 						const answer = await vscode.window.showWarningMessage(
 							`Удалить внешний файл «${node.name}»?`,
 							{ modal: true },
@@ -2377,43 +1735,33 @@ async function duplicateEdtExternalArtifact(
 							return;
 						}
 						const workspaceRoot = currentRoot();
-						if (formatOfFile(node.resourceUri.fsPath) === 'edt') {
-							try {
-								await deleteEdtExternalArtifact(node.resourceUri.fsPath);
-								if (workspaceRoot) {
-									invalidateProjectLayout(workspaceRoot);
-								}
-								await metadataTreeProvider.refresh();
-								notifyQuiet(`Внешний файл «${node.name}» удалён`);
-							} catch (e) {
-								void vscode.window.showErrorMessage(
-									(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-								);
+						try {
+							await deleteEdtExternalArtifact(node.resourceUri.fsPath);
+							if (workspaceRoot) {
+								invalidateProjectLayout(workspaceRoot);
 							}
-							return;
-						}
-						const cwd = workspaceRoot ?? path.dirname(node.resourceUri.fsPath);
-						const runtime = await ensureMdSparrowRuntime(context);
-						const res = await runMdSparrowParamsMutation(
-							runtime,
-							{ op: 'external-artifact-delete', objectXml: node.resourceUri.fsPath },
-							{ cwd }
-						);
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
+							await metadataTreeProvider.refresh();
+							notifyQuiet(`Внешний файл «${node.name}» удалён`);
+						} catch (e) {
+							void vscode.window.showErrorMessage(
+								(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 							);
-							void vscode.window.showErrorMessage(errText);
-							return;
 						}
-						await metadataTreeProvider.refresh();
-						notifyQuiet(`Внешний файл «${node.name}» удалён`);
 						return;
 					}
 					const tag = metadataObjectTypeToXmlTag[node.objectType];
 					if (!tag) {
 						void vscode.window.showWarningMessage('Удаление для этого типа пока недоступно.');
+						return;
+					}
+					const cfgPath = node.configurationXmlAbs;
+					const cfRoot = node.metadataRootAbs;
+					if (!cfgPath || !cfRoot) {
+						void vscode.window.showInformationMessage('Не найден Configuration.mdo проекта.');
+						return;
+					}
+					if (formatOfFile(cfgPath) !== 'edt' && formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					const answer = await vscode.window.showWarningMessage(
@@ -2424,53 +1772,22 @@ async function duplicateEdtExternalArtifact(
 					if (answer !== 'Удалить') {
 						return;
 					}
-					const cfgPath = node.configurationXmlAbs;
-					const cfRoot = node.metadataRootAbs;
-					if (!cfgPath || !cfRoot) {
-						void vscode.window.showInformationMessage('Нет выгрузки CF или Configuration.xml.');
-						return;
-					}
-					if (formatOfFile(cfgPath) === 'edt' || formatOfFile(node.resourceUri.fsPath) === 'edt') {
-						try {
-							deleteEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name);
-							await metadataTreeProvider.refresh();
-							notifyQuiet(`Объект «${node.name}» удалён`);
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-							);
-						}
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cf-md-object-delete',
-							configurationXml: cfgPath,
-							objectXml: node.resourceUri.fsPath,
-							tag,
-							name: node.name,
-						},
-						{ cwd: cfRoot }
-					);
-					if (res.exitCode !== 0) {
-						const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-							0,
-							MD_SPARROW_CLI_ERR_PREVIEW
+					try {
+						deleteEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name);
+						await metadataTreeProvider.refresh();
+						notifyQuiet(`Объект «${node.name}» удалён`);
+					} catch (e) {
+						void vscode.window.showErrorMessage(
+							(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 						);
-						void vscode.window.showErrorMessage(errText);
-						return;
 					}
-					await metadataTreeProvider.refresh();
-					notifyQuiet(`Объект «${node.name}» удалён`);
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.duplicateObject',
 			async (item?: MetadataLeafTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveSelectedMetadataLeaf(item);
 					if (!(node instanceof MetadataLeafTreeItem) || !node.resourceUri) {
 						void vscode.window.showInformationMessage('Выберите объект в дереве метаданных.');
@@ -2480,6 +1797,10 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					if (node.objectType === 'ExternalReport' || node.objectType === 'ExternalDataProcessor') {
+						if (formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+							void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+							return;
+						}
 						const nextName = await vscode.window.showInputBox({
 							title: 'Дублирование внешнего файла',
 							placeHolder: 'Имя копии',
@@ -2495,54 +1816,38 @@ async function duplicateEdtExternalArtifact(
 							return;
 						}
 						const workspaceRoot = currentRoot();
-						if (formatOfFile(node.resourceUri.fsPath) === 'edt') {
-							try {
-								await duplicateEdtExternalArtifact(
-									node.resourceUri.fsPath,
-									node.objectType,
-									node.name,
-									nextName.trim()
-								);
-								if (workspaceRoot) {
-									invalidateProjectLayout(workspaceRoot);
-								}
-								await metadataTreeProvider.refresh();
-								notifyQuiet(`Создана копия «${nextName.trim()}»`);
-							} catch (e) {
-								void vscode.window.showErrorMessage(
-									(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-								);
-							}
-							return;
-						}
-						const cwd = workspaceRoot ?? path.dirname(node.resourceUri.fsPath);
-						const schema = await mdSparrowSchemaFlagFromConfigurationXml(node.resourceUri.fsPath);
-						const runtime = await ensureMdSparrowRuntime(context);
-						const res = await runMdSparrowParamsMutation(
-							runtime,
-							{
-								op: 'external-artifact-duplicate',
-								objectXml: node.resourceUri.fsPath,
-								newName: nextName.trim(),
-								schemaVersion: schema,
-							},
-							{ cwd }
-						);
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
+						try {
+							await duplicateEdtExternalArtifact(
+								node.resourceUri.fsPath,
+								node.objectType,
+								node.name,
+								nextName.trim()
 							);
-							void vscode.window.showErrorMessage(errText);
-							return;
+							if (workspaceRoot) {
+								invalidateProjectLayout(workspaceRoot);
+							}
+							await metadataTreeProvider.refresh();
+							notifyQuiet(`Создана копия «${nextName.trim()}»`);
+						} catch (e) {
+							void vscode.window.showErrorMessage(
+								(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
+							);
 						}
-						await metadataTreeProvider.refresh();
-						notifyQuiet(`Создана копия «${nextName.trim()}»`);
 						return;
 					}
 					const tag = metadataObjectTypeToXmlTag[node.objectType];
 					if (!tag) {
 						void vscode.window.showInformationMessage('Дублирование для этого типа пока недоступно.');
+						return;
+					}
+					const cfgPath = node.configurationXmlAbs;
+					const cfRoot = node.metadataRootAbs;
+					if (!cfgPath || !cfRoot) {
+						void vscode.window.showInformationMessage('Не найден Configuration.mdo проекта.');
+						return;
+					}
+					if (formatOfFile(cfgPath) !== 'edt' && formatOfFile(node.resourceUri.fsPath) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					const nextName = await vscode.window.showInputBox({
@@ -2559,54 +1864,22 @@ async function duplicateEdtExternalArtifact(
 					if (!nextName) {
 						return;
 					}
-					const cfgPath = node.configurationXmlAbs;
-					const cfRoot = node.metadataRootAbs;
-					if (!cfgPath || !cfRoot) {
-						void vscode.window.showInformationMessage('Нет выгрузки CF или Configuration.xml.');
-						return;
-					}
-					if (formatOfFile(cfgPath) === 'edt' || formatOfFile(node.resourceUri.fsPath) === 'edt') {
-						try {
-							duplicateEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name, nextName.trim());
-							await metadataTreeProvider.refresh();
-							notifyQuiet(`Создана копия «${nextName.trim()}»`);
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-							);
-						}
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cf-md-object-duplicate',
-							configurationXml: cfgPath,
-							objectXml: node.resourceUri.fsPath,
-							tag,
-							sourceName: node.name,
-							newName: nextName.trim(),
-						},
-						{ cwd: cfRoot }
-					);
-					if (res.exitCode !== 0) {
-						const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-							0,
-							MD_SPARROW_CLI_ERR_PREVIEW
+					try {
+						duplicateEdtMdObject(path.dirname(path.dirname(cfgPath)), tag, node.name, nextName.trim());
+						await metadataTreeProvider.refresh();
+						notifyQuiet(`Создана копия «${nextName.trim()}»`);
+					} catch (e) {
+						void vscode.window.showErrorMessage(
+							(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 						);
-						void vscode.window.showErrorMessage(errText);
-						return;
 					}
-					await metadataTreeProvider.refresh();
-					notifyQuiet(`Создана копия «${nextName.trim()}»`);
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.addChildNode',
 			async (item?: MetadataObjectNodeTreeItem | MetadataObjectSectionTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const selected = getActiveMetadataSelection(item);
 					// Добавляют внутрь раздела; табличная часть - тоже раздел, для своих реквизитов
 					let leaf: MetadataLeafTreeItem | undefined;
@@ -2619,7 +1892,6 @@ async function duplicateEdtExternalArtifact(
 					} else if (selected instanceof MetadataObjectSectionTreeItem) {
 						leaf = selected.owner;
 						if (selected.sectionKind === 'forms') {
-							// Форма создаётся из эталона платформы своей операцией
 							await addObjectFormFromTree(selected.owner);
 							return;
 						}
@@ -2633,7 +1905,11 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					if (!leaf.resourceUri) {
-						void vscode.window.showInformationMessage('У объекта нет файла в выгрузке.');
+						void vscode.window.showInformationMessage('У объекта нет файла в проекте.');
+						return;
+					}
+					if (formatOfFile(leaf.resourceUri.fsPath) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					if (refuseLockedBySupport(leaf.support)) {
@@ -2647,57 +1923,24 @@ async function duplicateEdtExternalArtifact(
 					if (!name) {
 						return;
 					}
-					if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
-						try {
-							addEdtMdChildNode(leaf.resourceUri.fsPath, CHILD_KIND_TO_EDT[kind], name.trim(), {
-								tabularName: tabularSection,
-							});
-							await metadataTreeProvider.refresh();
-							notifyQuiet(childKindAddedMessage(kind, name.trim()));
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								(e instanceof Error ? e.message : String(e)).slice(0, MD_SPARROW_CLI_ERR_PREVIEW)
-							);
-						}
-						return;
-					}
-					// Состав правится по XML объекта: Configuration.xml нужен только для версии формата
-					const schema = leaf.configurationXmlAbs
-						? await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs)
-						: await mainSchemaFlag();
-					if (schema === undefined) {
-						void vscode.window.showWarningMessage('Не удалось определить схему для правки состава.');
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: childMutationOp(kind, 'add'),
-							objectXml: leaf.resourceUri.fsPath,
-							...(tabularSection ? { tabularSection } : {}),
-							name: name.trim(),
-							schemaVersion: schema,
-						},
-						{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri.fsPath) }
-					);
-					if (res.exitCode !== 0) {
-						const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-							0,
-							MD_SPARROW_CLI_ERR_PREVIEW
+					try {
+						addEdtMdChildNode(leaf.resourceUri.fsPath, CHILD_KIND_TO_EDT[kind], name.trim(), {
+							tabularName: tabularSection,
+						});
+						await metadataTreeProvider.refresh();
+						notifyQuiet(childKindAddedMessage(kind, name.trim()));
+					} catch (e) {
+						void vscode.window.showErrorMessage(
+							(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 						);
-						void vscode.window.showErrorMessage(errText);
-						return;
 					}
-					await metadataTreeProvider.refresh();
-					notifyQuiet(childKindAddedMessage(kind, name.trim()));
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.renameChildNode',
 			async (item?: MetadataObjectNodeTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveChildNodeForMutation(item, 'Этот узел нельзя переименовать.');
 					if (!node) {
 						return;
@@ -2710,15 +1953,14 @@ async function duplicateEdtExternalArtifact(
 					if (!newName || newName.trim() === node.name) {
 						return;
 					}
-					const params = buildChildNodeMutationParams(node, 'rename', newName.trim());
-					await runChildNodeMutation(node, params, `Переименовано: ${node.name} -> ${newName.trim()}`);
+					await runChildNodeMutation(node, 'rename', newName.trim(), `Переименовано: ${node.name} -> ${newName.trim()}`);
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.deleteChildNode',
 			async (item?: MetadataObjectNodeTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const selectedNode = getActiveMetadataSelection(item);
 					if (selectedNode instanceof MetadataObjectNodeTreeItem && selectedNode.nodeKind === 'form') {
 						await deleteObjectFormFromTree(selectedNode);
@@ -2732,15 +1974,14 @@ async function duplicateEdtExternalArtifact(
 					if (answer !== 'Удалить') {
 						return;
 					}
-					const params = buildChildNodeMutationParams(node, 'delete', node.name);
-					await runChildNodeMutation(node, params, `Удалено: «${node.name}»`);
+					await runChildNodeMutation(node, 'delete', node.name, `Удалено: «${node.name}»`);
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.setChildNodeType',
 			async (item?: MetadataObjectNodeTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveChildNodeForMutation(item, 'У этого узла типа нет.');
 					if (!node) {
 						return;
@@ -2752,7 +1993,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.duplicateChildNode',
 			async (item?: MetadataObjectNodeTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveChildNodeForMutation(item, 'Этот узел нельзя дублировать.');
 					if (!node) {
 						return;
@@ -2765,8 +2006,7 @@ async function duplicateEdtExternalArtifact(
 					if (!newName) {
 						return;
 					}
-					const params = buildChildNodeMutationParams(node, 'duplicate', newName.trim());
-					await runChildNodeMutation(node, params, `Создана копия «${newName.trim()}»`);
+					await runChildNodeMutation(node, 'duplicate', newName.trim(), `Создана копия «${newName.trim()}»`);
 				});
 			}
 		),
@@ -3024,9 +2264,7 @@ async function duplicateEdtExternalArtifact(
 					return;
 				}
 				const objectFile = owner.resourceUri.fsPath;
-				const cwd = owner.metadataRootAbs ?? path.dirname(objectFile);
-				// Вид формы и файл её содержимого знает md-sparrow: у обычной формы файл свой
-				const structure = await readObjectStructure(objectFile, cwd, owner.configurationXmlAbs);
+				const structure = await readObjectStructure(objectFile);
 				const form = structure?.forms?.find((entry) => entry.name === node.name);
 				if (form?.formType === 'ORDINARY') {
 					void vscode.window.showInformationMessage(
@@ -3046,43 +2284,76 @@ async function duplicateEdtExternalArtifact(
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.openProperties',
-			async (item?: vscode.TreeItem) => {
+			async (item?: vscode.TreeItem | vscode.Uri) => {
+				if (item instanceof vscode.Uri) {
+					await openSourcePropertiesEditor(context, { fsPath: item.fsPath });
+					return;
+				}
 				const selected = getActiveMetadataSelection(item);
-				// У формы и макета свойства лежат в своём файле описания: их
-				// показывает та же вкладка, что у объекта. Остальной состав - палитра
 				if (selected instanceof MetadataObjectNodeTreeItem) {
-					const descriptor = childDescriptorXmlPath(selected);
-					if (descriptor && fs.existsSync(descriptor)) {
-						const owner = selected.owner;
-						const schemaFlagFallback = owner.configurationXmlAbs ? undefined : await mainSchemaFlag();
-						await openMetadataObjectPropertiesEditor(context, {
-							objectXmlFsPath: descriptor,
-							cfgPath: owner.configurationXmlAbs,
-							schemaFlag: schemaFlagFallback,
-							cwd: owner.metadataRootAbs ?? path.dirname(descriptor),
-							objectType: selected.nodeKind === 'form' ? 'Form' : 'Template',
-							enqueueMutation: runMdSparrowMutation,
-						});
+					const ownerUri = selected.owner.resourceUri;
+					if (!ownerUri || formatOfFile(ownerUri.fsPath) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_PROPERTIES_MESSAGE);
 						return;
 					}
-					const paletteMode = readAgyUiThemeConfig().propertyPaletteMode;
-					if (paletteMode === 'disabled') {
-						if (selected.nodeKind === 'form') {
-							await vscode.commands.executeCommand('1c-agy-tools.metadata.openForm', selected);
-							return;
-						}
-						if (selected.nodeKind === 'template') {
-							await vscode.commands.executeCommand('1c-agy-tools.metadata.openTemplate', selected);
-							return;
-						}
-						await openObjectPropertiesTab(selected.owner);
-						return;
-					}
-					await showItemInPropertyPalette(context, propertyPaletteProvider, selected);
-					if (paletteMode === 'beside') {
-						await propertyPaletteProvider.openBeside();
+					const collectionByNodeKind: Readonly<Record<string, string>> = {
+						attribute: 'attributes',
+						tabularSection: 'tabularSections',
+						tabularAttribute: 'tabularSections',
+						command: 'commands',
+						dimension: 'dimensions',
+						resource: 'resources',
+						value: 'enumValues',
+						column: 'columns',
+						accountingFlag: 'accountingFlags',
+						extDimensionAccountingFlag: 'extDimensionAccountingFlags',
+						recalculation: 'recalculations',
+						addressingAttribute: 'addressingAttributes',
+						form: 'forms',
+						template: 'templates',
+						operation: 'operations',
+						urlTemplate: 'urlTemplates',
+						httpMethod: 'urlTemplates',
+						channel: 'channels',
+						table: 'tables',
+						cube: 'cubes',
+						function: 'functions',
+					};
+					let selectChild: StudioSelectChildTarget = selected.name;
+					let focusPath: string | undefined;
+					if (selected.nodeKind === 'tabularAttribute') {
+						selectChild = {
+							collectionKey: 'tabularSections',
+							name: selected.tabularSectionName ?? selected.name,
+						};
+						focusPath = selected.name;
+					} else if (selected.nodeKind === 'httpMethod') {
+						const parts = selected.key.split('|');
+						const urlTemplateName = parts.length >= 5 ? parts[parts.length - 4] : selected.name;
+						selectChild = {
+							collectionKey: 'urlTemplates',
+							name: urlTemplateName,
+						};
+						focusPath = selected.name;
 					} else {
-						await vscode.commands.executeCommand('1c-agy-tools.properties.show');
+						const collectionKey = collectionByNodeKind[selected.nodeKind];
+						selectChild = collectionKey ? { collectionKey, name: selected.name } : selected.name;
+					}
+					if (
+						selected.owner.objectType === 'ExternalReport' ||
+						selected.owner.objectType === 'ExternalDataProcessor'
+					) {
+						await openExternalArtifactEditor(context, {
+							mdoPath: ownerUri.fsPath,
+							selectChild,
+							...(focusPath ? { focusPath } : {}),
+						});
+					} else {
+						await openObjectEditor(context, {
+							mdoPath: ownerUri.fsPath,
+							selectChild,
+							...(focusPath ? { focusPath } : {}),
+						});
 					}
 					return;
 				}
@@ -3090,61 +2361,14 @@ async function duplicateEdtExternalArtifact(
 					item instanceof MetadataSourceTreeItem ? item : undefined
 				);
 				if (source?.configurationXmlAbs && source.metadataRootAbs) {
-					await runMdSparrowMutation(async () => {
-						try {
-							const { schema, dto, dictionaries, support } = await loadSourcePropertiesDto(
-								source.configurationXmlAbs!,
-								source.metadataRootAbs!
-							);
-							await openMetadataSourcePropertiesPanel(
-								context,
-								{
-									label: typeof source.label === 'string' ? source.label : source.sourceId,
-									sourceKind: source.sourceKind,
-									configurationXmlAbs: source.configurationXmlAbs!,
-									dictionaries,
-									support,
-								},
-								dto,
-								async (nextDto) => {
-									const saved = await saveSourcePropertiesDto(
-										source.configurationXmlAbs!,
-										source.metadataRootAbs!,
-										schema,
-										nextDto
-									);
-									if (!saved) {
-										return false;
-									}
-									notifyQuiet('Свойства сохранены');
-									await metadataTreeProvider.refresh();
-									return true;
-								},
-								async (moduleKind) => {
-									if (moduleKind === 'externalConnection') {
-										await vscode.commands.executeCommand(
-											'1c-agy-tools.metadata.openExternalConnectionModule',
-											source
-										);
-										return;
-									}
-									if (moduleKind === 'application') {
-										await vscode.commands.executeCommand(
-											'1c-agy-tools.metadata.openApplicationModule',
-											source
-										);
-										return;
-									}
-									await vscode.commands.executeCommand(
-										'1c-agy-tools.metadata.openSessionModule',
-										source
-									);
-								}
-							);
-						} catch (e) {
-							const msg = e instanceof Error ? e.message : String(e);
-							void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-						}
+					if (formatOfFile(source.configurationXmlAbs) !== 'edt') {
+						void vscode.window.showWarningMessage(
+							'100% 1C:EDT-first: редактирование свойств конфигурации поддерживается только в формате 1C:EDT (Configuration.mdo).'
+						);
+						return;
+					}
+					await openConfigurationEditor(context, {
+						configMdoPath: source.configurationXmlAbs,
 					});
 					return;
 				}
@@ -3299,7 +2523,7 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.cfe.borrowObject',
 			async (item?: MetadataLeafTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const node = resolveSelectedMetadataLeaf(item instanceof MetadataLeafTreeItem ? item : undefined);
 					if (!node?.resourceUri) {
 						void vscode.window.showInformationMessage('Выберите объект конфигурации.');
@@ -3330,62 +2554,38 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					const extensionConfiguration = path.join(root, picked.configurationXmlRelativePath);
-					if (formatOfFile(node.resourceUri.fsPath) === 'edt' || formatOfFile(extensionConfiguration) === 'edt') {
-						try {
-							const extMdoText = await fs.promises.readFile(extensionConfiguration, 'utf8');
-							const extInfo = parseExtensionConfigurationMdo(extMdoText, extensionConfiguration);
-							if (!extInfo) {
-								void vscode.window.showErrorMessage('Выбранный проект не является расширением 1C:EDT.');
-								return;
-							}
-							const singleModules =
-								node.objectType === 'CommonModule' ||
-								node.objectType === 'HTTPService' ||
-								node.objectType === 'WebService' ||
-								node.objectType === 'Bot'
-									? [...getAvailableModulesForObjectKind(node.objectType)]
-									: [];
-							await adoptObjectToEdtExtension({
-								sourceObjectMdoPath: node.resourceUri.fsPath,
-								objectKind: node.objectType,
-								objectName: node.name,
-								extension: extInfo,
-								modulesToExtend: singleModules,
-							});
-							notifyQuiet(`«${node.name}» добавлен в расширение ${picked.label}`);
-							void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								`Не удалось добавить объект в расширение. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-							);
+					if (formatOfFile(node.resourceUri.fsPath) !== 'edt' || formatOfFile(extensionConfiguration) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
+						return;
+					}
+					try {
+						const extMdoText = await fs.promises.readFile(extensionConfiguration, 'utf8');
+						const extInfo = parseExtensionConfigurationMdo(extMdoText, extensionConfiguration);
+						if (!extInfo) {
+							void vscode.window.showErrorMessage('Выбранный проект не является расширением 1C:EDT.');
+							return;
 						}
-						return;
-					}
-					const schema = node.configurationXmlAbs
-						? await mdSparrowSchemaFlagFromConfigurationXml(node.configurationXmlAbs)
-						: await mainSchemaFlag();
-					if (schema === undefined) {
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cfe-borrow-object',
-							objectXml: node.resourceUri.fsPath,
-							configurationXml: extensionConfiguration,
-							schemaVersion: schema,
-						},
-						{ cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath) }
-					);
-					if (res.exitCode !== 0) {
+						const singleModules =
+							node.objectType === 'CommonModule' ||
+							node.objectType === 'HTTPService' ||
+							node.objectType === 'WebService' ||
+							node.objectType === 'Bot'
+								? [...getAvailableModulesForObjectKind(node.objectType)]
+								: [];
+						await adoptObjectToEdtExtension({
+							sourceObjectMdoPath: node.resourceUri.fsPath,
+							objectKind: node.objectType,
+							objectName: node.name,
+							extension: extInfo,
+							modulesToExtend: singleModules,
+						});
+						notifyQuiet(`«${node.name}» добавлен в расширение ${picked.label}`);
+						void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+					} catch (e) {
 						void vscode.window.showErrorMessage(
-							`Не удалось добавить объект в расширение. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+							`Не удалось добавить объект в расширение. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
 						);
-						return;
 					}
-					notifyQuiet(`«${node.name}» добавлен в расширение ${picked.label}`);
-					void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 				});
 			}
 		),
@@ -3440,13 +2640,11 @@ async function duplicateEdtExternalArtifact(
 				let templateName: string | undefined;
 				let title = '';
 				let cwd: string | undefined;
-				let configurationXmlAbs: string | undefined;
 				if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'template' && selected.owner.resourceUri) {
 					objectFile = selected.owner.resourceUri.fsPath;
 					templateName = selected.name;
 					title = `${selected.owner.name}.${selected.name}`;
 					cwd = selected.owner.metadataRootAbs ?? path.dirname(objectFile);
-					configurationXmlAbs = selected.owner.configurationXmlAbs;
 				} else if (
 					selected instanceof MetadataLeafTreeItem
 					&& selected.objectType === 'CommonTemplate'
@@ -3455,7 +2653,6 @@ async function duplicateEdtExternalArtifact(
 					objectFile = selected.resourceUri.fsPath;
 					title = selected.name;
 					cwd = selected.metadataRootAbs ?? path.dirname(objectFile);
-					configurationXmlAbs = selected.configurationXmlAbs;
 				}
 				if (!objectFile || !cwd) {
 					void vscode.window.showInformationMessage('Выберите макет в дереве.');
@@ -3478,20 +2675,10 @@ async function duplicateEdtExternalArtifact(
 					await openTextFile(content);
 					return;
 				}
-				const schema =
-					configurationXmlAbs && formatOfFile(configurationXmlAbs) === 'edt'
-						? ''
-						: configurationXmlAbs
-							? await mdSparrowSchemaFlagFromConfigurationXml(configurationXmlAbs)
-							: await mainSchemaFlag();
-				if (schema === undefined) {
-					return;
-				}
 				await openSpreadsheetPanel(context, {
 					templateXmlFsPath: content,
 					title,
 					cwd,
-					schemaFlag: schema,
 				});
 			}
 		),
@@ -3572,10 +2759,14 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.supportRemove',
 			async (item?: MetadataSourceTreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					const source = item instanceof MetadataSourceTreeItem ? item : undefined;
 					if (!source?.configurationXmlAbs) {
 						void vscode.window.showInformationMessage('Выберите конфигурацию в дереве.');
+						return;
+					}
+					if (formatOfFile(source.configurationXmlAbs) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					const answer = await vscode.window.showWarningMessage(
@@ -3586,43 +2777,22 @@ async function duplicateEdtExternalArtifact(
 					if (answer !== 'Снять с поддержки') {
 						return;
 					}
-					if (formatOfFile(source.configurationXmlAbs) === 'edt') {
-						try {
-							await removeEdtSupport(source.configurationXmlAbs, source.supportGeneration);
-							notifyQuiet('Конфигурация снята с поддержки');
-							void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								`Не удалось снять с поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-							);
-						}
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: 'cf-support-remove',
-							configurationXml: source.configurationXmlAbs,
-							expectedGeneration: source.supportGeneration,
-						},
-						{ cwd: source.metadataRootAbs ?? path.dirname(source.configurationXmlAbs) }
-					);
-					if (res.exitCode !== 0) {
+					try {
+						await removeEdtSupport(source.configurationXmlAbs, source.supportGeneration);
+						notifyQuiet('Конфигурация снята с поддержки');
+						void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+					} catch (e) {
 						void vscode.window.showErrorMessage(
-							`Не удалось снять с поддержки. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+							`Не удалось снять с поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
 						);
-						return;
 					}
-					notifyQuiet('Конфигурация снята с поддержки');
-					void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 				});
 			}
 		),
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.supportSetObjectMode',
 			async (item?: vscode.TreeItem) => {
-				await runMdSparrowMutation(async () => {
+				await runMetadataMutation(async () => {
 					// Правило поддержки ставится любому субъекту: конфигурации, объекту,
 					// его формам, макетам и элементам
 					const selected = getActiveMetadataSelection(item);
@@ -3637,6 +2807,10 @@ async function duplicateEdtExternalArtifact(
 						?? resolveSelectedMetadataLeaf(selected instanceof MetadataLeafTreeItem ? selected : undefined);
 					if (!node?.resourceUri || !node.configurationXmlAbs) {
 						void vscode.window.showInformationMessage('Выберите объект конфигурации.');
+						return;
+					}
+					if (formatOfFile(node.configurationXmlAbs) !== 'edt') {
+						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
 					}
 					// Своё правило поддержки есть у формы и макета: режим ставится их файлу
@@ -3656,8 +2830,7 @@ async function duplicateEdtExternalArtifact(
 					}
 					if (!node.supportRulesOpen) {
 						void vscode.window.showInformationMessage(
-							'Возможность изменения конфигурации не включена: включите её в конфигураторе'
-								+ ' или 1С:EDT, либо снимите конфигурацию с поддержки.'
+							'Возможность изменения конфигурации не включена: включите её в 1С:EDT, либо снимите конфигурацию с поддержки.'
 						);
 						return;
 					}
@@ -3667,44 +2840,20 @@ async function duplicateEdtExternalArtifact(
 					}
 					// У формы, макета и элемента подчинённых нет: область к ним не применяется
 					const includeChildren = picked.children && !childDescriptor && !elementKey;
-					if (formatOfFile(node.configurationXmlAbs) === 'edt') {
-						try {
-							const modeNum = Number(picked.mode);
-							if (elementKey) {
-								await setEdtSupportElementMode(subjectXml, elementKey, modeNum, node.supportGeneration);
-							} else {
-								await setEdtSupportObjectMode(subjectXml, modeNum, includeChildren, node.supportGeneration);
-							}
-							notifyQuiet(`«${subjectName}»: ${picked.label.toLowerCase()}`);
-							void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-						} catch (e) {
-							void vscode.window.showErrorMessage(
-								`Не удалось сменить режим поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
-							);
+					try {
+						const modeNum = Number(picked.mode);
+						if (elementKey) {
+							await setEdtSupportElementMode(subjectXml, elementKey, modeNum, node.supportGeneration);
+						} else {
+							await setEdtSupportObjectMode(subjectXml, modeNum, includeChildren, node.supportGeneration);
 						}
-						return;
-					}
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{
-							op: elementKey ? 'cf-support-element-mode-set' : 'cf-support-object-mode-set',
-							objectXml: subjectXml,
-							configurationXml: node.configurationXmlAbs,
-							name: picked.mode,
-							tag: elementKey ?? (includeChildren ? 'children' : undefined),
-							expectedGeneration: node.supportGeneration,
-						},
-						{ cwd: node.metadataRootAbs ?? path.dirname(node.resourceUri.fsPath) }
-					);
-					if (res.exitCode !== 0) {
+						notifyQuiet(`«${subjectName}»: ${picked.label.toLowerCase()}`);
+						void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
+					} catch (e) {
 						void vscode.window.showErrorMessage(
-							`Не удалось сменить режим поддержки. ${(res.stderr || res.stdout).trim()}`.slice(0, 400)
+							`Не удалось сменить режим поддержки. ${e instanceof Error ? e.message : String(e)}`.slice(0, 400)
 						);
-						return;
 					}
-					notifyQuiet(`«${subjectName}»: ${picked.label.toLowerCase()}`);
-					void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
 				});
 			}
 		),
@@ -3750,7 +2899,7 @@ async function duplicateEdtExternalArtifact(
 				await fs.promises.rm(dir, { recursive: true });
 			} catch (e) {
 				const msg = e instanceof Error ? e.message : String(e);
-				void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+				void vscode.window.showErrorMessage(msg.slice(0, CLI_ERR_PREVIEW));
 				return;
 			}
 			invalidateProjectLayout(root);
@@ -3758,13 +2907,13 @@ async function duplicateEdtExternalArtifact(
 			notifyQuiet(`Расширение «${name}» удалено`);
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.addExternalReport', () => {
-			void runMdSparrowMutation(() => addExternalArtifact('externalErf'));
+			void runMetadataMutation(() => addExternalArtifact('externalErf'));
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.addExternalProcessor', () => {
-			void runMdSparrowMutation(() => addExternalArtifact('externalEpf'));
+			void runMetadataMutation(() => addExternalArtifact('externalEpf'));
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.initEmptyCfe', async () => {
-			await runMdSparrowMutation(async () => {
+			await runMetadataMutation(async () => {
 				const root = currentRoot();
 				if (!root) {
 					void vscode.window.showInformationMessage('Нет открытой папки проекта.');
@@ -3773,8 +2922,12 @@ async function duplicateEdtExternalArtifact(
 				const configurationXml = metadataTreeProvider.configurationXml;
 				if (!configurationXml || !fs.existsSync(configurationXml)) {
 					void vscode.window.showInformationMessage(
-						'Не найдена выгрузка конфигурации: режимы совместимости расширения берутся из неё.'
+						'Не найдена конфигурация 1C:EDT (Configuration.mdo): режимы совместимости расширения берутся из неё.'
 					);
+					return;
+				}
+				if (formatOfFile(configurationXml) !== 'edt') {
+					void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 					return;
 				}
 
@@ -3807,13 +2960,9 @@ async function duplicateEdtExternalArtifact(
 					return;
 				}
 
-				// Расширение проекта EDT живёт в каталоге cfe/ рабочей области (если он есть) или рядом с базовым проектом
-				const edt = formatOfFile(configurationXml) === 'edt';
 				const paths = await projectPaths(root);
-				const cfeRoot = edt
-					? extensionProjectDir(configurationXml, name.trim(), root, paths.extensionsContainer)
-					: path.join(root, paths.extensionsContainer ?? CONVENTIONAL_PATHS.cfe, name.trim());
-				if (edt && !sameOrUnder(cfeRoot, root)) {
+				const cfeRoot = extensionProjectDir(configurationXml, name.trim(), root, paths.extensionsContainer);
+				if (!sameOrUnder(cfeRoot, root)) {
 					void vscode.window.showErrorMessage(
 						'Проект расширения создаётся рядом с проектом конфигурации, а открыта папка самого проекта. Откройте рабочую область 1С:EDT с проектами.'
 					);
@@ -3824,57 +2973,30 @@ async function duplicateEdtExternalArtifact(
 					return;
 				}
 				try {
-					if (edt) {
-						const mainCfg = readEdtConfigurationProperties(configurationXml);
-						const edtPurpose: 'AddOn' | 'Patch' | 'Customization' =
-							purposeItem.value === 'add-on'
-								? 'AddOn'
-								: purposeItem.value === 'patch'
-									? 'Patch'
-									: 'Customization';
-						initEmptyEdtCfe(cfeRoot, {
-							name: name.trim(),
-							namePrefix: namePrefix.trim(),
-							purpose: edtPurpose,
-							compatibilityMode: mainCfg.compatibilityMode || 'Version8_3_24',
-							languageCode: mainCfg.languageCode || 'ru',
-						});
-					} else {
-						const runtime = await ensureMdSparrowRuntime(context);
-						const version = await mdSparrowSchemaFlagFromConfigurationXml(configurationXml);
-						const res = await runMdSparrowParamsMutation(
-							runtime,
-							{
-								op: 'init-empty-cfe',
-								targetCfeRoot: cfeRoot,
-								schemaVersion: version,
-								name: name.trim(),
-								namePrefix: namePrefix.trim() === '' ? undefined : namePrefix.trim(),
-								purpose: purposeItem.value,
-								mainConfigurationXml: configurationXml,
-							},
-							{ cwd: root }
-						);
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
-							);
-							void vscode.window.showErrorMessage(errText);
-							return;
-						}
-					}
-					// Иначе дерево читает прежнюю раскладку без нового каталога и кэш отвечает старым составом
+					const mainCfg = readEdtConfigurationProperties(configurationXml);
+					const edtPurpose: 'AddOn' | 'Patch' | 'Customization' =
+						purposeItem.value === 'add-on'
+							? 'AddOn'
+							: purposeItem.value === 'patch'
+								? 'Patch'
+								: 'Customization';
+					initEmptyEdtCfe(cfeRoot, {
+						name: name.trim(),
+						namePrefix: namePrefix.trim(),
+						purpose: edtPurpose,
+						compatibilityMode: mainCfg.compatibilityMode || 'Version8_3_24',
+						languageCode: mainCfg.languageCode || 'ru',
+					});
 					invalidateProjectLayout(root);
 					await metadataTreeProvider.refresh();
-					if (edt && fs.existsSync(path.join(root, '.metadata'))) {
+					if (fs.existsSync(path.join(root, '.metadata'))) {
 						await registerEdtExtensionInWorkspace(cfeRoot, root, name.trim(), true);
 					} else {
 						notifyQuiet(`Расширение ${name.trim()} создано`);
 					}
 				} catch (e) {
 					const msg = e instanceof Error ? e.message : String(e);
-					void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
+					void vscode.window.showErrorMessage(msg.slice(0, CLI_ERR_PREVIEW));
 				}
 			});
 		}),
@@ -3945,145 +3067,18 @@ async function duplicateEdtExternalArtifact(
 			'1c-agy-tools.metadata.validateDump',
 			async (item?: MetadataSourceTreeItem) => {
 				const source = resolveSelectedMetadataSource(item);
-				// Проект EDT проверяет сама среда: у выгрузки конфигуратора схемы, у проекта модель
 				const descriptor = source?.configurationXmlAbs ?? metadataTreeProvider.configurationXml;
-				if (descriptor && formatOfFile(descriptor) === 'edt') {
-					// Проверяется выбранный проект: у расширения он свой
-					await validateEdtProject(edtProjectDirOf(descriptor));
+				if (!descriptor || formatOfFile(descriptor) !== 'edt') {
+					void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 					return;
 				}
-				const roots: string[] = [];
-				if (source?.metadataRootAbs) {
-					roots.push(source.metadataRootAbs);
-				} else {
-					const cfRoot = metadataTreeProvider.resolveCfRoot();
-					if (cfRoot && fs.existsSync(path.join(cfRoot, 'Configuration.xml'))) {
-						roots.push(cfRoot);
-					}
-					roots.push(...(await listExtensionRoots()));
-				}
-				if (roots.length === 0) {
-					void vscode.window.showInformationMessage('Не найдена выгрузка для проверки.');
-					return;
-				}
-
-				try {
-					const runtime = await ensureMdSparrowRuntime(context);
-					let total = 0;
-					for (const root of roots) {
-						const res = await runMdSparrowParamsRead(runtime, {
-							op: 'cf-validate-dump',
-							cfRoot: root,
-						});
-						if (res.exitCode !== 0) {
-							const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-								0,
-								MD_SPARROW_CLI_ERR_PREVIEW
-							);
-							void vscode.window.showErrorMessage(errText);
-							return;
-						}
-						const findings = JSON.parse(res.stdout.trim() || '[]') as CfDumpFinding[];
-						dumpValidation.publish(root, findings);
-						total += findings.length;
-					}
-					if (total === 0) {
-						notifyQuiet(
-							roots.length === 1
-								? 'Выгрузка цела: находок нет.'
-								: `Выгрузки целы: находок нет (проверено: ${roots.length}).`
-						);
-						return;
-					}
-					notifyQuiet(`Проверка выгрузки: находок ${total}, см. панель «Проблемы»`);
-					await vscode.commands.executeCommand('workbench.actions.view.problems');
-				} catch (e) {
-					const msg = e instanceof Error ? e.message : String(e);
-					void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
-				}
+				await validateEdtProject(edtProjectDirOf(descriptor));
 			}
 		),
 		registerMetadataCommand('1c-agy-tools.metadata.initEmptyCf', async () => {
-			// Формат спрашивается первым: у проекта EDT свой путь создания и свой каталог
-			const format = await vscode.window.showQuickPick(
-				sourceFormatPicks('configuration'),
-				{ title: 'Формат конфигурации' }
-			);
-			if (!format) {
-				return;
-			}
-			if (format.format === 'edt') {
-				await runMdSparrowMutation(async () => {
-					if (await createEdtProject(context)) {
-						await metadataTreeProvider.refresh();
-					}
-				});
-				return;
-			}
-			await runMdSparrowMutation(async () => {
-				const workspaceRoot = currentRoot();
-				if (!workspaceRoot) {
-					void vscode.window.showInformationMessage('Нет открытой папки проекта.');
-					return;
-				}
-				const main = metadataTreeProvider.configurationXml;
-				// Есть выгрузка - её и пересоздаём; новую кладут, куда скажут: src проекта EDT выгрузкой не является
-				let cfRoot: string;
-				if (main && formatOfFile(main) === 'designer' && fs.existsSync(main)) {
-					cfRoot = path.dirname(main);
-				} else {
-					const picked = await pickProjectDirectory(
-						workspaceRoot,
-						CONVENTIONAL_PATHS.cf,
-						'Каталог новой выгрузки',
-						'Куда положить выгрузку конфигурации'
-					);
-					if (!picked) {
-						return;
-					}
-					cfRoot = path.resolve(workspaceRoot, picked);
-				}
-				const configurationXmlPath = path.join(cfRoot, 'Configuration.xml');
-				let occupied = false;
-				try {
-					occupied = (await fs.promises.readdir(cfRoot)).length > 0;
-				} catch {
-					/* каталога ещё нет */
-				}
-				if (occupied) {
-					const answer = await vscode.window.showWarningMessage(
-						`Каталог ${projectRelativePath(workspaceRoot, cfRoot)} не пуст. Всё его содержимое будет удалено. Продолжить?`,
-						{ modal: true },
-						'Продолжить'
-					);
-					if (answer !== 'Продолжить') {
-						return;
-					}
-				}
-				const schema = await pickSchemaFlagInitEmptyCf(configurationXmlPath);
-				if (!schema) {
-					return;
-				}
-				try {
-					const runtime = await ensureMdSparrowRuntime(context);
-					const res = await runMdSparrowParamsMutation(
-						runtime,
-						{ op: 'init-empty-cf', targetCfRoot: cfRoot, schemaVersion: schema },
-						{ cwd: workspaceRoot }
-					);
-					if (res.exitCode !== 0) {
-						const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(
-							0,
-							MD_SPARROW_CLI_ERR_PREVIEW
-						);
-						void vscode.window.showErrorMessage(errText);
-						return;
-					}
+			await runMetadataMutation(async () => {
+				if (await createEdtProject(context)) {
 					await metadataTreeProvider.refresh();
-					notifyQuiet('Пустая конфигурация создана');
-				} catch (e) {
-					const msg = e instanceof Error ? e.message : String(e);
-					void vscode.window.showErrorMessage(msg.slice(0, MD_SPARROW_CLI_ERR_PREVIEW));
 				}
 			});
 		}),
@@ -4139,30 +3134,18 @@ async function duplicateEdtExternalArtifact(
 				}
 			);
 
-			if (picked.some((item) => item.state.spec.id === 'metadataTree' || item.state.spec.id === 'jre')) {
-				void metadataTreeProvider.refresh();
-			}
 			if (done.length > 0) {
 				notifyQuiet(`Обновлены компоненты: ${done.join(', ')}`);
 			}
 		})),
 		vscode.workspace.onDidChangeConfiguration((e) => {
-			const components = [
-				'1c-agy-tools.components.path.metadataJar',
-				'1c-agy-tools.components.autoload.metadataJar',
-				'1c-agy-tools.components.path.java',
-				'1c-agy-tools.components.autoload.java',
-			];
-			const componentsChanged = components.some((section) => e.affectsConfiguration(section));
 			const metadataChanged =
 				e.affectsConfiguration('1c-agy-tools.metadata') &&
 				!e.affectsConfiguration('1c-agy-tools.metadata.navigatorMode');
-			if (!componentsChanged && !metadataChanged) {
+			if (!metadataChanged) {
 				return;
 			}
-			// Дерево перечитывается уже процессом новой сборки
-			const restarted = componentsChanged ? stopMdSparrowResidents() : Promise.resolve();
-			void restarted.then(() => metadataTreeProvider.refresh());
+			void metadataTreeProvider.refresh();
 		}),
 		// Дерево показывает состав текущего проекта
 		onDidChangeCurrentProject(() => {
@@ -4180,7 +3163,7 @@ async function duplicateEdtExternalArtifact(
 		onDidChangeProjects(() => void metadataTreeProvider.syncWithProjectLayout()),
 	];
 
-	return [...metadataDisposables, ...paletteSource];
+	return metadataDisposables;
 }
 
 /** Собирает файл выбранного узла. */

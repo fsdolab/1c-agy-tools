@@ -454,8 +454,6 @@ suite('настройки, которые задают программу или
 		'metadata.er.defaultExportFormat': 'формат выгрузки диаграммы',
 		'metadata.supportEnabled': 'показ замка поддержки в дереве',
 		'components.autoload.adapter': 'загрузка компонента, а не его путь',
-		'components.autoload.metadataJar': 'загрузка компонента, а не его путь',
-		'components.autoload.java': 'загрузка компонента, а не его путь',
 		'components.autoload.ovm': 'загрузка компонента, а не его путь',
 		'components.autoload.allure': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaAutomation': 'загрузка компонента, а не его путь',

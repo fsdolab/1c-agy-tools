@@ -144,13 +144,13 @@ suite('контекстное меню дерева метаданных', () =>
 	});
 
 	test('измерение, ресурс, значение и команда правятся наравне с реквизитом', () => {
-		// md-sparrow умеет их все; раньше в меню были подключены только три вида
+		// Поддерживаются все перечисленные виды; раньше в меню были подключены только три вида
 		for (const viewItem of [NODES.attribute, NODES.dimension, NODES.command]) {
 			const menu = menuFor(viewItem);
 			assert.ok(menu.includes('Переименовать'), `нет «Переименовать» у ${viewItem}`);
 			assert.ok(menu.includes('Удалить'), `нет «Удалить» у ${viewItem}`);
 		}
-		// Дублирования команды объекта md-sparrow не умеет: пункта нет
+		// Дублирования команды объекта нет: пункта меню нет
 		assert.ok(menuFor(NODES.dimension).includes('Дублировать'));
 		assert.ok(!menuFor(NODES.command).includes('Дублировать'));
 		// Без вида макета команд открытия нет: схема и табличный документ — разные пункты
@@ -161,7 +161,7 @@ suite('контекстное меню дерева метаданных', () =>
 		assert.ok(!menuFor('metadataChild_template mdDcs').includes('Открыть макет'));
 	});
 
-	test('«Добавить» есть у каждого раздела, куда md-sparrow умеет добавлять', () => {
+	test('«Добавить» есть у каждого поддерживаемого раздела дочерних узлов', () => {
 		for (const viewItem of [NODES.attributesSection, NODES.dimensionsSection, NODES.tabularSection]) {
 			assert.ok(menuFor(viewItem).includes('Добавить'), `нет «Добавить» у ${viewItem}`);
 		}

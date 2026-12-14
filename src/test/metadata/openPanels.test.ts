@@ -22,12 +22,12 @@ function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; disp
 suite('реестр открытых вкладок', () => {
 	test('второе открытие того же объекта показывает уже открытую вкладку', () => {
 		const path = 'C:/ws/src/cf/Catalogs/Справочник1.xml';
-		assert.strictEqual(revealOpenPanel('objectProperties', path), false);
+		assert.strictEqual(revealOpenPanel('objectProperties', path), undefined);
 
 		const first = fakePanel();
 		trackOpenPanel('objectProperties', path, first.panel);
 
-		assert.strictEqual(revealOpenPanel('objectProperties', path), true);
+		assert.strictEqual(revealOpenPanel('objectProperties', path), first.panel);
 		assert.strictEqual(first.revealed(), 1);
 	});
 
@@ -37,7 +37,7 @@ suite('реестр открытых вкладок', () => {
 		const panel = fakePanel();
 		trackOpenPanel('objectProperties', one, panel.panel);
 
-		assert.strictEqual(revealOpenPanel('objectProperties', two), false);
+		assert.strictEqual(revealOpenPanel('objectProperties', two), undefined);
 		assert.strictEqual(panel.revealed(), 0);
 	});
 
@@ -46,14 +46,15 @@ suite('реестр открытых вкладок', () => {
 		const properties = fakePanel();
 		trackOpenPanel('objectProperties', path, properties.panel);
 
-		assert.strictEqual(revealOpenPanel('form', path), false);
+		assert.strictEqual(revealOpenPanel('form', path), undefined);
 		assert.strictEqual(properties.revealed(), 0);
 	});
 
 	test('путь сравнивается без учёта регистра: Windows отдаёт разный регистр диска', () => {
 		const path = 'C:/ws/src/cf/Catalogs/Справочник4.xml';
-		trackOpenPanel('objectProperties', path, fakePanel().panel);
-		assert.strictEqual(revealOpenPanel('objectProperties', 'c:/WS/src/cf/Catalogs/Справочник4.xml'), true);
+		const panel = fakePanel();
+		trackOpenPanel('objectProperties', path, panel.panel);
+		assert.strictEqual(revealOpenPanel('objectProperties', 'c:/WS/src/cf/Catalogs/Справочник4.xml'), panel.panel);
 	});
 
 	test('закрытая вкладка снимается с учёта', () => {
@@ -62,6 +63,6 @@ suite('реестр открытых вкладок', () => {
 		trackOpenPanel('objectProperties', path, panel.panel);
 		panel.dispose();
 
-		assert.strictEqual(revealOpenPanel('objectProperties', path), false);
+		assert.strictEqual(revealOpenPanel('objectProperties', path), undefined);
 	});
 });

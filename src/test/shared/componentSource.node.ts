@@ -75,5 +75,7 @@ describe('componentSourceCore (GitLab Releases API v4)', () => {
 			resolveGitlabProjectPath('adapter', undefined, { adapter: 'custom/fork/adapter' }),
 			'custom/fork/adapter'
 		);
+		assert.equal('jre' in DEFAULT_GITLAB_PROJECTS, false);
+		assert.equal('metadataTree' in DEFAULT_GITLAB_PROJECTS, false);
 	});
 });

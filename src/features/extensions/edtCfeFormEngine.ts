@@ -8,7 +8,7 @@
  * - Мутации заимствования (`borrowEntity`), сброса (`resetEntity`), удаления из расширения (`unadoptEntity`);
  * - Синхронное редактирование `<callType>` (`Before` | `After` | `Override` | `ChangeAndValidate`) в `Form.form` и `Module.bsl`.
  *
- * Модуль не зависит от `vscode` и `md-sparrow`, полностью тестируется в Node.
+ * Модуль не зависит от `vscode` и внешних Java-утилит, полностью тестируется в Node.
  * @module edtCfeFormEngine
  */
 

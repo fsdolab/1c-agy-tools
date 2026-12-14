@@ -5,7 +5,7 @@
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import type { MetadataRefTypeDictionary } from './metadataObjectEditSpec';
+import type { MetadataRefTypeDictionary } from './edtObjectFieldTypes';
 import {
 	DYNAMIC_LIST_STATIC_SUB_NODES,
 	VALUE_LIST_STATIC_SUB_NODES,

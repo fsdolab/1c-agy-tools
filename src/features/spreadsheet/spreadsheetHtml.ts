@@ -1,11 +1,16 @@
 /**
- * Показ табличного документа, который прочитала md-sparrow (`cf-spreadsheet-get`).
+ * Показ табличного документа, прочитанного нативным парсером MXLX (`edtMxlxParser`).
  *
  * Страница вкладки — `resources/webview/spreadsheet.*`. Здесь только сетка листа.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import {
+	agyUiThemeHtmlAttrs,
+	DEFAULT_AGY_UI_THEME,
+	type AgyUiThemeConfig,
+} from '../../shared/agyUiThemeCore';
 
 /** Ответ `cf-spreadsheet-get`. Координаты нулевые, как в выгрузке. */
 export interface SpreadsheetDto {
@@ -462,7 +467,13 @@ export function spreadsheetWebviewDir(extensionPath: string): string {
 }
 
 /** HTML вкладки просмотра. */
-export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonce: string, webviewDir: string): string {
+export function renderSpreadsheetHtml(
+	sheet: SpreadsheetDto,
+	title: string,
+	nonce: string,
+	webviewDir: string,
+	options?: { uiTheme?: AgyUiThemeConfig; agyUiCssUri?: string; cspSource?: string }
+): string {
 	sheet = unifySheet(sheet);
 	const declared = sheet.rowCount ?? 0;
 	const last = (sheet.rows ?? []).reduce((max, row) => Math.max(max, (row.index ?? 0) + 1), 0);
@@ -508,10 +519,24 @@ export function renderSpreadsheetHtml(sheet: SpreadsheetDto, title: string, nonc
 		TOP_AREAS: topAreas,
 		SHEET: sheetHtml,
 	};
-	return webviewFile(webviewDir, 'spreadsheet.html').replace(
+	let html = webviewFile(webviewDir, 'spreadsheet.html').replace(
 		/\{\{(TITLE|NONCE|CSS|JS|STATE_JSON|SIDE_AREAS|TOP_AREAS|SHEET)\}\}/g,
 		(_match, key: string) => slots[key] ?? ''
 	);
+	const themeAttrs = agyUiThemeHtmlAttrs(options?.uiTheme ?? DEFAULT_AGY_UI_THEME);
+	html = html.replace('<body>', `<body ${themeAttrs}>`);
+	if (options?.agyUiCssUri && options?.cspSource) {
+		html = html
+			.replace(
+				"style-src 'unsafe-inline';",
+				`style-src ${options.cspSource} 'unsafe-inline';`
+			)
+			.replace(
+				'<style>',
+				`<link rel="stylesheet" href="${escapeHtml(options.agyUiCssUri)}">\n<style>`
+			);
+	}
+	return html;
 }
 
 function webviewFile(dir: string, name: string): string {

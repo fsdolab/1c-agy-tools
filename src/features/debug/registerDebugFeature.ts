@@ -23,7 +23,7 @@ import { runWithProject } from '../../shared/workspaceProjects';
 const log = logger.scope('dap');
 
 /**
- * Фабрика дескриптора DAP: скачивает onec-debug-adapter в рантайме (как md-sparrow) и запускает его
+ * Фабрика дескриптора DAP: скачивает onec-debug-adapter в рантайме через единый загрузчик релизов и запускает его
  * через dotnet. Переопределяет статический `program` из package.json — адаптер больше не бандлится в VSIX.
  */
 class OnecDebugAdapterDescriptorFactory implements vscode.DebugAdapterDescriptorFactory {

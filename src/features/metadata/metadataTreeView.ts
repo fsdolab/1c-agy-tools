@@ -1,5 +1,5 @@
 /**
- * Дерево метаданных выгрузки: источники (основная конфигурация и расширения), группы и объекты (md-sparrow `project-metadata-tree`).
+ * Дерево метаданных проекта: источники (основная конфигурация и расширения), группы и объекты (нативный разбор 1C:EDT).
  * @module metadataTreeView
  */
 
@@ -17,9 +17,6 @@ import {
 	type MetadataSourceDto,
 	type ProjectMetadataTreeDto,
 } from './metadataTreeService';
-import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { runMdSparrowParamsRead, supportEnabled } from './mdSparrowParams';
-import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { readEdtObjectProperties, readEdtObjectStructure } from './edtMdoParser';
 import { readEdtObjectSupportStates } from './edtSupportRules';
 import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
@@ -49,7 +46,7 @@ import {
 	METADATA_SECTION_TITLE_BY_SOURCE,
 	METADATA_OBJECT_SECTION_SOURCES_BY_TYPE,
 	type MetadataObjectSectionSource,
-} from './metadataObjectSectionProfiles';
+} from './edtObjectRegistry';
 import { templateMenuToken } from '../spreadsheet/templateContent';
 import { isPredefinedSupportedKind } from './predefinedSpec';
 import {
@@ -62,6 +59,10 @@ import {
 } from '../../shared/objectPaths';
 
 const log = logger.scope('metadata');
+
+function supportEnabled(): boolean {
+	return vscode.workspace.getConfiguration('1c-agy-tools').get<boolean>('metadata.supportEnabled') !== false;
+}
 
 interface MdObjectStructureDto {
 	readonly kind: string;
@@ -348,7 +349,7 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 		public readonly supportEditingEnabled?: boolean,
 		/** Отпечаток правил поддержки: правка сверяется с ним. */
 		public readonly supportGeneration?: string,
-		/** Версия выгрузки, которую md-sparrow не читает: узел без состава. */
+		/** Версия формата, не поддерживаемая анализатором: узел без состава. */
 		public readonly unsupportedSchemaVersion?: string,
 		version?: string
 	) {
@@ -545,7 +546,7 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 		extensionUri: vscode.Uri,
 		public readonly configurationXmlAbs: string | undefined,
 		public readonly metadataRootAbs: string | undefined,
-		/** Необязательная цель из дерева md-sparrow; клик работает и без неё. */
+		/** Необязательная цель открытия из дерева метаданных; клик работает и без неё. */
 		public readonly open?: MetadataObjectOpen,
 		/** Поддержка поставщика: locked - изменение запрещено, editable - разрешено. */
 		public readonly support?: string,
@@ -882,7 +883,7 @@ const OBJECT_SECTION_NON_EXPANDABLE_TYPES = new Set<string>(
 
 const OBJECT_SECTION_SPEC_BY_TYPE = buildObjectSectionSpecByType();
 
-const MD_SPARROW_STRUCTURE_SUPPORTED_OBJECT_TYPES = new Set<string>(
+const STRUCTURE_SUPPORTED_OBJECT_TYPES = new Set<string>(
 	Object.keys(METADATA_OBJECT_SECTION_SOURCES_BY_TYPE).map((type) => normalizeMetadataObjectType(type))
 );
 
@@ -897,7 +898,7 @@ export class MetadataObjectSectionTreeItem extends vscode.TreeItem {
 	) {
 		super(label, hasChildren ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
 		// Токен вместо перечисления видов в условиях меню: новый вид раздела
-		// получает пункт «Добавить» сам, как только md-sparrow научится его создавать
+		// получает пункт «Добавить» сам, как только нативный движок его поддерживает
 		this.contextValue = withFormatToken(
 			childKindOfSection(sectionKind) || sectionKind === 'forms'
 				? 'metadataObjectSection mdSectionAdd'
@@ -948,7 +949,7 @@ export function childNodeSupport(
 /**
  * contextValue узла состава: вид узла плюс токены возможностей.
  *
- * Меню отбирает по токенам, поэтому подключение нового вида к md-sparrow не
+ * Меню отбирает по токенам, поэтому подключение нового вида не
  * требует правки условий в манифесте.
  */
 export function childNodeContextValue(nodeKind: MetadataNodeKind): string {
@@ -998,10 +999,20 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 		}
 		if (nodeKind === 'attribute' || nodeKind === 'tabularAttribute') {
 			this.iconPath = ownerAwareIcon(metadataSvgIcon(extensionUri, 'attribute.svg'), owner, support, ownFile);
+			this.command = {
+				command: '1c-agy-tools.metadata.openProperties',
+				title: 'Свойства',
+				arguments: [this],
+			};
 			return;
 		}
 		if (nodeKind === 'tabularSection') {
 			this.iconPath = ownerAwareIcon(metadataSvgIcon(extensionUri, 'tabularSection.svg'), owner, support, ownFile);
+			this.command = {
+				command: '1c-agy-tools.metadata.openProperties',
+				title: 'Свойства',
+				arguments: [this],
+			};
 			return;
 		}
 		this.iconPath = ownerAwareIcon(metadataNodeKindIcon(nodeKind, extensionUri), owner, support, ownFile);
@@ -1022,6 +1033,7 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 				title: 'Открыть форму',
 				arguments: [this],
 			};
+			return;
 		}
 		if (nodeKind === 'template') {
 			const token = owner.resourceUri ? templateMenuToken(owner.resourceUri.fsPath, name) : undefined;
@@ -1033,7 +1045,13 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 				title: token === 'mdDcs' ? 'Открыть схему компоновки' : 'Открыть макет',
 				arguments: [this],
 			};
+			return;
 		}
+		this.command = {
+			command: '1c-agy-tools.metadata.openProperties',
+			title: 'Свойства',
+			arguments: [this],
+		};
 	}
 }
 
@@ -1634,7 +1652,7 @@ export function externalSourcesFromLayout(root: string, layout: ProjectLayout): 
 }
 
 /** Разбор без конфигурации отказывает этой фразой и состав не отдаёт. */
-function sparrowRefusedWithoutConfiguration(message: string): boolean {
+function refusedWithoutConfiguration(message: string): boolean {
 	return message.split(/\r?\n/)[0].startsWith('Нет ни выгрузки конфигуратора');
 }
 
@@ -2034,7 +2052,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				return;
 			}
 			const msg = e instanceof Error ? e.message : String(e);
-			if (sparrowRefusedWithoutConfiguration(msg)) {
+			if (refusedWithoutConfiguration(msg)) {
 				log.warn(`дерево: ${msg}`);
 				const layout = await resolveProjectLayout(root);
 				this._contentExternalKey = externalSignature(layout);
@@ -2794,7 +2812,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			commands: [],
 			templates: [],
 		};
-		if (MD_SPARROW_STRUCTURE_SUPPORTED_OBJECT_TYPES.has(normalizeMetadataObjectType(leaf.objectType))) {
+		if (STRUCTURE_SUPPORTED_OBJECT_TYPES.has(normalizeMetadataObjectType(leaf.objectType))) {
 			try {
 				dto = await this.loadObjectStructure(leaf);
 			} catch (e) {
@@ -2965,22 +2983,11 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!supportEnabled() || !leaf.resourceUri || (leaf.support !== 'locked' && leaf.support !== 'editable')) {
 			return out;
 		}
+		if (formatOfFile(leaf.resourceUri.fsPath) !== 'edt') {
+			return out;
+		}
 		try {
-			const states: Record<string, string | null> =
-				formatOfFile(leaf.resourceUri.fsPath) === 'edt'
-					? await readEdtObjectSupportStates(leaf.resourceUri.fsPath)
-					: await (async () => {
-							const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-							const res = await runMdSparrowParamsRead(
-								runtime,
-								{ op: 'cf-support-object-states', objectXml: leaf.resourceUri!.fsPath },
-								{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri!.fsPath) }
-							);
-							if (res.exitCode !== 0) {
-								return {};
-							}
-							return JSON.parse(res.stdout.trim()) as Record<string, string | null>;
-						})();
+			const states = await readEdtObjectSupportStates(leaf.resourceUri.fsPath);
 			for (const [key, state] of Object.entries(states)) {
 				if (typeof state !== 'string' || state.length === 0) {
 					continue;
@@ -2998,41 +3005,22 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!leaf.resourceUri) {
 			throw new Error('Нет данных для загрузки структуры объекта.');
 		}
-		if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
-			const raw = readEdtObjectStructure(leaf.resourceUri.fsPath);
-			return {
-				...raw,
-				forms: raw.forms.map((f) => (typeof f === 'string' ? f : f.name)),
-				templates: raw.templates.map((t) => (typeof t === 'string' ? t : t.name)),
-			};
+		if (formatOfFile(leaf.resourceUri.fsPath) !== 'edt') {
+			throw new Error('Структура объекта поддерживается только в формате 1C:EDT (.mdo).');
 		}
-		let schema: string | undefined;
-		if (leaf.configurationXmlAbs) {
-			schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
-		} else {
-			const schemaFromTree = this._dto?.mainSchemaVersionFlag;
-			if (typeof schemaFromTree === 'string' && schemaFromTree.length > 0) {
-				schema = schemaFromTree;
-			}
-		}
-		if (schema === undefined) {
-			throw new Error('Не удалось определить схему XSD для структуры объекта.');
-		}
-		const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-		const res = await runMdSparrowParamsRead(
-			runtime,
-			{ op: 'cf-md-object-structure-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
-			{ cwd: leaf.metadataRootAbs ?? path.dirname(leaf.resourceUri.fsPath) }
-		);
-		if (res.exitCode !== 0) {
-			const errText = res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`;
-			throw new Error(errText);
-		}
-		return JSON.parse(res.stdout.trim()) as MdObjectStructureDto;
+		const raw = readEdtObjectStructure(leaf.resourceUri.fsPath);
+		return {
+			...raw,
+			forms: raw.forms.map((f) => (typeof f === 'string' ? f : f.name)),
+			templates: raw.templates.map((t) => (typeof t === 'string' ? t : t.name)),
+		};
 	}
 
 	private async loadNestedSubsystemChildren(leaf: MetadataLeafTreeItem): Promise<vscode.TreeItem[]> {
 		if (!leaf.resourceUri || !leaf.configurationXmlAbs || !leaf.metadataRootAbs) {
+			return [];
+		}
+		if (formatOfFile(leaf.resourceUri.fsPath) !== 'edt') {
 			return [];
 		}
 		const leafKey = this.leafCacheKey(leaf);
@@ -3041,28 +3029,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return cached;
 		}
 		try {
-			let nestedNames: string[];
-			if (formatOfFile(leaf.resourceUri.fsPath) === 'edt') {
-				const dto = await readEdtObjectProperties(leaf.resourceUri.fsPath);
-				nestedNames = (dto.nestedSubsystems ?? [])
-					.filter((x): x is string => typeof x === 'string' && x.length > 0)
-					.map((s) => (s.includes('.') ? s.slice(s.lastIndexOf('.') + 1) : s));
-			} else {
-				const schema = await mdSparrowSchemaFlagFromConfigurationXml(leaf.configurationXmlAbs);
-				const runtime = await ensureMdSparrowRuntime(this._context, this._workspaceRoot);
-				const res = await runMdSparrowParamsRead(
-					runtime,
-					{ op: 'cf-md-object-get', objectXml: leaf.resourceUri.fsPath, schemaVersion: schema },
-					{ cwd: leaf.metadataRootAbs }
-				);
-				if (res.exitCode !== 0) {
-					return [];
-				}
-				const dto = JSON.parse(res.stdout.trim()) as { nestedSubsystems?: unknown[] };
-				nestedNames = Array.isArray(dto.nestedSubsystems)
-					? dto.nestedSubsystems.filter((x): x is string => typeof x === 'string')
-					: [];
-			}
+			const dto = await readEdtObjectProperties(leaf.resourceUri.fsPath);
+			const nestedNames = (dto.nestedSubsystems ?? [])
+				.filter((x): x is string => typeof x === 'string' && x.length > 0)
+				.map((s) => (s.includes('.') ? s.slice(s.lastIndexOf('.') + 1) : s));
 			const sourceSubsystems = this._subsystemsBySource.get(leaf.sourceId) ?? new Map<string, MetadataLeafTreeItem>();
 			const children: MetadataSubsystemChildTreeItem[] = [];
 			for (const nestedName of nestedNames) {

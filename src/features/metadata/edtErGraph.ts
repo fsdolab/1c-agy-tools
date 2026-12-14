@@ -6,8 +6,7 @@ import { parseMdoXml } from './edtMdoParser';
 import { parseRoleRightsXml } from './roleRightsXml';
 
 /**
- * Clean-room native 1C:EDT ER graph builder (`ErGraph`).
- * Replaces `md-sparrow build-er-graph` without spawning Java.
+ * Clean-room native 1C:EDT ER graph builder (`ErGraph`) without spawning Java.
  */
 
 export interface EdtErGraphOptions {

@@ -3,10 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ZipFile } from 'yazl';
 import { ensureOnecDebugAdapter } from '../../features/debug/onecDebugAdapterBootstrap';
 import { edtWorkspaceDir, readEdtSettings } from '../../features/edt/edtRunner';
-import { ensureMdSparrowRuntime } from '../../features/metadata/mdSparrowBootstrap';
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
 
@@ -32,10 +30,9 @@ suite('область настроек компонентов и EDT', () => {
 		}
 
 		for (const key of [
-			'1c-agy-tools.components.path.metadataJar',
-			'1c-agy-tools.components.autoload.metadataJar',
 			'1c-agy-tools.components.path.adapter',
 			'1c-agy-tools.components.autoload.adapter',
+			'1c-agy-tools.components.path.java',
 			'1c-agy-tools.platform.path',
 			'1c-agy-tools.edt.version',
 			'1c-agy-tools.edt.workspace',
@@ -106,22 +103,6 @@ suite('настройки компонентов и EDT читаются для 
 		return file;
 	}
 
-	/** JAR md-sparrow: требуемая Java объявлена в манифесте. */
-	async function writeJar(root: string, name: string): Promise<string> {
-		const file = path.join(root, name);
-		const zip = new ZipFile();
-		zip.addBuffer(
-			Buffer.from('Manifest-Version: 1.0\r\nX-Required-Java-Version: 25\r\n\r\n'),
-			'META-INF/MANIFEST.MF'
-		);
-		zip.end();
-		await new Promise<void>((resolve, reject) => {
-			const out = fs.createWriteStream(file);
-			zip.outputStream.pipe(out).on('close', resolve).on('error', reject);
-		});
-		return file;
-	}
-
 	/** Области чтения совпадают с корнями проектов. */
 	function assertScopes(...roots: string[]): void {
 		assert.ok(scopes.length > 0, 'настройки проекта не читались');
@@ -129,21 +110,6 @@ suite('настройки компонентов и EDT читаются для 
 			assert.ok(roots.some((root) => sameProjectRoot(scope, root)), scope);
 		}
 	}
-
-	test('md-sparrow запускается jar и java из настроек проекта', async () => {
-		const firstJar = await writeJar(first, 'md-sparrow-first-all.jar');
-		const secondJar = await writeJar(second, 'md-sparrow-second-all.jar');
-		values.set(first, { 'components.path.metadataJar': firstJar, 'components.path.java': 'java-первого' });
-		values.set(second, { 'components.path.metadataJar': secondJar, 'components.path.java': 'java-второго' });
-
-		const [a, b] = await Promise.all([ensureMdSparrowRuntime(context, first), ensureMdSparrowRuntime(context, second)]);
-		const current = await runWithProject(second, () => ensureMdSparrowRuntime(context));
-
-		assert.deepStrictEqual([a.jarPath, a.java], [firstJar, 'java-первого']);
-		assert.deepStrictEqual([b.jarPath, b.java], [secondJar, 'java-второго']);
-		assert.deepStrictEqual([current.jarPath, current.java], [secondJar, 'java-второго']);
-		assertScopes(first, second);
-	});
 
 	test('адаптер отладки берётся из настроек проекта', async () => {
 		const firstDll = touch(first, 'OnecDebugAdapter.dll');

@@ -7,7 +7,7 @@ import {
 	type SubsystemNode,
 } from '../../features/metadata/metadataSubsystemFilter';
 
-/** Дерево как его отдаёт md-sparrow: Продажи → Заказы, плюс отдельные Закупки. */
+/** Дерево подсистем: Продажи → Заказы, плюс отдельные Закупки. */
 function roots(): SubsystemNode[] {
 	return [
 		{

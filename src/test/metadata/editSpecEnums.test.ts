@@ -1,14 +1,53 @@
 import * as assert from 'node:assert';
+import type { MdObjectPropertiesDto } from '../../features/metadata/edtMdoParser';
+import { getEdtEnumLabels, getEdtObjectEnums } from '../../features/metadata/edtEnumCatalog';
+import {
+	constToEdtLiteral,
+	edtLiteralToConst,
+	labelOf,
+	type MetadataEditTabSpec,
+} from '../../features/metadata/edtObjectFieldTypes';
 import {
 	applyEnumDictionary,
-	buildReportEditTabs,
-	buildTaskEditTabs,
+	buildEdtObjectTabs,
 	ensureCurrentSelectValues,
 	findUnknownEnumValues,
-	type MetadataEditTabSpec,
-} from '../../features/metadata/metadataObjectEditSpec';
+} from '../../features/metadata/edtObjectSchema';
 
-const tabs: MetadataEditTabSpec[] = [
+function minimalDto(kind: string, internalName: string, extra: Record<string, unknown> = {}): MdObjectPropertiesDto {
+	return {
+		kind,
+		internalName,
+		synonym: internalName,
+		comment: '',
+		languageCode: 'ru',
+		localStringProperties: {},
+		attributes: [],
+		tabularSections: [],
+		enumValues: [],
+		dimensions: [],
+		resources: [],
+		forms: [],
+		commands: [],
+		templates: [],
+		columns: [],
+		accountingFlags: [],
+		extDimensionAccountingFlags: [],
+		addressingAttributes: [],
+		recalculations: [],
+		operations: [],
+		urlTemplates: [],
+		channels: [],
+		tables: [],
+		cubes: [],
+		functions: [],
+		scalars: {},
+		scalarMeta: {},
+		...extra,
+	} as unknown as MdObjectPropertiesDto;
+}
+
+const sampleTabs: MetadataEditTabSpec[] = [
 	{
 		id: 'edit_main',
 		title: 'Основные',
@@ -43,55 +82,58 @@ const dictionary = {
 	'chartOfCharacteristicTypes.codeSeries': ['WHOLE_CHARACTERISTIC_KIND', 'WITHIN_SUBORDINATION'],
 };
 
-suite('metadataObjectEditSpec: словарь значений формата', () => {
-	test('значения не из формата в список не попадают', () => {
-		const applied = applyEnumDictionary(tabs, dictionary);
-
+suite('edtObjectSchema: словарь значений формата 1C:EDT', () => {
+	test('значения не из словаря в список не попадают', () => {
+		const applied = applyEnumDictionary(sampleTabs, dictionary);
 		const field = applied[0].groups[0].fields[0];
 		assert.deepStrictEqual(
 			field.options?.map((option) => option.value),
-			['WHOLE_CHARACTERISTIC_KIND', 'WITHIN_SUBORDINATION']
+			['WHOLE_CHARACTERISTIC_KIND', 'WITHIN_SUBORDINATION'],
 		);
 		assert.strictEqual(field.options?.[0].label, 'Во всём плане видов характеристик');
 	});
 
 	test('значение формата без подписи показывается константой', () => {
-		const applied = applyEnumDictionary(tabs, dictionary);
-
+		const applied = applyEnumDictionary(sampleTabs, dictionary);
 		assert.strictEqual(applied[0].groups[0].fields[0].options?.[1].label, 'WITHIN_SUBORDINATION');
 	});
 
-	test('свойства вне словаря остаются как в спеке', () => {
-		const applied = applyEnumDictionary(tabs, dictionary);
-
-		const форма = applied[0].groups[0].fields[1];
+	test('свойства вне словаря с заданными опциями остаются как в спеке', () => {
+		const applied = applyEnumDictionary(sampleTabs, dictionary);
+		const formField = applied[0].groups[0].fields[1];
 		assert.deepStrictEqual(
-			форма.options?.map((option) => option.value),
-			['', 'Форма']
+			formField.options?.map((option) => option.value),
+			['', 'Форма'],
 		);
-		assert.strictEqual(форма.clearable, true);
+		assert.strictEqual(formField.clearable, true);
 		assert.strictEqual(applied[0].groups[0].fields[2].control, 'text');
 	});
 
-	test('пустой словарь ничего не меняет', () => {
-		assert.deepStrictEqual(applyEnumDictionary(tabs, {}), tabs);
-	});
-
-	test('расхождения спеки с форматом перечислимы для лога', () => {
-		assert.deepStrictEqual(findUnknownEnumValues(tabs, dictionary), [
+	test('findUnknownEnumValues перечисляет расхождения спеки со словарём', () => {
+		assert.deepStrictEqual(findUnknownEnumValues(sampleTabs, dictionary), [
 			'chartOfCharacteristicTypes.codeSeries: WHOLE_CHART_OF_CHARACTERISTIC_TYPES',
 		]);
-		assert.deepStrictEqual(findUnknownEnumValues(tabs, {}), []);
+		assert.deepStrictEqual(findUnknownEnumValues(sampleTabs, {}), []);
+	});
+
+	test('edtEnumCatalog и конвертеры литералов согласованы', () => {
+		const enums = getEdtObjectEnums();
+		const labels = getEdtEnumLabels();
+		assert.ok(Array.isArray(enums['catalog.codeType']));
+		assert.ok(enums['catalog.codeType'].includes('STRING'));
+		assert.strictEqual(edtLiteralToConst('DontUse'), 'DONT_USE');
+		assert.strictEqual(constToEdtLiteral('DONT_USE'), 'DontUse');
+		assert.strictEqual(labelOf({ values: labels.all, byProperty: labels.byProperty }, 'codeType', 'STRING'), 'Строка');
 	});
 });
 
-suite('metadataObjectEditSpec: значение из файла и общие формы', () => {
-	const reportTabs = buildReportEditTabs({
+suite('edtObjectSchema: значение из файла и общие формы', () => {
+	const reportDto = minimalDto('report', 'ДинамикаФайлов', { report: {} });
+	const reportTabs = buildEdtObjectTabs(reportDto, {
 		internalName: 'ДинамикаФайлов',
 		formNames: ['ФормаОтчёта'],
 		commandNames: [],
 		commonFormNames: ['ФормаОтчета'],
-		report: true,
 	});
 
 	function options(tabs: readonly MetadataEditTabSpec[], path: string): Array<{ value: string; label: string }> {
@@ -109,7 +151,6 @@ suite('metadataObjectEditSpec: значение из файла и общие ф
 
 	test('общие формы конфигурации идут кандидатами в основную форму', () => {
 		const values = options(reportTabs, 'report.defaultForm').map((option) => option.value);
-
 		assert.ok(values.includes('Report.ДинамикаФайлов.Form.ФормаОтчёта'));
 		assert.ok(values.includes('CommonForm.ФормаОтчета'));
 	});
@@ -118,9 +159,8 @@ suite('metadataObjectEditSpec: значение из файла и общие ф
 		const applied = ensureCurrentSelectValues(reportTabs, {
 			report: { defaultForm: 'CommonForm.ФормаОтчетаДругойПодсистемы' },
 		});
-
-		const форма = options(applied, 'report.defaultForm').at(-1);
-		assert.deepStrictEqual(форма, {
+		const found = options(applied, 'report.defaultForm').at(-1);
+		assert.deepStrictEqual(found, {
 			value: 'CommonForm.ФормаОтчетаДругойПодсистемы',
 			label: 'ФормаОтчетаДругойПодсистемы',
 		});
@@ -130,45 +170,16 @@ suite('metadataObjectEditSpec: значение из файла и общие ф
 		const applied = ensureCurrentSelectValues(reportTabs, {
 			report: { defaultForm: 'CommonForm.ФормаОтчета' },
 		});
-
 		assert.deepStrictEqual(options(applied, 'report.defaultForm'), options(reportTabs, 'report.defaultForm'));
 	});
 
-	test('пустое значение списка не меняет', () => {
-		const tabs = buildTaskEditTabs({
+	test('пустое значение в select оставляет список без изменений', () => {
+		const taskDto = minimalDto('task', 'ЗадачаИсполнителя', { task: { currentPerformer: '' } });
+		const tabs = buildEdtObjectTabs(taskDto, {
 			internalName: 'ЗадачаИсполнителя',
-			formNames: [],
-			commandNames: [],
 			sessionParameterNames: ['ТекущийПользователь'],
 		});
-
-		assert.deepStrictEqual(ensureCurrentSelectValues(tabs, { task: { currentPerformer: '' } }), tabs);
-	});
-});
-
-suite('metadataObjectEditSpec: поля блокировки данных', () => {
-	test('кандидаты берутся из стандартных реквизитов объекта', () => {
-		const tabs = buildTaskEditTabs({
-			internalName: 'ЗадачаИсполнителя',
-			formNames: [],
-			commandNames: [],
-			standardAttributeNames: ['Number', 'Date', 'BusinessProcess', 'Исполнено'],
-			attributeNames: ['Важность'],
-		});
-
-		const lock = tabs
-			.flatMap((tab) => tab.groups.flatMap((group) => group.fields))
-			.find((field) => field.path === 'task.dataLockFields');
-
-		assert.deepStrictEqual(
-			lock?.options?.map((option) => `${option.value} — ${option.label}`),
-			[
-				'Task.ЗадачаИсполнителя.StandardAttribute.Number — Номер',
-				'Task.ЗадачаИсполнителя.StandardAttribute.Date — Дата',
-				'Task.ЗадачаИсполнителя.StandardAttribute.BusinessProcess — Бизнес-процесс',
-				'Task.ЗадачаИсполнителя.StandardAttribute.Исполнено — Исполнено',
-				'Task.ЗадачаИсполнителя.Attribute.Важность — Важность',
-			]
-		);
+		const performer = options(tabs, 'task.currentPerformer').map((o) => o.value);
+		assert.deepStrictEqual(performer, ['', 'SessionParameter.ТекущийПользователь']);
 	});
 });

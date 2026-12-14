@@ -7,13 +7,10 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { MdSparrowRuntime } from './mdSparrowBootstrap';
-import { runMdSparrowParamsRead } from './mdSparrowParams';
-
 /** Префикс имени первого/следующего справочника по снапшоту `Справочник1`, `Справочник2`, … */
 export const CATALOG_BOILERPLATE_PREFIX = 'Справочник';
 
-/** Как в `MdObjectAddType` / CLI `md-sparrow add-md-object --type`. */
+/** Виды объектов метаданных для создания и именования болванок. */
 export type MdBoilerplateCliKind =
 	| 'CATALOG'
 	| 'ENUM'
@@ -163,8 +160,7 @@ export const MD_BOILERPLATE_PREFIX: Record<MdBoilerplateCliKind, string> = {
 };
 
 /**
- * Подкаталог выгрузки с XML объекта — как в md-sparrow {@code MdBoilerplateKind.cfSubdir()}.
- * Нужен, чтобы учитывать имена существующих `.xml` на диске, даже если их нет в `Configuration.xml`.
+ * Подкаталог конфигурации с файлами объектов (например `Catalogs`, `Documents`).
  */
 export const MD_BOILERPLATE_KIND_TO_CF_SUBDIR: Record<MdBoilerplateCliKind, string> = {
 	CATALOG: 'Catalogs',
@@ -391,14 +387,7 @@ export function nextBoilerplateNameFromPrefix(
 }
 
 /**
- * Имена дочерних объектов по тегу (`md-sparrow cf-list-child-objects --tag`).
- *
- * @param runtime Подготовленный runtime md-sparrow.
- * @param configurationXmlPath Абсолютный путь к `Configuration.xml`.
- * @param schemaFlag Флаг версии схемы (`V2_20`, `V2_21`, ...).
- * @param cwd Рабочий каталог запуска CLI.
- * @param xmlTag XML-тег объекта в `Configuration/ChildObjects`.
- * @returns Либо массив имён, либо текст ошибки CLI/разбора JSON.
+ * Имена дочерних объектов по тегу в `Configuration.mdo`.
  */
 const XML_TAG_TO_EDT_FOLDER: Readonly<Record<string, string>> = Object.fromEntries(
 	(Object.keys(MD_BOILERPLATE_KIND_TO_XML_TAG) as MdBoilerplateCliKind[]).map((kind) => [
@@ -482,76 +471,36 @@ export async function listAllEdtConfigurationObjectsMap(
 }
 
 export async function fetchChildObjectNamesFromCfList(
-	runtime: MdSparrowRuntime | undefined,
 	configurationXmlPath: string,
-	schemaFlag: string,
-	cwd: string,
 	xmlTag: string
 ): Promise<{ names: string[] } | { error: string }> {
-	if (configurationXmlPath.toLowerCase().endsWith('.mdo')) {
-		try {
-			const names = await listEdtConfigurationObjectsByTag(configurationXmlPath, xmlTag);
-			return { names };
-		} catch (error) {
-			return { error: error instanceof Error ? error.message : String(error) };
-		}
-	}
-	if (!runtime) {
-		return { error: 'Не инициализирован runtime md-sparrow для выгрузки конфигуратора.' };
-	}
-	const res = await runMdSparrowParamsRead(
-		runtime,
-		{ op: 'cf-list-child-objects', configurationXml: configurationXmlPath, tag: xmlTag, schemaVersion: schemaFlag },
-		{ cwd }
-	);
-	if (res.exitCode !== 0) {
-		const errText = (res.stderr.trim() || res.stdout.trim() || `код ${res.exitCode}`).slice(0, 500);
-		return { error: errText };
+	if (!configurationXmlPath.toLowerCase().endsWith('.mdo')) {
+		return { error: 'Операция поддерживается только в формате 1C:EDT (.mdo).' };
 	}
 	try {
-		const parsed: unknown = JSON.parse(res.stdout.trim());
-		if (!Array.isArray(parsed) || !parsed.every((x) => typeof x === 'string')) {
-			return { error: 'Неожиданный ответ cf-list-child-objects.' };
-		}
-		return { names: [...parsed] };
-	} catch {
-		return { error: 'Не удалось разобрать JSON списка объектов ChildObjects.' };
+		const names = await listEdtConfigurationObjectsByTag(configurationXmlPath, xmlTag);
+		return { names };
+	} catch (error) {
+		return { error: error instanceof Error ? error.message : String(error) };
 	}
 }
 
 /**
- * Следующее имя болванки для типа из `add-md-object --type`.
+ * Следующее имя болванки для типа объекта метаданных.
  *
- * @param runtime Подготовленный runtime md-sparrow.
- * @param configurationXmlPath Абсолютный путь к `Configuration.xml`.
- * @param schemaFlag Флаг версии схемы (`V2_20`, `V2_21`, ...).
- * @param cwd Рабочий каталог запуска CLI.
- * @param kind Тип объекта для `add-md-object --type`.
+ * @param configurationXmlPath Абсолютный путь к `Configuration.mdo`.
+ * @param kind Тип объекта метаданных.
  * @returns Либо рассчитанное имя, либо текст ошибки.
  */
 export async function resolveNextBoilerplateMdName(
-	runtime: MdSparrowRuntime | undefined,
 	configurationXmlPath: string,
-	schemaFlag: string,
-	cwd: string,
 	kind: MdBoilerplateCliKind
 ): Promise<{ name: string } | { error: string }> {
 	const tag = MD_BOILERPLATE_KIND_TO_XML_TAG[kind];
 	const prefix = MD_BOILERPLATE_PREFIX[kind];
-	const listed = await fetchChildObjectNamesFromCfList(
-		runtime,
-		configurationXmlPath,
-		schemaFlag,
-		cwd,
-		tag
-	);
+	const listed = await fetchChildObjectNamesFromCfList(configurationXmlPath, tag);
 	if ('error' in listed) {
 		return { error: listed.error };
 	}
-	if (configurationXmlPath.toLowerCase().endsWith('.mdo')) {
-		return { name: nextBoilerplateNameFromPrefix(prefix, listed.names) };
-	}
-	const subdir = MD_BOILERPLATE_KIND_TO_CF_SUBDIR[kind];
-	const fromFs = await readObjectNamesFromCfSubdir(cwd, subdir);
-	return { name: nextBoilerplateNameFromPrefix(prefix, mergeNameSets(listed.names, fromFs)) };
+	return { name: nextBoilerplateNameFromPrefix(prefix, listed.names) };
 }

@@ -2,10 +2,14 @@
 <html>
 <head>
 	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src {{CSP_SOURCE}} 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
 	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
 	<style>
 		* { box-sizing: border-box; }
-		body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); line-height: 1.5; background: var(--vscode-editor-background); }
+		body { margin: 0; font-family: var(--vscode-font-family); color: var(--vscode-foreground); line-height: 1.5; background-color: var(--vscode-editor-background); }
+		body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
+		body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
 		.layout { display: flex; min-height: 100vh; }
 		.left { flex: 2 1 0; min-width: 0; padding: 1.5em 1.5em 2em; overflow-y: auto; }
 		.right { flex: 3 1 0; min-width: 340px; padding: 1.5em; background: var(--vscode-sideBar-background);
@@ -50,9 +54,23 @@
 		.zoom { position: fixed; inset: 0; z-index: 10; overflow: auto; cursor: zoom-out; background: rgba(0, 0, 0, 0.85); }
 		.zoom[hidden] { display: none; }
 		.zoom img { display: block; margin: auto; max-width: none; max-height: none; }
+		body.vscode-high-contrast .right,
+		body.vscode-high-contrast .cmd-btn,
+		body.vscode-high-contrast .media img,
+		body.vscode-high-contrast-light .right,
+		body.vscode-high-contrast-light .cmd-btn,
+		body.vscode-high-contrast-light .media img {
+			border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+		}
+		body.vscode-high-contrast .nav-step:focus-visible,
+		body.vscode-high-contrast .cmd-btn:focus-visible,
+		body.vscode-high-contrast-light .nav-step:focus-visible,
+		body.vscode-high-contrast-light .cmd-btn:focus-visible {
+			outline: 1px solid var(--vscode-focusBorder);
+		}
 	</style>
 </head>
-<body>
+<body {{AGY_UI_ATTRS}}>
 	<div class="layout">
 		<div class="left">
 			<h1 style="font-size:1.35em;margin:0 0 0.5em">{{WALKTHROUGH_TITLE}}</h1>
@@ -65,9 +83,22 @@
 		</div>
 	</div>
 	<div class="zoom" id="zoom" hidden title="Закрыть"><img alt="" /></div>
-	<script>
+	<script nonce="{{NONCE}}">
 		(function() {
 			const vscode = acquireVsCodeApi();
+			window.addEventListener('message', (event) => {
+				const msg = event.data;
+				if (!msg || msg.type !== 'agyThemeChanged' || !msg.uiTheme) {
+					return;
+				}
+				document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+				document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+				if (msg.uiTheme.colorThemeKind) {
+					document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+				} else {
+					delete document.body.dataset.agyColorKind;
+				}
+			});
 			const steps = document.querySelectorAll('.step-content');
 			const rightMedia = document.getElementById('right-media');
 			const imagesBase = '{{IMAGES_BASE}}';

@@ -3,6 +3,104 @@
  * Использует токены дизайн-системы agy-studio-ui.css и цвета текущей темы VS Code.
  */
 
+:root {
+	--agy-warn: var(--vscode-editorWarning-foreground, #e1b74d);
+	--agy-warn-soft: var(--agy-warning-soft, rgba(224, 168, 46, 0.16));
+	--agy-warn-border: rgba(224, 168, 46, 0.45);
+	--nav-ico-catalog: #3b82f6;
+	--nav-ico-document: #14b8a6;
+	--nav-ico-register: #8b5cf6;
+	--nav-ico-report: #f59e0b;
+	--nav-ico-dataprocessor: #ec4899;
+	--nav-ico-common: #6366f1;
+	--nav-ico-module: #06b6d4;
+	--nav-ico-form: #10b981;
+	--nav-ico-command: #eab308;
+	--nav-ico-template: #a855f7;
+	--nav-ico-role: #f97316;
+	--nav-ico-subsystem: #0ea5e9;
+	--nav-ico-cfe: #e1b74d;
+	--nav-ico-locked: #e8952d;
+	--nav-ico-editable: #d8c68a;
+	--nav-ico-source: #14b8a6;
+	--nav-ico-extension: #f59e0b;
+	--nav-ico-external: #94a3b8;
+	--nav-ico-folder: #94a3b8;
+	--nav-ico-attribute: #38bdf8;
+	--nav-ico-tabular: #2dd4bf;
+	--nav-ico-error: var(--vscode-errorForeground, #f44747);
+	--nav-ico-info: #38bdf8;
+	--nav-ico-oscript: #22c55e;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+	--agy-warn: var(--vscode-editorWarning-foreground, #92400e);
+	--agy-warn-soft: var(--agy-warning-soft, rgba(180, 83, 9, 0.12));
+	--agy-warn-border: rgba(180, 83, 9, 0.42);
+	--nav-ico-catalog: #2563eb;
+	--nav-ico-document: #0f766e;
+	--nav-ico-register: #7c3aed;
+	--nav-ico-report: #b45309;
+	--nav-ico-dataprocessor: #db2777;
+	--nav-ico-common: #4f46e5;
+	--nav-ico-module: #0891b2;
+	--nav-ico-form: #059669;
+	--nav-ico-command: #a16207;
+	--nav-ico-template: #9333ea;
+	--nav-ico-role: #c2410c;
+	--nav-ico-subsystem: #0284c7;
+	--nav-ico-cfe: #92400e;
+	--nav-ico-locked: #b45309;
+	--nav-ico-editable: #854d0e;
+	--nav-ico-source: #0f766e;
+	--nav-ico-extension: #b45309;
+	--nav-ico-external: #475569;
+	--nav-ico-folder: #475569;
+	--nav-ico-attribute: #0369a1;
+	--nav-ico-tabular: #0d9488;
+	--nav-ico-error: var(--vscode-errorForeground, #dc2626);
+	--nav-ico-info: #0284c7;
+	--nav-ico-oscript: #15803d;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+	--agy-warn: var(--vscode-editorWarning-foreground, var(--vscode-foreground));
+	--agy-warn-soft: transparent;
+	--agy-warn-border: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+	--nav-ico-catalog: currentColor;
+	--nav-ico-document: currentColor;
+	--nav-ico-register: currentColor;
+	--nav-ico-report: currentColor;
+	--nav-ico-dataprocessor: currentColor;
+	--nav-ico-common: currentColor;
+	--nav-ico-module: currentColor;
+	--nav-ico-form: currentColor;
+	--nav-ico-command: currentColor;
+	--nav-ico-template: currentColor;
+	--nav-ico-role: currentColor;
+	--nav-ico-subsystem: currentColor;
+	--nav-ico-cfe: currentColor;
+	--nav-ico-locked: currentColor;
+	--nav-ico-editable: currentColor;
+	--nav-ico-source: currentColor;
+	--nav-ico-extension: currentColor;
+	--nav-ico-external: currentColor;
+	--nav-ico-folder: currentColor;
+	--nav-ico-attribute: currentColor;
+	--nav-ico-tabular: currentColor;
+	--nav-ico-error: var(--vscode-errorForeground, currentColor);
+	--nav-ico-info: currentColor;
+	--nav-ico-oscript: currentColor;
+}
+
 html,
 body {
 	margin: 0;
@@ -11,8 +109,13 @@ body {
 	overflow: hidden;
 	font-family: var(--vscode-font-family);
 	font-size: var(--vscode-font-size, 13px);
-	color: var(--agy-text, var(--vscode-foreground));
-	background: var(--vscode-sideBar-background, var(--agy-bg));
+	color: var(--vscode-foreground);
+	background-color: var(--vscode-sideBar-background);
+}
+
+body {
+	background-color: var(--vscode-sideBar-background);
+	color: var(--vscode-foreground);
 }
 
 .hidden {
@@ -96,7 +199,7 @@ body[data-agy-style="classic"] .nav-header {
 
 .nav-tool-btn.is-active {
 	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
-	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.15));
+	background: var(--agy-accent-soft, var(--vscode-list-activeSelectionBackground));
 	color: var(--agy-accent, var(--vscode-foreground));
 	font-weight: 600;
 }
@@ -234,7 +337,7 @@ body[data-agy-style="classic"] .nav-header {
 
 .nav-chip.is-active {
 	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
-	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.15));
+	background: var(--agy-accent-soft, var(--vscode-list-activeSelectionBackground));
 	color: var(--agy-accent, var(--vscode-foreground));
 	font-weight: 600;
 }
@@ -250,7 +353,7 @@ body[data-agy-style="classic"] .nav-chip {
 	justify-content: space-between;
 	gap: 6px;
 	padding: 3px 8px;
-	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.12));
+	background: var(--agy-accent-soft, var(--vscode-editorInfo-background));
 	border-bottom: 1px solid var(--agy-accent-border, var(--vscode-panel-border));
 	color: var(--agy-text, var(--vscode-foreground));
 	font-size: 11px;
@@ -277,7 +380,7 @@ body[data-agy-style="classic"] .nav-chip {
 }
 
 .nav-filter-clear:hover {
-	background: rgba(128, 128, 128, 0.2);
+	background: var(--vscode-list-hoverBackground);
 }
 
 /* Main Area */
@@ -450,7 +553,7 @@ body[data-agy-style="classic"] .nav-chip {
 	border-radius: 999px;
 	font-size: 10px;
 	font-weight: 600;
-	background: var(--agy-surface-2, rgba(128, 128, 128, 0.16));
+	background: var(--agy-surface-2, var(--vscode-badge-background));
 	color: var(--agy-muted, var(--vscode-descriptionForeground));
 }
 
@@ -464,9 +567,9 @@ body[data-agy-style="classic"] .nav-chip {
 	font-size: 9.5px;
 	font-weight: 700;
 	letter-spacing: 0.02em;
-	background: rgba(225, 183, 77, 0.2);
-	color: #e1b74d;
-	border: 1px solid rgba(225, 183, 77, 0.45);
+	background: var(--agy-warn-soft);
+	color: var(--agy-warn);
+	border: 1px solid var(--agy-warn-border);
 }
 
 .nav-state-ico {
@@ -712,11 +815,67 @@ body[data-agy-style="classic"] .nav-chip {
 }
 
 .nav-ctx-item.is-danger {
-	color: var(--agy-danger, #f44747);
+	color: var(--agy-danger, var(--vscode-errorForeground));
 }
 
 .nav-ctx-item.is-danger:hover,
 .nav-ctx-item.is-danger.is-focused {
-	background: var(--agy-danger-soft, rgba(244, 71, 71, 0.2));
-	color: var(--agy-danger, #f44747);
+	background: var(--agy-danger-soft, var(--vscode-inputValidation-errorBackground));
+	color: var(--agy-danger, var(--vscode-errorForeground));
+}
+
+/* High Contrast support (dark & light) */
+body.vscode-high-contrast .nav-header,
+body.vscode-high-contrast .nav-tool-btn,
+body.vscode-high-contrast .nav-search-input,
+body.vscode-high-contrast .nav-chips-bar,
+body.vscode-high-contrast .nav-chip,
+body.vscode-high-contrast .nav-filter-strip,
+body.vscode-high-contrast .nav-row-count,
+body.vscode-high-contrast .nav-row-badge,
+body.vscode-high-contrast .nav-qa-btn,
+body.vscode-high-contrast .nav-drawer,
+body.vscode-high-contrast .nav-drawer-header,
+body.vscode-high-contrast .nav-drawer-options,
+body.vscode-high-contrast .nav-drawer-footer,
+body.vscode-high-contrast .nav-ctx-menu,
+body.vscode-high-contrast-light .nav-header,
+body.vscode-high-contrast-light .nav-tool-btn,
+body.vscode-high-contrast-light .nav-search-input,
+body.vscode-high-contrast-light .nav-chips-bar,
+body.vscode-high-contrast-light .nav-chip,
+body.vscode-high-contrast-light .nav-filter-strip,
+body.vscode-high-contrast-light .nav-row-count,
+body.vscode-high-contrast-light .nav-row-badge,
+body.vscode-high-contrast-light .nav-qa-btn,
+body.vscode-high-contrast-light .nav-drawer,
+body.vscode-high-contrast-light .nav-drawer-header,
+body.vscode-high-contrast-light .nav-drawer-options,
+body.vscode-high-contrast-light .nav-drawer-footer,
+body.vscode-high-contrast-light .nav-ctx-menu {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .nav-tool-btn.is-active,
+body.vscode-high-contrast .nav-chip.is-active,
+body.vscode-high-contrast .nav-row.is-selected,
+body.vscode-high-contrast-light .nav-tool-btn.is-active,
+body.vscode-high-contrast-light .nav-chip.is-active,
+body.vscode-high-contrast-light .nav-row.is-selected {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}
+
+body.vscode-high-contrast .nav-row.is-selected,
+body.vscode-high-contrast-light .nav-row.is-selected {
+	color: var(--vscode-list-activeSelectionForeground, var(--vscode-foreground));
+}
+
+body.vscode-high-contrast button:focus-visible,
+body.vscode-high-contrast input:focus-visible,
+body.vscode-high-contrast-light button:focus-visible,
+body.vscode-high-contrast-light input:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
 }

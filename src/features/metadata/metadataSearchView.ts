@@ -4,7 +4,7 @@
  * @module metadataSearchView
  */
 import * as vscode from 'vscode';
-import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 export const METADATA_SEARCH_VIEW_ID = '1c-agy-tools-metadata-search';
@@ -29,7 +29,7 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 		this._view = view;
 		view.webview.options = { enableScripts: true, localResourceRoots: [this._extensionUri] };
 		view.webview.html = await this.html(view.webview);
-		const themeSubscription = onDidChangeAgyUiTheme((uiTheme) => {
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
 			void this._view?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 		});
 		view.webview.onDidReceiveMessage((msg: unknown) => {
@@ -72,6 +72,7 @@ export class MetadataSearchViewProvider implements vscode.WebviewViewProvider {
 			AGY_UI_CSS_URI: agyUiCssUri(webview, this._extensionUri),
 			AGY_UI_STYLE: uiTheme.visualStyle,
 			AGY_UI_ACCENT: uiTheme.accentTheme,
+			AGY_UI_COLOR_KIND: uiTheme.colorThemeKind ?? '',
 		});
 	}
 }

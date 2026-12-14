@@ -148,7 +148,7 @@ function containsObject(composition: readonly string[], object: CompositionObjec
 export class ODataCommands extends BaseCommand {
 
 	/**
-	 * @param context - Контекст расширения: нужен для чтения метаданных md-sparrow
+	 * @param context - Контекст расширения: нужен для чтения метаданных 1C:EDT
 	 */
 	constructor(private readonly context: vscode.ExtensionContext) {
 		super();
@@ -368,7 +368,7 @@ export class ODataCommands extends BaseCommand {
 	/**
 	 * Состав из палитры и меню сервера: отметки по объектам проекта, запись задачей VS Code.
 	 *
-	 * Объекты берутся из метаданных проекта (md-sparrow). Текущий состав читается
+	 * Объекты берутся из метаданных проекта 1C:EDT. Текущий состав читается
 	 * из `$metadata` запущенного сервера, а без него - служебной обработкой той же
 	 * задачей, после которой открывается выбор.
 	 */
@@ -469,7 +469,7 @@ export class ODataCommands extends BaseCommand {
 	}
 
 	/**
-	 * Объекты проекта, которые могут входить в состав, по метаданным md-sparrow.
+	 * Объекты проекта, которые могут входить в состав, по метаданным 1C:EDT.
 	 *
 	 * @param root - Корень проекта
 	 * @returns Объекты или undefined, если метаданные не прочитаны

@@ -8,8 +8,6 @@ export type ComponentSourceKind = 'gitlab' | 'github';
 
 export type ComponentId =
 	| 'adapter'
-	| 'metadataTree'
-	| 'jre'
 	| 'ovm'
 	| 'allure'
 	| 'vanessaAutomation'
@@ -20,8 +18,6 @@ export const DEFAULT_GITLAB_BASE_URL = '';
 
 export const DEFAULT_GITLAB_PROJECTS: Record<ComponentId, string> = {
 	adapter: 'ai/agy/onec-debug-adapter',
-	metadataTree: 'ai/agy/md-sparrow',
-	jre: 'ai/agy/portable-jre',
 	vanessaAutomation: 'ai/agy/vanessa-automation',
 	vanessaExt: 'ai/agy/vanessa-ext',
 	allure: 'ai/agy/allure',

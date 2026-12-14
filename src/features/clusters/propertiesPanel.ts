@@ -8,6 +8,7 @@
  */
 
 import * as vscode from 'vscode';
+import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
 import { CHROME_LABELS, chromeScript, chromeStyles, saveBarHtml } from '../editors/webviewChrome';
@@ -125,6 +126,7 @@ interface OpenCard {
 	baseline: PropertyValues;
 	/** Прочитан ли объект последним чтением. */
 	loaded: boolean;
+	themeSubscription: vscode.Disposable;
 }
 
 /**
@@ -170,13 +172,18 @@ export class PropertiesPanel {
 		);
 		panel.webview.html = await buildHtml(this.extensionUri);
 		registerFormPanel(panel);
+		const themeSubscription = onDidChangeAnyTheme((uiTheme) => {
+			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
+		});
 		panel.webview.onDidReceiveMessage((message: PanelMessage) =>
 			this.handleMessage(descriptor.key, message)
 		);
 		panel.onDidDispose(() => {
+			themeSubscription.dispose();
 			this.cards.delete(descriptor.key);
 		});
-		this.cards.set(descriptor.key, { panel, descriptor, baseline: {}, loaded: false });
+		this.cards.set(descriptor.key, { panel, descriptor, baseline: {}, loaded: false, themeSubscription });
+		void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: readAgyUiThemeConfig() });
 		await this.load(descriptor.key);
 	}
 

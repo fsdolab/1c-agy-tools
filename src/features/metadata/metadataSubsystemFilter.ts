@@ -1,22 +1,18 @@
 /**
  * Отбор объектов дерева метаданных по подсистемам.
  *
- * Дерево подсистем и их состав читает md-sparrow одной операцией `cf-md-subsystem-tree`:
- * вложенность берётся из XML, а не угадывается по раскладке каталогов.
+ * Дерево подсистем и их состав читается нативно из описаний `.mdo` (1C:EDT).
  * @module metadataSubsystemFilter
  */
 import * as path from 'node:path';
-import * as vscode from 'vscode';
+import type * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
-import { ensureMdSparrowRuntime } from './mdSparrowBootstrap';
-import { runMdSparrowParamsRead } from './mdSparrowParams';
-import { mdSparrowSchemaFlagFromConfigurationXml } from './mdSparrowSchemaVersion';
 import { buildEdtSubsystemTree } from './edtMdoParser';
 import type { MetadataTreeDataProvider } from './metadataTreeView';
 
 const log = logger.scope('метаданные');
 
-/** Узел дерева подсистем, как его отдаёт md-sparrow. */
+/** Узел дерева подсистем. */
 export interface SubsystemNode {
 	readonly name: string;
 	readonly xmlPath: string;
@@ -38,13 +34,11 @@ export interface SubsystemFilterResult {
 	readonly subsystemNames: Set<string>;
 }
 
-const CLI_ERR_PREVIEW = 500;
-
 /**
- * Читает подсистемы всех источников проекта одной операцией на источник.
+ * Читает подсистемы всех источников проекта 1C:EDT.
  */
 export async function loadSubsystemTrees(
-	context: vscode.ExtensionContext,
+	_context: vscode.ExtensionContext,
 	treeProvider: MetadataTreeDataProvider
 ): Promise<SubsystemNode[]> {
 	const cached = treeProvider.getCachedTree();
@@ -53,43 +47,16 @@ export async function loadSubsystemTrees(
 		return [];
 	}
 	const out: SubsystemNode[] = [];
-	const designerSources = cached.sources.filter(
-		(s) =>
-			s.configurationXmlRelativePath &&
-			s.schemaSupported !== false &&
-			!s.configurationXmlRelativePath.toLowerCase().endsWith('.mdo')
-	);
-	const runtime = designerSources.length > 0 ? await ensureMdSparrowRuntime(context) : undefined;
 	for (const source of cached.sources) {
 		if (!source.configurationXmlRelativePath || source.schemaSupported === false) {
 			continue;
 		}
 		const configurationXml = path.join(workspaceRoot, source.configurationXmlRelativePath);
-		const metadataRoot = source.metadataRootRelativePath
-			? path.join(workspaceRoot, source.metadataRootRelativePath)
-			: path.dirname(configurationXml);
+		if (!configurationXml.toLowerCase().endsWith('.mdo')) {
+			continue;
+		}
 		try {
-			if (configurationXml.toLowerCase().endsWith('.mdo')) {
-				const nodes = await buildEdtSubsystemTree(configurationXml);
-				if (Array.isArray(nodes)) {
-					out.push(...nodes);
-				}
-				continue;
-			}
-			if (!runtime) {
-				continue;
-			}
-			const schema = await mdSparrowSchemaFlagFromConfigurationXml(configurationXml);
-			const res = await runMdSparrowParamsRead(
-				runtime,
-				{ op: 'cf-md-subsystem-tree', configurationXml, schemaVersion: schema },
-				{ cwd: metadataRoot }
-			);
-			if (res.exitCode !== 0) {
-				log.error(`подсистемы: ${(res.stderr.trim() || res.stdout.trim()).slice(0, CLI_ERR_PREVIEW)}`);
-				continue;
-			}
-			const nodes = JSON.parse(res.stdout.trim()) as SubsystemNode[];
+			const nodes = await buildEdtSubsystemTree(configurationXml);
 			if (Array.isArray(nodes)) {
 				out.push(...nodes);
 			}

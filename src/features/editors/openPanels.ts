@@ -52,15 +52,15 @@ export function endOpenPanel(kind: OpenPanelKind, target: string): void {
  *
  * @param kind Вид вкладки
  * @param target Путь к файлу предмета
- * @returns {@code true}, если вкладка нашлась и выведена на передний план
+ * @returns Открытая вкладка {@code vscode.WebviewPanel}, если она нашлась и выведена на передний план, иначе {@code undefined}
  */
-export function revealOpenPanel(kind: OpenPanelKind, target: string): boolean {
+export function revealOpenPanel(kind: OpenPanelKind, target: string): vscode.WebviewPanel | undefined {
 	const panel = panels.get(keyOf(kind, target));
 	if (!panel) {
-		return false;
+		return undefined;
 	}
 	panel.reveal(panel.viewColumn ?? vscode.ViewColumn.Active);
-	return true;
+	return panel;
 }
 
 /**

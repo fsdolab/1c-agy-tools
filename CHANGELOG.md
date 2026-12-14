@@ -5,6 +5,32 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.74] - 2026-12-14
+
+### Новые возможности и улучшения
+- **Единая панель свойств объектов 1С:EDT и удаление внешней Палитры свойств:**
+  - Все дочерние узлы метаданных (`form`, `template`, `attribute`, `tabularSection`, `command`, `dimension`, `resource`, `enumValue`, `column`, `accountingFlag`, `recalculation`, `addressingAttribute`, `operation`, `urlTemplate`, `channel`, `table`, `cube`, `function`) в команде `1c-agy-tools.metadata.openProperties` направляются напрямую в `StudioObjectEditorPanel` с автовыделением нужной вкладки и элемента (`navigateTarget` / `selectChild`) и быстрым открытием форм и макетов.
+  - Из редактора форм (`formViewerPanel.ts`, `form-viewer.js`) убрана двойная синхронизация с внешней палитрой; чистые DTO-типы инспектора вынесены в `formInspectorTypes.ts`.
+  - Полностью удалены внешняя панель `1c-agy-tools-properties-palette`, `src/features/properties/`, `registerPropertiesFlow.ts`, настройка `1c-agy-tools.ui.propertyPaletteMode` и команды `1c-agy-tools.properties.*`.
+- **Авто-тема редактора форм и глобальная защита светлой/тёмной темы во всех Webview:**
+  - Из редактора форм (`form-viewer.{html,js}`) удалён ручной переключатель `#themeTaxi` / `#themeVscode` и хранение `previewTheme`; классы `.pane-preview.is-theme-taxi` / `.is-theme-taxi-dark` автоматически синхронизируются с активной темой VS Code (`agyThemeChanged`).
+  - Во всех Webview-панелях и сайдбарах (`agy-studio-ui.css`, `studio-object-editor.css`, `dcs-editor.css`, `predefined-editor.css`, `role-rights.css`, `metadata-navigator.css`, `metadata-filters.html`, `metadata-search.html`, `spreadsheetEditorProvider.ts`) явно заданы `background-color` и `color-scheme: light` / `dark`, что исключает просачивание системной тёмной темы на светлую тему VS Code (закреплено в `themeCoverage.node.ts`).
+- **Волна 4D — Полный отказ от `md-sparrow` и `Portable JRE` (100% Zero-Java для 1C:EDT):**
+  - Удалены все файлы Java-моста (`mdSparrow*`, `portableJre.ts`, `jarJavaVersion.ts`, `dumpFormatPick.ts`, `dumpValidationDiagnostics.ts`), а также настройки `components.autoload.metadataJar`, `components.path.metadataJar`, `components.autoload.java` и записи реестра `metadataTree` / `jre` (`components.path.java` сохранён только для Allure CLI).
+  - Реализован нативный Clean-Room парсер и точечный XML-мутатор табличных документов 1C:EDT `Template.mxlx` (`src/features/spreadsheet/edtMxlxParser.ts` + `edtMxlxParser.node.ts`); для двоичных `.mxl` выводится понятное информационное сообщение.
+  - Добавлена нативная генерация пустой конфигурации 1C:EDT `initEmptyEdtConfiguration` (`edtMdoMutator.ts`, `edtCommands.ts`) и выделен чистый кэш метаданных `metadataCache.ts` (`metadataCache.node.ts`); все потребители (дерево метаданных, ER-граф, HTTP/Web-сервисы) переведены на нативные `edt*`-модули.
+
+## [0.9.73] - 2026-12-14
+
+### Новые возможности и улучшения
+- **Волна 4B — Единый нативный `1C-AGY Studio` редактор свойств объектов МД и конфигурации (`100% 1C:EDT-first`, ADR-013):**
+  - Новое чистое ядро 1C:EDT без зависимости от `vscode` (`edtObjectFieldTypes.ts`, `edtObjectRegistry.ts`, `edtObjectSchema.ts`, `edtObjectRules.ts`, `edtObjectAdapter.ts`), а также расширение `edtMdoParser.ts` и `edtMdoMutator.ts` (`<extension>` `propertyStates`, `standardAttributes`, CFE-поля `Configuration.mdo`, вложенные коллекции).
+  - Единая панель `studioObjectEditorPanel.ts` + Webview-ресурсы `studio-object-editor.{html,css,js}` и `studio-object-widgets.js` (0 `innerHTML`, строгий CSP `nonce`, Workbench Header с бейджем `⚡ · Native EDT · <X> мс · Без JRE`, Undo/Redo, живой поиск, CFE-фильтр «Только изменённые», Master-Detail состава, TypePicker, LocalString, пикеры ссылок/матриц, пилюли `MdPropertyState`).
+  - Палитра свойств (`src/features/properties/*`) и все потребители переведены на `edtObject*`, удалена legacy-ветка `md-sparrow` из `metadataPaletteSource.ts`.
+  - Панели `dcsEditorPanel.ts`, `predefinedEditorPanel.ts`, `roleRightsPanel.ts` переведены на `agy-studio-ui.css`; удалены 11 устаревших донорских файлов (`metadataObjectEditSpec.ts`, `metadataObjectPropertiesPanel.ts`, `metadataSourcePropertiesPanel.ts`, `metadataObjectSectionProfiles.ts`, `metadataObjectPropertyProfiles.ts`, `metadata-object.*`, `metadata-source-properties.*`), доля собственного продакшн-кода выросла с `45.7%` до `52.4%`.
+- **Сквозная поддержка светлой, тёмной и High Contrast тем VS Code во всём интерфейсе (`agyUiThemeCore.ts`, `agyUiTheme.ts`, `agy-studio-ui.css` + все 24 Webview-хоста):**
+  - Живое переключение при смене темы VS Code (`onDidChangeActiveColorTheme`) без переоткрытия панелей для всех редакторов и представлений (свойства объекта/конфигурации, Навигатор метаданных, Палитра свойств, редактор форм, СКД, конструктор запросов, права ролей, предопределённые, ER-диаграммы, AGY Control Center, кластер, отладка, MXL и др.) + автотест `themeCoverage.node.ts`.
+
 ## [0.9.72] - 2026-12-11
 
 ### Новые возможности и улучшения

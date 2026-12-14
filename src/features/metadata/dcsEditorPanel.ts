@@ -6,7 +6,7 @@ import { logger } from '../../shared/logger';
 import {
 	agyUiCssUri,
 	buildAgyEngineBadgeMeta,
-	onDidChangeAgyUiTheme,
+	onDidChangeAnyTheme,
 	readAgyUiThemeConfig,
 	type AgyEngineBadgeMeta,
 	type AgyUiThemeConfig,
@@ -429,7 +429,7 @@ export async function openDcsEditorPanel(
 
 	let panelDisposed = false;
 	let webviewDirty = false;
-	const themeDisposable = onDidChangeAgyUiTheme((nextTheme) => {
+	const themeDisposable = onDidChangeAnyTheme((nextTheme) => {
 		if (!panelDisposed) {
 			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
 		}
@@ -738,9 +738,6 @@ async function loadHtml(
 ): Promise<string> {
 	const template = await loadWebviewTemplateWithFragments(extensionUri, 'dcs-editor.html');
 	const agyCssUri = agyUiCssUri(webview, extensionUri);
-	const baseCssUri = webview.asWebviewUri(
-		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'metadata-object.css')
-	);
 	const qbCssUri = webview.asWebviewUri(
 		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'query-builder.css')
 	);
@@ -766,7 +763,7 @@ async function loadHtml(
 		AGY_UI_CSS_URI: agyCssUri,
 		AGY_UI_STYLE: uiTheme.visualStyle,
 		AGY_UI_ACCENT: uiTheme.accentTheme,
-		BASE_CSS_URI: baseCssUri.toString(),
+		AGY_UI_COLOR_KIND: uiTheme.colorThemeKind ?? '',
 		QB_CSS_URI: qbCssUri.toString(),
 		CSS_URI: cssUri.toString(),
 		QB_JS_URI: qbJsUri.toString(),

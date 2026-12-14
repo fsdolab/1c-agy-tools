@@ -7,7 +7,7 @@
 	<title>1С: Рассчитать значение</title>
 	<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body {{AGY_UI_ATTRS}}>
 	<div class="de-page">
 		<header class="de-header">
 			<div class="de-title-row">
@@ -81,6 +81,19 @@
 		</main>
 	</div>
 
+	<script nonce="{{NONCE}}">
+		window.addEventListener('message', function (event) {
+			var msg = event.data;
+			if (!msg || msg.type !== 'agyThemeChanged' || !msg.uiTheme) { return; }
+			document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+			document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (msg.uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
+		});
+	</script>
 	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

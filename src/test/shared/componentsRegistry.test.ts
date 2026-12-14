@@ -43,9 +43,11 @@ suite('реестр внешних компонентов', () => {
 		}
 	});
 
-	test('JRE идёт перед деревом метаданных: дерево запускается ею', () => {
+	test('реестр не содержит удалённых компонентов jre и metadataTree', () => {
 		const ids = COMPONENTS.map((c) => c.id);
-		assert.ok(ids.indexOf('jre') < ids.indexOf('metadataTree'), `порядок: ${ids.join(', ')}`);
+		assert.strictEqual(ids.includes('jre' as never), false);
+		assert.strictEqual(ids.includes('metadataTree' as never), false);
+		assert.deepStrictEqual(ids, ['adapter', 'ovm', 'allure', 'vanessaAutomation', 'vanessaExt']);
 	});
 
 	test('подпись состояния показывает версию и особые настройки', () => {

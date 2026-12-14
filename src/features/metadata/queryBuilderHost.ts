@@ -6,7 +6,7 @@
 
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
-import { agyUiCssUri, onDidChangeAgyUiTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
 import { type BslQueryResultKind, type BslQueryWizardMode } from './bslQueryWizard';
 import { listEdtQueryDbCatalog, readEdtQueryTableFields, type EdtQueryDbCategory } from './edtFormTypeCatalog';
@@ -211,6 +211,7 @@ async function renderStandaloneQueryBuilderHtml(
 		AGY_UI_CSS_URI: agyCssUri,
 		AGY_UI_STYLE: uiTheme.visualStyle,
 		AGY_UI_ACCENT: uiTheme.accentTheme,
+		AGY_UI_COLOR_KIND: uiTheme.colorThemeKind ?? '',
 		QB_CSS_URI: cssUri.toString(),
 		QB_JS_URI: qbJsUri.toString(),
 		QB_TITLE: escapeHtml(request.title),
@@ -264,7 +265,7 @@ export async function openQueryBuilderStandalonePanel(
 	let transferredToTab = false;
 	const disposables: vscode.Disposable[] = [];
 	disposables.push(
-		onDidChangeAgyUiTheme((nextTheme) => {
+		onDidChangeAnyTheme((nextTheme) => {
 			void panel.webview.postMessage({ type: 'agyThemeChanged', uiTheme: nextTheme });
 		})
 	);

@@ -35,7 +35,7 @@ export class SetVersionCommands extends BaseCommand {
 	}
 
 	/**
-	 * Пишет версию в описание проекта EDT (`Configuration.mdo`) нативно без `md-sparrow`.
+	 * Пишет версию в описание проекта EDT (`Configuration.mdo`) нативно в TypeScript.
 	 *
 	 * @param configurationMdo - Описание конфигурации или расширения
 	 * @param version - Новая версия

@@ -14,16 +14,6 @@ import {
 	clearOnecDebugAdapterCache,
 	downloadOnecDebugAdapter,
 } from '../features/debug/onecDebugAdapterBootstrap';
-import {
-	cachedMdSparrowPath,
-	cachedMdSparrowTag,
-	clearMdSparrowJarCache,
-	clearPortableJreCache,
-	downloadMdSparrowJar,
-	downloadPortableJre,
-	portableJreJavaPath,
-	portableJreVersion,
-} from '../features/metadata/mdSparrowBootstrap';
 import { cachedOvmPath, cachedOvmTag, clearOvmCache, downloadOvm } from './ovmComponent';
 import { cachedAllurePath, cachedAllureTag, clearAllureCache, downloadAllure } from './allureComponent';
 import {
@@ -43,7 +33,7 @@ import { currentRoot } from './workspaceProjects';
 /** Описание одного загружаемого компонента. */
 export interface ComponentSpec {
 	/** Идентификатор для журнала и тестов. */
-	id: 'adapter' | 'metadataTree' | 'jre' | 'ovm' | 'allure' | 'vanessaAutomation' | 'vanessaExt';
+	id: 'adapter' | 'ovm' | 'allure' | 'vanessaAutomation' | 'vanessaExt';
 	/** Название в списке выбора: что это и для чего. */
 	title: string;
 	/** Настройка своего пути: с ней обычная работа идёт мимо загрузки. */
@@ -62,8 +52,6 @@ export interface ComponentSpec {
 
 /**
  * Все загружаемые компоненты в порядке показа.
- *
- * Portable JRE идёт перед деревом метаданных: дерево запускается ею.
  */
 export const COMPONENTS: ComponentSpec[] = [
 	{
@@ -75,26 +63,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		clear: clearOnecDebugAdapterCache,
 		download: downloadOnecDebugAdapter,
 		cachePath: cachedOnecDebugAdapterPath,
-	},
-	{
-		id: 'jre',
-		title: 'Portable JRE (нужна дереву метаданных)',
-		pathSetting: 'components.path.java',
-		autoloadSetting: 'components.autoload.java',
-		version: portableJreVersion,
-		clear: clearPortableJreCache,
-		download: downloadPortableJre,
-		cachePath: portableJreJavaPath,
-	},
-	{
-		id: 'metadataTree',
-		title: 'Дерево метаданных (md-sparrow)',
-		pathSetting: 'components.path.metadataJar',
-		autoloadSetting: 'components.autoload.metadataJar',
-		version: cachedMdSparrowTag,
-		clear: clearMdSparrowJarCache,
-		download: downloadMdSparrowJar,
-		cachePath: cachedMdSparrowPath,
 	},
 	{
 		id: 'ovm',

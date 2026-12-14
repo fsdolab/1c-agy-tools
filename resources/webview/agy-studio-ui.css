@@ -5,7 +5,6 @@
  */
 
 :root {
-	color-scheme: light dark;
 	--agy-radius-xs: 4px;
 	--agy-radius-sm: 6px;
 	--agy-radius-md: 8px;
@@ -17,11 +16,13 @@
 	--agy-surface-2: var(--vscode-editorWidget-background, rgba(128, 128, 128, 0.13));
 	--agy-surface-elevated: var(--vscode-editorWidget-background, var(--vscode-sideBar-background));
 	--agy-border: var(--vscode-panel-border, rgba(128, 128, 128, 0.28));
-	--agy-border-subtle: rgba(128, 128, 128, 0.16);
+	--agy-border-subtle: rgba(128, 128, 128, 0.18);
+	--agy-border-strong: var(--vscode-focusBorder, rgba(128, 128, 128, 0.48));
 	--agy-text: var(--vscode-foreground);
 	--agy-muted: var(--vscode-descriptionForeground);
 	--agy-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.16);
 	--agy-shadow-md: 0 10px 30px rgba(0, 0, 0, 0.28);
+	--agy-backdrop: rgba(0, 0, 0, 0.5);
 
 	/* Акцент по умолчанию: Изумрудно-бирюзовый / Техно-индиго (Dark) */
 	--agy-accent: #14b8a6;
@@ -32,12 +33,69 @@
 	--agy-accent-fg: #ffffff;
 	--agy-accent-gradient: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%);
 
-	--agy-success: var(--vscode-testing-iconPassed, #3fb950);
-	--agy-success-soft: rgba(63, 185, 80, 0.14);
-	--agy-warning: var(--vscode-editorWarning-foreground, #e0a82e);
-	--agy-warning-soft: rgba(224, 168, 46, 0.15);
+	/* Семантические статусы */
+	--agy-ok: var(--vscode-testing-iconPassed, #3fb950);
+	--agy-ok-soft: color-mix(in srgb, var(--agy-ok) 15%, transparent);
+	--agy-ok-border: color-mix(in srgb, var(--agy-ok) 45%, transparent);
+	--agy-success: var(--agy-ok);
+	--agy-success-soft: var(--agy-ok-soft);
+
+	--agy-warn: var(--vscode-editorWarning-foreground, #cca700);
+	--agy-warn-soft: color-mix(in srgb, var(--agy-warn) 15%, transparent);
+	--agy-warn-border: color-mix(in srgb, var(--agy-warn) 48%, transparent);
+	--agy-warning: var(--agy-warn);
+	--agy-warning-soft: var(--agy-warn-soft);
+
 	--agy-danger: var(--vscode-errorForeground, #f44747);
-	--agy-danger-soft: rgba(244, 71, 71, 0.15);
+	--agy-danger-soft: color-mix(in srgb, var(--agy-danger) 15%, transparent);
+	--agy-danger-border: color-mix(in srgb, var(--agy-danger) 50%, transparent);
+
+	--agy-info: var(--vscode-charts-blue, #3794ff);
+	--agy-info-soft: color-mix(in srgb, var(--agy-info) 15%, transparent);
+	--agy-info-border: color-mix(in srgb, var(--agy-info) 45%, transparent);
+
+	/* Состояния свойств CFE */
+	--agy-cfe-extended-fg: var(--vscode-gitDecoration-modifiedResourceForeground, var(--agy-info));
+	--agy-cfe-extended-bg: color-mix(in srgb, var(--agy-cfe-extended-fg) 16%, transparent);
+	--agy-cfe-extended-border: color-mix(in srgb, var(--agy-cfe-extended-fg) 45%, transparent);
+	--agy-cfe-checked-fg: var(--agy-ok);
+	--agy-cfe-checked-bg: var(--agy-ok-soft);
+	--agy-cfe-checked-border: var(--agy-ok-border);
+	--agy-cfe-notify-fg: var(--agy-warn);
+	--agy-cfe-notify-bg: var(--agy-warn-soft);
+	--agy-cfe-notify-border: var(--agy-warn-border);
+}
+
+body.vscode-dark {
+	color-scheme: dark;
+	--agy-surface-1: var(--vscode-sideBar-background, rgba(255, 255, 255, 0.04));
+	--agy-surface-2: var(--vscode-editorWidget-background, rgba(255, 255, 255, 0.07));
+	--agy-border-subtle: rgba(255, 255, 255, 0.12);
+	--agy-backdrop: rgba(0, 0, 0, 0.54);
+}
+
+body.vscode-light {
+	color-scheme: light;
+	--agy-surface-1: var(--vscode-sideBar-background, #f6f8fa);
+	--agy-surface-2: var(--vscode-editorWidget-background, #eef2f6);
+	--agy-border-subtle: rgba(15, 23, 42, 0.12);
+	--agy-border-strong: var(--vscode-focusBorder, rgba(15, 23, 42, 0.36));
+	--agy-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
+	--agy-shadow-md: 0 12px 28px rgba(15, 23, 42, 0.14);
+	--agy-backdrop: rgba(15, 23, 42, 0.25);
+
+	--agy-ok: var(--vscode-testing-iconPassed, #1a7f37);
+	--agy-warn: var(--vscode-editorWarning-foreground, #9a6700);
+	--agy-danger: var(--vscode-errorForeground, #cf222e);
+	--agy-info: var(--vscode-charts-blue, #0969da);
+
+	--agy-accent: #0f766e;
+	--agy-accent-secondary: #4f46e5;
+	--agy-accent-strong: #115e59;
+	--agy-accent-soft: rgba(15, 118, 110, 0.11);
+	--agy-accent-border: rgba(15, 118, 110, 0.38);
+	--agy-accent-fg: #ffffff;
+	--agy-accent-gradient: linear-gradient(135deg, #0d9488 0%, #4f46e5 100%);
 }
 
 body[data-agy-accent="teal-indigo"] {
@@ -50,10 +108,7 @@ body[data-agy-accent="teal-indigo"] {
 	--agy-accent-gradient: linear-gradient(135deg, #14b8a6 0%, #6366f1 100%);
 }
 
-body.vscode-light[data-agy-accent="teal-indigo"],
-body.vscode-light {
-	--agy-shadow-sm: 0 1px 3px rgba(15, 23, 42, 0.08);
-	--agy-shadow-md: 0 12px 28px rgba(15, 23, 42, 0.14);
+body.vscode-light[data-agy-accent="teal-indigo"] {
 	--agy-accent: #0f766e;
 	--agy-accent-secondary: #4f46e5;
 	--agy-accent-strong: #115e59;
@@ -83,6 +138,31 @@ body.vscode-light[data-agy-accent="amber-1c"] {
 	--agy-accent-gradient: linear-gradient(135deg, #d97706 0%, #b45309 100%);
 }
 
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+	--agy-surface-1: var(--vscode-editor-background);
+	--agy-surface-2: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+	--agy-border: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	--agy-border-subtle: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	--agy-border-strong: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	--agy-backdrop: rgba(0, 0, 0, 0.72);
+}
+
+body.vscode-high-contrast.vscode-high-contrast-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+	--agy-surface-1: var(--vscode-editor-background);
+	--agy-surface-2: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+	--agy-border: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	--agy-border-subtle: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	--agy-border-strong: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	--agy-backdrop: rgba(15, 23, 42, 0.35);
+	--agy-ok: var(--vscode-testing-iconPassed, #116329);
+	--agy-warn: var(--vscode-editorWarning-foreground, #7d4e00);
+	--agy-danger: var(--vscode-errorForeground, #a40e26);
+	--agy-info: var(--vscode-charts-blue, #0550ae);
+}
+
 body.vscode-high-contrast,
 body.vscode-high-contrast-light {
 	--agy-accent: var(--vscode-focusBorder);
@@ -91,8 +171,23 @@ body.vscode-high-contrast-light {
 	--agy-accent-soft: transparent;
 	--agy-accent-border: var(--vscode-contrastBorder, var(--vscode-focusBorder));
 	--agy-accent-gradient: var(--vscode-button-background);
+	--agy-accent-fg: var(--vscode-button-foreground);
 	--agy-shadow-sm: none;
 	--agy-shadow-md: none;
+	--agy-ok-border: var(--vscode-contrastBorder, var(--agy-ok));
+	--agy-warn-border: var(--vscode-contrastBorder, var(--agy-warn));
+	--agy-danger-border: var(--vscode-contrastBorder, var(--agy-danger));
+	--agy-info-border: var(--vscode-contrastBorder, var(--agy-info));
+}
+
+body.vscode-high-contrast[data-agy-accent="amber-1c"],
+body.vscode-high-contrast-light[data-agy-accent="amber-1c"],
+body.vscode-high-contrast[data-agy-accent="teal-indigo"],
+body.vscode-high-contrast-light[data-agy-accent="teal-indigo"] {
+	--agy-accent-fg: var(--vscode-button-foreground);
+	--agy-accent-gradient: var(--vscode-button-background);
+	--agy-accent: var(--vscode-focusBorder);
+	--agy-accent-border: var(--vscode-contrastBorder, var(--vscode-focusBorder));
 }
 
 body[data-agy-style="classic"] {
@@ -316,19 +411,19 @@ body[data-agy-style="agy-studio"] .primary-btn:hover:not(:disabled),
 }
 
 .agy-pill.is-ok {
-	border-color: rgba(63, 185, 80, 0.45);
-	background: var(--agy-success-soft);
-	color: var(--agy-success);
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-ok);
 }
 
 .agy-pill.is-warn {
-	border-color: rgba(224, 168, 46, 0.5);
-	background: var(--agy-warning-soft);
-	color: var(--agy-warning);
+	border-color: var(--agy-warn-border);
+	background: var(--agy-warn-soft);
+	color: var(--agy-warn);
 }
 
 .agy-pill.is-error {
-	border-color: rgba(244, 71, 71, 0.5);
+	border-color: var(--agy-danger-border);
 	background: var(--agy-danger-soft);
 	color: var(--agy-danger);
 }
@@ -394,13 +489,13 @@ body[data-agy-style="classic"] .agy-status-bar {
 }
 
 .agy-status-pill-btn.is-ok {
-	border-color: rgba(63, 185, 80, 0.45);
-	background: var(--agy-success-soft);
-	color: var(--agy-success);
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-ok);
 }
 
 .agy-status-pill-btn.is-warn {
-	border-color: rgba(244, 71, 71, 0.45);
+	border-color: var(--agy-danger-border);
 	background: var(--agy-danger-soft);
 	color: var(--agy-danger);
 }
@@ -520,4 +615,895 @@ body.agy-native-filters[data-agy-style="agy-studio"] .options {
 	padding: 7px 8px 4px 8px;
 	border-top-color: var(--agy-border-subtle);
 	background: var(--agy-surface-1);
+}
+
+/* =====================================================================
+ * Общие базовые стили панелей 1C-AGY Studio
+ * ===================================================================== */
+
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+body.agy-page-body {
+	margin: 0;
+	padding: 0;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size);
+	color: var(--agy-text);
+	background-color: var(--agy-bg, var(--vscode-editor-background));
+}
+
+.page {
+	max-width: 1600px;
+	margin: 0 auto;
+	padding: 16px 16px 64px 16px;
+	box-sizing: border-box;
+}
+
+.page-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	margin-bottom: 12px;
+}
+
+.header-main {
+	min-width: 0;
+}
+
+.header-actions {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 8px;
+}
+
+.badges {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	margin-bottom: 6px;
+}
+
+.badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding: 2px 8px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	font-weight: 600;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+}
+
+.kind-badge {
+	display: inline-block;
+	padding: 2px 9px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	letter-spacing: 0.02em;
+	text-transform: uppercase;
+	background: var(--vscode-badge-background);
+	color: var(--vscode-badge-foreground);
+	margin-bottom: 6px;
+}
+
+.badges .kind-badge {
+	margin-bottom: 0;
+}
+
+.origin-badges {
+	display: inline-flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.origin-badge {
+	font-size: 11px;
+	text-transform: uppercase;
+	letter-spacing: 0.02em;
+	padding: 2px 9px;
+	border-radius: var(--agy-radius-pill);
+	border: 1px solid var(--agy-border);
+	white-space: nowrap;
+}
+
+.origin-badge-adopted,
+.origin-badge-locked {
+	color: var(--agy-warn);
+	border-color: var(--agy-warn-border);
+	background: var(--agy-warn-soft);
+}
+
+.origin-badge-support {
+	color: var(--agy-muted);
+	border-color: var(--agy-border);
+	background: var(--agy-surface-2);
+}
+
+.title {
+	margin: 0;
+	font-size: 24px;
+	font-weight: 700;
+	line-height: 1.22;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+}
+
+.subtitle {
+	margin-top: 3px;
+	font-size: 12px;
+	color: var(--agy-muted);
+	word-break: break-word;
+}
+
+.ghost-btn {
+	flex: 0 0 auto;
+	padding: 6px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border);
+	background: transparent;
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.ghost-btn:hover:not(:disabled) {
+	border-color: var(--agy-border-strong);
+	background: var(--vscode-list-hoverBackground, var(--agy-surface-2));
+}
+
+.primary-btn {
+	flex: 0 0 auto;
+	padding: 6px 14px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--vscode-button-border, transparent);
+	background: var(--vscode-button-background);
+	color: var(--vscode-button-foreground);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	font-weight: 600;
+}
+
+.primary-btn:hover:not(:disabled) {
+	background: var(--vscode-button-hoverBackground);
+}
+
+.primary-btn:disabled,
+.ghost-btn:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+/* Баннер внешнего изменения файла */
+.external-change {
+	position: sticky;
+	top: 0;
+	z-index: 11;
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px;
+	margin: 0 0 12px 0;
+	padding: 8px 12px;
+	border: 1px solid var(--agy-warn-border);
+	border-left: 3px solid var(--agy-warn);
+	border-radius: var(--agy-radius-xs);
+	background-color: var(--agy-bg);
+	background-image: linear-gradient(var(--agy-warn-soft), var(--agy-warn-soft));
+}
+
+.external-change.hidden {
+	display: none !important;
+}
+
+.external-change-text {
+	flex: 1 1 320px;
+	min-width: 0;
+}
+
+.warnings {
+	margin: 0 0 12px 0;
+	padding: 10px 12px;
+	border: 1px solid var(--agy-warn-border);
+	border-left: 3px solid var(--agy-warn);
+	background: var(--agy-warn-soft);
+	border-radius: var(--agy-radius-xs);
+}
+
+.warnings .warning-item + .warning-item {
+	margin-top: 6px;
+}
+
+.warning-text strong {
+	font-weight: 600;
+}
+
+.warning-text .warning-next {
+	display: block;
+	margin-top: 4px;
+	opacity: 0.9;
+}
+
+.warning-item-readonly {
+	color: var(--agy-muted);
+}
+
+/* Вкладки и контейнер содержимого */
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-bottom: 10px;
+}
+
+.tab {
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-sm);
+	padding: 6px 12px;
+	cursor: pointer;
+	background: transparent;
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.tab:hover:not(.active) {
+	background: var(--vscode-list-hoverBackground, var(--agy-surface-2));
+}
+
+.tab.active {
+	border-color: var(--vscode-button-background);
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+	outline: 1px solid var(--vscode-contrastActiveBorder, transparent);
+}
+
+.tab:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: 1px;
+}
+
+.tab-count {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 18px;
+	padding: 0 6px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 10.5px;
+	font-weight: 600;
+	background: var(--agy-surface-2);
+	border: 1px solid var(--agy-border-subtle);
+	color: var(--agy-muted);
+}
+
+.content {
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	padding: 16px;
+	background: var(--agy-bg);
+}
+
+.content[inert] {
+	opacity: 0.6;
+}
+
+.panel-section {
+	margin-bottom: 16px;
+}
+
+.section-title {
+	margin: 0 0 10px 0;
+	font-size: 14px;
+	font-weight: 600;
+	color: var(--agy-text);
+}
+
+.section-title-spaced {
+	margin-top: 14px;
+}
+
+/* Карточки и сетки полей */
+.card {
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	padding: 12px 14px;
+	background: var(--agy-surface-1);
+}
+
+.card-title {
+	margin: 0 0 10px 0;
+	font-size: 13px;
+	font-weight: 600;
+	color: var(--agy-text);
+}
+
+.field-grid {
+	display: grid;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+	gap: 10px 14px;
+}
+
+.field-row {
+	display: grid;
+	grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+}
+
+.field-label {
+	font-size: 12px;
+	color: var(--agy-muted);
+	line-height: 1.3;
+}
+
+.field-control {
+	min-width: 0;
+}
+
+.field-value {
+	white-space: pre-wrap;
+	word-break: break-word;
+	overflow-wrap: anywhere;
+	line-height: 1.35;
+}
+
+/* Колонки и группы формы редактирования */
+.edit-columns {
+	column-width: 520px;
+	column-count: 2;
+	column-gap: 32px;
+}
+
+.edit-group {
+	break-inside: avoid;
+	margin-bottom: 16px;
+}
+
+.edit-fields {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.edit-row {
+	display: grid;
+	grid-template-columns: minmax(160px, 220px) minmax(0, 1fr);
+	align-items: center;
+	gap: 8px;
+	min-height: 28px;
+}
+
+.edit-control {
+	min-width: 0;
+}
+
+.edit-row:has(.edit-ref-list) {
+	align-items: start;
+}
+
+.edit-row:has(.edit-ref-list) .edit-label {
+	padding-top: 6px;
+}
+
+.edit-label {
+	color: var(--agy-muted);
+	font-size: 12px;
+	line-height: 1.3;
+}
+
+.edit-row-changed .edit-label {
+	color: var(--agy-cfe-extended-fg);
+}
+
+.edit-row-changed .edit-label::after {
+	content: ' •';
+}
+
+.edit-state {
+	display: block;
+	font-size: 11px;
+	opacity: 0.78;
+}
+
+.edit-state-changed {
+	color: var(--agy-cfe-extended-fg);
+	opacity: 1;
+}
+
+.edit-input,
+.edit-select {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 4px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.edit-input:focus,
+.edit-select:focus {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+.edit-input:disabled,
+.edit-select:disabled {
+	opacity: 0.55;
+}
+
+.edit-input option,
+.edit-select option,
+.edit-ref-add-select option {
+	background: var(--vscode-dropdown-background, var(--vscode-input-background));
+	color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+}
+
+select.edit-input,
+select.edit-select {
+	background: var(--vscode-dropdown-background, var(--vscode-input-background));
+	color: var(--vscode-dropdown-foreground, var(--vscode-input-foreground));
+}
+
+.edit-textarea {
+	resize: vertical;
+}
+
+.edit-check {
+	width: 16px;
+	height: 16px;
+	accent-color: var(--agy-accent);
+}
+
+.edit-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	overflow-wrap: anywhere;
+}
+
+.edit-chip {
+	padding: 2px 8px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 11px;
+	background: var(--vscode-badge-background);
+	color: var(--vscode-badge-foreground);
+}
+
+.edit-chip-action {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	padding-right: 4px;
+}
+
+.edit-chip-open {
+	background: none;
+	border: none;
+	color: inherit;
+	font: inherit;
+	padding: 0;
+	cursor: pointer;
+}
+
+.edit-chip-open:hover {
+	text-decoration: underline;
+}
+
+.edit-chip-remove {
+	background: none;
+	border: none;
+	color: var(--agy-muted);
+	cursor: pointer;
+	padding: 0 2px;
+	line-height: 1;
+}
+
+.edit-chip-remove:hover {
+	color: var(--agy-danger);
+}
+
+.edit-static-empty {
+	color: var(--agy-muted);
+	font-size: 12px;
+}
+
+.edit-module-link {
+	border: none;
+	background: transparent;
+	color: var(--vscode-textLink-foreground);
+	cursor: pointer;
+	padding: 0;
+	font-family: inherit;
+	font-size: inherit;
+	text-align: left;
+}
+
+.edit-module-link:hover {
+	text-decoration: underline;
+}
+
+.edit-ref-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	min-width: 0;
+}
+
+.edit-ref-items {
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	border-radius: var(--agy-radius-xs);
+	background: var(--vscode-input-background);
+	overflow: hidden;
+}
+
+.edit-ref-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 4px 8px;
+}
+
+.edit-ref-item + .edit-ref-item {
+	border-top: 1px solid var(--agy-border-subtle);
+}
+
+.edit-ref-item:hover {
+	background: var(--vscode-list-hoverBackground, var(--agy-accent-soft));
+}
+
+.edit-ref-item-label {
+	min-width: 0;
+	flex: 1 1 auto;
+	overflow-wrap: anywhere;
+}
+
+.edit-ref-item-hint {
+	color: var(--agy-muted);
+	font-size: 11px;
+	white-space: nowrap;
+}
+
+.edit-ref-item-actions {
+	flex: 0 0 auto;
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.edit-ref-remove,
+.edit-ref-move {
+	border: none;
+	background: transparent;
+	color: var(--agy-muted);
+	cursor: pointer;
+	padding: 0 4px;
+	font-size: 13px;
+	line-height: 1;
+	opacity: 0;
+}
+
+.edit-ref-item:hover .edit-ref-remove,
+.edit-ref-item:focus-within .edit-ref-remove,
+.edit-ref-item:hover .edit-ref-move,
+.edit-ref-item:focus-within .edit-ref-move {
+	opacity: 1;
+}
+
+.edit-ref-move:disabled {
+	opacity: 0;
+	cursor: default;
+}
+
+.edit-ref-remove:hover {
+	color: var(--agy-danger);
+}
+
+.edit-ref-move:hover:not(:disabled) {
+	color: var(--agy-text);
+}
+
+.edit-ref-empty {
+	padding: 4px 8px;
+	color: var(--agy-muted);
+	font-size: 12px;
+}
+
+.edit-ref-add-select {
+	align-self: flex-start;
+	max-width: 100%;
+	padding: 3px 6px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px dashed var(--vscode-input-border, var(--agy-border));
+	background: transparent;
+	color: var(--agy-muted);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.edit-ref-add-select:hover,
+.edit-ref-add-select:focus {
+	border-color: var(--vscode-focusBorder);
+	color: var(--agy-text);
+	outline: none;
+}
+
+/* Списки структуры и таблицы данных */
+.struct-list {
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	border-radius: var(--agy-radius-xs);
+	background: var(--vscode-input-background);
+	overflow: hidden;
+}
+
+.struct-item {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 4px 8px;
+	min-height: 24px;
+}
+
+.struct-item + .struct-item {
+	border-top: 1px solid var(--agy-border-subtle);
+}
+
+.struct-item:hover {
+	background: var(--vscode-list-hoverBackground, var(--agy-accent-soft));
+}
+
+.struct-item-name {
+	flex: 0 1 auto;
+	min-width: 0;
+	overflow-wrap: anywhere;
+}
+
+.struct-item-syn {
+	flex: 1 1 auto;
+	min-width: 0;
+	color: var(--agy-muted);
+	font-size: 12px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+.struct-actions {
+	flex: 0 0 auto;
+	display: inline-flex;
+	gap: 2px;
+	opacity: 0;
+}
+
+.struct-item:hover > .struct-actions,
+.struct-item:focus-within > .struct-actions {
+	opacity: 1;
+}
+
+.struct-btn {
+	border: none;
+	background: transparent;
+	color: var(--agy-muted);
+	cursor: pointer;
+	padding: 2px 5px;
+	font-size: 12px;
+	line-height: 1;
+	border-radius: 3px;
+}
+
+.struct-btn:hover:not(:disabled) {
+	color: var(--agy-text);
+	background: var(--vscode-list-hoverBackground, var(--agy-accent-soft));
+}
+
+.struct-btn-danger:hover:not(:disabled) {
+	color: var(--agy-danger);
+}
+
+.struct-btn:disabled,
+.struct-add-btn:disabled {
+	opacity: 0.4;
+	cursor: default;
+}
+
+.struct-add-row {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	margin-top: 6px;
+}
+
+.struct-add-btn {
+	padding: 3px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px dashed var(--vscode-input-border, var(--agy-border));
+	background: transparent;
+	color: var(--agy-muted);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.struct-add-btn:hover:not(:disabled) {
+	border-color: var(--vscode-focusBorder);
+	color: var(--agy-text);
+}
+
+.struct-hint {
+	color: var(--agy-muted);
+	font-size: 11px;
+}
+
+.data-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.data-table th {
+	text-align: left;
+	padding: 6px 8px;
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--agy-muted);
+	background: var(--agy-surface-2);
+	border-bottom: 1px solid var(--agy-border);
+	white-space: nowrap;
+}
+
+.data-table td {
+	padding: 5px 8px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+	vertical-align: middle;
+}
+
+.data-table tbody tr:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.data-table tbody tr.row-selected,
+.row-selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+}
+
+/* Нижняя панель сохранения */
+.save-bar {
+	position: fixed;
+	left: 0;
+	right: 0;
+	bottom: 0;
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 10px;
+	padding: 8px 16px;
+	background: var(--agy-bg);
+	border-top: 1px solid var(--agy-border);
+	z-index: 10;
+}
+
+.save-bar.hidden {
+	display: none !important;
+}
+
+.save-status {
+	margin-right: auto;
+	color: var(--agy-muted);
+	font-size: 12px;
+}
+
+.save-status-error {
+	color: var(--agy-danger);
+}
+
+.save-status-ok {
+	color: var(--agy-ok);
+}
+
+.save-status-dirty {
+	color: var(--agy-cfe-extended-fg);
+}
+
+.empty {
+	opacity: 0.78;
+	padding: 8px 0;
+	color: var(--agy-muted);
+}
+
+.hidden {
+	display: none !important;
+}
+
+.code {
+	margin: 0;
+	overflow: auto;
+	background: var(--vscode-textCodeBlock-background, var(--agy-surface-1));
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	padding: 12px;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: var(--vscode-editor-font-size, 13px);
+	white-space: pre;
+}
+
+/* High Contrast обводки общих компонентов */
+body.vscode-high-contrast .card,
+body.vscode-high-contrast .content,
+body.vscode-high-contrast .tab,
+body.vscode-high-contrast .ghost-btn,
+body.vscode-high-contrast .primary-btn,
+body.vscode-high-contrast .edit-input,
+body.vscode-high-contrast .edit-select,
+body.vscode-high-contrast .external-change,
+body.vscode-high-contrast .warnings,
+body.vscode-high-contrast .save-bar,
+body.vscode-high-contrast .data-table th,
+body.vscode-high-contrast .data-table td,
+body.vscode-high-contrast .agy-pill,
+body.vscode-high-contrast .agy-workbench-header,
+body.vscode-high-contrast-light .card,
+body.vscode-high-contrast-light .content,
+body.vscode-high-contrast-light .tab,
+body.vscode-high-contrast-light .ghost-btn,
+body.vscode-high-contrast-light .primary-btn,
+body.vscode-high-contrast-light .edit-input,
+body.vscode-high-contrast-light .edit-select,
+body.vscode-high-contrast-light .external-change,
+body.vscode-high-contrast-light .warnings,
+body.vscode-high-contrast-light .save-bar,
+body.vscode-high-contrast-light .data-table th,
+body.vscode-high-contrast-light .data-table td,
+body.vscode-high-contrast-light .agy-pill,
+body.vscode-high-contrast-light .agy-workbench-header {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+body.vscode-high-contrast .tab.active,
+body.vscode-high-contrast .row-selected,
+body.vscode-high-contrast-light .tab.active,
+body.vscode-high-contrast-light .row-selected {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}
+
+body.vscode-high-contrast button:focus-visible,
+body.vscode-high-contrast input:focus-visible,
+body.vscode-high-contrast select:focus-visible,
+body.vscode-high-contrast textarea:focus-visible,
+body.vscode-high-contrast-light button:focus-visible,
+body.vscode-high-contrast-light input:focus-visible,
+body.vscode-high-contrast-light select:focus-visible,
+body.vscode-high-contrast-light textarea:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
 }

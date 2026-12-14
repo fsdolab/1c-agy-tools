@@ -1,3 +1,18 @@
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
 .pe-page {
 	display: flex;
 	flex-direction: column;
@@ -249,8 +264,8 @@
 }
 
 .pe-kind-pill.folder {
-	border-color: color-mix(in srgb, var(--vscode-charts-yellow, #cca700) 55%, transparent);
-	color: var(--vscode-charts-yellow, #cca700);
+	border-color: color-mix(in srgb, var(--vscode-charts-yellow, var(--agy-warn)) 55%, transparent);
+	color: var(--vscode-charts-yellow, var(--agy-warn));
 }
 
 .pe-row-actions {
@@ -426,4 +441,31 @@
 		grid-template-columns: 1fr;
 		grid-template-rows: minmax(240px, 1fr) auto;
 	}
+}
+
+body.vscode-high-contrast .pe-table-pane,
+body.vscode-high-contrast .pe-inspector,
+body.vscode-high-contrast .pe-sub-box,
+body.vscode-high-contrast .pe-extdim-row,
+body.vscode-high-contrast .pe-textarea,
+body.vscode-high-contrast .pe-icon-btn,
+body.vscode-high-contrast .pe-count-badge,
+body.vscode-high-contrast .pe-dirty-badge,
+body.vscode-high-contrast .pe-validation-summary,
+body.vscode-high-contrast-light .pe-table-pane,
+body.vscode-high-contrast-light .pe-inspector,
+body.vscode-high-contrast-light .pe-sub-box,
+body.vscode-high-contrast-light .pe-extdim-row,
+body.vscode-high-contrast-light .pe-textarea,
+body.vscode-high-contrast-light .pe-icon-btn,
+body.vscode-high-contrast-light .pe-count-badge,
+body.vscode-high-contrast-light .pe-dirty-badge,
+body.vscode-high-contrast-light .pe-validation-summary {
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+body.vscode-high-contrast .pe-table tbody tr.selected,
+body.vscode-high-contrast-light .pe-table tbody tr.selected {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
 }

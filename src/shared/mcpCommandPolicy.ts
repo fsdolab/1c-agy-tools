@@ -149,8 +149,6 @@ const HIDDEN_EXACT = [
 	// Имя задачи в вызов не передаётся: агент получает объект опций и промахивается
 	`${COMMAND_PREFIX}tasks.run`,
 	`${COMMAND_PREFIX}tasks.runOscript`,
-	// Пункт контекстного меню редактора/проводника для открытия палитры свойств
-	`${COMMAND_PREFIX}properties.openForEditor`,
 	// Интерактивные UI-команды BSL, CFE, отладчика и инкрементальной синхронизации
 	`${COMMAND_PREFIX}bsl.toggleBookmark`,
 	`${COMMAND_PREFIX}bsl.nextBookmark`,

@@ -1,17 +1,34 @@
+:root {
+	--fv-backdrop: rgba(0, 0, 0, 0.45);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+	--fv-backdrop: rgba(15, 23, 42, 0.28);
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+	--fv-backdrop: rgba(0, 0, 0, 0.52);
+}
+
 body {
 	margin: 0;
 	padding: 0;
 	font-family: var(--vscode-font-family);
 	font-size: var(--vscode-font-size);
 	color: var(--vscode-foreground);
-	background: var(--vscode-editor-background);
+	background-color: var(--vscode-editor-background);
 	/* Цвет выбора: основная кнопка непрозрачна во всех темах; в контрастной тёмной она чёрная,
 	   там рамка активного элемента */
 	--pick: var(--vscode-button-background);
 }
 
-body.vscode-high-contrast {
-	--pick: var(--vscode-contrastActiveBorder);
+body.vscode-high-contrast,
+body.vscode-high-contrast-light {
+	--pick: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
 }
 
 .form-page {
@@ -218,16 +235,6 @@ body.vscode-high-contrast {
 	outline-offset: -1px;
 }
 
-.pv-theme-switch {
-	display: inline-flex;
-	align-items: center;
-	border: 1px solid var(--vscode-panel-border);
-	border-radius: 4px;
-	overflow: hidden;
-	text-transform: none;
-	letter-spacing: 0;
-}
-
 .pv-viewport-outer {
 	position: relative;
 	box-sizing: border-box;
@@ -250,7 +257,7 @@ body.vscode-high-contrast {
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 4px;
 	padding: 10px 12px;
-	box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+	box-shadow: var(--agy-shadow-sm, 0 2px 8px rgba(0, 0, 0, 0.14));
 	background: var(--vscode-editor-background);
 }
 
@@ -1154,7 +1161,7 @@ body.vscode-high-contrast {
 .form-readonly-notice {
 	margin: 6px 0 0;
 	padding: 6px 10px;
-	border-left: 3px solid var(--vscode-editorWarning-foreground, #E1B74D);
+	border-left: 3px solid var(--vscode-editorWarning-foreground, var(--agy-warning, currentColor));
 	background: var(--vscode-inputValidation-warningBackground, transparent);
 	color: var(--vscode-descriptionForeground);
 	font-size: 12px;
@@ -1173,7 +1180,7 @@ body.vscode-high-contrast {
 	color: var(--vscode-menu-foreground, var(--vscode-foreground));
 	border: 1px solid var(--vscode-menu-border, var(--vscode-panel-border));
 	border-radius: 4px;
-	box-shadow: 0 4px 12px rgba(0, 0, 0, 0.28);
+	box-shadow: var(--agy-shadow-md, 0 4px 12px rgba(0, 0, 0, 0.28));
 	display: flex;
 	flex-direction: column;
 }
@@ -1849,11 +1856,136 @@ body.vscode-high-contrast {
 	outline-offset: -1px;
 }
 
+/* High Contrast support (dark & light) */
+body.vscode-high-contrast .pane,
+body.vscode-high-contrast .te-dialog,
+body.vscode-high-contrast .ctx-menu,
+body.vscode-high-contrast-light .pane,
+body.vscode-high-contrast-light .te-dialog,
+body.vscode-high-contrast-light .ctx-menu {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .pane-title,
+body.vscode-high-contrast .pane-tabs,
+body.vscode-high-contrast .data-toolbar,
+body.vscode-high-contrast .pp-list,
+body.vscode-high-contrast .pp-hint,
+body.vscode-high-contrast .pp-save-bar,
+body.vscode-high-contrast .pp-filter-pills,
+body.vscode-high-contrast .te-header,
+body.vscode-high-contrast .te-top-bar,
+body.vscode-high-contrast .te-qualifiers,
+body.vscode-high-contrast .te-footer,
+body.vscode-high-contrast .te-btn,
+body.vscode-high-contrast .data-tool-btn,
+body.vscode-high-contrast .pv-select,
+body.vscode-high-contrast .studio-dock-rail,
+body.vscode-high-contrast .fv-validation-banner,
+body.vscode-high-contrast .cfe-banner,
+body.vscode-high-contrast .cfe-badge,
+body.vscode-high-contrast .dl-table-wrap,
+body.vscode-high-contrast .qb-pane,
+body.vscode-high-contrast .ait-list,
+body.vscode-high-contrast .ca-rules-list,
+body.vscode-high-contrast .form-tabs,
+body.vscode-high-contrast .pp-toolbar input,
+body.vscode-high-contrast .data-search-input,
+body.vscode-high-contrast .te-search-box input,
+body.vscode-high-contrast .dl-field-row input[type="text"],
+body.vscode-high-contrast .dl-field-row select,
+body.vscode-high-contrast-light .pane-title,
+body.vscode-high-contrast-light .pane-tabs,
+body.vscode-high-contrast-light .data-toolbar,
+body.vscode-high-contrast-light .pp-list,
+body.vscode-high-contrast-light .pp-hint,
+body.vscode-high-contrast-light .pp-save-bar,
+body.vscode-high-contrast-light .pp-filter-pills,
+body.vscode-high-contrast-light .te-header,
+body.vscode-high-contrast-light .te-top-bar,
+body.vscode-high-contrast-light .te-qualifiers,
+body.vscode-high-contrast-light .te-footer,
+body.vscode-high-contrast-light .te-btn,
+body.vscode-high-contrast-light .data-tool-btn,
+body.vscode-high-contrast-light .pv-select,
+body.vscode-high-contrast-light .studio-dock-rail,
+body.vscode-high-contrast-light .fv-validation-banner,
+body.vscode-high-contrast-light .cfe-banner,
+body.vscode-high-contrast-light .cfe-badge,
+body.vscode-high-contrast-light .dl-table-wrap,
+body.vscode-high-contrast-light .qb-pane,
+body.vscode-high-contrast-light .ait-list,
+body.vscode-high-contrast-light .ca-rules-list,
+body.vscode-high-contrast-light .form-tabs,
+body.vscode-high-contrast-light .pp-toolbar input,
+body.vscode-high-contrast-light .data-search-input,
+body.vscode-high-contrast-light .te-search-box input,
+body.vscode-high-contrast-light .dl-field-row input[type="text"],
+body.vscode-high-contrast-light .dl-field-row select {
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .tree-row.is-selected,
+body.vscode-high-contrast .data-row.is-selected,
+body.vscode-high-contrast .pp-row.is-selected,
+body.vscode-high-contrast .te-row.is-selected,
+body.vscode-high-contrast .ait-item.is-selected,
+body.vscode-high-contrast .ca-rule-row.is-selected,
+body.vscode-high-contrast .cmi-row.is-selected,
+body.vscode-high-contrast .qb-node-row.is-selected,
+body.vscode-high-contrast .studio-rail-btn.is-active,
+body.vscode-high-contrast .pv-theme-btn.is-active,
+body.vscode-high-contrast .pp-filter-pill.is-active,
+body.vscode-high-contrast .dl-subtab-btn.is-active,
+body.vscode-high-contrast-light .tree-row.is-selected,
+body.vscode-high-contrast-light .data-row.is-selected,
+body.vscode-high-contrast-light .pp-row.is-selected,
+body.vscode-high-contrast-light .te-row.is-selected,
+body.vscode-high-contrast-light .ait-item.is-selected,
+body.vscode-high-contrast-light .ca-rule-row.is-selected,
+body.vscode-high-contrast-light .cmi-row.is-selected,
+body.vscode-high-contrast-light .qb-node-row.is-selected,
+body.vscode-high-contrast-light .studio-rail-btn.is-active,
+body.vscode-high-contrast-light .pv-theme-btn.is-active,
+body.vscode-high-contrast-light .pp-filter-pill.is-active,
+body.vscode-high-contrast-light .dl-subtab-btn.is-active {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}
+
+body.vscode-high-contrast .pane-tab.is-active,
+body.vscode-high-contrast .left-pane-tab.is-active,
+body.vscode-high-contrast .form-tab.is-active,
+body.vscode-high-contrast .dl-tab.is-active,
+body.vscode-high-contrast .ca-tab.is-active,
+body.vscode-high-contrast-light .pane-tab.is-active,
+body.vscode-high-contrast-light .left-pane-tab.is-active,
+body.vscode-high-contrast-light .form-tab.is-active,
+body.vscode-high-contrast-light .dl-tab.is-active,
+body.vscode-high-contrast-light .ca-tab.is-active {
+	border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	color: var(--vscode-foreground);
+}
+
+body.vscode-high-contrast button:focus-visible,
+body.vscode-high-contrast input:focus-visible,
+body.vscode-high-contrast select:focus-visible,
+body.vscode-high-contrast textarea:focus-visible,
+body.vscode-high-contrast-light button:focus-visible,
+body.vscode-high-contrast-light input:focus-visible,
+body.vscode-high-contrast-light select:focus-visible,
+body.vscode-high-contrast-light textarea:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
+
 /* Модальный диалог «Редактирование типа данных» (Скрин 1 EDT) */
 .te-backdrop {
 	position: fixed;
 	inset: 0;
-	background: rgba(0, 0, 0, 0.45);
+	background: var(--fv-backdrop, rgba(0, 0, 0, 0.45));
 	display: flex;
 	align-items: center;
 	justify-content: center;
@@ -1873,7 +2005,7 @@ body.vscode-high-contrast {
 	color: var(--vscode-foreground);
 	border: 1px solid var(--vscode-panel-border);
 	border-radius: 4px;
-	box-shadow: 0 8px 28px rgba(0, 0, 0, 0.45);
+	box-shadow: var(--agy-shadow-md, 0 8px 28px rgba(0, 0, 0, 0.35));
 }
 
 .te-header {
@@ -2067,7 +2199,7 @@ body.vscode-high-contrast {
 
 .data-warn-badge {
 	margin-left: 4px;
-	color: var(--vscode-editorWarning-foreground, #cca700);
+	color: var(--vscode-editorWarning-foreground, var(--agy-warning, currentColor));
 	font-size: 11px;
 	flex: none;
 }
@@ -2186,13 +2318,13 @@ body.vscode-high-contrast {
 }
 
 .ra-state-btn.is-allow.is-active {
-	background: rgba(46, 160, 67, 0.25);
-	border-color: #3fb950;
+	background: var(--agy-success-soft, rgba(46, 160, 67, 0.2));
+	border-color: var(--vscode-testing-iconPassed, var(--agy-success, currentColor));
 }
 
 .ra-state-btn.is-deny.is-active {
-	background: rgba(248, 81, 73, 0.22);
-	border-color: #f85149;
+	background: var(--agy-danger-soft, rgba(248, 81, 73, 0.2));
+	border-color: var(--vscode-errorForeground, var(--agy-danger, currentColor));
 }
 
 .te-dialog-xl {
@@ -2261,9 +2393,9 @@ body.vscode-high-contrast {
 .dl-modal-error {
 	padding: 6px 10px;
 	border-radius: 2px;
-	border: 1px solid #f85149;
-	background: rgba(248, 81, 73, 0.14);
-	color: var(--vscode-errorForeground, #f48771);
+	border: 1px solid var(--vscode-inputValidation-errorBorder, var(--vscode-errorForeground, var(--agy-danger)));
+	background: var(--vscode-inputValidation-errorBackground, var(--agy-danger-soft, rgba(244, 71, 71, 0.14)));
+	color: var(--vscode-errorForeground, var(--agy-danger));
 	font-size: 12px;
 	line-height: 1.35;
 }
@@ -2806,8 +2938,8 @@ body.vscode-high-contrast {
 }
 
 .fv-validation-banner.is-ok {
-	border-color: #3fb950;
-	background: rgba(46, 160, 67, 0.14);
+	border-color: var(--vscode-testing-iconPassed, var(--agy-success, currentColor));
+	background: var(--agy-success-soft, rgba(46, 160, 67, 0.14));
 }
 
 .fv-validation-head {
@@ -2853,17 +2985,18 @@ body.vscode-high-contrast {
 }
 
 .fv-validation-badge.is-error {
-	background: rgba(244, 71, 71, 0.25);
-	color: var(--vscode-errorForeground, #f48771);
+	background: var(--agy-danger-soft, rgba(244, 71, 71, 0.18));
+	color: var(--vscode-errorForeground, var(--agy-danger));
 }
 
 .fv-validation-badge.is-warning {
-	background: rgba(204, 167, 0, 0.25);
-	color: var(--vscode-editorWarning-foreground, #cca700);
+	background: var(--agy-warning-soft, rgba(224, 168, 46, 0.18));
+	color: var(--vscode-editorWarning-foreground, var(--agy-warning));
 }
 
 .fv-validation-badge.is-info {
-	background: rgba(56, 139, 253, 0.2);
+	background: var(--agy-accent-soft, rgba(56, 139, 253, 0.18));
+	color: var(--vscode-editorInfo-foreground, var(--vscode-foreground));
 }
 
 .fv-search-results {
@@ -3087,21 +3220,21 @@ body.vscode-high-contrast {
 }
 
 .cfe-badge-adopted {
-	background: rgba(55, 148, 255, 0.14);
-	border-color: rgba(55, 148, 255, 0.45);
-	color: var(--vscode-textLink-foreground, #3794ff);
+	background: var(--vscode-editorInfo-background, var(--agy-accent-soft, rgba(55, 148, 255, 0.14)));
+	border-color: var(--vscode-editorInfo-foreground, var(--agy-accent-border, currentColor));
+	color: var(--vscode-textLink-foreground, var(--agy-accent));
 }
 
 .cfe-badge-modified {
-	background: rgba(204, 167, 0, 0.16);
-	border-color: rgba(204, 167, 0, 0.55);
-	color: var(--vscode-editorWarning-foreground, #cca700);
+	background: var(--agy-warning-soft, rgba(224, 168, 46, 0.16));
+	border-color: var(--vscode-editorWarning-foreground, var(--agy-warning));
+	color: var(--vscode-editorWarning-foreground, var(--agy-warning));
 }
 
 .cfe-badge-own {
-	background: rgba(115, 201, 145, 0.16);
-	border-color: rgba(115, 201, 145, 0.5);
-	color: var(--vscode-testing-iconPassed, #73c991);
+	background: var(--agy-success-soft, rgba(63, 185, 80, 0.16));
+	border-color: var(--vscode-testing-iconPassed, var(--agy-success));
+	color: var(--vscode-testing-iconPassed, var(--agy-success));
 }
 
 .tree-row.is-cfe-base-unadopted {
@@ -3148,7 +3281,7 @@ body.vscode-high-contrast {
 .left-pane-tab.is-active {
 	opacity: 1;
 	font-weight: 600;
-	border-top-color: var(--vscode-focusBorder, #007fd4);
+	border-top-color: var(--vscode-focusBorder);
 	background: var(--vscode-editor-background);
 }
 
@@ -3227,8 +3360,8 @@ body.vscode-high-contrast {
 }
 
 .cmi-group.is-drop-over {
-	outline: 1px dashed var(--vscode-focusBorder, #007fd4);
-	background: rgba(55, 148, 255, 0.08);
+	outline: 1px dashed var(--vscode-focusBorder);
+	background: var(--agy-accent-soft, rgba(55, 148, 255, 0.08));
 }
 
 .cmi-group-head {
@@ -3326,7 +3459,7 @@ body.vscode-high-contrast {
 	padding: 4px 8px;
 	margin-bottom: 6px;
 	border-bottom: 1px solid var(--pv-border, var(--vscode-panel-border));
-	background: rgba(128, 128, 128, 0.06);
+	background: var(--agy-surface-1, rgba(128, 128, 128, 0.06));
 	font-size: 11px;
 }
 
@@ -3347,18 +3480,18 @@ body.vscode-high-contrast {
 	padding: 2px 6px;
 	border-radius: 3px;
 	font-size: 11px;
-	color: var(--vscode-textLink-foreground, #0b57d0);
+	color: var(--vscode-textLink-foreground);
 	cursor: pointer;
 }
 
 .pv-nav-link:hover {
 	text-decoration: underline;
-	background: rgba(128, 128, 128, 0.1);
+	background: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.1));
 }
 
 .pv-nav-link.is-selected {
 	font-weight: 600;
-	outline: 1px solid var(--vscode-focusBorder, #007fd4);
+	outline: 1px solid var(--vscode-focusBorder);
 }
 
 .pv-ca-badge {
@@ -3370,8 +3503,8 @@ body.vscode-high-contrast {
 	font-size: 9px;
 	font-weight: 700;
 	line-height: 14px;
-	background: rgba(204, 167, 0, 0.22);
-	border: 1px solid rgba(204, 167, 0, 0.65);
+	background: var(--agy-warning-soft, rgba(224, 168, 46, 0.2));
+	border: 1px solid var(--vscode-editorWarning-foreground, var(--agy-warning, currentColor));
 	color: inherit;
 	cursor: pointer;
 	vertical-align: middle;
@@ -3466,7 +3599,7 @@ body.vscode-high-contrast {
 .ca-tab.is-active {
 	opacity: 1;
 	font-weight: 600;
-	border-bottom-color: var(--vscode-focusBorder, #007fd4);
+	border-bottom-color: var(--vscode-focusBorder);
 }
 
 .ca-tab-panel {
@@ -3591,7 +3724,7 @@ body.vscode-high-contrast {
 .dl-subtab-btn.is-active {
 	opacity: 1;
 	font-weight: 600;
-	border-color: var(--vscode-focusBorder, #007fd4);
+	border-color: var(--vscode-focusBorder);
 	background: var(--vscode-list-activeSelectionBackground);
 	color: var(--vscode-list-activeSelectionForeground);
 }
@@ -3639,8 +3772,8 @@ body.vscode-high-contrast {
 	border-radius: 999px;
 	font-size: 10px;
 	font-weight: 700;
-	background: var(--agy-danger, #f44747);
-	color: #fff;
+	background: var(--agy-danger, var(--vscode-errorForeground));
+	color: var(--vscode-button-foreground, #ffffff);
 }
 
 .agy-btn-badge.hidden {
@@ -3795,7 +3928,7 @@ body[data-agy-style="agy-studio"] .pane-preview .pane-body {
 }
 
 body[data-agy-style="agy-studio"] .pp-row.is-changed {
-	box-shadow: inset 3px 0 0 var(--agy-accent, #14b8a6);
+	box-shadow: inset 3px 0 0 var(--agy-accent, var(--vscode-focusBorder));
 	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.08));
 }
 
@@ -3855,5 +3988,130 @@ body[data-agy-style="agy-studio"] .pp-save-bar button:not(:disabled) {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
+
+/* High Contrast support (dark & light) */
+body.vscode-high-contrast .pane,
+body.vscode-high-contrast .te-dialog,
+body.vscode-high-contrast .ctx-menu,
+body.vscode-high-contrast-light .pane,
+body.vscode-high-contrast-light .te-dialog,
+body.vscode-high-contrast-light .ctx-menu {
+	box-shadow: none;
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .pane-title,
+body.vscode-high-contrast .pane-tabs,
+body.vscode-high-contrast .data-toolbar,
+body.vscode-high-contrast .pp-list,
+body.vscode-high-contrast .pp-hint,
+body.vscode-high-contrast .pp-save-bar,
+body.vscode-high-contrast .pp-filter-pills,
+body.vscode-high-contrast .te-header,
+body.vscode-high-contrast .te-top-bar,
+body.vscode-high-contrast .te-qualifiers,
+body.vscode-high-contrast .te-footer,
+body.vscode-high-contrast .te-btn,
+body.vscode-high-contrast .data-tool-btn,
+body.vscode-high-contrast .pv-select,
+body.vscode-high-contrast .studio-dock-rail,
+body.vscode-high-contrast .fv-validation-banner,
+body.vscode-high-contrast .cfe-banner,
+body.vscode-high-contrast .cfe-badge,
+body.vscode-high-contrast .dl-table-wrap,
+body.vscode-high-contrast .qb-pane,
+body.vscode-high-contrast .ait-list,
+body.vscode-high-contrast .ca-rules-list,
+body.vscode-high-contrast .form-tabs,
+body.vscode-high-contrast .pp-toolbar input,
+body.vscode-high-contrast .data-search-input,
+body.vscode-high-contrast .te-search-box input,
+body.vscode-high-contrast .dl-field-row input[type="text"],
+body.vscode-high-contrast .dl-field-row select,
+body.vscode-high-contrast-light .pane-title,
+body.vscode-high-contrast-light .pane-tabs,
+body.vscode-high-contrast-light .data-toolbar,
+body.vscode-high-contrast-light .pp-list,
+body.vscode-high-contrast-light .pp-hint,
+body.vscode-high-contrast-light .pp-save-bar,
+body.vscode-high-contrast-light .pp-filter-pills,
+body.vscode-high-contrast-light .te-header,
+body.vscode-high-contrast-light .te-top-bar,
+body.vscode-high-contrast-light .te-qualifiers,
+body.vscode-high-contrast-light .te-footer,
+body.vscode-high-contrast-light .te-btn,
+body.vscode-high-contrast-light .data-tool-btn,
+body.vscode-high-contrast-light .pv-select,
+body.vscode-high-contrast-light .studio-dock-rail,
+body.vscode-high-contrast-light .fv-validation-banner,
+body.vscode-high-contrast-light .cfe-banner,
+body.vscode-high-contrast-light .cfe-badge,
+body.vscode-high-contrast-light .dl-table-wrap,
+body.vscode-high-contrast-light .qb-pane,
+body.vscode-high-contrast-light .ait-list,
+body.vscode-high-contrast-light .ca-rules-list,
+body.vscode-high-contrast-light .form-tabs,
+body.vscode-high-contrast-light .pp-toolbar input,
+body.vscode-high-contrast-light .data-search-input,
+body.vscode-high-contrast-light .te-search-box input,
+body.vscode-high-contrast-light .dl-field-row input[type="text"],
+body.vscode-high-contrast-light .dl-field-row select {
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .tree-row.is-selected,
+body.vscode-high-contrast .data-row.is-selected,
+body.vscode-high-contrast .pp-row.is-selected,
+body.vscode-high-contrast .te-row.is-selected,
+body.vscode-high-contrast .ait-item.is-selected,
+body.vscode-high-contrast .ca-rule-row.is-selected,
+body.vscode-high-contrast .cmi-row.is-selected,
+body.vscode-high-contrast .qb-node-row.is-selected,
+body.vscode-high-contrast .studio-rail-btn.is-active,
+body.vscode-high-contrast .pv-theme-btn.is-active,
+body.vscode-high-contrast .pp-filter-pill.is-active,
+body.vscode-high-contrast .dl-subtab-btn.is-active,
+body.vscode-high-contrast-light .tree-row.is-selected,
+body.vscode-high-contrast-light .data-row.is-selected,
+body.vscode-high-contrast-light .pp-row.is-selected,
+body.vscode-high-contrast-light .te-row.is-selected,
+body.vscode-high-contrast-light .ait-item.is-selected,
+body.vscode-high-contrast-light .ca-rule-row.is-selected,
+body.vscode-high-contrast-light .cmi-row.is-selected,
+body.vscode-high-contrast-light .qb-node-row.is-selected,
+body.vscode-high-contrast-light .studio-rail-btn.is-active,
+body.vscode-high-contrast-light .pv-theme-btn.is-active,
+body.vscode-high-contrast-light .pp-filter-pill.is-active,
+body.vscode-high-contrast-light .dl-subtab-btn.is-active {
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline-offset: -1px;
+}
+
+body.vscode-high-contrast .pane-tab.is-active,
+body.vscode-high-contrast .left-pane-tab.is-active,
+body.vscode-high-contrast .form-tab.is-active,
+body.vscode-high-contrast .dl-tab.is-active,
+body.vscode-high-contrast .ca-tab.is-active,
+body.vscode-high-contrast-light .pane-tab.is-active,
+body.vscode-high-contrast-light .left-pane-tab.is-active,
+body.vscode-high-contrast-light .form-tab.is-active,
+body.vscode-high-contrast-light .dl-tab.is-active,
+body.vscode-high-contrast-light .ca-tab.is-active {
+	border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	color: var(--vscode-foreground);
+}
+
+body.vscode-high-contrast button:focus-visible,
+body.vscode-high-contrast input:focus-visible,
+body.vscode-high-contrast select:focus-visible,
+body.vscode-high-contrast textarea:focus-visible,
+body.vscode-high-contrast-light button:focus-visible,
+body.vscode-high-contrast-light input:focus-visible,
+body.vscode-high-contrast-light select:focus-visible,
+body.vscode-high-contrast-light textarea:focus-visible {
+	outline: 1px solid var(--vscode-focusBorder);
+	outline-offset: -1px;
+}
+
 
 
