@@ -19,11 +19,6 @@ import { buildFileTemplate } from './buildFile';
 import { classifyServiceFile } from './catalog';
 import {
 	HOOKS_DEFAULTS,
-	VRUNNER_DEFAULTS,
-	VRUNNER_DEFAULTS_V3,
-	VRUNNER_INIT_DEFAULTS,
-	VRUNNER_INIT_DEFAULTS_V3,
-	vrunnerVariantDocument,
 } from './envDefaults';
 import { buildAutumnPropertiesWithSections, buildEnvJsonWithSections } from './envJsonBuilder';
 import { getServiceFileSpec } from './registry';
@@ -44,8 +39,6 @@ type Source =
 	| { kind: 'environment' }
 	| { kind: 'json'; value: (schema: SettingsSchema) => object }
 	| { kind: 'template'; template: string };
-
-const VRUNNER_VARIANT = /^vrunner\.([A-Za-z0-9_.-]+)\.json$/i;
 
 function sourceOf(relPath: string): Source | undefined {
 	const kind = classifyServiceFile(relPath);
@@ -68,19 +61,7 @@ function sourceOf(relPath: string): Source | undefined {
 			const template = getServiceFileSpec(kind)?.templateName;
 			return template ? { kind: 'template', template } : undefined;
 		}
-		case 'vrunner': {
-			const lower = name.toLowerCase();
-			if (lower === 'vrunner.json') {
-				return { kind: 'json', value: (schema) => (schema === 'v3' ? VRUNNER_DEFAULTS_V3 : VRUNNER_DEFAULTS) };
-			}
-			if (lower === 'vrunner.init.json') {
-				return { kind: 'json', value: (schema) => (schema === 'v3' ? VRUNNER_INIT_DEFAULTS_V3 : VRUNNER_INIT_DEFAULTS) };
-			}
-			const id = VRUNNER_VARIANT.exec(name)?.[1];
-			return id ? { kind: 'json', value: (schema) => vrunnerVariantDocument(schema, id) } : undefined;
-		}
 		case 'vanessa':
-		case 'xunit':
 		case 'yaxunit':
 		case 'syntax': {
 			const template = buildFileTemplate(name);

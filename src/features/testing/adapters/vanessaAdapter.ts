@@ -6,14 +6,7 @@ import { VRunnerManager } from '../../../shared/vrunnerManager';
 import { TestFrameworkAdapter, AdapterRunPlan, RunUnit } from '../frameworkAdapter';
 import { DiscoveredFile } from '../parsers/parserTypes';
 import { parseFeatureFile } from '../parsers/featureParser';
-import {
-	ReportTarget,
-	resolveConfigPath,
-	vanessaReportTarget,
-	vanessaSettingsPathFromEnv
-} from '../projectTestConfig';
-import { normalizeGlobBase, directorySegments } from './adapterUtils';
-import { hasConfigurationSources } from './xunitAdapter';
+import { normalizeGlobBase, directorySegments, hasConfigurationSources } from './adapterUtils';
 import { DEFAULT_TESTING } from '../../../shared/pathDefaults';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
 import {
@@ -35,7 +28,6 @@ import { normalizeDebugConnectionString } from '../../debug/debugConfigurations'
  *
  * Discovery: статический разбор Gherkin (Функционал → Сценарии).
  * Запуск:
- * - режим `vrunner`: через vanessa-runner (`vrunner vanessa`);
  * - режим `direct`: прямой запуск Vanessa Automation 1.2.043.1 + VanessaExt через `1cv8c` (поддержка Windows/Linux + xvfb-run + СППР);
  * - режим `element`: оркестрация через скрипт Языка 1С:Элемент (`vanessa_runner.sbsl`) с автооткатом на `direct`.
  *
@@ -47,7 +39,7 @@ import { normalizeDebugConnectionString } from '../../debug/debugConfigurations'
 export class VanessaAdapter implements TestFrameworkAdapter {
 	public readonly id = 'vanessa' as const;
 	public readonly label = 'Vanessa Automation';
-	public readonly usesVanessaRunner = true;
+	public readonly usesVanessaRunner = false;
 
 	constructor(
 		private readonly vrunner: VRunnerManager,
@@ -81,18 +73,12 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 	}
 
 	public async buildRunPlan(unit: RunUnit, reportDir: string): Promise<AdapterRunPlan> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		const runner = projectConfiguration(workspaceRoot).get<'vrunner' | 'direct' | 'element'>('test.vanessa.runner', 'direct');
-		if (runner !== 'vrunner' && this.context) {
-			return this.buildDirectRunPlan(unit.fileUri.fsPath, reportDir, runner === 'element');
+		if (!this.context) {
+			throw new Error('Для прямого запуска Vanessa Automation требуется контекст расширения.');
 		}
-
-		// --settings активного профиля подставляет planIntent централизованно.
-		const reportTarget = await this.findProjectReportTarget();
-		const [args] = await this.vrunner.planIntent(
-			{ kind: 'test.vanessa', featurePath: unit.fileUri.fsPath }
-		);
-		return reportTarget ? { tool: 'vrunner', args, reportTarget } : { tool: 'vrunner', args };
+		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const runner = projectConfiguration(workspaceRoot).get<'direct' | 'element'>('test.vanessa.runner', 'direct');
+		return this.buildDirectRunPlan(unit.fileUri.fsPath, reportDir, runner === 'element');
 	}
 
 	/**
@@ -125,31 +111,25 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		if (featurePath === undefined) {
 			return undefined;
 		}
+		if (!this.context) {
+			throw new Error('Для прямого запуска Vanessa Automation требуется контекст расширения.');
+		}
 
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
 		const config = projectConfiguration(workspaceRoot);
-		const runner = config.get<'vrunner' | 'direct' | 'element'>('test.vanessa.runner', 'direct');
-		if (runner !== 'vrunner' && this.context) {
-			const baseFeatures = config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath);
-			const targetPath = featurePath === ''
-				? path.resolve(workspaceRoot ?? process.cwd(), baseFeatures)
-				: featurePath;
-			return this.buildDirectRunPlan(targetPath, reportDir, runner === 'element');
-		}
-
-		const reportTarget = await this.findProjectReportTarget();
-		// --settings активного профиля подставляет planIntent централизованно.
-		const [args] = await this.vrunner.planIntent(
-			featurePath === '' ? { kind: 'test.vanessa' } : { kind: 'test.vanessa', featurePath }
-		);
-		return reportTarget ? { tool: 'vrunner', args, reportTarget } : { tool: 'vrunner', args };
+		const runner = config.get<'direct' | 'element'>('test.vanessa.runner', 'direct');
+		const baseFeatures = config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath);
+		const targetPath = featurePath === ''
+			? path.resolve(workspaceRoot ?? process.cwd(), baseFeatures)
+			: featurePath;
+		return this.buildDirectRunPlan(targetPath, reportDir, runner === 'element');
 	}
 
 	/**
 	 * Строит план прямого запуска Vanessa Automation 1.2.043.1 + VanessaExt
 	 * (через 1cv8c или через скрипт Языка 1С:Элемент `vanessa_runner.sbsl`).
 	 */
-	private async buildDirectRunPlan(
+	public async buildDirectRunPlan(
 		featurePath: string,
 		reportDir: string,
 		preferElement: boolean
@@ -280,25 +260,6 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 			reportTarget: { format: 'junit', path: reportDir },
 		};
 	}
-
-	/**
-	 * Цель отчёта из файла vanessasettings. Ключа нет: цели нет.
-	 */
-	private async findProjectReportTarget(): Promise<ReportTarget | undefined> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return undefined;
-		}
-
-		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
-		if (!vaSettingsRel) {
-			return undefined;
-		}
-		const vaSettingsPath = resolveConfigPath(vaSettingsRel, workspaceRoot);
-		const vaParams = JSON.parse(stripBom(await fs.readFile(vaSettingsPath, 'utf8'))) as Record<string, unknown>;
-		return vanessaReportTarget(vaParams, workspaceRoot);
-	}
 }
 
 /**
@@ -325,11 +286,6 @@ export function singlePathForSelection(
 	const dir = [...dirs][0];
 	const inDir = discovered.filter((uri) => path.dirname(uri.fsPath) === dir);
 	return inDir.every((uri) => chosen.has(uri.fsPath)) ? dir : undefined;
-}
-
-/** Убирает BOM в начале JSON-файла. */
-function stripBom(text: string): string {
-	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
 /** Экранирует аргументы для передачи одной строкой в shell. */

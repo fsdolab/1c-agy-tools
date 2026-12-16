@@ -27,10 +27,7 @@ import { externalEntry, PROJECT_FILE, resolveProjectLayout, type ExternalRoot, t
 import {
 	OneScriptGroupTreeItem,
 	OneScriptMemberTreeItem,
-	OneScriptTaskTreeItem,
-	OneScriptTasksGroupTreeItem,
 	oneScriptPackageRoot,
-	oneScriptTasksGroup,
 } from './oneScriptPackageTree';
 import { currentRoot, outsideProject, projectByRoot, sameProjectRoot } from '../../shared/workspaceProjects';
 import { METADATA_EXPANDED_SOURCES_STATE, projectMemento } from '../../shared/projectState';
@@ -608,7 +605,7 @@ export class MetadataLeafTreeItem extends vscode.TreeItem {
 				tokens.push('mdSupportRule');
 			}
 			if (normalizedObjectType === 'CommonTemplate') {
-				const token = templateMenuToken(abs);
+				const token = cachedTemplateMenuToken(abs);
 				if (token) {
 					tokens.push(token);
 				}
@@ -1037,7 +1034,7 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 			return;
 		}
 		if (nodeKind === 'template') {
-			const token = owner.resourceUri ? templateMenuToken(owner.resourceUri.fsPath, name) : undefined;
+			const token = owner.resourceUri ? cachedTemplateMenuToken(owner.resourceUri.fsPath, name) : undefined;
 			if (token) {
 				this.contextValue = `${this.contextValue} ${token}`;
 			}
@@ -1084,10 +1081,32 @@ function metadataSectionIcon(
 	return metadataSvgIcon(extensionUri, iconBySectionKind[sectionKind] ?? 'common.svg');
 }
 
+const metadataSvgIconCache = new Map<string, { light: vscode.Uri; dark: vscode.Uri }>();
+const nestedSubsystemChildrenCache = new Map<string, boolean>();
+const templateMenuTokenCache = new Map<string, 'mdSpreadsheet' | 'mdDcs' | undefined>();
+
+function cachedTemplateMenuToken(
+	objectFile: string,
+	templateName?: string
+): 'mdSpreadsheet' | 'mdDcs' | undefined {
+	const cacheKey = `${objectFile}\0${templateName ?? ''}`;
+	if (templateMenuTokenCache.has(cacheKey)) {
+		return templateMenuTokenCache.get(cacheKey);
+	}
+	const token = templateMenuToken(objectFile, templateName);
+	templateMenuTokenCache.set(cacheKey, token);
+	return token;
+}
+
 function metadataSvgIcon(
 	extensionUri: vscode.Uri,
 	fileName: string
 ): { light: vscode.Uri; dark: vscode.Uri } {
+	const cacheKey = `${extensionUri.fsPath}\0${fileName}`;
+	const cached = metadataSvgIconCache.get(cacheKey);
+	if (cached) {
+		return cached;
+	}
 	const lightFsPath = path.join(extensionUri.fsPath, 'resources', 'metadata-tree-icons', fileName);
 	const darkFsPath = path.join(
 		extensionUri.fsPath,
@@ -1098,7 +1117,9 @@ function metadataSvgIcon(
 	);
 	const lightUri = vscode.Uri.file(lightFsPath);
 	const darkUri = fs.existsSync(darkFsPath) ? vscode.Uri.file(darkFsPath) : lightUri;
-	return { light: lightUri, dark: darkUri };
+	const pair = { light: lightUri, dark: darkUri };
+	metadataSvgIconCache.set(cacheKey, pair);
+	return pair;
 }
 
 function metadataNodeKindIcon(
@@ -1150,19 +1171,26 @@ function canExpandMetadataObject(objectType: string): boolean {
  * каталогом с описанием внутри.
  */
 function hasNestedSubsystemChildren(subsystemFile: string): boolean {
-	const nestedDir = nestedSubsystemsDirectoryOf(subsystemFile);
-	if (!fs.existsSync(nestedDir)) {
-		return false;
+	const normalized = path.normalize(subsystemFile);
+	const cached = nestedSubsystemChildrenCache.get(normalized);
+	if (cached !== undefined) {
+		return cached;
 	}
-	try {
-		return fs.readdirSync(nestedDir, { withFileTypes: true }).some((entry) =>
-			entry.isFile()
-				? entry.name.toLowerCase().endsWith('.xml')
-				: fs.existsSync(path.join(nestedDir, entry.name, `${entry.name}.mdo`))
-		);
-	} catch {
-		return false;
+	const nestedDir = nestedSubsystemsDirectoryOf(normalized);
+	let result = false;
+	if (fs.existsSync(nestedDir)) {
+		try {
+			result = fs.readdirSync(nestedDir, { withFileTypes: true }).some((entry) =>
+				entry.isFile()
+					? entry.name.toLowerCase().endsWith('.xml')
+					: fs.existsSync(path.join(nestedDir, entry.name, `${entry.name}.mdo`))
+			);
+		} catch {
+			result = false;
+		}
 	}
+	nestedSubsystemChildrenCache.set(normalized, result);
+	return result;
 }
 
 function objectStructureValueAsName(value: unknown): string {
@@ -1733,6 +1761,9 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private _indexDeltaSub: { dispose(): void } | undefined;
 	private _indexDeltaRoot: string | undefined;
 	private _activeRefreshCount = 0;
+	private _initialRefreshPromise: Promise<void> | undefined;
+	private _resolveInitialRefresh: (() => void) | undefined;
+	private _initialRefreshSettled = false;
 	private _disposed = false;
 	private _subsystemFilter:
 		| {
@@ -1777,8 +1808,24 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		initAdoptedIcons(path.join(_context.globalStorageUri.fsPath, 'metadata-tree-icons'));
 	}
 
+	get isRefreshing(): boolean {
+		return this._activeRefreshCount > 0;
+	}
+
+	whenInitialRefreshDone(): Promise<void> {
+		if (this._activeRefreshCount > 0 && this._initialRefreshPromise) {
+			return this._initialRefreshPromise;
+		}
+		return Promise.resolve();
+	}
+
 	dispose(): void {
 		this._disposed = true;
+		if (!this._initialRefreshSettled) {
+			this._initialRefreshSettled = true;
+			this._resolveInitialRefresh?.();
+			this._resolveInitialRefresh = undefined;
+		}
 		this._indexDeltaSub?.dispose();
 		this._indexDeltaSub = undefined;
 		this._indexDeltaRoot = undefined;
@@ -1837,6 +1884,8 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(root)) {
 				return;
 			}
+			nestedSubsystemChildrenCache.clear();
+			templateMenuTokenCache.clear();
 			this._dto = dto;
 			this.rebuildItemCache(root, dto);
 			this._notice = this._sourceItems.length === 0 ? 'Исходный код не найден' : undefined;
@@ -2077,6 +2126,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	async refresh(options?: { forceRevalidate?: boolean }): Promise<void> {
 		const generation = ++this._refreshGeneration;
 		this._activeRefreshCount += 1;
+		if (!this._initialRefreshSettled && !this._initialRefreshPromise) {
+			this._initialRefreshPromise = new Promise<void>((resolve) => {
+				this._resolveInitialRefresh = resolve;
+			});
+		}
+		let shouldFire = false;
 		try {
 			this._lastError = undefined;
 			this._notice = undefined;
@@ -2094,9 +2149,10 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			this._httpMethodsByNode.clear();
 			this._nestedSubsystemChildrenByLeaf.clear();
 			this._subsystemsBySource.clear();
+			nestedSubsystemChildrenCache.clear();
+			templateMenuTokenCache.clear();
 			this._osGeneration++;
 			this._osGroups = [];
-			this._osTasks = undefined;
 			this._osNotice = undefined;
 			this._osCacheRoot = undefined;
 			this._osLoaded = false;
@@ -2111,7 +2167,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				this._contentOneScript = false;
 				this._contentExternalKey = '';
 				this._notice = 'Нет открытой папки workspace';
-				this._onDidChange.fire(undefined);
+				shouldFire = true;
 				return;
 			}
 			const oneScript = await isOneScriptRoot(root);
@@ -2127,7 +2183,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					return;
 				}
 				this.bindIndexDeltaWatcher(root);
-				this._onDidChange.fire(undefined);
+				shouldFire = true;
 				return;
 			}
 
@@ -2176,9 +2232,17 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					void offerGithubTokenOnRateLimit(msg);
 				}
 			}
-			this._onDidChange.fire(undefined);
+			shouldFire = true;
 		} finally {
 			this._activeRefreshCount = Math.max(0, this._activeRefreshCount - 1);
+			if (this._activeRefreshCount === 0 && !this._initialRefreshSettled) {
+				this._initialRefreshSettled = true;
+				this._resolveInitialRefresh?.();
+				this._resolveInitialRefresh = undefined;
+			}
+		}
+		if (shouldFire && !this._disposed) {
+			this._onDidChange.fire(undefined);
 		}
 	}
 
@@ -2439,7 +2503,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	private _osGroups: OneScriptGroupTreeItem[] = [];
-	private _osTasks: OneScriptTasksGroupTreeItem | undefined;
 	private _osNotice: string | undefined;
 	private _osCacheRoot: string | undefined;
 	private _osLoaded = false;
@@ -2448,10 +2511,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private savedTopLevelExpanded(id: string): boolean | undefined {
 		const saved = this.expandedSources();
 		return saved === undefined ? undefined : saved.has(id);
-	}
-
-	private tasksMatchSearch(): boolean {
-		return this._osTasks !== undefined && this.matchingTasks(this._osTasks).length > 0;
 	}
 
 	private searchMiss(): vscode.TreeItem {
@@ -2484,13 +2543,11 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private async loadOsTree(root: string, generation: number): Promise<void> {
 		const expanded = (id: string) => this.savedTopLevelExpanded(id);
 		const packageTree = this._contentOneScript ? await oneScriptPackageRoot(root, expanded) : [];
-		const tasks = await oneScriptTasksGroup(root, expanded);
 		if (generation !== this._osGeneration || this._workspaceRoot !== root) {
 			return;
 		}
 		this._osGroups = Array.isArray(packageTree) ? packageTree : [];
 		this._osNotice = typeof packageTree === 'string' ? packageTree : undefined;
-		this._osTasks = tasks;
 		this._osCacheRoot = root;
 		this._osLoaded = true;
 	}
@@ -2510,13 +2567,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return group.members.filter((member) => this.textMatches(`${member.label ?? ''} ${member.description ?? ''}`));
 	}
 
-	private matchingTasks(group: OneScriptTasksGroupTreeItem): OneScriptTaskTreeItem[] {
-		if (!this._textFilter) {
-			return [...group.tasks];
-		}
-		return group.tasks.filter((task) => this.textMatches(String(task.label ?? '')));
-	}
-
 	private sourceShown(source: MetadataSourceTreeItem): boolean {
 		if (!this._textFilter && !this._subsystemFilter) {
 			return true;
@@ -2526,26 +2576,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return this.filterLeaves(flat).length > 0;
 		}
 		return this.filterGroups(this._groupsBySource.get(source.sourceId) ?? []).length > 0;
-	}
-
-	/** Задачи OneScript внизу дерева, если в каталоге есть файлы. */
-	private async withTasks(rows: vscode.TreeItem[]): Promise<vscode.TreeItem[]> {
-		if (!this._workspaceRoot) {
-			return rows;
-		}
-		await this.ensureOsTree();
-		const tasks = this._osTasks;
-		if (!tasks || tasks.tasks.length === 0) {
-			return rows;
-		}
-		const matched = this.matchingTasks(tasks);
-		if (this._textFilter) {
-			if (matched.length === 0) {
-				return rows;
-			}
-			this.expandWhenSearching(tasks);
-		}
-		return [...rows, tasks];
 	}
 
 	async getChildren(element?: vscode.TreeItem): Promise<vscode.TreeItem[]> {
@@ -2567,25 +2597,21 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				const notice = this._osNotice && this._sourceItems.length === 0 && !this._textFilter
 					? [new MetadataNoticeTreeItem(this._osNotice)]
 					: [];
-				if (this._textFilter && packageItems.length === 0 && sources.length === 0 && !this.tasksMatchSearch()) {
+				if (this._textFilter && packageItems.length === 0 && sources.length === 0) {
 					return [this.searchMiss()];
 				}
-				return this.withTasks([...notice, ...packageItems, ...sources]);
+				return [...notice, ...packageItems, ...sources];
 			}
 			if (this._notice) {
-				return this.withTasks([new MetadataNoticeTreeItem(this._notice)]);
+				return [new MetadataNoticeTreeItem(this._notice)];
 			}
 			if (this._lastError) {
-				return this.withTasks([new MetadataErrorTreeItem(this._lastError.trim())]);
+				return [new MetadataErrorTreeItem(this._lastError.trim())];
 			}
-			await this.ensureOsTree();
-			if (this._textFilter && !this.anySourceHasMatches() && !this.tasksMatchSearch()) {
+			if (this._textFilter && !this.anySourceHasMatches()) {
 				return [this.searchMiss()];
 			}
-			return this.withTasks(this._sourceItems.filter((source) => this.sourceShown(source)));
-		}
-		if (element instanceof OneScriptTasksGroupTreeItem) {
-			return this.matchingTasks(element);
+			return this._sourceItems.filter((source) => this.sourceShown(source));
 		}
 		if (element instanceof OneScriptGroupTreeItem) {
 			return this.matchingMembers(element);
@@ -2694,9 +2720,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		if (item instanceof OneScriptMemberTreeItem) {
 			return !this.textMatches(`${item.label ?? ''} ${item.description ?? ''}`);
-		}
-		if (item instanceof OneScriptTaskTreeItem) {
-			return !this.textMatches(String(item.label ?? ''));
 		}
 		const leaf = item instanceof MetadataObjectNodeTreeItem || item instanceof MetadataObjectSectionTreeItem
 			? item.owner
@@ -3029,7 +3052,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				return member;
 			}
 		}
-		return this._osTasks?.tasks.find((item) => same(item.resourceUri));
+		return undefined;
 	}
 
 	/** Корень выгрузки: `Configuration.xml` объектом метаданных не является, но в дереве у него свой узел. */
@@ -3045,9 +3068,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	getParent(element: vscode.TreeItem): vscode.TreeItem | undefined {
 		if (element instanceof OneScriptMemberTreeItem) {
 			return this._osGroups.find((group) => group.members.includes(element));
-		}
-		if (element instanceof OneScriptTaskTreeItem) {
-			return this._osTasks?.tasks.includes(element) ? this._osTasks : undefined;
 		}
 		if (element instanceof MetadataObjectSectionTreeItem) {
 			return element.owner;

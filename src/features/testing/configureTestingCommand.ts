@@ -7,7 +7,6 @@ import { VRunnerManager } from '../../shared/vrunnerManager';
 import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
 import { DEFAULT_TESTING } from '../../shared/pathDefaults';
-import { oneScriptTestsPath } from '../../shared/oneScriptLayout';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
 import { configurationWriteTarget } from '../../shared/configurationWriteTarget';
 import { projectConfiguration } from '../../shared/projectConfiguration';
@@ -19,7 +18,7 @@ const log = logger.scope('testing');
  */
 interface FrameworkPick extends vscode.QuickPickItem {
 	/** Ключ настройки testing.frameworks.<key> */
-	key: 'vanessa' | 'xunit' | 'yaxunit' | 'onescript' | 'onebdd';
+	key: 'vanessa' | 'yaxunit';
 	/** Значение по умолчанию */
 	defaultEnabled: boolean;
 	/** Каталог фреймворка (относительно корня), создаётся при необходимости */
@@ -76,9 +75,7 @@ export function registerConfigureTestingCommand(vrunner: VRunnerManager): vscode
 			? configurationWriteTarget(workspaceRoot)
 			: vscode.ConfigurationTarget.Workspace;
 		const featuresPath = config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath);
-		const onescriptPath = oneScriptTestsPath(workspaceRoot);
 		const paths = workspaceRoot ? await projectPaths(workspaceRoot) : undefined;
-		const testsEpf = paths?.testProcessorsContainer ?? CONVENTIONAL_PATHS.testsEpf;
 		const testsCfe = paths?.testExtensionsContainer ?? CONVENTIONAL_PATHS.testsCfe;
 
 		const allFrameworks: FrameworkPick[] = [
@@ -90,31 +87,11 @@ export function registerConfigureTestingCommand(vrunner: VRunnerManager): vscode
 				dir: featuresPath
 			},
 			{
-				key: 'xunit',
-				label: 'xUnit (Vanessa-ADD)',
-				description: `тестовые обработки (исходный код в ${testsEpf})`,
-				defaultEnabled: true,
-				dir: testsEpf
-			},
-			{
 				key: 'yaxunit',
 				label: 'YAxUnit',
 				description: `модули тестового расширения (исходный код в ${testsCfe})`,
 				defaultEnabled: true,
 				dir: testsCfe
-			},
-			{
-				key: 'onescript',
-				label: 'OneScript (1testrunner / OneUnit)',
-				description: `скриптовые тесты .os в ${onescriptPath}`,
-				defaultEnabled: true,
-				dir: onescriptPath
-			},
-			{
-				key: 'onebdd',
-				label: '1bdd',
-				description: `сценарии .feature в ${featuresPath}`,
-				defaultEnabled: true
 			}
 		];
 		const frameworks = allFrameworks;
@@ -126,7 +103,7 @@ export function registerConfigureTestingCommand(vrunner: VRunnerManager): vscode
 		if (opts !== undefined && !nonInteractive) {
 			const message =
 				'Настройка тестов без параметра frameworks требует выбора в UI; ' +
-				'передайте frameworks (vanessa, xunit, yaxunit, onescript, onebdd)';
+				'передайте frameworks (vanessa, yaxunit)';
 			if (wait) {
 				return configureResult(false, message);
 			}

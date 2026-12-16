@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import type { OscriptTasksCommands } from '../commands/oscriptTasksCommands';
-import type { SetVersionCommands } from '../commands/setVersionCommands';
 import type { WorkspaceTasksCommands } from '../commands/workspaceTasksCommands';
 import { registerMainTreeCommands } from '../features/tools/registerMainTreeCommands';
 import { registerMainTreeView } from '../features/tools/registerMainTreeView';
@@ -10,8 +8,6 @@ export interface RegisterMainTreeFlowParams {
 	context: vscode.ExtensionContext;
 	isProjectRef: { current: boolean };
 	showNot1CProjectMessage: () => void;
-	setVersionCommands: SetVersionCommands;
-	oscriptTasksCommands: OscriptTasksCommands;
 	workspaceTasksCommands: WorkspaceTasksCommands;
 }
 
@@ -30,19 +26,15 @@ export function registerMainTreeFlow(
 		context,
 		isProjectRef,
 		showNot1CProjectMessage,
-		setVersionCommands,
-		oscriptTasksCommands,
 		workspaceTasksCommands,
 	} = params;
 
-	const { treeDataProvider } = registerMainTreeView(context, setVersionCommands);
+	const { treeDataProvider } = registerMainTreeView(context);
 	const mainTreeCommandDisposables = registerMainTreeCommands({
 		context,
 		treeDataProvider,
 		isProjectRef,
 		showNot1CProjectMessage,
-		setVersionCommands,
-		oscriptTasksCommands,
 		workspaceTasksCommands,
 	});
 

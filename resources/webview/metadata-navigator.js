@@ -99,6 +99,7 @@
 		subsystemFilterCount: 0,
 		subsystemFilterActive: false,
 		isOneScript: false,
+		isLoading: false,
 		visibleRows: [],
 		nodeIndex: new Map(),
 		parentIndex: new Map(),
@@ -122,6 +123,33 @@
 
 	let searchTimer = null;
 	let scrollRaf = 0;
+	let lastSentQuery = '';
+	let virtualCanvasEl = null;
+	let virtualViewportEl = null;
+
+	function ensureVirtualLayers() {
+		if (!treeRoot || typeof document.createElement !== 'function') {
+			return null;
+		}
+		if (!virtualCanvasEl) {
+			virtualCanvasEl = document.createElement('div');
+			virtualCanvasEl.className = 'nav-virtual-canvas';
+			virtualViewportEl = document.createElement('div');
+			virtualViewportEl.className = 'nav-virtual-viewport';
+			virtualCanvasEl.appendChild(virtualViewportEl);
+		}
+		if (virtualCanvasEl.parentNode !== treeRoot) {
+			if (typeof treeRoot.replaceChildren === 'function') {
+				treeRoot.replaceChildren(virtualCanvasEl);
+			} else {
+				treeRoot.innerHTML = '';
+				if (typeof treeRoot.appendChild === 'function') {
+					treeRoot.appendChild(virtualCanvasEl);
+				}
+			}
+		}
+		return { canvasEl: virtualCanvasEl, viewportEl: virtualViewportEl };
+	}
 
 	function escapeHtml(text) {
 		return String(text ?? '').replace(/[&<>"']/g, function (ch) {
@@ -182,7 +210,6 @@
 		{ command: '1c-agy-tools.metadata.openDcs', label: 'Открыть схему компоновки', group: '1_open@5', test: (t) => t.has('mdDcs') },
 		{ command: '1c-agy-tools.metadata.openCommandInterface', label: 'Командный интерфейс', group: '1_open@6', test: (t) => t.has('metadataObjectPropertiesSubsystem') },
 		{ command: '1c-agy-tools.metadata.openPredefined', label: 'Предопределённые элементы', group: '1_open@7', test: (t) => t.has('mdHasPredefined') },
-		{ command: '1c-agy-tools.metadata.runTask', label: 'Запустить', group: '1_run@1', test: (t) => t.has('oneScriptTask') },
 		{
 			command: '1c-agy-tools.metadata.openSourceXml',
 			label: 'Открыть XML',
@@ -200,19 +227,12 @@
 				t.has('metadataSourceExternalArtifact') ||
 				t.has('oneScriptPackageGroupClass') ||
 				t.has('oneScriptPackageGroupModule') ||
-				t.has('oneScriptPackageGroupExecutable') ||
-				t.has('oneScriptTasksGroup'),
+				t.has('oneScriptPackageGroupExecutable'),
 		},
 		{ command: '1c-agy-tools.metadata.addChildNode', label: 'Добавить', group: '3_create@2', test: (t) => t.has('mdSectionAdd') || t.has('mdChildAdd') },
 		{ command: '1c-agy-tools.epf.addBspRegistration', label: 'Добавить регистрацию БСП', group: '3_create@8', test: (t) => t.has('metadataLeafFile') },
 		{ command: '1c-agy-tools.cfe.borrowObject', label: 'Добавить объект в расширение', group: '3_create@9', test: (t) => t.has('metadataObjectProperties') && t.has('mdMainSource') },
 		{ command: '1c-agy-tools.cfe.adoptObjectWithModules', label: 'Добавить объект с модулями в расширение (EDT)', group: '3_create@10', test: (t) => t.has('metadataObjectProperties') && t.has('mdMainSource') },
-		{
-			command: '1c-agy-tools.metadata.compile',
-			label: 'Собрать',
-			group: '4_build@1',
-			test: (t) => t.has('metadataSourceConfigLike') || t.has('metadataSourceUnsupported') || t.has('metadataSourceExternalArtifact') || t.has('metadataLeafFile'),
-		},
 		{ command: '1c-agy-tools.metadata.renameChildNode', label: 'Переименовать', group: '5_edit@1', test: (t) => t.has('mdChildEdit') || t.has('metadataChildMutatable') },
 		{ command: '1c-agy-tools.metadata.renameObject', label: 'Переименовать', group: '5_edit@1', test: (t) => hasAnyObjectLike(t) },
 		{ command: '1c-agy-tools.metadata.setChildNodeType', label: 'Изменить тип', group: '5_edit@2', test: (t) => t.has('mdChildTyped') || t.has('metadataChildHasType') },
@@ -226,7 +246,7 @@
 		{ command: '1c-agy-tools.metadata.registerEdtProject', label: 'Подключить к рабочей области 1С:EDT', group: '7_delete@0', test: (t) => t.has('metadataExtensionRoot') },
 		{ command: '1c-agy-tools.metadata.deleteChildNode', label: 'Удалить', group: '7_delete@1', danger: true, test: (t) => t.has('mdChildEdit') || t.has('metadataChildMutatable') || t.has('mdChildDelete') },
 		{ command: '1c-agy-tools.metadata.deleteObject', label: 'Удалить', group: '7_delete@1', danger: true, test: (t) => hasAnyObjectLike(t) },
-		{ command: '1c-agy-tools.metadata.deleteOneScriptMember', label: 'Удалить', group: '7_delete@1', danger: true, test: (t) => t.has('oneScriptPackageMemberDeletable') || t.has('oneScriptTask') },
+		{ command: '1c-agy-tools.metadata.deleteOneScriptMember', label: 'Удалить', group: '7_delete@1', danger: true, test: (t) => t.has('oneScriptPackageMemberDeletable') },
 		{ command: '1c-agy-tools.metadata.deleteExtension', label: 'Удалить', group: '7_delete@1', danger: true, test: (t) => t.has('metadataExtensionRoot') },
 		{ command: '1c-agy-tools.metadata.showLog', label: 'Показать журнал', group: '7_log@1', test: (t) => t.has('metadataError') || t.has('metadataNotice') },
 		{ command: '1c-agy-tools.metadata.filterBySubsystem', label: 'Фильтр по подсистеме', group: '8_filter@1', test: (t) => t.has('metadataObjectPropertiesSubsystem') },
@@ -545,6 +565,12 @@
 		if (total === 0) {
 			return;
 		}
+		const layers = ensureVirtualLayers();
+		if (!layers) {
+			return;
+		}
+		const canvasEl = layers.canvasEl;
+		const viewportEl = layers.viewportEl;
 		const viewportH = treeRoot.clientHeight || 0;
 		const useVirtual = total > VIRTUAL_THRESHOLD && viewportH > 0;
 
@@ -559,15 +585,22 @@
 				return;
 			}
 			state.renderWindow = { start: 0, end: total, total, virtual: false };
+			canvasEl.classList.remove('is-virtual');
+			canvasEl.style.height = '';
+			viewportEl.style.transform = '';
 			const parts = [];
 			for (let i = 0; i < total; i += 1) {
 				parts.push(renderRowHtml(visible[i]));
 			}
-			treeRoot.innerHTML = parts.join('');
+			viewportEl.innerHTML = parts.join('');
 			return;
 		}
 
-		const maxScrollTop = Math.max(0, total * ROW_HEIGHT - viewportH);
+		const totalHeight = total * ROW_HEIGHT;
+		canvasEl.classList.add('is-virtual');
+		canvasEl.style.height = String(totalHeight) + 'px';
+		const scrollHeight = Math.max(totalHeight, treeRoot.scrollHeight || totalHeight);
+		const maxScrollTop = Math.max(0, scrollHeight - viewportH);
 		const rawScrollTop = treeRoot.scrollTop || 0;
 		const effectiveScrollTop = Math.min(rawScrollTop, maxScrollTop);
 		if (rawScrollTop > maxScrollTop) {
@@ -590,19 +623,12 @@
 		}
 
 		state.renderWindow = { start: startIdx, end: endIdx, total, virtual: true };
-		const topH = startIdx * ROW_HEIGHT;
-		const bottomH = Math.max(0, (total - endIdx) * ROW_HEIGHT);
+		viewportEl.style.transform = 'translateY(' + String(startIdx * ROW_HEIGHT) + 'px)';
 		const parts = [];
-		if (topH > 0) {
-			parts.push('<div class="nav-virtual-spacer" style="height:' + String(topH) + 'px" aria-hidden="true"></div>');
-		}
 		for (let i = startIdx; i < endIdx; i += 1) {
 			parts.push(renderRowHtml(visible[i]));
 		}
-		if (bottomH > 0) {
-			parts.push('<div class="nav-virtual-spacer" style="height:' + String(bottomH) + 'px" aria-hidden="true"></div>');
-		}
-		treeRoot.innerHTML = parts.join('');
+		viewportEl.innerHTML = parts.join('');
 	}
 
 	function renderTree() {
@@ -619,15 +645,26 @@
 
 		if (visible.length === 0) {
 			state.renderWindow = { start: -1, end: -1, total: 0, virtual: false };
+			if (virtualCanvasEl) {
+				virtualCanvasEl.style.height = '';
+				virtualCanvasEl.classList.remove('is-virtual');
+			}
+			if (virtualViewportEl) {
+				virtualViewportEl.style.transform = '';
+				virtualViewportEl.innerHTML = '';
+			}
 			const msg = state.query
 				? 'Ничего не найдено: «' + escapeHtml(state.query) + '»'
-				: state.categoryChip !== 'all'
-					? 'В выбранной категории нет объектов'
-					: 'Метаданные не загружены';
+				: state.isLoading
+					? 'Загрузка метаданных проекта…'
+					: state.categoryChip !== 'all'
+						? 'В выбранной категории нет объектов'
+						: 'Метаданные не загружены';
 			treeRoot.innerHTML = '<div class="nav-empty-state">' + msg + '</div>';
 			return;
 		}
 
+		ensureVirtualLayers();
 		renderVisibleSlice(true);
 	}
 
@@ -740,7 +777,8 @@
 			: '<span class="nav-twisty is-empty"></span>';
 		const checkedAttr = state.subsystems.checked.has(node.key) ? ' checked' : '';
 		let html =
-			'<div class="nav-sub-row" style="padding-left:' + String(6 + depth * 12) + 'px">' +
+			'<div class="nav-sub-row">' +
+			renderIndentGuides(depth) +
 			twisty +
 			'<input type="checkbox" data-sub-key="' + escapeHtml(node.key) + '"' + checkedAttr + ' />' +
 			'<label class="nav-sub-label" title="' + escapeHtml(node.name) + '">' +
@@ -862,6 +900,12 @@
 		}
 		clearTimeout(searchTimer);
 		searchTimer = setTimeout(function () {
+			if (state.query !== lastSentQuery) {
+				if (treeRoot) {
+					treeRoot.scrollTop = 0;
+				}
+				lastSentQuery = state.query;
+			}
 			vscode.postMessage({ type: 'search', query: state.query });
 		}, 150);
 	}
@@ -893,7 +937,7 @@
 			vscode.postMessage({ type: 'runCommand', command: '1c-agy-tools.metadata.deleteObject', id: node.id });
 			return;
 		}
-		if (tokens.has('oneScriptPackageMemberDeletable') || tokens.has('oneScriptTask')) {
+		if (tokens.has('oneScriptPackageMemberDeletable')) {
 			vscode.postMessage({ type: 'runCommand', command: '1c-agy-tools.metadata.deleteOneScriptMember', id: node.id });
 			return;
 		}
@@ -928,6 +972,9 @@
 		collapseAllBtn.addEventListener('click', function () {
 			state.expandedIds.clear();
 			state.loadingIds.clear();
+			if (treeRoot) {
+				treeRoot.scrollTop = 0;
+			}
 			renderTree();
 			vscode.postMessage({ type: 'collapseAll' });
 		});
@@ -950,6 +997,10 @@
 					searchInput.value = '';
 					clearTimeout(searchTimer);
 					state.query = '';
+					lastSentQuery = '';
+					if (treeRoot) {
+						treeRoot.scrollTop = 0;
+					}
 					if (searchClearBtn) {
 						searchClearBtn.classList.add('hidden');
 					}
@@ -974,6 +1025,10 @@
 			searchInput.value = '';
 			clearTimeout(searchTimer);
 			state.query = '';
+			lastSentQuery = '';
+			if (treeRoot) {
+				treeRoot.scrollTop = 0;
+			}
 			searchClearBtn.classList.add('hidden');
 			searchInput.focus();
 			vscode.postMessage({ type: 'search', query: '' });
@@ -991,6 +1046,9 @@
 				return;
 			}
 			state.categoryChip = chip;
+			if (treeRoot) {
+				treeRoot.scrollTop = 0;
+			}
 			renderCategoryChips();
 			renderTree();
 			vscode.postMessage({ type: 'selectCategory', chip: chip });
@@ -1088,10 +1146,16 @@
 			const raf = typeof window.requestAnimationFrame === 'function'
 				? window.requestAnimationFrame
 				: function (cb) { return setTimeout(cb, 16); };
-			scrollRaf = raf(function () {
+			let firedSync = false;
+			scrollRaf = 1;
+			const rafId = raf(function () {
+				firedSync = true;
 				scrollRaf = 0;
 				renderVisibleSlice(false);
 			});
+			if (!firedSync) {
+				scrollRaf = rafId || 1;
+			}
 		});
 
 		treeRoot.addEventListener('keydown', function (ev) {
@@ -1389,11 +1453,17 @@
 			state.subsystemFilterCount = typeof msg.subsystemFilterCount === 'number' ? msg.subsystemFilterCount : 0;
 			state.subsystemFilterActive = Boolean(msg.subsystemFilterActive);
 			state.isOneScript = Boolean(msg.isOneScript);
+			state.isLoading = Boolean(msg.isLoading);
 			if (msg.uiTheme) {
 				applyAgyUiTheme(msg.uiTheme);
 			}
+			const prevQuery = state.query;
 			const nextQuery = typeof msg.query === 'string' ? msg.query : '';
 			state.query = nextQuery;
+			lastSentQuery = nextQuery;
+			if (treeRoot && nextQuery !== prevQuery) {
+				treeRoot.scrollTop = 0;
+			}
 			if (searchInput && (document.activeElement !== searchInput || nextQuery === '')) {
 				searchInput.value = nextQuery;
 				if (searchClearBtn) {

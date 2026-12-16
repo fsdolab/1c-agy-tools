@@ -5,6 +5,7 @@
 	"patterns": [
 		{ "include": "#comments" },
 		{ "include": "#strings" },
+		{ "include": "#dcs-braces" },
 		{ "include": "#dates" },
 		{ "include": "#parameters" },
 		{ "include": "#numbers" },
@@ -14,11 +15,33 @@
 		{ "include": "#operators" }
 	],
 	"repository": {
+		"embedded": {
+			"patterns": [
+				{ "include": "#embedded-comments" },
+				{ "include": "#embedded-strings" },
+				{ "include": "#dcs-braces" },
+				{ "include": "#embedded-dates" },
+				{ "include": "#parameters" },
+				{ "include": "#numbers" },
+				{ "include": "#constants" },
+				{ "include": "#functions" },
+				{ "include": "#keywords" },
+				{ "include": "#operators" }
+			]
+		},
 		"comments": {
 			"patterns": [
 				{
 					"name": "comment.line.double-slash.sdbl",
 					"match": "//.*$"
+				}
+			]
+		},
+		"embedded-comments": {
+			"patterns": [
+				{
+					"name": "comment.line.double-slash.sdbl",
+					"match": "//(?:[^\"]|\"\")*"
 				}
 			]
 		},
@@ -30,11 +53,35 @@
 				}
 			]
 		},
+		"embedded-strings": {
+			"patterns": [
+				{
+					"name": "string.quoted.double.sdbl",
+					"match": "\"\"(?:\"\"\"\"|[^\"])*\"\""
+				}
+			]
+		},
+		"dcs-braces": {
+			"patterns": [
+				{
+					"name": "punctuation.section.braces.dcs.sdbl",
+					"match": "\\{|\\}"
+				}
+			]
+		},
 		"dates": {
 			"patterns": [
 				{
 					"name": "constant.numeric.date.sdbl",
 					"match": "'[^']*'"
+				}
+			]
+		},
+		"embedded-dates": {
+			"patterns": [
+				{
+					"name": "constant.numeric.date.sdbl",
+					"match": "'[^'\"\\r\\n]*'"
 				}
 			]
 		},
@@ -66,7 +113,7 @@
 			"patterns": [
 				{
 					"name": "support.function.sdbl",
-					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:СУММА|КОЛИЧЕСТВО|МИНИМУМ|МАКСИМУМ|СРЕДНЕЕ|ПОДСТРОКА|ГОД|КВАРТАЛ|МЕСЯЦ|ДЕНЬ|НЕДЕЛЯ|ДЕНЬГОДА|ДЕНЬНЕДЕЛИ|ЧАС|МИНУТА|СЕКУНДА|НАЧАЛОПЕРИОДА|КОНЕЦПЕРИОДА|ДОБАВИТЬКДАТЕ|РАЗНОСТЬДАТ|ДАТАВРЕМЯ|ЕСТЬNULL|ПРЕДСТАВЛЕНИЕ|ПРЕДСТАВЛЕНИЕСЫЛКИ|ТИПЗНАЧЕНИЯ|ТИП|ЗНАЧЕНИЕ|ВЫРАЗИТЬ|АВТОНОМЕРЗАПИСИ|УРОВЕНЬ|УРОВЕНЬВГРУППИРОВКЕ|ДЛИНАСТРОКИ|СОКРЛП|ВРЕГ|НРЕГ|SUM|COUNT|MIN|MAX|AVG|SUBSTRING|YEAR|QUARTER|MONTH|DAY|WEEK|DAYOFYEAR|WEEKDAY|HOUR|MINUTE|SECOND|BEGINOFPERIOD|ENDOFPERIOD|DATEADD|DATEDIFF|DATETIME|ISNULL|PRESENTATION|REFPRESENTATION|VALUETYPE|TYPE|VALUE|CAST|RECORDNUMBER|LEVEL|GROUPING|STRINGLENGTH|TRIMALL|UPPER|LOWER)(?=\\s*\\()"
+					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:СУММА|КОЛИЧЕСТВО|МИНИМУМ|МАКСИМУМ|СРЕДНЕЕ|ПОДСТРОКА|ГОД|КВАРТАЛ|МЕСЯЦ|ДЕНЬ|НЕДЕЛЯ|ДЕНЬГОДА|ДЕНЬНЕДЕЛИ|ЧАС|МИНУТА|СЕКУНДА|НАЧАЛОПЕРИОДА|КОНЕЦПЕРИОДА|ДОБАВИТЬКДАТЕ|РАЗНОСТЬДАТ|ДАТАВРЕМЯ|ЕСТЬNULL|ПРЕДСТАВЛЕНИЕ|ПРЕДСТАВЛЕНИЕСЫЛКИ|ТИПЗНАЧЕНИЯ|ТИП|ЗНАЧЕНИЕ|ВЫРАЗИТЬ|АВТОНОМЕРЗАПИСИ|УРОВЕНЬ|УРОВЕНЬВГРУППИРОВКЕ|ДЛИНАСТРОКИ|СОКРЛП|ВРЕГ|НРЕГ|ЗАПОЛНЕНО|СТРНАЙТИ|ЛЕВ|ПРАВ|СРЕД|SUM|COUNT|MIN|MAX|AVG|SUBSTRING|YEAR|QUARTER|MONTH|DAY|WEEK|DAYOFYEAR|WEEKDAY|HOUR|MINUTE|SECOND|BEGINOFPERIOD|ENDOFPERIOD|DATEADD|DATEDIFF|DATETIME|ISNULL|PRESENTATION|REFPRESENTATION|VALUETYPE|TYPE|VALUE|CAST|RECORDNUMBER|LEVEL|GROUPING|STRINGLENGTH|TRIMALL|UPPER|LOWER|ISFILLED|STRFIND|LEFT|RIGHT|MID)(?=\\s*\\()"
 				}
 			]
 		},
@@ -82,7 +129,7 @@
 			"patterns": [
 				{
 					"name": "keyword.operator.sdbl",
-					"match": "<=|>=|<>|=|<|>|\\+|-|\\*|/"
+					"match": "<=|>=|<>|=|<|>|\\+|-|\\*|/|;"
 				}
 			]
 		}

@@ -339,8 +339,7 @@ export class OnecDebugConfigurationProvoider implements vscode.DebugConfiguratio
 
 		let rawConnectionString = configConn || envConn;
 		if (!rawConnectionString) {
-			// Fallback на профиль vrunner (env.json / autumn-properties), если он используется в проекте.
-			await this.vrunner.getVRunnerVersion();
+			// Fallback на профиль запуска (env.json), если он используется в проекте.
 			if (!this.vrunner.ensureLaunchReady()) {
 				return undefined;
 			}

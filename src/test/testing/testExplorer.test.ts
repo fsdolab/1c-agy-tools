@@ -10,9 +10,9 @@ import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspacePro
 const PROJECT = path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/проект');
 const SUB_PROJECT = path.join(PROJECT, 'подпроект');
 
-class OneScriptFilesAdapter implements TestFrameworkAdapter {
-	public readonly id = 'onescript' as const;
-	public readonly label = 'OneScript';
+class SampleFilesAdapter implements TestFrameworkAdapter {
+	public readonly id = 'vanessa' as const;
+	public readonly label = 'Vanessa Automation';
 	public readonly usesVanessaRunner = false;
 	public readonly usesReportDir = false;
 
@@ -38,7 +38,7 @@ class OneScriptFilesAdapter implements TestFrameworkAdapter {
 }
 
 /** Файлы в каталоге: в дереве есть узел каталога. */
-class NestedOneScriptAdapter extends OneScriptFilesAdapter {
+class NestedSampleAdapter extends SampleFilesAdapter {
 	public describeFileLocation(): FileTreeLocation {
 		return { segments: ['tests'] };
 	}
@@ -83,7 +83,7 @@ suite('тестирование: панель тестов', () => {
 		await config.update('test.panelEnabled', false, vscode.ConfigurationTarget.Workspace);
 		const explorer = registerTestExplorer({
 			isProjectRef: { current: true },
-			adapters: [new OneScriptFilesAdapter()],
+			adapters: [new SampleFilesAdapter()],
 			vrunner: testingVRunner(),
 			controllerOptions: { id: '1c-agy-tools-tests-panel-enabled', scanRootOf },
 		});
@@ -104,11 +104,11 @@ suite('тестирование: панель тестов', () => {
 		}
 	});
 
-	test('тег фреймворка на каждом узле OneScript: профиль тегов виден во всём дереве', async function () {
+	test('тег фреймворка на каждом узле: профиль тегов виден во всём дереве', async function () {
 		this.timeout(60_000);
 		const explorer = registerTestExplorer({
 			isProjectRef: { current: true },
-			adapters: [new NestedOneScriptAdapter()],
+			adapters: [new NestedSampleAdapter()],
 			vrunner: testingVRunner(),
 			controllerOptions: { id: '1c-agy-tools-tests-framework-tag', scanRootOf },
 		});
@@ -121,7 +121,7 @@ suite('тестирование: панель тестов', () => {
 			// VS Code не наследует теги: без своего тега узел профилю тегов недоступен
 			const untagged: string[] = [];
 			const visit = (item: vscode.TestItem) => {
-				if (!item.tags.some((tag) => tag.id === 'framework:onescript')) {
+				if (!item.tags.some((tag) => tag.id === 'framework:vanessa')) {
 					untagged.push(item.label);
 				}
 				item.children.forEach(visit);

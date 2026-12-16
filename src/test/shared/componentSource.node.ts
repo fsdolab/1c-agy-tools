@@ -77,5 +77,6 @@ describe('componentSourceCore (GitLab Releases API v4)', () => {
 		);
 		assert.equal('jre' in DEFAULT_GITLAB_PROJECTS, false);
 		assert.equal('metadataTree' in DEFAULT_GITLAB_PROJECTS, false);
+		assert.equal('ovm' in DEFAULT_GITLAB_PROJECTS, false);
 	});
 });

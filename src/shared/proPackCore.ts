@@ -6,6 +6,7 @@ import * as vm from 'node:vm';
 import { resolveSharedStorageRoot, SharedStoragePathOptions } from './sharedStorageCore';
 
 export const BSL_PRO_MODULE_ID = 'bsl-pro';
+export const BSL_PRO_RECOMMENDED_VERSION = '0.9.83';
 export const BSL_PRO_MANIFEST_FILE = 'pro-manifest.json';
 
 export const BSL_PRO_ENTRY_SEGMENTS: readonly string[] = ['out', 'private', 'bsl', 'index.js'];
@@ -60,6 +61,57 @@ export function resolveSharedProModuleDir(
 
 export function getBslProEntryPath(rootDir: string): string {
 	return path.join(rootDir, ...BSL_PRO_ENTRY_SEGMENTS);
+}
+
+interface ParsedSemverTuple {
+	readonly major: number;
+	readonly minor: number;
+	readonly patch: number;
+}
+
+function parseSemverTuple(raw: string | undefined): ParsedSemverTuple | undefined {
+	if (typeof raw !== 'string') {
+		return undefined;
+	}
+	const trimmed = raw.trim().replace(/^v/i, '');
+	const match = /^(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(trimmed);
+	if (!match) {
+		return undefined;
+	}
+	return {
+		major: Number(match[1]),
+		minor: Number(match[2]),
+		patch: Number(match[3]),
+	};
+}
+
+/**
+ * Сравнивает две semver-версии (`major.minor.patch`).
+ * Возвращает `-1`, `0`, `1` или `undefined`, если одна из строк не является semver.
+ */
+export function compareSemverVersions(a: string | undefined, b: string | undefined): -1 | 0 | 1 | undefined {
+	const pa = parseSemverTuple(a);
+	const pb = parseSemverTuple(b);
+	if (!pa || !pb) {
+		return undefined;
+	}
+	if (pa.major !== pb.major) {
+		return pa.major < pb.major ? -1 : 1;
+	}
+	if (pa.minor !== pb.minor) {
+		return pa.minor < pb.minor ? -1 : 1;
+	}
+	if (pa.patch !== pb.patch) {
+		return pa.patch < pb.patch ? -1 : 1;
+	}
+	return 0;
+}
+
+/**
+ * Возвращает `true`, если версия Pro-пакета строго меньше версии расширения.
+ */
+export function isProPackOutdated(proVersion: string | undefined, extensionVersion: string | undefined): boolean {
+	return compareSemverVersions(proVersion, extensionVersion) === -1;
 }
 
 export function computeFileSha256(filePath: string): string {

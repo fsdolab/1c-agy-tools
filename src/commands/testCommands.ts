@@ -2,39 +2,27 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { BaseCommand } from './baseCommand';
 import { buildCommand, buildProcessCommand, joinCommands, detectShellType, PROCESS_HOST_SHELL } from '../utils/commandUtils';
-import { createVRunnerTask } from '../features/tasks/vrunnerTask';
+import { createVRunnerTask } from '../features/tasks/platformTask';
 import { findFreePort, isRemoteEnvironment, openLocalUrl } from '../shared/remoteEnv';
 import { showComponentError } from '../shared/githubToken';
 import {
-	getXUnitTestsCommandName,
-	getSyntaxCheckCommandName,
-	getValidateEdtCommandName,
 	getVanessaTestsCommandName,
 	getAllureReportCommandName,
-	getBuildTestEpfCommandName,
-	getDecompileTestEpfCommandName,
 	getYAxUnitTestsCommandName
 } from '../features/tools/commandNames';
 import { uniqueResultDirs, type DeclaredResultDir } from '../utils/allureResults';
-import { configurationScope } from '../shared/activeConfiguration';
-import { VRUNNER_FEATURES, isAtLeast } from '../shared/vrunnerVersion';
-import type { CommandExecutionOptions, StructuredCommandResult, SyntaxCheckError } from '../shared/commandExecutionTypes';
-import { BUILD_SUBDIRS } from '../shared/pathDefaults';
-import { CONVENTIONAL_PATHS } from '../shared/projectPaths';
+import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
+import { DEFAULT_TESTING } from '../shared/pathDefaults';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import { resolveConfigPath, reportsXunitFromEnv, extractJUnitPathFromReportsXunit, extractAllurePathFromReportsXunit, vanessaReportTarget, vanessaResultDirs, vanessaSettingsPathFromEnv, syntaxCheckJUnitPathFromEnv, syntaxCheckAllurePathsFromEnv, yaxunitSectionFromEnv, YaxunitProfileSection } from '../features/testing/projectTestConfig';
-import { locateSyntaxCheckFiles, parseSyntaxCheckFindings, toSyntaxCheckErrors, SyntaxCheckFinding } from '../features/diagnostics/syntaxCheckJUnit';
-import { resolveMetadataInRoots } from '../features/tools/terminalLinks';
-import { resolveProjectLayout, type SourceRoot } from '../shared/projectLayout';
+import { resolveConfigPath, vanessaReportTarget, vanessaResultDirs, vanessaSettingsPathFromEnv, yaxunitSectionFromEnv, YaxunitProfileSection } from '../features/testing/projectTestConfig';
 import { readRunSummary, formatRunSummary, RunReportFormat } from '../features/testing/runReportSummary';
 import { allureJavaHome, ensureAllure } from '../shared/allureComponent';
 import { formatLaunchPreface } from '../features/testing/launchPreface';
-import { openMutationReport, runMutationTesting } from '../features/testing/mutatos/mutatosCommand';
-import { runOneScriptTests } from '../features/testing/oneScriptTestsRun';
+import { VanessaAdapter } from '../features/testing/adapters/vanessaAdapter';
 import { logger } from '../shared/logger';
-import { runCancellableCommand } from '../shared/cancellableProcess';
+import { runCancellableCommand, type ProcessCommand } from '../shared/cancellableProcess';
 import { parseDotEnv } from '../shared/dotEnv';
 import { decodeProcessOutput } from '../shared/processOutput';
 import { projectConfiguration } from '../shared/projectConfiguration';
@@ -72,8 +60,7 @@ function stripBom(text: string): string {
 /**
  * Команды для тестирования
  *
- * Предоставляет методы для запуска различных типов тестов:
- * XUnit тесты, синтаксический контроль, Vanessa тесты и генерация Allure отчетов
+ * Предоставляет методы для запуска тестов Vanessa Automation, YAxUnit, OneScript и генерации Allure отчетов
  */
 export class TestCommands extends BaseCommand {
 	/**
@@ -125,7 +112,7 @@ export class TestCommands extends BaseCommand {
 	 * @returns Абсолютный путь к файлу/каталогу отчёта или undefined
 	 */
 	private async resolveRunReportTarget(
-		framework: 'vanessa' | 'xunit' | 'yaxunit',
+		framework: 'vanessa' | 'yaxunit',
 		opts?: CommandExecutionOptions
 	): Promise<RunReportTarget | undefined> {
 		const workspaceRoot = this.vrunner.getWorkspaceRoot();
@@ -150,21 +137,12 @@ export class TestCommands extends BaseCommand {
 			if (profile.report) {
 				return { path: resolveConfigPath(profile.report, workspaceRoot), format: 'junit' };
 			}
-			const runner = config.get<string>('test.yaxunit.runner', 'direct');
-			if (runner !== 'vrunner') {
-				return {
-					path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
-					format: 'junit',
-				};
-			}
-			return undefined;
+			return {
+				path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
+				format: 'junit',
+			};
 		}
 		const { settings, schema } = await this.readRunSettings(opts);
-		if (framework === 'xunit') {
-			const reportsXunit = reportsXunitFromEnv(settings, schema);
-			const junitRel = reportsXunit ? extractJUnitPathFromReportsXunit(reportsXunit) : undefined;
-			return junitRel ? { path: resolveConfigPath(junitRel, workspaceRoot), format: 'junit' } : undefined;
-		}
 		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
 		if (!vaSettingsRel) {
 			return undefined;
@@ -232,7 +210,7 @@ export class TestCommands extends BaseCommand {
 	 */
 	private async withRunReport(
 		result: StructuredCommandResult | void,
-		framework: 'vanessa' | 'xunit' | 'yaxunit',
+		framework: 'vanessa' | 'yaxunit',
 		startedAtMs: number,
 		opts?: CommandExecutionOptions,
 		resolvedTarget?: RunReportTarget
@@ -268,237 +246,12 @@ export class TestCommands extends BaseCommand {
 	}
 
 	/**
-	 * Запускает XUnit тесты
-	 *
-	 * Выполняет команду vrunner xunit для запуска модульных тестов в формате XUnit.
-	 *
-	 * @returns Промис, который разрешается после запуска команды
-	 */
-	async runXUnit(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const commandName = getXUnitTestsCommandName();
-		const startedAtMs = Date.now();
-		const reportTarget = await this.resolveRunReportTarget('xunit', opts);
-		await this.ensureReportDir('xunit', reportTarget);
-		const result = await this.runIntent(
-			{ kind: 'test.xunit' },
-			opts, commandName.title, undefined, commandName.id,
-			{ preface: await this.launchPreface(['xunit']) }
-		);
-		return this.withRunReport(result, 'xunit', startedAtMs, opts, reportTarget);
-	}
-
-	/**
-	 * Абсолютный путь к jUnit-отчёту синтаксического контроля.
-	 *
-	 * Только путь из секции syntax-check. Ключа нет: где искать отчёт, неизвестно.
-	 *
-	 * @param opts - Опции выполнения (нужны для выбора файла настроек)
-	 * @param workspaceRoot - Корень проекта
-	 * @returns Абсолютный путь к файлу отчёта или undefined
-	 */
-	private async syntaxCheckJUnitPath(
-		opts: CommandExecutionOptions | undefined,
-		workspaceRoot: string
-	): Promise<string | undefined> {
-		const { settings, schema } = await this.readRunSettings(opts);
-		const rel = syntaxCheckJUnitPathFromEnv(settings, schema);
-		return rel ? resolveConfigPath(rel, workspaceRoot) : undefined;
-	}
-
-	/**
-	 * Создаёт каталог jUnit-отчёта синтаксического контроля перед прогоном.
-	 *
-	 * vanessa-runner 3 не создаёт каталог сам и завершается ошибкой записи
-	 * отчёта, а `build` в проектах не хранится в репозитории.
-	 *
-	 * @param opts - Опции выполнения (нужны для выбора файла настроек)
-	 */
-	private async ensureSyntaxCheckReportDir(opts?: CommandExecutionOptions): Promise<void> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return;
-		}
-		const reportPath = await this.syntaxCheckJUnitPath(opts, workspaceRoot);
-		if (!reportPath) {
-			return;
-		}
-		try {
-			await fs.mkdir(path.dirname(reportPath), { recursive: true });
-		} catch {
-			// каталог не создался: прогон сам сообщит об отсутствии отчёта
-		}
-	}
-
-	/**
-	 * Запускает синтаксический контроль.
-	 *
-	 * При вызове без аргументов (из UI) запускает vrunner syntax-check в терминале.
-	 * При вызове с { wait: true } выполняет синхронно и возвращает StructuredCommandResult
-	 * — используется MCP-агентами в автономном цикле «проверка → фикс → проверка».
-	 * В синхронном режиме к результату добавляется разбор jUnit-отчёта: агент
-	 * получает адреса ошибок, а не простыню stdout.
-	 *
-	 * @param opts — опции выполнения; при wait: true — синхронный режим без диалогов
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async runSyntaxCheck(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const commandName = getSyntaxCheckCommandName();
-		await this.ensureSyntaxCheckReportDir(opts);
-		const result = await this.runIntent(
-			{ kind: 'validate.syntaxCheck' },
-			opts, commandName.title, undefined, commandName.id,
-			{ preface: await this.launchPreface(['syntax-check']) }
-		);
-		if (!result || !opts?.wait) {
-			return result;
-		}
-
-		const errors = await this.readSyntaxCheckErrors(opts);
-		return errors.length > 0 ? { ...result, errors } : result;
-	}
-
-	/**
-	 * Проверяет проект средствами EDT.
-	 *
-	 * Проверку выполняет 1cedtcli, поэтому нужна установленная EDT; каталог
-	 * проекта берётся у активной конфигурации.
-	 *
-	 * @param opts - Опции выполнения
-	 */
-	async runEdtValidate(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const version = await this.vrunner.getVRunnerVersion();
-		if (version !== undefined && !isAtLeast(version, VRUNNER_FEATURES.cli3)) {
-			return this.reportUnavailable(
-				'Проверка проекта EDT в vanessa-runner 2.x доступна только командой edt-validate ' +
-				'из файла настроек: обновите раннер до 3.x.',
-				opts
-			);
-		}
-
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot) {
-			return;
-		}
-
-		const scope = await configurationScope(workspaceRoot);
-		const project = scope.configuration;
-		if (!project || project.format !== 'edt') {
-			return this.reportUnavailable(
-				'Проверка выполняется над проектом EDT, а активная конфигурация в другом формате.',
-				opts
-			);
-		}
-
-		const commandName = getValidateEdtCommandName();
-		const relativeSource = path.relative(workspaceRoot, project.dir).split(path.sep).join('/');
-		return this.runIntent(
-			{ kind: 'validate.edt', src: relativeSource || undefined },
-			opts, commandName.title, undefined, commandName.id
-		);
-	}
-
-	/**
-	 * Читает ошибки синтаксического контроля из jUnit-отчёта.
-	 *
-	 * Путь к отчёту берётся из секции syntax-check профиля. Отчёта нет:
-	 * проверка могла упасть до записи, тогда остаётся stdout.
-	 *
-	 * Адрес файла ищется по корням раскладки правилами формата каждого корня:
-	 * в проекте EDT модуль лежит в src и без Ext.
-	 *
-	 * @param opts — опции выполнения (нужны для выбора файла настроек)
-	 * @returns список ошибок (пустой, если отчёта нет или он не разобрался)
-	 */
-	private async readSyntaxCheckErrors(
-		opts?: CommandExecutionOptions
-	): Promise<SyntaxCheckError[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			return [];
-		}
-
-		const reportPath = await this.syntaxCheckJUnitPath(opts, workspaceRoot);
-		if (!reportPath) {
-			return [];
-		}
-
-		let xml: string;
-		try {
-			xml = await fs.readFile(reportPath, 'utf8');
-		} catch {
-			return [];
-		}
-
-		let findings: SyntaxCheckFinding[];
-		try {
-			findings = parseSyntaxCheckFindings(xml);
-		} catch {
-			return [];
-		}
-
-		const roots = await this.syntaxCheckRoots(workspaceRoot);
-		const located = await locateSyntaxCheckFiles(
-			findings,
-			(metadataPath) => resolveMetadataInRoots(metadataPath, roots),
-			workspaceRoot
-		);
-		const configuration = (await this.paths())?.configuration ?? { dir: CONVENTIONAL_PATHS.cf, format: 'designer' as const };
-
-		return toSyntaxCheckErrors(findings, located, configuration);
-	}
-
-	/** Корни исходников рабочей области: конфигурация, расширения и прочие конфигурации. */
-	private async syntaxCheckRoots(workspaceRoot: string): Promise<SourceRoot[]> {
-		try {
-			const layout = await resolveProjectLayout(workspaceRoot);
-			return [
-				...(layout.configuration ? [layout.configuration] : []),
-				...layout.extensions,
-				...layout.testExtensions,
-				...layout.others,
-			];
-		} catch {
-			return [];
-		}
-	}
-
-	/**
-	 * Запускает Vanessa тесты
-	 *
-	 * Выполняет команду vrunner vanessa для запуска функциональных тестов в формате Vanessa.
-	 *
-	 * @param mode - Режим запуска тестов. В настоящее время не используется и всегда равен 'normal'.
-	 *               Зарезервировано для будущих расширений (например, 'smoke', 'full', 'integration').
-	 * @returns Промис, который разрешается после запуска команды
+	 * Запускает Vanessa тесты напрямую через платформу 1С или 1С:Элемент (без vrunner).
 	 */
 	async runVanessa(
 		mode: 'normal' = 'normal',
 		opts?: CommandExecutionOptions
 	): Promise<StructuredCommandResult | void> {
-		const commandName = getVanessaTestsCommandName(mode);
-		const startedAtMs = Date.now();
-		const reportTarget = await this.resolveRunReportTarget('vanessa', opts);
-		await this.ensureReportDir('vanessa', reportTarget);
-		const result = await this.runIntent(
-			{ kind: 'test.vanessa' },
-			opts, commandName.title, undefined, commandName.id,
-			{ preface: await this.launchPreface(['vanessa']) }
-		);
-		return this.withRunReport(result, 'vanessa', startedAtMs, opts, reportTarget);
-	}
-
-	/**
-	 * Запускает внешнюю обработку/отчёт в Предприятии через vrunner run
-	 *
-	 * Выполняет vrunner run --execute <epf> --command <параметры /C> под активным
-	 * профилем (или явным settingsFile). Сценарий — служебные шаги инициализации:
-	 * загрузка фикстур, служебные EPF и т.п.
-	 *
-	 * @param opts — опции выполнения: execute (путь к EPF/ERF), command (строка /C),
-	 *               settingsFile, ibConnection; при wait: true — синхронный режим
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async runEnterpriseProcessor(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
 			if (opts?.wait === true) {
@@ -506,57 +259,157 @@ export class TestCommands extends BaseCommand {
 			}
 			return;
 		}
+		if (!this.context) {
+			return this.reportUnavailable('Для запуска Vanessa Automation требуется контекст расширения.', opts);
+		}
 
-		const execute = typeof opts?.execute === 'string' && opts.execute.trim() !== '' ? opts.execute.trim() : undefined;
-		const commandParam = typeof opts?.command === 'string' && opts.command.trim() !== '' ? opts.command.trim() : undefined;
-		if (!execute && !commandParam) {
-			const message = 'Укажите execute (путь к EPF/ERF) или command (строка параметров /C)';
-			if (opts?.wait === true) {
-				return this.executionError(message);
+		const commandName = getVanessaTestsCommandName(mode);
+		const config = projectConfiguration(workspaceRoot);
+		const runner = config.get<string>('test.vanessa.runner', 'direct');
+		const baseFeatures = config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath);
+		const targetPath = path.resolve(workspaceRoot, baseFeatures);
+		const startedAtMs = Date.now();
+		const runTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-vanessa-'));
+
+		try {
+			const adapter = new VanessaAdapter(this.vrunner, this.context);
+			const plan = await adapter.buildDirectRunPlan(targetPath, runTmpDir, runner === 'element');
+			const program: ProcessCommand | undefined = plan.tool === 'direct' ? plan.program : plan.args[0];
+			if (!program) {
+				return this.reportUnavailable('Не удалось сформировать план запуска Vanessa Automation.', opts);
 			}
-			vscode.window.showErrorMessage(message);
-			return;
+			return await this.runDirectTestPlan({
+				framework: 'vanessa',
+				frameworkTitle: 'Vanessa Automation',
+				progressTitle: commandName.title,
+				workspaceRoot,
+				program,
+				ibConnection: plan.ibLockConnection ?? '',
+				secrets: [...(plan.secretsToMask ?? [])],
+				timeoutMs: plan.timeoutMs ?? 600_000,
+				lockOperation: 'vanessa.direct',
+				reportTarget: plan.reportTarget ?? { path: runTmpDir, format: 'junit' },
+				startedAtMs,
+				diagnosticLogPaths: plan.diagnosticLogPaths ?? [],
+				exitCodePath: plan.exitCodePath,
+				opts,
+			});
+		} catch (error) {
+			const msg = error instanceof Error ? error.message : String(error);
+			log.error(msg);
+			return this.reportUnavailable(msg, opts);
+		} finally {
+			await fs.rm(runTmpDir, { recursive: true, force: true }).catch(() => undefined);
 		}
-
-		const connectionArgs = await this.vrunner.getIbConnectionParam(opts?.ibConnection);
-		return this.runIntent(
-			{ kind: 'run.enterprise', execute, command: commandParam, common: connectionArgs },
-			opts, 'Запуск обработки в Предприятии', undefined, '1c-agy-tools.epf.run'
-		);
 	}
 
-	/**
-	 * Запускает мутационное тестирование OneScript через mutatos из зависимостей проекта.
-	 *
-	 * @param opts — опции выполнения; при wait: true ответ приходит после прогона
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async runMutationTesting(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		return runMutationTesting(this.vrunner, opts);
-	}
+	private async runDirectTestPlan(params: {
+		framework: 'vanessa' | 'yaxunit';
+		frameworkTitle: string;
+		progressTitle: string;
+		workspaceRoot: string;
+		program: ProcessCommand;
+		ibConnection: string;
+		secrets: string[];
+		timeoutMs: number;
+		lockOperation: string;
+		reportTarget: RunReportTarget;
+		startedAtMs: number;
+		diagnosticLogPaths?: readonly string[];
+		exitCodePath?: string;
+		outLogPath?: string;
+		extraLogPath?: string;
+		opts?: CommandExecutionOptions;
+	}): Promise<StructuredCommandResult | void> {
+		const {
+			framework, frameworkTitle, progressTitle, workspaceRoot, program,
+			ibConnection, secrets, timeoutMs, lockOperation, reportTarget,
+			startedAtMs, exitCodePath, outLogPath, extraLogPath, opts,
+		} = params;
+		const lockHandle = ibConnection.trim()
+			? await acquireExclusiveLock(resolveIbLockPath(workspaceRoot, ibConnection), {
+					operation: lockOperation,
+					targetLabel: framework,
+				})
+			: undefined;
 
-	/**
-	 * Прогоняет тесты OneScript проекта раннером панели тестирования и движком проекта.
-	 *
-	 * @param opts - Опции выполнения
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async runOneScriptTests(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const root = this.ensureWorkspace();
-		if (!root) {
-			return this.rejectIfWait(opts, 'Откройте рабочую область с проектом OneScript');
-		}
-		if (!(await this.ensureLocalOscriptForExecution(opts))) {
-			return this.rejectIfWait(opts, 'OneScript (oscript) или opm не найдены');
-		}
-		return runOneScriptTests(this.vrunner, root, opts);
-	}
+		try {
+			const executeWithToken = async (token?: vscode.CancellationToken) => {
+				const linked = new vscode.CancellationTokenSource();
+				let timedOut = false;
+				const sub = token?.onCancellationRequested(() => linked.cancel());
+				const timer = setTimeout(() => {
+					timedOut = true;
+					linked.cancel();
+				}, timeoutMs);
+				try {
+					const res = await runCancellableCommand(program, {
+						cwd: workspaceRoot,
+						token: linked.token,
+						onOutput: (chunk) => log.info(maskSecrets(chunk, secrets)),
+					});
+					const exitCodeFromFile = exitCodePath ? await readYaxunitExitCode(exitCodePath) : undefined;
+					const extraTexts: string[] = [res.stdout];
+					for (const p of [outLogPath, extraLogPath]) {
+						if (p && fssync.existsSync(p)) {
+							const decoded = maskSecrets(decodeProcessOutput(await fs.readFile(p)), secrets).trim();
+							if (decoded) {
+								extraTexts.push(decoded);
+							}
+						}
+					}
+					const effectiveCode = exitCodeFromFile ?? res.exitCode;
+					const timeoutSec = Math.round(timeoutMs / 1000);
+					const stderrText = timedOut && !token?.isCancellationRequested
+						? [res.stderr, `Превышен таймаут ${frameworkTitle} (${timeoutSec} с).`].filter(Boolean).join(NL)
+						: res.stderr;
+					return {
+						success: effectiveCode === 0 && !res.cancelled && !timedOut,
+						exitCode: effectiveCode,
+						stdout: maskSecrets(extraTexts.filter(Boolean).join(NL), secrets),
+						stderr: maskSecrets(stderrText, secrets),
+						cancelled: res.cancelled && !timedOut,
+					};
+				} finally {
+					clearTimeout(timer);
+					sub?.dispose();
+					linked.dispose();
+				}
+			};
 
-	/**
-	 * Открывает HTML-отчёт мутационного тестирования во внешнем браузере.
-	 */
-	async openMutationReport(): Promise<void> {
-		return openMutationReport(this.vrunner);
+			if (opts?.wait === true) {
+				const procResult = await executeWithToken();
+				return this.withRunReport(procResult, framework, startedAtMs, opts, reportTarget);
+			}
+
+			const procResult = await vscode.window.withProgress(
+				{
+					location: vscode.ProgressLocation.Notification,
+					title: progressTitle,
+					cancellable: true,
+				},
+				(_progress, token) => executeWithToken(token)
+			);
+
+			if (procResult.cancelled) {
+				notifyQuiet(`Прогон ${frameworkTitle} отменён`);
+				return;
+			}
+			const summary = await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format);
+			if (summary) {
+				const summaryText = formatRunSummary(summary);
+				log.info(summaryText);
+				if (summary.failed === 0 && summary.errors === 0 && summary.total > 0) {
+					notifyQuiet(summaryText);
+				} else {
+					void vscode.window.showWarningMessage(summaryText);
+				}
+			} else if (!procResult.success) {
+				void vscode.window.showErrorMessage(`${frameworkTitle} завершился с кодом ${procResult.exitCode}. Подробности в журнале «1C-AGY Tools».`);
+			}
+		} finally {
+			await lockHandle?.release().catch(() => undefined);
+		}
 	}
 
 	/**
@@ -577,35 +430,7 @@ export class TestCommands extends BaseCommand {
 			}
 			return;
 		}
-
-		const config = projectConfiguration(workspaceRoot);
-		const runner = config.get<string>('test.yaxunit.runner', 'direct');
-		if (runner !== 'vrunner') {
-			return this.runYAxUnitDirect(workspaceRoot, opts);
-		}
-
-		const { profile, configPath } = await this.yaxunitRunConfig(opts);
-		// --settings активного профиля подставляет planIntent; здесь — только явный
-		// адрес ИБ из вызова MCP (перекрывает ИБ профиля), иначе пусто.
-		const connectionArgs = await this.vrunner.getIbConnectionParam(opts?.ibConnection);
-		const yaxCmd = getYAxUnitTestsCommandName();
-		const startedAtMs = Date.now();
-		const reportTarget = await this.resolveRunReportTarget('yaxunit', opts);
-		await this.ensureReportDir('yaxunit', reportTarget);
-		const result = await this.runIntent(
-			{
-				kind: 'test.yaxunit',
-				configPath,
-				ordinaryApp: profile.ordinaryApp,
-				exitCodePath: profile.exitCodePath,
-				additional: profile.additional,
-				noWait: profile.noWait,
-				common: connectionArgs,
-			},
-			opts, yaxCmd.title, undefined, yaxCmd.id,
-			{ preface: await this.launchPreface(['yaxunit']) }
-		);
-		return this.withRunReport(result, 'yaxunit', startedAtMs, opts, reportTarget);
+		return this.runYAxUnitDirect(workspaceRoot, opts);
 	}
 
 	private async runYAxUnitDirect(
@@ -672,7 +497,7 @@ export class TestCommands extends BaseCommand {
 			path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
 			format: 'junit' as const,
 		};
-		await this.ensureReportDir('yaxunit', reportTarget);
+		await fs.mkdir(path.dirname(reportTarget.path), { recursive: true }).catch(() => undefined);
 
 		const runTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-yaxunit-'));
 		const logFilePath = path.join(runTmpDir, 'yaxunit.log');
@@ -709,90 +534,24 @@ export class TestCommands extends BaseCommand {
 			});
 
 			await fs.rm(exitCodePath, { force: true }).catch(() => undefined);
-			const lockHandle = ibConnection.trim()
-				? await acquireExclusiveLock(resolveIbLockPath(workspaceRoot, ibConnection), {
-						operation: 'yaxunit.direct',
-						targetLabel: 'yaxunit',
-					})
-				: undefined;
-
-			try {
-				const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
-				const timeoutMs = timeoutSeconds * 1000;
-
-				const executeWithToken = async (token?: vscode.CancellationToken) => {
-					const linked = new vscode.CancellationTokenSource();
-					let timedOut = false;
-					const sub = token?.onCancellationRequested(() => linked.cancel());
-					const timer = setTimeout(() => {
-						timedOut = true;
-						linked.cancel();
-					}, timeoutMs);
-					try {
-						const res = await runCancellableCommand(program, {
-							cwd: workspaceRoot,
-							token: linked.token,
-							onOutput: (chunk) => log.info(maskSecrets(chunk, [ibPassword])),
-						});
-						const exitCodeFromFile = await readYaxunitExitCode(exitCodePath);
-						const outLogText = fssync.existsSync(outLogPath)
-							? maskSecrets(decodeProcessOutput(await fs.readFile(outLogPath)), [ibPassword]).trim()
-							: '';
-						const yaxLogText = fssync.existsSync(logFilePath)
-							? maskSecrets(decodeProcessOutput(await fs.readFile(logFilePath)), [ibPassword]).trim()
-							: '';
-						const effectiveCode = exitCodeFromFile ?? res.exitCode;
-						const combinedOut = [res.stdout, outLogText, yaxLogText].filter(Boolean).join(NL);
-						const stderrText = timedOut && !token?.isCancellationRequested
-							? [res.stderr, `Превышен таймаут YAxUnit (${timeoutSeconds} с).`].filter(Boolean).join(NL)
-							: res.stderr;
-						return {
-							success: effectiveCode === 0 && !res.cancelled && !timedOut,
-							exitCode: effectiveCode,
-							stdout: maskSecrets(combinedOut, [ibPassword]),
-							stderr: maskSecrets(stderrText, [ibPassword]),
-							cancelled: res.cancelled && !timedOut,
-						};
-					} finally {
-						clearTimeout(timer);
-						sub?.dispose();
-						linked.dispose();
-					}
-				};
-
-				if (opts?.wait === true) {
-					const procResult = await executeWithToken();
-					return this.withRunReport(procResult, 'yaxunit', startedAtMs, opts, reportTarget);
-				}
-
-				const procResult = await vscode.window.withProgress(
-					{
-						location: vscode.ProgressLocation.Notification,
-						title: yaxCmd.title,
-						cancellable: true,
-					},
-					(_progress, token) => executeWithToken(token)
-				);
-
-				if (procResult.cancelled) {
-					notifyQuiet('Прогон YAxUnit отменён');
-					return;
-				}
-				const summary = await readRunSummary(reportTarget.path, startedAtMs, reportTarget.format);
-				if (summary) {
-					const summaryText = formatRunSummary(summary);
-					log.info(summaryText);
-					if (summary.failed === 0 && summary.errors === 0 && summary.total > 0) {
-						notifyQuiet(summaryText);
-					} else {
-						void vscode.window.showWarningMessage(summaryText);
-					}
-				} else if (!procResult.success) {
-					void vscode.window.showErrorMessage(`YAxUnit завершился с кодом ${procResult.exitCode}. Подробности в журнале «1C-AGY Tools».`);
-				}
-			} finally {
-				await lockHandle?.release().catch(() => undefined);
-			}
+			const timeoutSeconds = Math.max(10, config.get<number>('test.yaxunit.timeoutSeconds', 300));
+			return await this.runDirectTestPlan({
+				framework: 'yaxunit',
+				frameworkTitle: 'YAxUnit',
+				progressTitle: yaxCmd.title,
+				workspaceRoot,
+				program,
+				ibConnection,
+				secrets: ibPassword ? [ibPassword] : [],
+				timeoutMs: timeoutSeconds * 1000,
+				lockOperation: 'yaxunit.direct',
+				reportTarget,
+				startedAtMs,
+				exitCodePath,
+				outLogPath,
+				extraLogPath: logFilePath,
+				opts,
+			});
 		} catch (error) {
 			const msg = error instanceof Error ? error.message : String(error);
 			log.error(msg);
@@ -805,79 +564,9 @@ export class TestCommands extends BaseCommand {
 		}
 	}
 
-	/**
-	 * Собирает тестовые обработки из исходников в бинарники
-	 *
-	 * Выполняет vrunner compileepf tests/epf build/out/tests/epf:
-	 * разобранные исходники тестовых обработок (tests/epf) собираются в .epf
-	 * в каталог результатов сборки (build/out/tests/epf) — собранные артефакты
-	 * не попадают в git. vrunner кэширует сборку и пересобирает только
-	 * изменённые обработки.
-	 *
-	 * @param opts — опции выполнения; при wait: true — синхронный режим
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async buildTestEpf(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const sourcesPath = await this.testProcessorsContainer();
-		const binariesPath = path.join(this.vrunner.getOutPath(), BUILD_SUBDIRS.testsEpf);
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const buildEpfCmd = getBuildTestEpfCommandName();
-		return this.runIntent(
-			{ kind: 'epf.build', src: sourcesPath, out: binariesPath, common: ibConnectionParam },
-			opts, buildEpfCmd.title, binariesPath, buildEpfCmd.id
-		);
-	}
-
-	/**
-	 * Разбирает бинарники тестовых обработок в исходники
-	 *
-	 * Выполняет vrunner decompileepf tests tests/epf:
-	 * .epf из каталога тестов раскладываются в исходники (tests/epf) —
-	 * удобно для первичного переноса существующих бинарных тестов под контроль версий.
-	 *
-	 * @param opts — опции выполнения; при wait: true — синхронный режим
-	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
-	 */
-	async decompileTestEpf(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const sourcesPath = await this.testProcessorsContainer();
-		const binariesPath = CONVENTIONAL_PATHS.tests;
-		const ibConnectionParam = await this.vrunner.getIbConnectionParam();
-		const decompileEpfCmd = getDecompileTestEpfCommandName();
-		return this.runIntent(
-			{ kind: 'epf.decompile', input: binariesPath, out: sourcesPath, common: ibConnectionParam },
-			opts, decompileEpfCmd.title, sourcesPath, decompileEpfCmd.id
-		);
-	}
-
-	/**
-	 * Каталоги результатов из профиля. У файлового отчёта берётся его каталог.
-	 *
-	 * @param workspaceRoot - Корень workspace
-	 * @returns Абсолютные пути существующих непустых каталогов
-	 */
 	private async declaredResultDirs(workspaceRoot: string): Promise<string[]> {
 		const declared: Array<{ value: string; kind: 'file' | 'dir'; run?: string; junit?: boolean }> = [];
 		const { settings, schema } = await this.vrunner.readActiveSettings();
-
-		const reportsXunit = reportsXunitFromEnv(settings, schema);
-		if (reportsXunit) {
-			const junit = extractJUnitPathFromReportsXunit(reportsXunit);
-			if (junit) {
-				declared.push({ value: junit, kind: 'file', run: 'xunit', junit: true });
-			}
-			const allure = extractAllurePathFromReportsXunit(reportsXunit);
-			if (allure) {
-				declared.push({ value: allure, kind: 'file', run: 'xunit' });
-			}
-		}
-
-		const syntaxJUnit = syntaxCheckJUnitPathFromEnv(settings, schema);
-		if (syntaxJUnit) {
-			declared.push({ value: syntaxJUnit, kind: 'file', run: 'syntax-check', junit: true });
-		}
-		for (const value of syntaxCheckAllurePathsFromEnv(settings, schema)) {
-			declared.push({ value, kind: 'dir', run: 'syntax-check' });
-		}
 
 		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
 		if (vaSettingsRel) {
@@ -916,21 +605,11 @@ export class TestCommands extends BaseCommand {
 	/**
 	 * Получает пути к результатам тестов для Allure
 	 *
-	 * Каталоги из профиля и постоянные каталоги отчётов OneScript и 1bdd.
-	 *
 	 * @param workspaceRoot - Корень workspace
-	 * @param outPath - Путь к результатам сборки (относительно workspace)
 	 * @returns Массив путей к результатам тестов (относительно workspace)
 	 */
-	private async getAllureResultPaths(workspaceRoot: string, outPath: string): Promise<string[]> {
+	private async getAllureResultPaths(workspaceRoot: string): Promise<string[]> {
 		const absoluteDirs = new Set<string>(await this.declaredResultDirs(workspaceRoot));
-		for (const name of [BUILD_SUBDIRS.onescript, '1bdd']) {
-			const dir = path.join(workspaceRoot, outPath, name);
-			const names = await fs.readdir(dir).catch(() => undefined);
-			if (names && names.length > 0) {
-				absoluteDirs.add(dir);
-			}
-		}
 		return [...absoluteDirs].map((dir) => path.relative(workspaceRoot, dir));
 	}
 
@@ -998,11 +677,11 @@ export class TestCommands extends BaseCommand {
 
 		const outPath = this.vrunner.getOutPath();
 		const commandName = getAllureReportCommandName();
-		const allureResultPaths = await this.getAllureResultPaths(workspaceRoot, outPath);
+		const allureResultPaths = await this.getAllureResultPaths(workspaceRoot);
 		if (allureResultPaths.length === 0) {
 			void vscode.window.showWarningMessage(
 				`Результаты тестов не найдены в «${outPath}». ` +
-				'Сначала выполните прогон тестов (Vanessa, xUnit, YAxUnit или синтаксический контроль).'
+				'Сначала выполните прогон тестов (Vanessa или YAxUnit).'
 			);
 			return;
 		}
@@ -1036,7 +715,7 @@ export class TestCommands extends BaseCommand {
 				command,
 				cwd: workspaceRoot,
 				env,
-				preface: await this.launchPreface(['vanessa', 'xunit', 'yaxunit', 'syntax-check']),
+				preface: await this.launchPreface(['vanessa', 'yaxunit']),
 			}));
 			if (port !== undefined) {
 				await openLocalUrl(`http://localhost:${port}/`);

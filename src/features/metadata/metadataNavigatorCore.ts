@@ -16,7 +16,6 @@ export type NavigatorNodeKind =
 	| 'error'
 	| 'oscriptGroup'
 	| 'oscriptMember'
-	| 'oscriptTask'
 	| 'empty';
 
 export type NavigatorCategoryChipId =
@@ -527,8 +526,7 @@ export function iconKeyForMetadataNode(input: ResolveIconKeyInput): NavigatorIco
 	}
 	if (
 		input.nodeKind === 'oscriptGroup' ||
-		input.nodeKind === 'oscriptMember' ||
-		input.nodeKind === 'oscriptTask'
+		input.nodeKind === 'oscriptMember'
 	) {
 		return 'oscript';
 	}
@@ -647,8 +645,7 @@ export function buildNavigatorQuickActions(input: BuildQuickActionsInput): Navig
 		tokens.has('metadataSourceExternalArtifact') ||
 		tokens.has('oneScriptPackageGroupClass') ||
 		tokens.has('oneScriptPackageGroupModule') ||
-		tokens.has('oneScriptPackageGroupExecutable') ||
-		tokens.has('oneScriptTasksGroup')
+		tokens.has('oneScriptPackageGroupExecutable')
 	) {
 		pushUnique({ command: '1c-agy-tools.metadata.addObject', label: '+ Добавить', icon: 'add' });
 	}
@@ -677,9 +674,6 @@ export function buildNavigatorQuickActions(input: BuildQuickActionsInput): Navig
 	}
 	if (tokens.has('mdDcs')) {
 		pushUnique({ command: '1c-agy-tools.metadata.openDcs', label: 'СКД', icon: 'form' });
-	}
-	if (tokens.has('oneScriptTask')) {
-		pushUnique({ command: '1c-agy-tools.metadata.runTask', label: 'Запустить', icon: 'run' });
 	}
 	if (tokens.has('metadataError') || tokens.has('metadataNotice')) {
 		pushUnique({ command: '1c-agy-tools.metadata.copyError', label: 'Копировать', icon: 'copy' });
@@ -804,13 +798,6 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		group: '1_open@7',
 		matches: (tokens) => tokens.has('mdHasPredefined'),
 	},
-	// 1_run@*
-	{
-		command: '1c-agy-tools.metadata.runTask',
-		label: 'Запустить',
-		group: '1_run@1',
-		matches: (tokens) => tokens.has('oneScriptTask'),
-	},
 	// 2_reveal@*
 	{
 		command: '1c-agy-tools.metadata.openSourceXml',
@@ -844,8 +831,7 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 			tokens.has('metadataSourceExternalArtifact') ||
 			tokens.has('oneScriptPackageGroupClass') ||
 			tokens.has('oneScriptPackageGroupModule') ||
-			tokens.has('oneScriptPackageGroupExecutable') ||
-			tokens.has('oneScriptTasksGroup'),
+			tokens.has('oneScriptPackageGroupExecutable'),
 	},
 	{
 		command: '1c-agy-tools.metadata.addChildNode',
@@ -870,17 +856,6 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		label: 'Добавить объект с модулями в расширение (EDT)',
 		group: '3_create@10',
 		matches: (tokens) => tokens.has('metadataObjectProperties') && tokens.has('mdMainSource'),
-	},
-	// 4_build@*
-	{
-		command: '1c-agy-tools.metadata.compile',
-		label: 'Собрать',
-		group: '4_build@1',
-		matches: (tokens) =>
-			tokens.has('metadataSourceConfigLike') ||
-			tokens.has('metadataSourceUnsupported') ||
-			tokens.has('metadataSourceExternalArtifact') ||
-			tokens.has('metadataLeafFile'),
 	},
 	// 5_edit@*
 	{
@@ -972,7 +947,7 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		label: 'Удалить',
 		group: '7_delete@1',
 		danger: true,
-		matches: (tokens) => tokens.has('oneScriptPackageMemberDeletable') || tokens.has('oneScriptTask'),
+		matches: (tokens) => tokens.has('oneScriptPackageMemberDeletable'),
 	},
 	{
 		command: '1c-agy-tools.metadata.deleteExtension',

@@ -98,7 +98,6 @@ const CATEGORY_STEMS = new Map<string, string>([
 	['1С: Артефакты', 'артефакт'],
 	['1С: Инструменты', 'инструмент'],
 	['1С: Задачи', 'задач'],
-	['1С: Сеансы', 'сеанс'],
 	['1С: Конфигурации запуска', 'конфигурации запуска'],
 	['1С: Служебные файлы', 'служебн'],
 	['1С: Внешние файлы', 'внешн'],
@@ -163,17 +162,11 @@ suite('идентификаторы команд', () => {
 		assert.deepStrictEqual(stray, [], `параллельные группы команд: ${stray.join(', ')}`);
 	});
 
-	test('сборка и разбор объявлены в домене объекта', () => {
+	test('конвертация исходников объявлена в доменах конфигурации и расширений', () => {
 		const declared = new Set(contributes().commands.map((command) => command.command));
 		for (const id of [
-			'1c-agy-tools.cf.compile',
-			'1c-agy-tools.cf.decompile',
-			'1c-agy-tools.cfe.compile',
-			'1c-agy-tools.cfe.decompile',
-			'1c-agy-tools.epf.compileProcessor',
-			'1c-agy-tools.epf.decompileProcessor',
-			'1c-agy-tools.epf.compileReport',
-			'1c-agy-tools.epf.decompileReport',
+			'1c-agy-tools.cf.convert',
+			'1c-agy-tools.cfe.convert',
 		]) {
 			assert.ok(declared.has(id), `команда ${id} потерялась`);
 		}

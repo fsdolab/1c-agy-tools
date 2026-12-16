@@ -14,12 +14,11 @@ import { logger } from '../../shared/logger';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createEdtProject, pickEdtPlatform, validateEdtProject } from '../edt/edtCommands';
-import { createOneScriptTask } from '../../commands/oscriptTasksCommands';
-import { OneScriptGroupTreeItem, OneScriptMemberTreeItem, OneScriptTaskTreeItem, OneScriptTasksGroupTreeItem } from './oneScriptPackageTree';
+import { OneScriptGroupTreeItem, OneScriptMemberTreeItem } from './oneScriptPackageTree';
 import { removePackageMember } from '../../shared/packagedef';
 import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { detachProject, edtProjectName, ensureProjectRegistered } from '../edt/edtRunner';
-import { TaskOutputChain } from '../tasks/vrunnerTask';
+import { TaskOutputChain } from '../tasks/platformTask';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { BSP_REGISTRATION_MARKER, buildBspRegistration } from './bspRegistration';
@@ -130,8 +129,7 @@ import { notifyQuiet } from '../../shared/notify';
 import { showComponentError } from '../../shared/githubToken';
 import { uiOnlyHandler } from '../../shared/agentGate';
 import { describeComponentState, readComponentStates } from '../../shared/componentsRegistry';
-import { edtProjectDirOf, metadataCompileTarget, sourceDirectoryOf, type MetadataCompileKind } from './metadataCompileTarget';
-import { ArtifactCommands } from '../../commands/artifactCommands';
+import { edtProjectDirOf, sourceDirectoryOf } from './metadataCompileTarget';
 
 const EDT_ONLY_MESSAGE = 'Операция поддерживается только в формате 1C:EDT (.mdo).';
 const EDT_ONLY_PROPERTIES_MESSAGE = '100% 1C:EDT-first: редактирование свойств поддерживается только в формате 1C:EDT (.mdo).';
@@ -295,7 +293,6 @@ export function registerMetadataFeature(
 	}
 
 	const CLI_ERR_PREVIEW = 500;
-	const artifactCommands = new ArtifactCommands();
 
 	/**
 	 * Показывает в дереве объект, которому принадлежит файл: сам XML, модуль, форму или макет.
@@ -1346,30 +1343,13 @@ async function duplicateEdtExternalArtifact(
 	}
 
 	/** Группа OneScript, с которой вызвано «Добавить объект». */
-	function oneScriptGroupToAdd(args: readonly unknown[]): 'class' | 'module' | 'executable' | 'task' | undefined {
+	function oneScriptGroupToAdd(args: readonly unknown[]): 'class' | 'module' | 'executable' | undefined {
 		for (const arg of args) {
-			if (arg instanceof OneScriptTasksGroupTreeItem) {
-				return 'task';
-			}
 			if (arg instanceof OneScriptGroupTreeItem) {
 				return arg.kind;
 			}
 		}
 		return undefined;
-	}
-
-	/** Задача OneScript: файл в каталоге задач, обновление дерева. */
-	async function createTask(): Promise<void> {
-		const root = currentRoot();
-		if (!root) {
-			return;
-		}
-		const file = await createOneScriptTask(root);
-		if (!file) {
-			return;
-		}
-		await metadataTreeProvider.refresh();
-		await vscode.window.showTextDocument(vscode.Uri.file(file));
 	}
 
 	/** Класс или модуль пакета: файл, строка в packagedef, обновление дерева. */
@@ -1476,15 +1456,12 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptProgram', () =>
 			createOneScriptMember('executable')
 		),
-		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptTask', () => createTask()),
 		registerMetadataCommand('1c-agy-tools.metadata.deleteOneScriptMember', async (item?: unknown) => {
 			const member = item instanceof OneScriptMemberTreeItem ? item : undefined;
-			const task = item instanceof OneScriptTaskTreeItem ? item : undefined;
-			const target = member ?? task;
-			if (!target || typeof target.label !== 'string') {
+			if (!member || typeof member.label !== 'string') {
 				return;
 			}
-			const answer = await vscode.window.showWarningMessage(`Удалить «${target.label}»?`, { modal: true }, 'Удалить');
+			const answer = await vscode.window.showWarningMessage(`Удалить «${member.label}»?`, { modal: true }, 'Удалить');
 			if (answer !== 'Удалить') {
 				return;
 			}
@@ -1492,34 +1469,23 @@ async function duplicateEdtExternalArtifact(
 			if (!root) {
 				return;
 			}
-			if (target.resourceUri) {
-				await fs.promises.unlink(target.resourceUri.fsPath).catch(() => undefined);
+			if (member.resourceUri) {
+				await fs.promises.unlink(member.resourceUri.fsPath).catch(() => undefined);
 			}
-			if (member) {
-				const packagedefPath = path.join(root, PROJECT_FILE);
-				try {
-					const source = await fs.promises.readFile(packagedefPath, 'utf8');
-					const key = member.kind === 'executable' ? member.file : target.label;
-					const next = removePackageMember(source, member.kind, key);
-					if (next !== source) {
-						await fs.promises.writeFile(packagedefPath, next, 'utf8');
-					}
-				} catch {
-					void vscode.window.showErrorMessage('Нет файла packagedef.');
-					return;
+			const packagedefPath = path.join(root, PROJECT_FILE);
+			try {
+				const source = await fs.promises.readFile(packagedefPath, 'utf8');
+				const key = member.kind === 'executable' ? member.file : member.label;
+				const next = removePackageMember(source, member.kind, key);
+				if (next !== source) {
+					await fs.promises.writeFile(packagedefPath, next, 'utf8');
 				}
-			}
-			await metadataTreeProvider.refresh();
-			if (task) {
-				await vscode.commands.executeCommand('1c-agy-tools.tools.refresh', { silent: true });
-			}
-			notifyQuiet(`«${target.label}» удалён`);
-		}),
-		registerMetadataCommand('1c-agy-tools.metadata.runTask', (item?: unknown) => {
-			if (!(item instanceof OneScriptTaskTreeItem) || typeof item.label !== 'string') {
+			} catch {
+				void vscode.window.showErrorMessage('Нет файла packagedef.');
 				return;
 			}
-			return vscode.commands.executeCommand('1c-agy-tools.tasks.runOscript', item.label);
+			await metadataTreeProvider.refresh();
+			notifyQuiet(`«${member.label}» удалён`);
 		}),
 		registerMetadataCommand('1c-agy-tools.metadata.revealInTree', async (uri?: vscode.Uri) => {
 			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri);
@@ -1544,10 +1510,6 @@ async function duplicateEdtExternalArtifact(
 				const oneScript = oneScriptGroupToAdd(commandArgs);
 				if (oneScript === 'class' || oneScript === 'module' || oneScript === 'executable') {
 					await createOneScriptMember(oneScript);
-					return;
-				}
-				if (oneScript === 'task') {
-					await createTask();
 					return;
 				}
 				const sourceKind = parseExternalArtifactSourceKindFromArgs(commandArgs);
@@ -3021,49 +2983,6 @@ async function duplicateEdtExternalArtifact(
 			await registerEdtExtensionInWorkspace(dir, root, name, false);
 		}),
 		registerMetadataCommand(
-			'1c-agy-tools.metadata.compile',
-			async (item?: vscode.TreeItem) => {
-				const node = getActiveMetadataSelection(item);
-				// Группа внешних файлов собирает всё содержимое разом
-				if (
-					node instanceof MetadataSourceTreeItem &&
-					(node.sourceKind === 'externalErf' || node.sourceKind === 'externalEpf')
-				) {
-					const root = currentRoot();
-					if (!root) {
-						return;
-					}
-					const tree = await loadProjectMetadataTree(context, root);
-					const source = tree.sources.find((candidate) => candidate.kind === node.sourceKind);
-					const items = source?.groups.flatMap((group) => group.items) ?? [];
-					if (items.length === 0) {
-						void vscode.window.showInformationMessage('В группе нет внешних файлов.');
-						return;
-					}
-					const kind = node.sourceKind === 'externalErf' ? 'report' : 'processor';
-					for (const entry of items) {
-						if (!entry.relativePath) {
-							continue;
-						}
-						await compileMetadataTarget(
-							artifactCommands,
-							kind,
-							vscode.Uri.file(path.dirname(path.join(root, entry.relativePath)))
-						);
-					}
-					return;
-				}
-				const target = metadataCompileTarget(node);
-				if (!target) {
-					void vscode.window.showInformationMessage(
-						'Выберите конфигурацию, расширение, обработку или отчёт.'
-					);
-					return;
-				}
-				await compileMetadataTarget(artifactCommands, target.kind, target.sourceUri);
-			}
-		),
-		registerMetadataCommand(
 			'1c-agy-tools.metadata.validateDump',
 			async (item?: MetadataSourceTreeItem) => {
 				const source = resolveSelectedMetadataSource(item);
@@ -3164,30 +3083,4 @@ async function duplicateEdtExternalArtifact(
 	];
 
 	return metadataDisposables;
-}
-
-/** Собирает файл выбранного узла. */
-async function compileMetadataTarget(
-	artifactCommands: ArtifactCommands,
-	kind: MetadataCompileKind,
-	sourceUri: vscode.Uri
-): Promise<void> {
-	switch (kind) {
-		case 'configuration':
-			await artifactCommands.buildConfiguration(sourceUri);
-			return;
-		case 'extension':
-			await artifactCommands.buildExtension(sourceUri);
-			return;
-		case 'processor':
-			await artifactCommands.buildProcessor(sourceUri);
-			return;
-		case 'report':
-			await artifactCommands.buildReport(sourceUri);
-			return;
-		default: {
-			const _exhaustive: never = kind;
-			return _exhaustive;
-		}
-	}
 }

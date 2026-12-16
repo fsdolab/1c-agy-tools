@@ -72,14 +72,6 @@ export class ArtifactPreviewProvider implements vscode.CustomReadonlyEditorProvi
 		});
 
 		webview.onDidReceiveMessage(async (message: WebviewMessage) => {
-			if (message.type === 'decompile' && kind?.decompileCommand) {
-				await vscode.commands.executeCommand(kind.decompileCommand, { resourceUri: uri });
-				return;
-			}
-			if (message.type === 'install' && kind?.install) {
-				await vscode.commands.executeCommand('1c-agy-tools.package.install', { resourceUri: uri });
-				return;
-			}
 			if (message.type === 'reveal') {
 				await vscode.commands.executeCommand('revealInExplorer', uri);
 			}
@@ -125,7 +117,7 @@ async function buildHtml(
 		KIND: escapeHtml(kind?.label ?? 'Файл 1С'),
 		MISSING: stat ? '' : '<div class="missing">Файл не найден</div>',
 		ROWS: rows.map(([name, value]) => `<dt>${name}</dt><dd>${escapeHtml(value)}</dd>`).join(''),
-		DECOMPILE: kind?.decompileCommand && stat ? '<button data-message="decompile">Разобрать</button>' : '',
-		INSTALL: kind?.install && stat ? '<button data-message="install">Установить</button>' : '',
+		DECOMPILE: '',
+		INSTALL: '',
 	});
 }

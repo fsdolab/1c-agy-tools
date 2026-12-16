@@ -8,7 +8,6 @@ export type ComponentSourceKind = 'gitlab' | 'github';
 
 export type ComponentId =
 	| 'adapter'
-	| 'ovm'
 	| 'allure'
 	| 'vanessaAutomation'
 	| 'vanessaExt'
@@ -21,7 +20,6 @@ export const DEFAULT_GITLAB_PROJECTS: Record<ComponentId, string> = {
 	vanessaAutomation: 'ai/agy/vanessa-automation',
 	vanessaExt: 'ai/agy/vanessa-ext',
 	allure: 'ai/agy/allure',
-	ovm: 'ai/agy/ovm',
 	yaxunit: 'ai/agy/yaxunit',
 };
 

@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import { stepsWord } from '../../shared/pipelines/pipelineTypes';
 import { currentRoot, runWithProject, workspaceFolderOf } from '../../shared/workspaceProjects';
-import { taskProjectRoot } from '../tasks/vrunnerTask';
+import { taskProjectRoot } from '../tasks/platformTask';
 
 /** Тип задачи в `tasks.json` */
 export const PIPELINE_TASK_TYPE = '1c-pipeline';

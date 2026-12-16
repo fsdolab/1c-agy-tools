@@ -13,15 +13,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { LOCAL_OVERRIDES_FILE } from '../../shared/envProfiles';
-import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
 
-/** Профиль env.json — файл vanessa-runner 2.x. */
+/** Запуск теста внутри корня проекта. */
 async function runAsV2(vrunner: VRunnerManager, root: string, run: () => Promise<void>): Promise<void> {
-	writeLocalRunner(root, '2.6.0');
-	await vrunner.runWithProjectRoot(root, async () => {
-		await vrunner.getVRunnerVersion();
-		await run();
-	});
+	await vrunner.runWithProjectRoot(root, run);
 }
 
 function writeJson(root: string, fileName: string, data: unknown): void {

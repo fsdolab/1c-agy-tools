@@ -7,7 +7,7 @@ import { ReportTarget } from './projectTestConfig';
 /**
  * Идентификаторы поддерживаемых тестовых фреймворков 1С
  */
-export type TestFrameworkId = 'vanessa' | 'xunit' | 'yaxunit' | 'onescript' | 'onebdd';
+export type TestFrameworkId = 'vanessa' | 'yaxunit';
 
 /**
  * Единица запуска: файл целиком либо файл с подмножеством кейсов
@@ -40,7 +40,7 @@ export interface AdapterRunStep {
 	 * `action` нужен там, где шаг не запускает процесс: например собрать каталог
 	 * прогона из уже собранных бинарников.
 	 */
-	tool: 'vrunner' | 'shell' | 'action';
+	tool: 'shell' | 'action';
 	/** Аргументы vrunner либо полная команда (для tool: 'shell' — args[0]) */
 	args: string[];
 	/** Действие шага для tool: 'action'; выполняется после предыдущих шагов */
@@ -51,7 +51,7 @@ export interface AdapterRunStep {
 
 export interface AdapterRunPlan {
 	/** Исполнитель: vrunner (через VRunnerManager), произвольная команда оболочки или прямой запуск без shell */
-	tool: 'vrunner' | 'shell' | 'direct';
+	tool: 'shell' | 'direct';
 	/** Аргументы vrunner (для tool: 'vrunner') либо полная команда (для tool: 'shell' — args[0]) */
 	args: string[];
 	/** Прямой вызов исполняемого файла без оболочки (для tool: 'direct') */

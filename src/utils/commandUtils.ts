@@ -14,7 +14,6 @@
  */
 
 import * as vscode from 'vscode';
-import * as path from 'node:path';
 import {
 	commandPrefix,
 	escapeCommandArg,
@@ -22,12 +21,10 @@ import {
 	isBashLikeOnWindows,
 	joinShellCommands,
 	normalizeArgForShell,
-	pathConversionPrefix,
 	PROCESS_HOST_SHELL,
 	quoteExecutable,
 	type ShellType,
 } from './shellEscape';
-import { CONTAINER_WORKSPACE, isInsideDir, type DockerMount } from '../shared/dockerPaths';
 
 export {
 	escapeCommandArg,
@@ -301,175 +298,4 @@ export function buildProcessCommand(executablePath: string, args: string[]): str
  */
 export function joinCommands(commands: string[], shellType?: ShellType): string {
 	return joinShellCommands(commands, shellType || detectShellType());
-}
-
-/** Параметры запуска контейнера сверх образа и аргументов vrunner. */
-export interface DockerRunOptions {
-	/** Имя контейнера, чтобы остановить его при отмене */
-	containerName?: string;
-	/** Каталоги хоста сверх каталога проекта */
-	mounts?: readonly DockerMount[];
-	/** Параметры `docker run` из настройки docker.runArgs */
-	runArgs?: readonly string[];
-	/** Переменные профиля запуска: `-e ИМЯ` берёт значение из окружения процесса `docker` */
-	envNames?: readonly string[];
-}
-
-/**
- * Параметры `docker run` без публикации портов: `-p`, `--publish`, `-P`, `--publish-all`.
- *
- * @param runArgs - Параметры из настройки docker.runArgs
- * @returns Те же параметры без портов
- */
-export function withoutPublishedPorts(runArgs: readonly string[]): string[] {
-	const result: string[] = [];
-	for (let index = 0; index < runArgs.length; index++) {
-		const arg = runArgs[index];
-		if (arg === '-p' || arg === '--publish') {
-			index++;
-		} else if (!/^(-p.|-P$|--publish=|--publish-all(=|$))/.test(arg)) {
-			result.push(arg);
-		}
-	}
-	return result;
-}
-
-/**
- * Начало аргументов `docker run`: тома, рабочий каталог и параметры пользователя.
- *
- * @param workspaceRoot - Каталог проекта на хосте
- * @param options - Параметры запуска
- * @param hostPath - Запись пути хоста для оболочки
- */
-function dockerRunPrefix(workspaceRoot: string, options: DockerRunOptions, hostPath: (value: string) => string): string[] {
-	return [
-		'run',
-		'--rm',
-		...(options.containerName ? ['--name', options.containerName] : []),
-		'-v',
-		`${hostPath(workspaceRoot)}:${CONTAINER_WORKSPACE}`,
-		...(options.mounts ?? []).flatMap((mount) => ['-v', `${hostPath(mount.host)}:${mount.container}`]),
-		...(options.envNames ?? []).flatMap((name) => ['-e', name]),
-		'-w',
-		CONTAINER_WORKSPACE,
-		...(options.runArgs ?? []),
-	];
-}
-
-/**
- * Аргументы `docker run` для запуска vrunner в контейнере: проект монтируется в `/workspace`.
- *
- * @param dockerImage - Docker-образ с ENTRYPOINT vrunner
- * @param vrunnerArgs - Аргументы команды vrunner
- * @param workspaceRoot - Каталог проекта на хосте
- * @param options - Имя контейнера, дополнительные тома и параметры docker run
- * @returns Аргументы программы `docker`
- */
-export function dockerRunArgs(
-	dockerImage: string,
-	vrunnerArgs: string[],
-	workspaceRoot: string,
-	options: DockerRunOptions = {}
-): string[] {
-	return [...dockerRunPrefix(workspaceRoot, options, (value) => value), dockerImage, ...vrunnerArgs];
-}
-
-/**
- * Формирует команду Docker для выполнения vrunner в контейнере
- *
- * Создает команду `docker run` с монтированием workspace и выполнением vrunner внутри контейнера.
- * Автоматически нормализует пути для указанной оболочки. В контейнере всегда используется bash (Linux),
- * поэтому аргументы экранируются для bash, а не для оболочки хоста.
- * 
- * **Важно:** Предполагается, что Docker-образ имеет `ENTRYPOINT ["vrunner"]`, поэтому команда `vrunner`
- * не добавляется в аргументы. Если образ не имеет ENTRYPOINT, можно использовать `--entrypoint vrunner`
- * или указать `vrunner` явно в аргументах.
- * 
- * @param dockerImage - Docker-образ для выполнения команд (например, 'ghcr.io/example/vrunner:8.3.27')
- * @param vrunnerArgs - Аргументы команды vrunner (без префикса 'vrunner')
- * @param workspaceRoot - Корневая директория workspace (будет смонтирована в /workspace)
- * @param shellType - Тип оболочки терминала хоста (опционально, определяется автоматически)
- * @param options - Имя контейнера, дополнительные тома и параметры docker run
- * @returns Строка команды Docker для выполнения в терминале
- */
-export function buildDockerCommand(
-	dockerImage: string,
-	vrunnerArgs: string[],
-	workspaceRoot: string,
-	shellType?: ShellType,
-	options: DockerRunOptions = {}
-): string {
-	const shell = shellType || detectShellType();
-	// ENTRYPOINT задан exec-формой: оболочки в контейнере нет, аргументы docker
-	// получает как argv, поэтому экранируем их для оболочки хоста.
-	const dockerArgs = [
-		...dockerRunPrefix(workspaceRoot, options, (value) => normalizePathForShell(value, shell)),
-		dockerImage,
-		...vrunnerArgs,
-	];
-
-	return `${pathConversionPrefix(shell)}docker ${escapeCommandArgs(dockerArgs, shell)}`;
-}
-
-/**
- * Формирует команду Docker для последовательного выполнения нескольких команд vrunner в контейнере.
- * Запускает sh -c "vrunner args1 && vrunner args2 && ..." в одном контейнере под tini.
- *
- * @param dockerImage - Docker-образ с ENTRYPOINT vrunner
- * @param vrunnerArgsArray - Массив наборов аргументов (каждый набор — одна команда vrunner)
- * @param workspaceRoot - Корневая директория workspace
- * @param shellType - Тип оболочки терминала хоста
- * @param options - Имя контейнера, дополнительные тома и параметры docker run
- */
-export function buildDockerCommandSequence(
-	dockerImage: string,
-	vrunnerArgsArray: string[][],
-	workspaceRoot: string,
-	shellType?: ShellType,
-	options: DockerRunOptions = {}
-): string {
-	const shell = shellType || detectShellType();
-	// Внутреннюю строку разбирает sh контейнера, поэтому она собирается по правилам sh.
-	// Наружу она уходит одним аргументом docker и экранируется для оболочки хоста.
-	// Ловушку sh выполняет после выхода текущей команды: остановка дожидается vrunner
-	// и не даёт начаться следующей команде.
-	const innerCommand = `trap 'exit 143' TERM; trap 'exit 130' INT; ${vrunnerArgsArray
-		.map((args) => `vrunner ${escapeCommandArgs(args, 'sh')}`)
-		.join(' && ')}`;
-	const dockerArgs = [
-		...dockerRunPrefix(workspaceRoot, options, (value) => normalizePathForShell(value, shell)),
-		// sh не передаёт сигнал остановки vrunner: его всей группе процессов раздаёт tini
-		'--init',
-		'-e',
-		'TINI_KILL_PROCESS_GROUP=1',
-		'--entrypoint',
-		'/bin/sh',
-		dockerImage,
-		'-c',
-	];
-
-	// Готовая строка sh нормализации слэшей не подлежит: обратный слэш в ней —
-	// часть экранирования апострофа ('\''), а не путь.
-	return `${pathConversionPrefix(shell)}docker ${escapeCommandArgs(dockerArgs, shell)} ${escapeCommandArg(innerCommand, shell)}`;
-}
-
-/**
- * Нормализует путь к информационной базе для работы в Docker-контейнере
- *
- * Абсолютный путь внутри каталога проекта становится относительным от рабочего
- * каталога контейнера (`/workspace`): `/FC:\proj\build\ib` → `/F./build/ib`.
- * Относительные пути и базы на сервере не меняются.
- *
- * @param ibPath - Строка подключения (`/F./build/ib`, `/F<абсолютный путь>`) или путь к базе
- * @param workspaceRoot - Корневая директория workspace
- * @returns Нормализованный путь для использования в Docker-контейнере
- */
-export function normalizeIbPathForDocker(ibPath: string, workspaceRoot: string): string {
-	const fileBase = /^\/F/i.test(ibPath);
-	const location = fileBase ? ibPath.slice(2).replace(/^"|"$/g, '') : ibPath;
-	if (!path.isAbsolute(location) || !isInsideDir(workspaceRoot, location)) {
-		return ibPath;
-	}
-	const relative = `./${path.relative(workspaceRoot, location).replaceAll('\\', '/')}`;
-	return fileBase ? `/F${relative}` : relative;
 }

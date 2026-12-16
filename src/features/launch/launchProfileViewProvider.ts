@@ -70,21 +70,17 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 			this.vrunner.onDidChangeActiveEnvProfile(() => this.refresh()),
 			this.vrunner.onDidChangeActiveEnvironment(() => this.refresh()),
 			this.vrunner.onDidChangeEnvOverrides(() => this.refresh()),
-			this.vrunner.onDidChangeVRunnerVersion(() => this.refresh()),
 			// Вид проекта, от которого зависит состав плашки, известен после обнаружения
 			onDidChangeProjects(() => this.refresh()),
 			onDidChangeCurrentProject((change) => {
 				this.watchProject(change.current);
 				this.refresh();
 				void this.refreshEdtProject();
-				void this.vrunner.getVRunnerVersion().then(() => this.refresh());
 			}),
 			new vscode.Disposable(() => this.projectWatcher?.dispose())
 		);
 		void this.refreshEdtProject();
 		this.watchProject(this.vrunner.getWorkspaceRoot());
-		// Детект версии асинхронный: перерисовать плашку, когда версия определится
-		void this.vrunner.getVRunnerVersion().then(() => this.refresh());
 	}
 
 	/** Следит за файлами настроек проекта; HEAD репозитория — за строкой ИБ с ${gitBranch}. */
@@ -199,8 +195,6 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 			profileProblem ?? 'Выбрать профиль запуска',
 			{ command: '1c-agy-tools.env.selectProfile', title: 'Выбрать профиль запуска' }
 		);
-		const schema = this.vrunner.getActiveSettingsSchema();
-		const versionLabel = this.vrunner.getCachedVRunnerVersionLabel();
 		const settings = this.vrunner.describeSettingsState();
 		// эффективная строка подключения: временные параметры > env.local.json >
 		// профиль (в том числе значения с подставленным ${gitBranch})
@@ -211,12 +205,6 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 
 		const items = [
 			profileItem,
-			item(
-				`vanessa-runner: ${versionLabel ?? 'не определён'}`,
-				versionLabel ? 'verified' : 'question',
-				`Синтаксис ${schema === 'v3' ? '3.x' : '2.x'}. Нажмите, чтобы определить заново.`,
-				{ command: '1c-agy-tools.env.refreshVersion', title: 'Определить версию' }
-			),
 			...(this.edtProject ? [this.edtItem(this.edtProject)] : []),
 			item(
 				`Файл настроек: ${settings.fileName}`,
@@ -229,7 +217,7 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 				`ИБ: ${ibConnection ?? '/F./build/ib'}`,
 				'database',
 				ibConnection
-					? 'Строка подключения, которую увидят команды vrunner (профиль и перекрытия, ${gitBranch} подставлен)'
+					? 'Строка подключения для команд проекта (профиль и перекрытия, ${gitBranch} подставлен)'
 					: 'В файле настроек не задана, используется каталог build/ib по умолчанию',
 				profileFileCommand(settings)
 			),

@@ -1,7 +1,6 @@
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { DependenciesCommands } from '../commands/dependenciesCommands';
 import { openGetStartedWalkthrough } from '../features/tools/getStartedView';
 import {
 	currentRoot,
@@ -109,27 +108,14 @@ export function registerProjectCreatedHandler(
 /**
  * Выполняет post-open сценарии для workspace после активации.
  *
- * - отложенная установка зависимостей после создания проекта
  * - отложенное открытие руководства «С чего начать?»
  */
 export function runPostOpenProjectWorkflow(
-	context: vscode.ExtensionContext,
-	installDependencies: () => Promise<void>
+	context: vscode.ExtensionContext
 ): void {
 	const folders = (vscode.workspace.workspaceFolders ?? []).map((folder) => folder.uri.fsPath);
 	const isOpenFolder = (saved: string | undefined) =>
 		saved !== undefined && folders.some((folder) => sameProjectRoot(folder, saved));
-
-	const installAfterCreatePath = context.globalState.get<string>(
-		DependenciesCommands.INSTALL_DEPS_AFTER_CREATE_KEY
-	);
-	if (isOpenFolder(installAfterCreatePath)) {
-		void context.globalState.update(
-			DependenciesCommands.INSTALL_DEPS_AFTER_CREATE_KEY,
-			undefined
-		);
-		setImmediate(() => void installDependencies());
-	}
 
 	const showGetStartedForPath = context.globalState.get<string>(
 		'1c-agy-tools.showGetStartedForPath'

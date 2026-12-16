@@ -1,11 +1,10 @@
 /**
- * Дерево пакета OneScript: классы, модули и программы из `packagedef`, задачи из каталога задач.
+ * Дерево пакета OneScript: классы, модули и программы из `packagedef`.
  */
 
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { oneScriptTasksDirectory } from '../../shared/oneScriptLayout';
 import { PROJECT_FILE } from '../../shared/projectLayout';
 import { packageMembers, parsePackagedef, type PackageMemberKind } from '../../shared/packagedef';
 
@@ -28,7 +27,7 @@ function plainIcon(id: string): vscode.ThemeIcon {
 	return new vscode.ThemeIcon(id, PLAIN_ICON);
 }
 
-function oneScriptExpansionId(kind: PackageMemberKind | 'tasks'): string {
+function oneScriptExpansionId(kind: PackageMemberKind): string {
 	return `oscript:${kind}`;
 }
 
@@ -79,65 +78,6 @@ export class OneScriptMemberTreeItem extends vscode.TreeItem {
 		this.command = { command: 'vscode.open', title: 'Открыть', arguments: [this.resourceUri] };
 		this.iconPath = plainIcon('file');
 	}
-}
-
-/** Файл задачи: `*.os` в каталоге задач. */
-export class OneScriptTaskTreeItem extends vscode.TreeItem {
-	constructor(name: string, file: vscode.Uri) {
-		super(name, vscode.TreeItemCollapsibleState.None);
-		this.contextValue = 'oneScriptTask';
-		this.resourceUri = file;
-		this.command = { command: 'vscode.open', title: 'Открыть', arguments: [file] };
-		this.iconPath = new vscode.ThemeIcon('rocket');
-		this.tooltip = file.fsPath;
-	}
-}
-
-/** Группа задач внизу дерева метаданных. */
-export class OneScriptTasksGroupTreeItem extends vscode.TreeItem {
-	readonly tasks: readonly OneScriptTaskTreeItem[];
-
-	readonly expansionId = oneScriptExpansionId('tasks');
-
-	constructor(tasks: readonly OneScriptTaskTreeItem[], expanded?: boolean) {
-		super('Задачи (oscript)', groupState(tasks.length > 0, expanded));
-		this.tasks = tasks;
-		this.contextValue = 'oneScriptTasksGroup';
-		this.iconPath = new vscode.ThemeIcon('rocket');
-	}
-}
-
-/**
- * Задачи проекта: файлы `*.os` из каталога задач OneScript.
- *
- * @param root - Корень проекта
- * @returns Группа или undefined, если задач нет
- */
-export async function oneScriptTasksGroup(
-	root: string,
-	expanded?: (id: string) => boolean | undefined
-): Promise<OneScriptTasksGroupTreeItem | undefined> {
-	const directory = oneScriptTasksDirectory(root);
-	let names: string[] = [];
-	try {
-		const entries = await fs.readdir(directory, { withFileTypes: true });
-		names = entries
-			.filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith('.os'))
-			.map((entry) => entry.name)
-			.sort((left, right) => left.localeCompare(right, undefined, { sensitivity: 'base' }));
-	} catch {
-		return undefined;
-	}
-	if (names.length === 0) {
-		return undefined;
-	}
-	return new OneScriptTasksGroupTreeItem(
-		names.map((file) => new OneScriptTaskTreeItem(
-			path.basename(file, path.extname(file)),
-			vscode.Uri.file(path.join(directory, file))
-		)),
-		expanded?.(oneScriptExpansionId('tasks'))
-	);
 }
 
 /**

@@ -80,12 +80,6 @@ export const BUILD_SUBDIRS = {
 	testsEpf: 'tests/epf',
 	/** Промежуточный каталог: собранное здесь получает имена, заданные вызовом */
 	staging: 'staging',
-	/** Отчёты мутационного тестирования: build/out/mutatos */
-	mutatos: 'mutatos',
-	/** jUnit-отчёты тестов OneScript: build/out/onescript */
-	onescript: 'onescript',
-	/** Собранные пакеты OneScript: build/out/ospx */
-	packages: 'ospx',
 	/** Временные файлы прогона панели: build/out/testapi */
 	testapi: 'testapi',
 	/** Шаблоны поставки: build/out/dist */
@@ -100,8 +94,6 @@ export const DEFAULT_TESTING = {
 	directoryName: 'tests',
 	/** Каталог feature-файлов (test.path.features) */
 	featuresPath: 'features',
-	/** Каталог тестов OneScript (test.path.onescriptTests); пусто - каталог тестов */
-	onescriptTestsPath: ''
 } as const;
 
 /** Дефолты путей группы 1c-agy-tools.vrunner.path.* */
@@ -127,6 +119,5 @@ export const SETTING_DEFAULTS: ReadonlyArray<{ readonly key: string; readonly va
 	{ key: '1c-agy-tools.path.out', value: DEFAULT_PATHS.out },
 	{ key: '1c-agy-tools.test.directoryName', value: DEFAULT_TESTING.directoryName },
 	{ key: '1c-agy-tools.test.path.features', value: DEFAULT_TESTING.featuresPath },
-	{ key: '1c-agy-tools.test.path.onescriptTests', value: DEFAULT_TESTING.onescriptTestsPath },
 	{ key: '1c-agy-tools.env.defaultProfile', value: DEFAULT_ENV.defaultProfile },
 ];

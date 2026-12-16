@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { rememberTaskProject } from '../../features/tasks/terminalProjects';
-import { VRUNNER_TASK_SOURCE } from '../../features/tasks/vrunnerTask';
+import { PLATFORM_TASK_SOURCE } from '../../features/tasks/platformTask';
 import {
 	SourceTerminalLinkProvider,
 	findTerminalLinkMatches,
@@ -157,7 +157,7 @@ suite('terminalLinks: проект команды', () => {
 	test('ссылка открывает модуль проекта задачи, напечатавшей строку, а не текущего проекта', async () => {
 		const provider = new SourceTerminalLinkProvider(VRunnerManager.getInstance());
 		const terminal = { name: 'Синтаксический контроль проекта' } as vscode.Terminal;
-		rememberTaskProject({ name: terminal.name, source: VRUNNER_TASK_SOURCE }, designer);
+		rememberTaskProject({ name: terminal.name, source: PLATFORM_TASK_SOURCE }, designer);
 
 		const links = runWithProject(path.resolve('/w/другой'), () =>
 			provider.provideTerminalLinks({ line: 'ОбщийМодуль.ОбщийТест.Модуль(3)', terminal })

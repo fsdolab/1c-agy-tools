@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
 	isCommandExposedToMcp,
 	commandSupportsWait,
@@ -109,7 +111,6 @@ suite('mcpCommandPolicy', () => {
 
 	test('запуск задачи по имени агенту не отдаётся', () => {
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.tasks.run'), false);
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.tasks.runOscript'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.tasks.edit'), true);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.tasks.view'), true);
 	});
@@ -118,42 +119,11 @@ suite('mcpCommandPolicy', () => {
 		for (const id of [
 			'1c-agy-tools.server.start',
 			'1c-agy-tools.debug.measure.start',
-			'1c-agy-tools.dependencies.install',
 			'1c-agy-tools.syntaxCheck.refresh',
 			'1c-agy-tools.tasks.run',
-			'1c-agy-tools.tasks.runOscript',
 			'1c-agy-tools.components.update',
 		]) {
 			assert.strictEqual(commandSupportsWait(id), false, id);
-		}
-	});
-
-	test('мутационный прогон агенту доступен с исходом, отчёт в браузере нет', () => {
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.test.mutatos'), true);
-		assert.strictEqual(commandSupportsWait('1c-agy-tools.test.mutatos'), true);
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.test.mutatosReport'), false);
-	});
-
-	test('проверка зависимостей OneScript агенту доступна с исходом', () => {
-		for (const id of [
-			'1c-agy-tools.dependencies.check',
-			'1c-agy-tools.dependencies.doctor',
-			'1c-agy-tools.dependencies.upgrade',
-		]) {
-			assert.strictEqual(isCommandExposedToMcp(id), true, id);
-			assert.strictEqual(commandSupportsWait(id), true, id);
-		}
-	});
-
-	test('пакет OneScript и его тесты агенту доступны с исходом: сборку можно дождаться перед установкой', () => {
-		for (const id of [
-			'1c-agy-tools.package.build',
-			'1c-agy-tools.package.install',
-			'1c-agy-tools.package.push',
-			'1c-agy-tools.test.onescript',
-		]) {
-			assert.strictEqual(isCommandExposedToMcp(id), true, id);
-			assert.strictEqual(commandSupportsWait(id), true, id);
 		}
 	});
 
@@ -219,10 +189,8 @@ suite('mcpCommandPolicy: служебные команды представле�
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.revealInTree'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.baseSetReady'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.ensure'), false);
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.linkVrunner'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.createBuildFile'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.addVariant'), false);
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.addXunit'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.row.dG9vbHMvc3ludGF4'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.server.statusBarRefresh'), false);
 		// создание служебных файлов по конкретному виду агенту доступно
@@ -275,6 +243,82 @@ suite('mcpCommandPolicy: стандартный интерфейс OData', () =>
 			assert.strictEqual(isCommandExposedToMcp(id), true, id);
 			assert.strictEqual(commandSupportsWait(id), true, id);
 			assert.strictEqual(commandRunsInProject(id), true, id);
+		}
+	});
+});
+
+suite('mcpCommandPolicy: регрессия удаления OneScript и OVM (v0.9.83)', () => {
+	const extensionRoot = path.resolve(__dirname, '../../..');
+
+	test('удалённые команды OneScript/зависимостей не упоминаются и не классифицируются устаревшими списками в mcpCommandPolicy.ts', () => {
+		const policySource = fs.readFileSync(path.join(extensionRoot, 'src/shared/mcpCommandPolicy.ts'), 'utf8');
+		const removedHidden = [
+			'dependencies.setupGit',
+			'tasks.addOscript',
+		];
+		const removedWithSyncResult = [
+			'dependencies.check',
+			'dependencies.doctor',
+			'dependencies.upgrade',
+		];
+		for (const suffix of [...removedHidden, ...removedWithSyncResult]) {
+			assert.strictEqual(
+				policySource.includes(suffix),
+				false,
+				`mcpCommandPolicy.ts содержит устаревшее упоминание удалённой команды ${suffix}`
+			);
+		}
+		for (const suffix of removedHidden) {
+			const id = `1c-agy-tools.${suffix}`;
+			assert.strictEqual(
+				isCommandExposedToMcp(id),
+				true,
+				`${id} не должен скрываться через устаревшую запись в HIDDEN_PREFIXES`
+			);
+		}
+		for (const suffix of removedWithSyncResult) {
+			const id = `1c-agy-tools.${suffix}`;
+			assert.strictEqual(
+				commandSupportsWait(id),
+				false,
+				`${id} не должен помечаться withSyncResult через устаревшую запись в WITH_SYNC_RESULT_EXACT`
+			);
+		}
+	});
+
+	test('описания настроек components.source/autoload/gitlabProjects в package.json не упоминают ovm/OVM', () => {
+		const pkg = JSON.parse(fs.readFileSync(path.join(extensionRoot, 'package.json'), 'utf8')) as {
+			contributes?: {
+				configuration?: Array<{
+					properties?: Record<string, { description?: string; enumDescriptions?: string[] }>;
+				}>;
+			};
+		};
+		const allProps: Record<string, { description?: string; enumDescriptions?: string[] }> = {};
+		for (const section of pkg.contributes?.configuration ?? []) {
+			Object.assign(allProps, section.properties ?? {});
+		}
+		assert.strictEqual(
+			Object.prototype.hasOwnProperty.call(allProps, '1c-agy-tools.components.autoload.ovm'),
+			false,
+			'настройка 1c-agy-tools.components.autoload.ovm должна быть удалена'
+		);
+		const checkedKeys = [
+			'1c-agy-tools.components.source',
+			'1c-agy-tools.components.gitlabProjects',
+			...Object.keys(allProps).filter((key) => key.startsWith('1c-agy-tools.components.autoload.')),
+		];
+		for (const key of checkedKeys) {
+			const prop = allProps[key];
+			assert.ok(prop, `ожидается свойство конфигурации ${key}`);
+			const texts = [prop.description ?? '', ...(prop.enumDescriptions ?? [])];
+			for (const text of texts) {
+				assert.strictEqual(
+					/\bovm\b/i.test(text),
+					false,
+					`описание ${key} не должно упоминать ovm/OVM: ${text}`
+				);
+			}
 		}
 	});
 });

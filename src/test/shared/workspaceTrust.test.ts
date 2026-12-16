@@ -75,21 +75,13 @@ suite('недоверенная папка: процессы не запуска
 
 		assert.ok(chunks.join('').includes(WORKSPACE_TRUST_REQUIRED), chunks.join(''));
 	});
-
-	test('синхронный vrunner отвечает отказом, а не запуском', async () => {
-		distrustWorkspace();
-		const result = await VRunnerManager.getInstance().executeVRunner(['--version']);
-
-		assert.strictEqual(result.success, false);
-		assert.strictEqual(result.stderr, WORKSPACE_TRUST_REQUIRED);
-	});
 });
 
 suite('недоверенная папка: панель тестирования', () => {
 	/** Адаптер, который сообщает, звали ли его для построения прогона. */
 	class RecordingAdapter implements TestFrameworkAdapter {
-		public readonly id = 'onescript' as const;
-		public readonly label = 'OneScript';
+		public readonly id = 'vanessa' as const;
+		public readonly label = 'Vanessa Automation';
 		public readonly usesVanessaRunner = false;
 		public readonly usesReportDir = false;
 		public runPlansRequested = 0;
@@ -258,31 +250,6 @@ suite('недоверенная папка: консоль кластера', ()
 	});
 });
 
-suite('недоверенная папка: версия vrunner', () => {
-	teardown(() => setWorkspaceTrustProbe());
-
-	test('неопределённая версия не кэшируется до конца сеанса', async function () {
-		this.timeout(30_000);
-		const dir = tempDir('trust-vrunner-version-');
-		const vrunner = VRunnerManager.getInstance();
-		try {
-			distrustWorkspace();
-			const first = await vrunner.runWithProjectRoot(dir, () => vrunner.getVRunnerVersion());
-			const askedAfterFirst = trustQuestions;
-			const second = await vrunner.runWithProjectRoot(dir, () => vrunner.getVRunnerVersion());
-
-			assert.strictEqual(first, undefined);
-			assert.strictEqual(second, undefined);
-			assert.ok(
-				trustQuestions > askedAfterFirst,
-				'после выдачи доверия версия должна определяться заново, а не браться из пустого кэша'
-			);
-		} finally {
-			fs.rmSync(dir, { recursive: true, force: true, maxRetries: 3 });
-		}
-	});
-});
-
 suite('недоверенная папка: команды 1С:EDT', () => {
 	teardown(() => setWorkspaceTrustProbe());
 
@@ -355,35 +322,25 @@ suite('недоверенная папка: канал и файл-тригге�
 	});
 });
 
-suite('недоверенная папка: команды мимо гейта vrunner', () => {
+suite('недоверенная папка: команды с проверкой доверия', () => {
 	teardown(() => setWorkspaceTrustProbe());
 
 	/** Помощники регистрации, которые не пускают команду в недоверенной папке. */
 	const GATED_HELPERS = [
 		'registerVRunnerCommand',
 		'registerRunningCommand',
-		'registerArtifactCommand',
-		'registerFromEditor',
 	];
 
-	/** Команды, которые запускают платформу мимо registerVRunnerCommand. */
+	/** Команды, которые запускают платформу или тесты и должны быть закрыты проверкой доверия. */
 	const GATED_COMMANDS = [
-		'1c-agy-tools.artifacts.compileConfiguration',
-		'1c-agy-tools.artifacts.decompileConfiguration',
-		'1c-agy-tools.artifacts.compileExtension',
-		'1c-agy-tools.artifacts.decompileExtension',
-		'1c-agy-tools.artifacts.compileProcessor',
-		'1c-agy-tools.artifacts.decompileProcessor',
-		'1c-agy-tools.artifacts.compileReport',
-		'1c-agy-tools.artifacts.decompileReport',
-		'1c-agy-tools.artifacts.decompileConfigurationFromEditor',
-		'1c-agy-tools.artifacts.decompileExtensionFromEditor',
-		'1c-agy-tools.artifacts.decompileProcessorFromEditor',
-		'1c-agy-tools.artifacts.decompileReportFromEditor',
-		'1c-agy-tools.cf.setVersion',
-		'1c-agy-tools.cfe.setVersion',
-		'1c-agy-tools.epf.setVersionReport',
-		'1c-agy-tools.epf.setVersionProcessor',
+		'1c-agy-tools.run.enterprise',
+		'1c-agy-tools.run.designer',
+		'1c-agy-tools.test.vanessa',
+		'1c-agy-tools.test.yaxunit',
+		'1c-agy-tools.cf.convert',
+		'1c-agy-tools.cfe.convert',
+		'1c-agy-tools.pipelines.run',
+		'1c-agy-tools.pipelines.runWith',
 	];
 
 	const registrySource = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'commands', 'commandRegistry.ts'), 'utf8');
@@ -454,14 +411,11 @@ suite('настройки, которые задают программу или
 		'metadata.er.defaultExportFormat': 'формат выгрузки диаграммы',
 		'metadata.supportEnabled': 'показ замка поддержки в дереве',
 		'components.autoload.adapter': 'загрузка компонента, а не его путь',
-		'components.autoload.ovm': 'загрузка компонента, а не его путь',
 		'components.autoload.allure': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaAutomation': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaExt': 'загрузка компонента, а не его путь',
 		'test.panelEnabled': 'показ панели тестирования',
 		'test.path.features': 'каталог сценариев',
-		'test.path.onescriptTests': 'каталог тестов',
-		'test.onescriptRunner': 'выбор из известных раннеров, не путь',
 		'sppr.enabled': 'флаг интеграции СППР, не путь к программе',
 		'sppr.path.exchange': 'каталог обмена с 1С:СППР',
 		'modules.rag.enabled': 'режим доступности опционального модуля',

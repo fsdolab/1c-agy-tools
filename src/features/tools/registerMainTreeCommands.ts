@@ -1,10 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { isAgentOptions, agentInteractiveError } from '../../shared/agentGate';
 import { inCurrentProject } from '../../commands/projectScope';
 import { logger } from '../../shared/logger';
-import { OscriptTasksCommands } from '../../commands/oscriptTasksCommands';
-import { SetVersionCommands } from '../../commands/setVersionCommands';
 import { WorkspaceTasksCommands } from '../../commands/workspaceTasksCommands';
 import { PlatformTreeDataProvider } from './treeViewProvider';
 import { favoriteKey, favoritesFromElsewhere, mergeFavorites, type TreeProjectTrait } from './treeStructure';
@@ -46,49 +43,7 @@ export interface RegisterMainTreeCommandsParams {
 	treeDataProvider: PlatformTreeDataProvider;
 	isProjectRef: { current: boolean };
 	showNot1CProjectMessage: () => void;
-	setVersionCommands: SetVersionCommands;
-	oscriptTasksCommands: OscriptTasksCommands;
 	workspaceTasksCommands: WorkspaceTasksCommands;
-}
-
-async function pushSetVersionDynamicItems(
-	items: vscode.QuickPickItem[],
-	group: PickableCommandGroup,
-	favoriteKeys: Set<string>,
-	setVersionCommands: SetVersionCommands
-): Promise<void> {
-	items.push({ label: '🏷️ Внешнего отчёта', kind: vscode.QuickPickItemKind.Separator });
-	const reports = await setVersionCommands.getReportFoldersForTree();
-	for (const name of reports) {
-		const command = '1c-agy-tools.epf.setVersionReport';
-		const args = [name];
-		items.push({
-			label: `🏷️ Отчёт: ${name}`,
-			description: command,
-			picked: favoriteKeys.has(`${command}|${JSON.stringify(args)}`),
-			command,
-			title: name,
-			groupLabel: group.groupLabel,
-			sectionType: group.sectionType,
-			arguments: args,
-		} as FavoritesSelectableItem);
-	}
-	items.push({ label: '🏷️ Внешней обработки', kind: vscode.QuickPickItemKind.Separator });
-	const processors = await setVersionCommands.getProcessorFoldersForTree();
-	for (const name of processors) {
-		const command = '1c-agy-tools.epf.setVersionProcessor';
-		const args = [name];
-		items.push({
-			label: `🏷️ Обработка: ${name}`,
-			description: command,
-			picked: favoriteKeys.has(`${command}|${JSON.stringify(args)}`),
-			command,
-			title: name,
-			groupLabel: group.groupLabel,
-			sectionType: group.sectionType,
-			arguments: args,
-		} as FavoritesSelectableItem);
-	}
 }
 
 /** Аргументы запуска цепочки: команда принимает идентификатор или название. */
@@ -137,40 +92,6 @@ async function pushPipelineItems(
 	items.push(...buildPipelineFavoriteItems(await readPipelines(workspaceRoot), favoriteKeys));
 }
 
-async function pushOscriptTasksItems(
-	items: vscode.QuickPickItem[],
-	favoriteKeys: Set<string>,
-	oscriptTasksCommands: OscriptTasksCommands
-): Promise<void> {
-	items.push(
-		{ label: 'Задачи (oscript)', kind: vscode.QuickPickItemKind.Separator },
-		{
-			label: '➕ Добавить задачу',
-			description: '1c-agy-tools.tasks.addOscript',
-			picked: favoriteKeys.has('1c-agy-tools.tasks.addOscript|[]'),
-			command: '1c-agy-tools.tasks.addOscript',
-			title: 'Добавить задачу',
-			groupLabel: 'Задачи (oscript)',
-			sectionType: 'oscriptTasks',
-		} as FavoritesSelectableItem
-	);
-	const tasks = await oscriptTasksCommands.getOscriptTasks();
-	for (const task of tasks) {
-		const command = '1c-agy-tools.tasks.runOscript';
-		const args = [task.name];
-		items.push({
-			label: `▶️ ${task.name}`,
-			description: command,
-			picked: favoriteKeys.has(`${command}|${JSON.stringify(args)}`),
-			command,
-			title: task.name,
-			groupLabel: 'Задачи (oscript)',
-			sectionType: 'oscriptTasks',
-			arguments: args,
-		} as FavoritesSelectableItem);
-	}
-}
-
 function appendStaticGroupCommands(
 	items: vscode.QuickPickItem[],
 	group: PickableCommandGroup,
@@ -191,8 +112,6 @@ function appendStaticGroupCommands(
 
 async function buildFavoritesQuickPickItems(
 	favoriteKeys: Set<string>,
-	setVersionCommands: SetVersionCommands,
-	oscriptTasksCommands: OscriptTasksCommands,
 	traits: ReadonlySet<TreeProjectTrait>
 ): Promise<vscode.QuickPickItem[]> {
 	const groups = getPickableCommandsByGroup(traits);
@@ -204,15 +123,10 @@ async function buildFavoritesQuickPickItems(
 			kind: vscode.QuickPickItemKind.Separator,
 		});
 		appendStaticGroupCommands(items, group, favoriteKeys);
-
-		if (group.sectionType === 'setVersion') {
-			await pushSetVersionDynamicItems(items, group, favoriteKeys, setVersionCommands);
-		}
 	}
 
 	// Порядок групп как в дереве: автоматизация идёт перед задачами.
 	await pushPipelineItems(items, favoriteKeys);
-	await pushOscriptTasksItems(items, favoriteKeys, oscriptTasksCommands);
 
 	return items;
 }
@@ -240,8 +154,6 @@ export function registerMainTreeCommands(
 		treeDataProvider,
 		isProjectRef,
 		showNot1CProjectMessage,
-		setVersionCommands,
-		oscriptTasksCommands,
 		workspaceTasksCommands,
 	} = params;
 
@@ -276,39 +188,6 @@ export function registerMainTreeCommands(
 			}
 			await workspaceTasksCommands.runTask(taskLabel);
 		}))
-	);
-
-	const oscriptRunCommand = vscode.commands.registerCommand(
-		'1c-agy-tools.tasks.runOscript',
-		withWorkspaceTrust('1c-agy-tools.tasks.runOscript', inCurrentProject(async (taskName?: unknown) => {
-			if (isAgentOptions(taskName)) {
-				return agentInteractiveError('Передайте имя задачи строкой.');
-			}
-			if (!isProjectRef.current) {
-				showNot1CProjectMessage();
-				return;
-			}
-			await oscriptTasksCommands.runOscriptTask(typeof taskName === 'string' ? taskName : undefined);
-		}))
-	);
-
-	const oscriptAddTaskCommand = vscode.commands.registerCommand(
-		'1c-agy-tools.tasks.addOscript',
-		inCurrentProject(async (arg?: unknown) => {
-			if (isAgentOptions(arg)) {
-				return agentInteractiveError('Имя файла задачи запрашивается в окне VS Code; создайте файл в tasks/ напрямую.');
-			}
-			if (!isProjectRef.current) {
-				showNot1CProjectMessage();
-				return;
-			}
-			const created = await oscriptTasksCommands.addOscriptTask();
-			if (!created) {
-				return;
-			}
-			treeDataProvider.refresh();
-			void vscode.commands.executeCommand('1c-agy-tools.metadata.refresh');
-		})
 	);
 
 	const launchEditCommand = vscode.commands.registerCommand('1c-agy-tools.tasks.edit', inCurrentProject(() => {
@@ -369,8 +248,6 @@ export function registerMainTreeCommands(
 			const traits = treeDataProvider.projectTraits();
 			const items = await buildFavoritesQuickPickItems(
 				favoriteKeys,
-				setVersionCommands,
-				oscriptTasksCommands,
 				traits
 			);
 			const offered = new Set(
@@ -463,8 +340,6 @@ export function registerMainTreeCommands(
 		refreshCommand,
 		launchViewCommand,
 		launchRunCommand,
-		oscriptRunCommand,
-		oscriptAddTaskCommand,
 		launchEditCommand,
 		fileOpenCommand,
 		launchEditConfigurationsCommand,

@@ -79,7 +79,7 @@
 		},
 		"query-strings": {
 			"name": "string.quoted.double.query.bsl",
-			"begin": "\"(?=\\s*(?i:ВЫБРАТЬ|SELECT)(?:\\s|$))",
+			"begin": "\"(?=\\s*(?i:ВЫБРАТЬ|SELECT|УНИЧТОЖИТЬ|DROP)(?:\\s|$))",
 			"end": "\"(?!\")|^(?!\\s*(?:\\||//|$))",
 			"patterns": [
 				{
@@ -94,7 +94,7 @@
 					"name": "punctuation.separator.continuation.bsl",
 					"match": "^\\s*\\|"
 				},
-				{ "include": "source.sdbl" }
+				{ "include": "source.sdbl#embedded" }
 			]
 		},
 		"strings": {
@@ -109,6 +109,29 @@
 				{
 					"name": "comment.line.double-slash.bsl",
 					"match": "^\\s*//.*$"
+				},
+				{
+					"name": "meta.embedded.block.sdbl",
+					"begin": "^\\s*(\\|)(?=\\s*(?i:ВЫБРАТЬ|SELECT|УНИЧТОЖИТЬ|DROP)(?:\\s|$))",
+					"beginCaptures": {
+						"1": { "name": "punctuation.separator.continuation.bsl" }
+					},
+					"end": "(?=\"(?!\"))|^(?!\\s*(?:\\||//|$))",
+					"patterns": [
+						{
+							"name": "constant.character.escape.bsl",
+							"match": "\"\""
+						},
+						{
+							"name": "comment.line.double-slash.bsl",
+							"match": "^\\s*//.*$"
+						},
+						{
+							"name": "punctuation.separator.continuation.bsl",
+							"match": "^\\s*\\|"
+						},
+						{ "include": "source.sdbl#embedded" }
+					]
 				},
 				{
 					"name": "punctuation.separator.continuation.bsl",
@@ -144,15 +167,15 @@
 			"patterns": [
 				{
 					"name": "keyword.control.bsl",
-					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:Если|Тогда|ИначеЕсли|Иначе|КонецЕсли|Для|Каждого|Из|По|Пока|Цикл|КонецЦикла|Прервать|Продолжить|Возврат|Попытка|Исключение|ВызватьИсключение|КонецПопытки|Перейти|Выполнить|Ждать|If|Then|ElsIf|Else|EndIf|For|Each|In|To|While|Do|EndDo|Break|Continue|Return|Try|Except|Raise|EndTry|Goto|Execute|Await)(?![A-Za-zА-Яа-яЁё_0-9])"
+					"match": "(?<![A-Za-zА-Яа-яЁё_.])(?i:Если|Тогда|ИначеЕсли|Иначе|КонецЕсли|Для|Каждого|Из|По|Пока|Цикл|КонецЦикла|Прервать|Продолжить|Возврат|Попытка|Исключение|ВызватьИсключение|КонецПопытки|Перейти|Выполнить|Ждать|If|Then|ElsIf|Else|EndIf|For|Each|In|To|While|Do|EndDo|Break|Continue|Return|Try|Except|Raise|EndTry|Goto|Execute|Await)(?![A-Za-zА-Яа-яЁё_0-9])"
 				},
 				{
 					"name": "storage.modifier.bsl",
-					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:Процедура|Функция|КонецПроцедуры|КонецФункции|Перем|Экспорт|Знач|Асинх|Procedure|Function|EndProcedure|EndFunction|Var|Export|Val|Async)(?![A-Za-zА-Яа-яЁё_0-9])"
+					"match": "(?<![A-Za-zА-Яа-яЁё_.])(?i:Процедура|Функция|КонецПроцедуры|КонецФункции|Перем|Экспорт|Знач|Асинх|Procedure|Function|EndProcedure|EndFunction|Var|Export|Val|Async)(?![A-Za-zА-Яа-яЁё_0-9])"
 				},
 				{
 					"name": "keyword.operator.word.bsl",
-					"match": "(?<![A-Za-zА-Яа-яЁё_])(?i:И|Или|Не|Новый|ДобавитьОбработчик|УдалитьОбработчик|And|Or|Not|New|AddHandler|RemoveHandler)(?![A-Za-zА-Яа-яЁё_0-9])"
+					"match": "(?<![A-Za-zА-Яа-яЁё_.])(?i:И|Или|Не|Новый|ДобавитьОбработчик|УдалитьОбработчик|And|Or|Not|New|AddHandler|RemoveHandler)(?![A-Za-zА-Яа-яЁё_0-9])"
 				}
 			]
 		},

@@ -43,11 +43,12 @@ suite('реестр внешних компонентов', () => {
 		}
 	});
 
-	test('реестр не содержит удалённых компонентов jre и metadataTree', () => {
+	test('реестр не содержит удалённых компонентов jre, metadataTree и ovm', () => {
 		const ids = COMPONENTS.map((c) => c.id);
 		assert.strictEqual(ids.includes('jre' as never), false);
 		assert.strictEqual(ids.includes('metadataTree' as never), false);
-		assert.deepStrictEqual(ids, ['adapter', 'ovm', 'allure', 'vanessaAutomation', 'vanessaExt']);
+		assert.strictEqual(ids.includes('ovm' as never), false);
+		assert.deepStrictEqual(ids, ['adapter', 'allure', 'vanessaAutomation', 'vanessaExt']);
 	});
 
 	test('подпись состояния показывает версию и особые настройки', () => {

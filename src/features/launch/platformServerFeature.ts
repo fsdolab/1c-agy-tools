@@ -297,7 +297,7 @@ export async function startServerDebug(manager: PlatformServerManager, debugSess
  */
 async function showServerMenu(manager: PlatformServerManager, debugSessions: ServerDebugSessions): Promise<void> {
 	interface MenuItem extends vscode.QuickPickItem {
-		action: 'start' | 'stop' | 'restart' | 'browser' | 'services' | 'odata' | 'debug' | 'stopDebug' | 'logs' | 'config';
+		action: 'start' | 'stop' | 'restart' | 'browser' | 'services' | 'debug' | 'stopDebug' | 'logs' | 'config';
 	}
 
 	const running = manager.state === 'running';
@@ -315,7 +315,6 @@ async function showServerMenu(manager: PlatformServerManager, debugSessions: Ser
 	}
 	items.push(
 		{ label: '$(checklist) Выбрать публикуемые сервисы', action: 'services' },
-		{ label: '$(list-selection) Состав OData', action: 'odata' },
 		debugSessions.active
 			? { label: '$(debug-stop) Остановить отладку', action: 'stopDebug' }
 			: { label: '$(debug-alt) Отладка через сервер', action: 'debug' },
@@ -348,9 +347,6 @@ async function showServerMenu(manager: PlatformServerManager, debugSessions: Ser
 			break;
 		case 'services':
 			await selectPublishedServices(manager);
-			break;
-		case 'odata':
-			await vscode.commands.executeCommand('1c-agy-tools.odata.setup');
 			break;
 		case 'debug':
 			await startServerDebug(manager, debugSessions);
@@ -450,7 +446,6 @@ export function registerPlatformServerFeature(context: vscode.ExtensionContext):
 		// конфиг публикации и предложит перезапуск, если работает на другой базе
 		vrunner.onDidChangeActiveEnvProfile(() => void manager.onActiveProfileChanged()),
 		vrunner.onDidChangeActiveEnvironment(() => void manager.onActiveProfileChanged()),
-		vrunner.onDidChangeVRunnerVersion(() => void manager.onActiveProfileChanged()),
 		// Сервер при смене проекта продолжает работать для своего проекта
 		onDidChangeCurrentProject(() => refresh()),
 		onDidChangeProjects(() => refresh()),

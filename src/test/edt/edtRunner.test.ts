@@ -18,7 +18,7 @@ import {
 	type EdtCommand,
 	type EdtSettings,
 } from '../../features/edt/edtRunner';
-import { TaskOutputChain } from '../../features/tasks/vrunnerTask';
+import { TaskOutputChain } from '../../features/tasks/platformTask';
 import { decodeProcessOutput } from '../../shared/processOutput';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;

@@ -15,7 +15,12 @@ import {
 import { parseIbConnectionArgs } from '../features/repoSync/repoSyncCore';
 import type { ProgramCall } from './cancellableProcess';
 import { platformBinaryFileName, resolvePlatformBinaryInRoots, type PlatformTool } from './platformBinary';
-import type { YaxunitFilter } from './vrunnerCli/intents';
+
+export interface YaxunitFilter {
+	extensions?: readonly string[];
+	modules?: readonly string[];
+	tests?: readonly string[];
+}
 
 export interface YaxunitDirectConfigInput {
 	baseConfig?: Record<string, unknown>;

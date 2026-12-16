@@ -587,6 +587,9 @@
 				setDirty(true);
 			});
 			qWrap.appendChild(queryTa);
+			if (typeof window.attachSdblHighlight === 'function') {
+				window.attachSdblHighlight(queryTa, { wrapClass: 'sdbl-wrap-dcs' });
+			}
 
 			qbBtn.addEventListener('click', function () {
 				ds.query = queryTa.value;

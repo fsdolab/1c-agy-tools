@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { buildProcessCommand } from '../../utils/commandUtils';
-import { createVRunnerTask, type TaskOutputChain } from '../tasks/vrunnerTask';
+import { createVRunnerTask, type TaskOutputChain } from '../tasks/platformTask';
 import { runCancellableCommand } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
 import { edtStartDataDirectory, findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';

@@ -40,21 +40,8 @@ import {
 import { findProjectFiles, isOutsideScanRoot, projectScanRootOf } from '../artifacts/projectScan';
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
 import { environmentLabel } from '../../shared/environments';
-import { resolveOneScriptRunner, type OneScriptRunner } from './adapters/onescriptAdapter';
 
 const log = logger.scope('testing');
-
-/** Раннер тестов OneScript проекта дерева: по нему выбираются пункты меню узлов. */
-const ONESCRIPT_RUNNER_CONTEXT = '1c-agy-tools.test.onescriptRunner';
-
-/**
- * Показывает раннер проекта в контексте окна.
- *
- * @param runner - Раннер или undefined, когда дерева нет
- */
-function setOneScriptRunnerContext(runner: OneScriptRunner | undefined): void {
-	void vscode.commands.executeCommand('setContext', ONESCRIPT_RUNNER_CONTEXT, runner);
-}
 
 /**
  * Тег фреймворка узла. VS Code не передаёт теги от родителя детям, поэтому тег
@@ -116,18 +103,12 @@ function missingRunnerHint(result: { stdout: string; stderr: string; exitCode: n
 		return '';
 	}
 	return (
-		'\nПохоже, раннер тестов не найден. Установите зависимости проекта ' +
-		'(команда «Установить зависимости» или opm install --dev -l) ' +
-		'либо укажите путь к раннеру в настройке test.path.onescriptRunner или test.path.onebdd.'
+		'\nПохоже, раннер тестов не найден. Проверьте настройки запуска тестов в профиле проекта.'
 	);
 }
 
 /**
- * Подсказка при падении прогона из-за неустановленных зависимостей проекта
- *
- * oscript-раннер не находит библиотеку, которую #Использует тест, если
- * зависимости проекта не установлены — сообщение раннера «Библиотека не найдена:
- * 'irac'». Это общая проблема прогона (затрагивает все файлы), а не конкретного теста.
+ * Подсказка при падении прогона из-за отсутствующего модуля или зависимости
  */
 function missingDependencyHint(result: { stdout: string; stderr: string }): string {
 	const match = /Библиотека не найдена:?\s*['"«]?([\wа-яёА-ЯЁ.\-]+)/i.exec(result.stdout + result.stderr);
@@ -135,9 +116,7 @@ function missingDependencyHint(result: { stdout: string; stderr: string }): stri
 		return '';
 	}
 	return (
-		`\nНе найдена библиотека «${match[1]}», которую используют тесты — ` +
-		'похоже, зависимости проекта не установлены. Выполните «Установить зависимости» ' +
-		'(opm install --dev -l) и повторите прогон.'
+		`\nНе найдена библиотека «${match[1]}», которую используют тесты.`
 	);
 }
 
@@ -269,13 +248,6 @@ export class TestingController implements vscode.Disposable {
 			(request, token) => this.runHandler(request, token),
 			true
 		);
-		this.controller.createRunProfile(
-			'Запуск по тегам OneUnit',
-			vscode.TestRunProfileKind.Run,
-			(request, token) => this.runHandler(request, token, (units, root) => this.selectByTags(units, root)),
-			false,
-			frameworkTag('onescript')
-		);
 
 		this.disposables.push(
 			this.controller,
@@ -354,30 +326,6 @@ export class TestingController implements vscode.Disposable {
 	/** Корень проекта, для которого строится дерево */
 	public get root(): string | undefined {
 		return this.projectRoot;
-	}
-
-	/**
-	 * Отбор тестов OneScript по узлу дерева: файл набора, у кейса ещё его метод.
-	 *
-	 * У параметризованного кейса метод это процедура теста, а не имя набора значений.
-	 *
-	 * @param item - Узел дерева
-	 * @returns Корень проекта дерева и отбор; undefined для узлов других фреймворков, каталогов и корня
-	 */
-	public oneScriptSelection(item: vscode.TestItem): { root: string; file: string; method?: string } | undefined {
-		const root = this.treeRoot;
-		if (!root) {
-			return undefined;
-		}
-		const file = this.files.get(item.id);
-		if (file) {
-			return file.adapter.id === 'onescript' && file.item.uri ? { root, file: file.item.uri.fsPath } : undefined;
-		}
-		const parent = item.parent ? this.files.get(item.parent.id) : undefined;
-		if (parent?.adapter.id !== 'onescript' || !parent.item.uri) {
-			return undefined;
-		}
-		return { root, file: parent.item.uri.fsPath, method: this.caseMethodNames.get(item.id) ?? item.label };
 	}
 
 	/**
@@ -534,7 +482,6 @@ export class TestingController implements vscode.Disposable {
 			this.controller.items.replace([]);
 			this.treeRoot = root;
 		}
-		setOneScriptRunnerContext(resolveOneScriptRunner(root).kind);
 
 		const nextFileIds = new Set<string>();
 		for (const { adapter, glob, classified } of discovered) {
@@ -575,7 +522,6 @@ export class TestingController implements vscode.Disposable {
 		this.files.clear();
 		this.controller.items.replace([]);
 		this.treeRoot = undefined;
-		setOneScriptRunnerContext(undefined);
 	}
 
 	/**
@@ -870,7 +816,6 @@ export class TestingController implements vscode.Disposable {
 	private async runHandler(
 		request: vscode.TestRunRequest,
 		token: vscode.CancellationToken,
-		select?: (units: RequestUnit[], root: string) => Promise<RequestUnit[] | undefined>
 	): Promise<void> {
 		const root = this.treeRoot;
 		if (!root) {
@@ -891,23 +836,14 @@ export class TestingController implements vscode.Disposable {
 			// детей для всех запрошенных файлов, чтобы прогон видел кейсы
 			await this.resolveForRun(request);
 
-			const collected = this.collectRunUnits(request);
-			const units = select ? await select(collected, root) : collected;
-			if (units === undefined || units.length === 0) {
+			const units = this.collectRunUnits(request);
+			if (units.length === 0) {
 				return;
 			}
 
 			const run = this.controller.createTestRun(request);
 
 			const launch = await this.launchForRun(root, units);
-			// Тесты запускает движок проекта: ниже ВерсияСреды он предупреждает, но не мешает.
-			// vanessa-runner в Docker работает движком образа, а не этой машины
-			const local = launch.units.some((unit) => !unit.entry.adapter.usesVanessaRunner);
-			void runWithProject(root, async () => {
-				if (launch.units.length > 0 && (local || !(await this.vrunner.shouldUseDocker()))) {
-					await this.vrunner.warnIfEngineUnfit();
-				}
-			});
 			for (const { unit, problem } of launch.refused) {
 				const suite = this.suiteNode(unit.entry.item);
 				this.markAll(run, this.leafItems(unit.entry.item), 'errored', problem, suite ? [suite] : undefined);
@@ -1240,50 +1176,6 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Отбор тестов OneScript по тегам OneUnit: теги выбираются из тех, что есть у
-	 * тестов запроса, раннер получает их ключом `-t`. Тесты других фреймворков в
-	 * такой прогон не идут.
-	 *
-	 * @param units - Файлы запроса
-	 * @param root - Корень проекта прогона
-	 * @returns Файлы с тестами выбранных тегов либо undefined, если прогона не будет
-	 */
-	private async selectByTags(units: RequestUnit[], root: string): Promise<RequestUnit[] | undefined> {
-		const oneScript = units.filter((unit) => unit.entry.adapter.id === 'onescript');
-		if (oneScript.length === 0) {
-			void vscode.window.showInformationMessage('По тегам запускаются тесты OneScript.');
-			return undefined;
-		}
-		if (resolveOneScriptRunner(root).kind !== 'oneunit') {
-			void vscode.window.showWarningMessage('Теги отбирает OneUnit, а в проекте выбран 1testrunner: настройка test.onescriptRunner.');
-			return undefined;
-		}
-		// Тег фреймворка стоит на каждом узле ради профиля, OneUnit о нём не знает
-		const own = frameworkRootId('onescript');
-		const tagsOf = (unit: RequestUnit) =>
-			this.leafItems(unit.entry.item)
-				.filter((leaf) => unit.caseNames === undefined || unit.caseNames.includes(this.caseMethodNames.get(leaf.id) ?? leaf.label))
-				.flatMap((leaf) => leaf.tags.map((tag) => tag.id))
-				.filter((tag) => tag !== own);
-		const available = [...new Set(oneScript.flatMap(tagsOf))].sort((left, right) => left.localeCompare(right));
-		if (available.length === 0) {
-			void vscode.window.showInformationMessage('У выбранных тестов нет тегов &Тег.');
-			return undefined;
-		}
-		const picked = await vscode.window.showQuickPick(
-			available.map((label) => ({ label })),
-			{ canPickMany: true, title: 'Запуск по тегам OneUnit', placeHolder: 'Теги тестов' }
-		);
-		if (!picked || picked.length === 0) {
-			return undefined;
-		}
-		const tags = picked.map((item) => item.label);
-		return oneScript
-			.filter((unit) => tagsOf(unit).some((tag) => tags.includes(tag)))
-			.map((unit) => ({ entry: unit.entry, tags }));
-	}
-
-	/**
 	 * Собирает единицы запуска из запроса: корень/каталог → все файлы внутри,
 	 * файл → файл, кейс → родительский файл с подмножеством кейсов
 	 */
@@ -1517,7 +1409,7 @@ export class TestingController implements vscode.Disposable {
 	 * Выполняет один шаг плана запуска (`vrunner`, `shell` или прямой `direct` без shell)
 	 */
 	private async executeStep(
-		tool: 'vrunner' | 'shell' | 'direct',
+		tool: 'shell' | 'direct',
 		args: string[],
 		env: NodeJS.ProcessEnv | undefined,
 		token: vscode.CancellationToken,
@@ -1526,12 +1418,6 @@ export class TestingController implements vscode.Disposable {
 		program?: ProgramCall,
 		timeoutMs?: number
 	): Promise<CancellableProcessResult> {
-		if (tool === 'vrunner') {
-			// Планы адаптеров тестирования финальные (параметры профиля уже в них)
-			return runWithProject(root, () =>
-				this.vrunner.executeVRunnerCancellable(args, { env, token, onOutput, appendOverrides: false })
-			);
-		}
 		if (tool === 'direct') {
 			if (!program) {
 				throw new Error('В плане прямого запуска (direct) отсутствует описание программы.');
@@ -1569,8 +1455,7 @@ export class TestingController implements vscode.Disposable {
 				linked.dispose();
 			}
 		}
-		// Обёртки раннеров запускают oscript по имени: движок задаёт PATH
-		const processEnv = await runWithProject(root, () => this.vrunner.oneScriptEnv(env));
+		const processEnv = await runWithProject(root, () => this.vrunner.launchEnv(env));
 		return runCancellableCommand(args[0], {
 			cwd: root,
 			env: processEnv,

@@ -1,25 +1,14 @@
 /**
- * Раскладка проекта OneScript: описание пакета, каталоги тестов, задач и зависимостей.
+ * Раскладка пакета OneScript: описание пакета из packagedef.
  *
- * Задачи лежат в каталоге из настройки `path.onescriptTasks`, по умолчанию `tasks`.
- * Зависимости — в `oscript_modules` в корне проекта. Скриптовые тесты маркеров
- * не имеют, их каталог задаёт настройка, по умолчанию это каталог тестов проекта.
- *
- * Описание читается без ожидания и запоминается до изменения файла: его
- * спрашивают перед каждой командой.
+ * Описание читается без ожидания и запоминается до изменения файла.
  * @module oneScriptLayout
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { parsePackagedef, type PackageManifest } from './packagedef';
-import { DEFAULT_TESTING } from './pathDefaults';
-import { projectConfiguration } from './projectConfiguration';
-import { directoryKey, PROJECT_FILE, testsDirectoryName } from './projectLayout';
-import { currentRoot } from './workspaceProjects';
-
-/** Каталог задач OneScript, если настройка пустая. */
-export const TASKS_DIRECTORY = 'tasks';
+import { directoryKey, PROJECT_FILE } from './projectLayout';
 
 /** Каталог исходного кода пакета по соглашению. */
 const DEFAULT_SOURCES = 'src';
@@ -56,29 +45,6 @@ export function readPackageManifest(root: string): PackageManifest | undefined {
 	const manifest = parsePackagedef(text);
 	manifests.set(key, { mtimeMs: stat.mtimeMs, size: stat.size, manifest });
 	return manifest;
-}
-
-/**
- * Каталог тестов OneScript относительно корня проекта: настройка
- * `test.path.onescriptTests`, пустая значит каталог тестов проекта.
- *
- * @param root - Корень проекта, чьи настройки читаются
- */
-export function oneScriptTestsPath(root: string | undefined = currentRoot()): string {
-	const configured = projectConfiguration(root)
-		.get<string>('test.path.onescriptTests', DEFAULT_TESTING.onescriptTestsPath)
-		.trim();
-	return configured.length > 0 ? configured : testsDirectoryName(root);
-}
-
-/**
- * Каталог задач OneScript: настройка `path.onescriptTasks`, пустое значение — `tasks`.
- *
- * @param root - Корень проекта
- */
-export function oneScriptTasksDirectory(root: string): string {
-	const configured = projectConfiguration(root).get<string>('path.onescriptTasks', TASKS_DIRECTORY).trim();
-	return path.resolve(root, configured.length > 0 ? configured : TASKS_DIRECTORY);
 }
 
 /** Каталоги, по которым загрузчик библиотек OneScript находит классы и модули пакета. */

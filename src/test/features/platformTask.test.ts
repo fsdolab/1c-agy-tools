@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { createVRunnerTask, taskProjectRoot, TaskOutputChain } from '../../features/tasks/vrunnerTask';
+import { createPlatformTask, PLATFORM_TASK_SOURCE, PLATFORM_TASK_TYPE, taskProjectRoot, TaskOutputChain } from '../../features/tasks/platformTask';
 import { buildPipelineTask } from '../../features/pipelines/pipelineTaskProvider';
 import { currentRoot, workspaceFolderOf } from '../../shared/workspaceProjects';
 import { createMockWorkspaceFolder } from '../fixtures/mocks/vscodeMocks';
@@ -19,9 +19,11 @@ suite('вывод задач одной команды', () => {
 	});
 
 	test('одиночная задача очищает терминал, задача цепочки сохраняет вывод предыдущей', () => {
-		const single = createVRunnerTask({ name: 'Сборка', command: 'vrunner compile', cwd: '.' });
-		const chained = createVRunnerTask({ name: 'Сборка', command: 'vrunner compile', cwd: '.', appendOutput: true });
+		const single = createPlatformTask({ name: 'Запуск 1С', command: '1cv8c ENTERPRISE', cwd: '.' });
+		const chained = createPlatformTask({ name: 'Запуск 1С', command: '1cv8c ENTERPRISE', cwd: '.', appendOutput: true });
 
+		assert.strictEqual(single.source, PLATFORM_TASK_SOURCE);
+		assert.strictEqual(single.definition.type, PLATFORM_TASK_TYPE);
 		assert.strictEqual(single.presentationOptions.clear, true);
 		assert.strictEqual(single.presentationOptions.echo, false);
 		assert.strictEqual(chained.presentationOptions.clear, false);
@@ -29,8 +31,8 @@ suite('вывод задач одной команды', () => {
 });
 
 suite('задачи в проекте', () => {
-	test('задача vrunner помнит корень проекта и лежит в его папке рабочей области', () => {
-		const task = createVRunnerTask({ name: 'Сборка', command: 'vrunner compile', cwd: PROJECT, root: PROJECT });
+	test('задача платформы помнит корень проекта и лежит в его папке рабочей области', () => {
+		const task = createPlatformTask({ name: 'Запуск 1С', command: '1cv8c ENTERPRISE', cwd: PROJECT, root: PROJECT });
 
 		assert.strictEqual(task.definition.project, PROJECT);
 		assert.strictEqual(task.scope, workspaceFolderOf(PROJECT) ?? vscode.TaskScope.Workspace);

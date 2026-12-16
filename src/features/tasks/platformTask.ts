@@ -6,35 +6,21 @@ import { currentRoot, deepestProject, projectOf, workspaceFolderOf } from '../..
 import { signalTaskFinished } from './taskFinishSignal';
 import { rememberTaskProject } from './terminalProjects';
 
-const log = logger.scope('vrunner-task');
+const log = logger.scope('platform-task');
 
-/** Тип задачи vrunner в tasks.json (contributes.taskDefinitions). */
-export const VRUNNER_TASK_TYPE = '1c-vrunner';
+/** Внутренний тип задачи расширения (без привязки к tasks.json/vrunner). */
+export const PLATFORM_TASK_TYPE = '1c-platform';
 
 /** Источник задач, отображаемый в списке Tasks: Run Task. */
-export const VRUNNER_TASK_SOURCE = '1C-AGY Tools';
+export const PLATFORM_TASK_SOURCE = '1C-AGY Tools';
 
 /** Строка «Выполнение задачи». VS Code свою не показывает, если первый вывод с кодом цвета. */
 function executingTaskLine(name: string): string {
-	return `* Выполнение задачи: ${VRUNNER_TASK_SOURCE}: ${name}\r\n\r\n`;
+	return `* Выполнение задачи: ${PLATFORM_TASK_SOURCE}: ${name}\r\n\r\n`;
 }
 
 /**
- * Определение задачи vrunner для tasks.json.
- *
- * `command` — имя команды vrunner (например, `vanessa`, `compile`, `syntax-check`),
- * `args` — дополнительные аргументы. Используется при разрешении пользовательских
- * задач из tasks.json в {@link VRunnerTaskProvider}.
- */
-export interface VRunnerTaskDefinition extends vscode.TaskDefinition {
-	command: string;
-	args?: string[];
-	/** Корень проекта: абсолютный путь или путь от папки рабочей области задачи. */
-	project?: string;
-}
-
-/**
- * Корень проекта задачи из tasks.json.
+ * Корень проекта задачи.
  *
  * Явный `project` берётся от папки задачи. Без него: текущий проект, если он в
  * папке задачи; иначе проект, в котором лежит папка, или сама папка.
@@ -64,9 +50,9 @@ export function taskProjectRoot(scope: vscode.Task['scope'], project: unknown): 
 }
 
 /**
- * Параметры построения задачи vrunner для ad-hoc запуска из команд расширения.
+ * Параметры построения задачи расширения для ad-hoc запуска из команд.
  */
-export interface VRunnerTaskParams {
+export interface PlatformTaskParams {
 	/** Имя задачи (заголовок панели и метка в списке задач). */
 	name: string;
 	/**
@@ -91,7 +77,7 @@ export interface VRunnerTaskParams {
 	onOutput?: (chunk: string) => void;
 	/** Корень проекта: папка рабочей области задачи, её определение и ссылки в выводе; по умолчанию текущий проект. */
 	root?: string;
-	/** Текст перед эхом команды: профиль, окружение и незаданные настройки. */
+	/** Текст перед эхом команды: окружение и дополнительные сведения. */
 	preface?: string;
 }
 
@@ -100,7 +86,7 @@ export interface VRunnerTaskParams {
  *
  * В общем терминале первая задача очищает его, остальные дописывают, иначе каждый
  * шаг стирал бы вывод предыдущего. Шаги команды, которую ждёт вызывающий (цепочка,
- * агент), идут в фоне, без терминала, как vrunner в этом режиме.
+ * агент), идут в фоне, без терминала.
  */
 export class TaskOutputChain {
 	private tasks = 0;
@@ -136,12 +122,12 @@ function quoteForEcho(value: string): string {
 }
 
 /**
- * Псевдотерминал, исполняющий команду vrunner как отменяемый дочерний процесс.
+ * Псевдотерминал, исполняющий команду как отменяемый дочерний процесс.
  *
  * Поток вывода транслируется в панель задачи. Закрытие панели (или остановка
- * задачи) отменяет процесс с завершением всего дерева (cmd → oscript → 1cv8).
+ * задачи) отменяет процесс с завершением всего дерева процессов.
  */
-class VRunnerPseudoterminal implements vscode.Pseudoterminal {
+class PlatformTaskPseudoterminal implements vscode.Pseudoterminal {
 	private readonly writeEmitter = new vscode.EventEmitter<string>();
 	public readonly onDidWrite = this.writeEmitter.event;
 
@@ -167,15 +153,14 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
 		log.debug(`запуск задачи: ${commandEcho(this.run.command)}`);
 		this.startedAt = Date.now();
 		if (this.root !== undefined) {
-			rememberTaskProject({ name: this.name, source: VRUNNER_TASK_SOURCE }, this.root);
+			rememberTaskProject({ name: this.name, source: PLATFORM_TASK_SOURCE }, this.root);
 		}
 		this.writeEmitter.fire(executingTaskLine(this.name));
 		if (this.preface) {
 			this.writeEmitter.fire(`${this.preface.replace(/\r?\n/g, '\r\n')}\r\n\r\n`);
 		}
-		// Эхо команды: видно, что именно запущено. Служебный префикс кодировки спрятан.
 		const displayCommand = commandEcho(this.run.command);
-		this.writeEmitter.fire(`[90m> ${displayCommand}[0m\r\n\r\n`);
+		this.writeEmitter.fire(`\x1b[90m> ${displayCommand}\x1b[0m\r\n\r\n`);
 		runCancellableCommand(this.run.command, {
 			cwd: this.cwd,
 			env: this.run.env === undefined ? this.env : { ...this.env, ...this.run.env },
@@ -183,19 +168,16 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
 			onCancel: this.run.onCancel,
 			onCancelled: this.run.onCancelled,
 			onExit: this.run.onExit,
-			// Псевдотерминалу нужны переводы строки в формате \r\n.
 			onOutput: (chunk) => {
 				this.onOutput?.(chunk);
 				this.writeEmitter.fire(chunk.replace(/\r?\n/g, '\r\n'));
 			},
 		}).then((result) => {
 			if (result.cancelled) {
-				this.writeEmitter.fire('\r\n[33mЗадача остановлена[0m\r\n');
+				this.writeEmitter.fire('\r\n\x1b[33mЗадача остановлена\x1b[0m\r\n');
 			}
-			// Код < 0 (ошибка запуска или отмена) приводим к 1, чтобы VS Code пометил задачу неуспешной.
 			const exitCode = result.exitCode >= 0 ? result.exitCode : 1;
 			if (!result.cancelled) {
-				// Остановленная задача о себе не сообщает: пользователь остановил её сам.
 				signalTaskFinished({ name: this.name, exitCode, durationMs: Date.now() - this.startedAt });
 			}
 			this.exitCallback?.(exitCode);
@@ -214,8 +196,8 @@ class VRunnerPseudoterminal implements vscode.Pseudoterminal {
  * @param params - Параметры задачи (имя, команда, cwd, окружение)
  * @returns Псевдотерминал для {@link vscode.CustomExecution}
  */
-export function createVRunnerTaskTerminal(params: VRunnerTaskParams): vscode.Pseudoterminal {
-	return new VRunnerPseudoterminal(
+export function createPlatformTaskTerminal(params: PlatformTaskParams): vscode.Pseudoterminal {
+	return new PlatformTaskPseudoterminal(
 		params.name,
 		typeof params.command === 'function' ? params.command() : { command: params.command },
 		params.cwd,
@@ -228,28 +210,24 @@ export function createVRunnerTaskTerminal(params: VRunnerTaskParams): vscode.Pse
 }
 
 /**
- * Строит задачу VS Code для запуска готовой команды vrunner.
- *
- * Задача исполняется через {@link VRunnerPseudoterminal}, поэтому поддерживает
- * Docker, отмену и единый способ построения команды (как у синхронного пути).
- * Запуск через `vscode.tasks.executeTask` делает задачу доступной для «Rerun Last Task».
+ * Строит задачу VS Code для запуска команды расширения.
  *
  * @param params - Параметры задачи (имя, команда, cwd, окружение)
  * @returns Готовая к выполнению задача VS Code
  */
-export function createVRunnerTask(params: VRunnerTaskParams): vscode.Task {
+export function createPlatformTask(params: PlatformTaskParams): vscode.Task {
 	const root = params.root ?? currentRoot();
 	const scope = (root === undefined ? undefined : workspaceFolderOf(root)) ?? vscode.TaskScope.Workspace;
 	const definition: vscode.TaskDefinition =
-		params.definition ?? { type: VRUNNER_TASK_TYPE, command: params.name, ...(root === undefined ? {} : { project: root }) };
+		params.definition ?? { type: PLATFORM_TASK_TYPE, command: params.name, ...(root === undefined ? {} : { project: root }) };
 
-	const execution = new vscode.CustomExecution(async () => createVRunnerTaskTerminal({ ...params, root }));
+	const execution = new vscode.CustomExecution(async () => createPlatformTaskTerminal({ ...params, root }));
 
 	const task = new vscode.Task(
 		definition,
 		scope,
 		params.name,
-		VRUNNER_TASK_SOURCE,
+		PLATFORM_TASK_SOURCE,
 		execution,
 		params.problemMatchers ?? []
 	);
@@ -264,6 +242,11 @@ export function createVRunnerTask(params: VRunnerTaskParams): vscode.Task {
 
 	return task;
 }
+
+/** @deprecated Используйте {@link createPlatformTask}. */
+export const createVRunnerTask = createPlatformTask;
+/** @deprecated Используйте {@link createPlatformTaskTerminal}. */
+export const createVRunnerTaskTerminal = createPlatformTaskTerminal;
 
 /**
  * Задача, которая пишет готовый текст в терминал.
@@ -284,7 +267,7 @@ export async function showTextTask(name: string, text: string, root?: string, ex
 			open() {
 				const startedAt = Date.now();
 				if (project !== undefined) {
-					rememberTaskProject({ name, source: VRUNNER_TASK_SOURCE }, project);
+					rememberTaskProject({ name, source: PLATFORM_TASK_SOURCE }, project);
 				}
 				writeEmitter.fire(executingTaskLine(name));
 				const body = text.endsWith('\n') ? text : `${text}\n`;
@@ -296,10 +279,10 @@ export async function showTextTask(name: string, text: string, root?: string, ex
 		};
 	});
 	const task = new vscode.Task(
-		{ type: VRUNNER_TASK_TYPE, command: name, ...(project === undefined ? {} : { project }) },
+		{ type: PLATFORM_TASK_TYPE, command: name, ...(project === undefined ? {} : { project }) },
 		scope,
 		name,
-		VRUNNER_TASK_SOURCE,
+		PLATFORM_TASK_SOURCE,
 		execution
 	);
 	task.presentationOptions = {

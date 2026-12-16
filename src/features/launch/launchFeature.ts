@@ -157,7 +157,6 @@ async function createProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 		return;
 	}
 
-	await vrunner.getVRunnerVersion();
 	const schema = vrunner.getActiveSettingsSchema();
 	const namedPattern = schema === 'v3' ? 'autumn-properties.<id>.json' : 'env.<id>.json';
 	const id = await vscode.window.showInputBox({
@@ -392,7 +391,6 @@ async function selectProfileById(
 	requested: string
 ): Promise<SelectProfileResult> {
 	const query = requested.trim().toLowerCase();
-	await vrunner.getVRunnerVersion();
 	const profiles = vrunner.discoverEnvProfiles();
 	const profile = profiles.find((candidate) =>
 		candidate.id.toLowerCase() === query ||
@@ -424,20 +422,16 @@ async function selectProfileById(
  */
 async function selectProfile(vrunner: VRunnerManager, refresh: () => void): Promise<void> {
 	interface ProfileItem extends vscode.QuickPickItem {
-		action: 'none' | 'select' | 'create' | 'ensure' | 'editor' | 'open' | 'params' | 'clear' | 'redetect';
+		action: 'none' | 'select' | 'create' | 'ensure' | 'editor' | 'open' | 'params' | 'clear';
 		profileId?: string;
 	}
 
-	// профили и подписи зависят от схемы установленного vrunner
-	await vrunner.getVRunnerVersion();
-
 	for (;;) {
-		// У проекта OneScript один профиль и нет vanessa-runner: создание профиля и его параметры скрыты
+		// У проекта OneScript один профиль: создание профиля и его параметры скрыты
 		const vanessaRunner = vrunner.usesVanessaRunner();
 		const profiles = vrunner.discoverEnvProfiles();
 		const activeId = vrunner.getActiveEnvProfileId();
 		const hasOverrides = vrunner.hasActiveEnvOverrides();
-		const versionLabel = vrunner.getCachedVRunnerVersionLabel();
 		const hasBase = profiles.some((profile) => profile.isBase);
 		const selectedFile = profiles.some((profile) => profile.id === activeId) ? vrunner.getActiveEnvFile() : undefined;
 		const selectedRoot = vrunner.getWorkspaceRoot();
@@ -452,9 +446,9 @@ async function selectProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 			profileId: profile.id,
 		}));
 		if (!hasBase && !selectedReady) {
-			if (vanessaRunner && versionLabel !== undefined) {
-				items.unshift({ label: '$(warning) Создать профиль запуска', description: 'не создан, команды заблокированы', action: 'ensure' });
-			} else if (!vanessaRunner) {
+			if (vanessaRunner) {
+				items.unshift({ label: '$(warning) Создать профиль запуска', description: 'не создан', action: 'ensure' });
+			} else {
 				items.unshift({ label: `$(check) ${NO_SETTINGS_LABEL}`, action: 'none' });
 			}
 		}
@@ -468,14 +462,13 @@ async function selectProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 					: { label: `$(go-to-file) Открыть ${activeFile}`, action: 'open' }
 			);
 		}
-		if (vanessaRunner && (versionLabel !== undefined || hasBase || selectedReady)) {
+		if (vanessaRunner && (hasBase || selectedReady)) {
 			actions.push({ label: '$(settings-gear) Временные параметры', description: hasOverrides ? 'заданы' : 'не заданы', action: 'params' });
 			if (hasOverrides) {
 				actions.push({ label: '$(clear-all) Сбросить параметры', action: 'clear' });
 			}
 			actions.push(
-				{ label: '$(add) Создать профиль…', action: 'create' },
-				{ label: '$(refresh) Определить версию', description: versionLabel, action: 'redetect' }
+				{ label: '$(add) Создать профиль…', action: 'create' }
 			);
 		}
 		if (actions.length > 0) {
@@ -520,9 +513,6 @@ async function selectProfile(vrunner: VRunnerManager, refresh: () => void): Prom
 			case 'editor':
 				await vscode.commands.executeCommand('1c-agy-tools.env.openProfileEditor');
 				return;
-			case 'redetect':
-				await vscode.commands.executeCommand('1c-agy-tools.env.refreshVersion');
-				continue;
 			case 'params':
 				if (await editOverrides(vrunner, refresh, true)) {
 					continue;
@@ -598,7 +588,6 @@ export function registerLaunchFeature(
 				showWorkspaceRequired();
 				return;
 			}
-			await vrunner.getVRunnerVersion();
 			const fileName = vrunner.getActiveEnvFile();
 			const fullPath = path.join(workspaceRoot, fileName);
 			if (!fsSync.existsSync(fullPath)) {
@@ -610,7 +599,6 @@ export function registerLaunchFeature(
 		})),
 		vscode.commands.registerCommand('1c-agy-tools.env.status', inCurrentProject(async () => {
 			// read-only состояние окружения запуска: без окон, доступно агенту
-			await vrunner.getVRunnerVersion();
 			const workspaceRoot = vrunner.getWorkspaceRoot();
 			const settingsFile = vrunner.getActiveEnvFile();
 			const settingsFileExists = workspaceRoot
@@ -623,7 +611,6 @@ export function registerLaunchFeature(
 				value ? { ...value, dbPwd: value.dbPwd ? '••••' : undefined } : null;
 			const launch = vrunner.launchSummary();
 			const status = {
-				vrunnerVersion: vrunner.getCachedVRunnerVersionLabel() ?? null,
 				settingsSchema: vrunner.getActiveSettingsSchema(),
 				activeProfileId: launch.profile.id,
 				settingsFile,
@@ -680,26 +667,7 @@ export function registerLaunchFeature(
 		)),
 		vscode.commands.registerCommand('1c-agy-tools.env.clearOverrides', inCurrentProject(() => clearOverrides(vrunner, refresh))),
 		vscode.commands.registerCommand('1c-agy-tools.env.statusBarRefresh', () => refresh()),
-		vscode.commands.registerCommand('1c-agy-tools.env.refreshVersion', inCurrentProject(async (): Promise<StructuredCommandResult> => {
-			const version = await vrunner.getVRunnerVersion(true);
-			refresh();
-			const message = version
-				? `vanessa-runner: ${version.raw}`
-				: 'Версия не определена. Проверьте установку vanessa-runner.';
-			if (version) {
-				notifyQuiet(message);
-			} else {
-				void vscode.window.showWarningMessage(message);
-			}
-			return {
-				success: version !== undefined,
-				exitCode: version !== undefined ? 0 : 1,
-				stdout: version ? message : '',
-				stderr: version ? '' : message,
-			};
-		})),
 		...registerEnvironmentCommands(vrunner, refresh),
-		vrunner.onDidChangeVRunnerVersion(() => refresh()),
 		// Вид проекта известен после обнаружения
 		onDidChangeProjects(() => refresh()),
 		vscode.window.onDidChangeActiveTextEditor(() => refresh()),
@@ -722,11 +690,9 @@ export function registerLaunchFeature(
 	watchProject(currentRoot());
 
 	disposables.push(
-		vrunner.watchVRunnerInstallation(),
 		onDidChangeCurrentProject((change) => {
 			watchProject(change.current);
 			refresh();
-			void vrunner.getVRunnerVersion();
 		}),
 		new vscode.Disposable(() => projectWatch?.dispose())
 	);

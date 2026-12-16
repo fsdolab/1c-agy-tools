@@ -28,11 +28,6 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}focus`,
 	`${COMMAND_PREFIX}artifacts.`,
 	`${COMMAND_PREFIX}tools.`,
-	`${COMMAND_PREFIX}support.`,
-	// Мастер установки версии: спрашивает номер у человека
-	`${COMMAND_PREFIX}cf.setVersion`,
-	`${COMMAND_PREFIX}cfe.setVersion`,
-	`${COMMAND_PREFIX}epf.setVersion`,
 	`${COMMAND_PREFIX}skills.`,
 	`${COMMAND_PREFIX}agy.`,
 	`${COMMAND_PREFIX}repoSync.`,
@@ -47,11 +42,9 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}env.openEnvironment`,
 	`${COMMAND_PREFIX}env.setOverrides`,
 	`${COMMAND_PREFIX}env.statusBarRefresh`,
-	`${COMMAND_PREFIX}dependencies.setupGit`,
 	// Секрет вводит человек в поле с маскировкой, агенту его передавать незачем
 	`${COMMAND_PREFIX}components.setGithubToken`,
 	`${COMMAND_PREFIX}components.forgetGithubToken`,
-	`${COMMAND_PREFIX}tasks.addOscript`,
 	// Цель отладки выбирают в дереве по состоянию запущенных сеансов
 	`${COMMAND_PREFIX}debug.connectTarget`,
 	`${COMMAND_PREFIX}server.menu`,
@@ -66,12 +59,9 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}serviceFiles.revealInTree`,
 	`${COMMAND_PREFIX}serviceFiles.baseSetReady`,
 	`${COMMAND_PREFIX}serviceFiles.ensure`,
-	`${COMMAND_PREFIX}serviceFiles.linkVrunner`,
 	`${COMMAND_PREFIX}serviceFiles.createBuildFile`,
 	`${COMMAND_PREFIX}serviceFiles.addVariant`,
-	`${COMMAND_PREFIX}serviceFiles.addVrunner`,
 	`${COMMAND_PREFIX}serviceFiles.addVanessa`,
-	`${COMMAND_PREFIX}serviceFiles.addXunit`,
 	`${COMMAND_PREFIX}serviceFiles.addYaxunit`,
 	`${COMMAND_PREFIX}serviceFiles.row.`,
 	`${COMMAND_PREFIX}server.statusBarRefresh`,
@@ -103,9 +93,6 @@ const WITHOUT_SYNC_RESULT_PREFIXES = [
 /** Команды, которые исход операции возвращают, хотя их префикс в списке выше. */
 const WITH_SYNC_RESULT_EXACT = [
 	`${COMMAND_PREFIX}dependencies.initializePackagedef`,
-	`${COMMAND_PREFIX}dependencies.check`,
-	`${COMMAND_PREFIX}dependencies.doctor`,
-	`${COMMAND_PREFIX}dependencies.upgrade`,
 ];
 
 /**
@@ -142,13 +129,8 @@ const HIDDEN_EXACT = [
 	`${COMMAND_PREFIX}project.revealInExplorer`,
 	`${COMMAND_PREFIX}project.openTerminal`,
 	`${COMMAND_PREFIX}project.copyPath`,
-	// Отчёт мутаций открывается в браузере человека; агенту итог и пути отчётов отдаёт прогон
-	`${COMMAND_PREFIX}test.mutatosReport`,
-	// Пункт меню узла панели тестирования: без узла команде нечего запускать
-	`${COMMAND_PREFIX}test.mutatosItem`,
 	// Имя задачи в вызов не передаётся: агент получает объект опций и промахивается
 	`${COMMAND_PREFIX}tasks.run`,
-	`${COMMAND_PREFIX}tasks.runOscript`,
 	// Интерактивные UI-команды BSL, CFE, отладчика и инкрементальной синхронизации
 	`${COMMAND_PREFIX}bsl.toggleBookmark`,
 	`${COMMAND_PREFIX}bsl.nextBookmark`,

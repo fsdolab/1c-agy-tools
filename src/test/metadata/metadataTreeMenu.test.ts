@@ -191,18 +191,13 @@ suite('контекстное меню дерева метаданных', () =>
 		assert.ok(menuFor(NODES.subsystem).includes('Фильтр по подсистеме'));
 	});
 
-	test('корень чужой версии выгрузки: файл и сборка остаются', () => {
+	test('корень чужой версии выгрузки: «Открыть XML» остаётся', () => {
 		// Признак формата дописан к виду узла, а отбор велся сравнением целиком
 		const unsupported = menuFor('metadataSourceUnsupported mdDesigner');
 		assert.ok(unsupported.includes('Открыть XML'), unsupported.join(' → '));
-		assert.ok(unsupported.includes('Собрать'), unsupported.join(' → '));
 	});
 
-	test('«Собрать» у корня выгрузки, внешнего файла и группы внешних файлов', () => {
-		// Группа внешних файлов собирает всё содержимое разом
-		for (const viewItem of [NODES.source, NODES.externalArtifact, NODES.externalRoot]) {
-			assert.ok(menuFor(viewItem).includes('Собрать'), `нет «Собрать» у ${viewItem}`);
-		}
+	test('на полной поддержке у корня нет лишнего «Собрать»', () => {
 		for (const viewItem of [NODES.catalog, NODES.role, NODES.group, NODES.attribute]) {
 			assert.ok(!menuFor(viewItem).includes('Собрать'), `лишнее «Собрать» у ${viewItem}`);
 		}
@@ -221,25 +216,23 @@ suite('контекстное меню дерева метаданных', () =>
 		}
 	});
 
-	test('на корне выгрузки: смотрим, собираем, проверяем, свойства замыкают', () => {
+	test('на корне выгрузки: смотрим, проверяем, свойства замыкают', () => {
 		assert.deepStrictEqual(menuFor(NODES.source), [
 			'Открыть модуль внешнего соединения',
 			'Открыть модуль приложения',
 			'Открыть модуль сеанса',
 			'Открыть XML',
-			'Собрать',
 			'Проверить выгрузку',
 			'Свойства',
 		]);
 	});
 
-	test('у внешней обработки «Собрать» стоит после просмотра и до правок', () => {
+	test('у внешней обработки просмотр стоит до правок', () => {
 		const menu = menuFor(NODES.externalArtifact);
-		const compile = menu.indexOf('Собрать');
 		const xml = menu.indexOf('Открыть XML');
 		const rename = menu.indexOf('Переименовать');
-		assert.ok(compile >= 0 && xml >= 0 && rename >= 0, `меню внешней обработки: ${menu.join(' → ')}`);
-		assert.ok(xml < compile && compile < rename, `ожидался XML → Собрать → Переименовать, а не ${menu.join(' → ')}`);
+		assert.ok(xml >= 0 && rename >= 0, `меню внешней обработки: ${menu.join(' → ')}`);
+		assert.ok(xml < rename, `ожидался XML → Переименовать, а не ${menu.join(' → ')}`);
 	});
 
 	test('порядок групп как в проводнике: открыть, показать, править, копировать, удалить, свойства', () => {
@@ -278,9 +271,8 @@ suite('контекстное меню дерева метаданных', () =>
 	});
 
 	test('на полной поддержке правило менять нечем: только снятие', () => {
-		// Возможность изменения включает конфигуратор: он же кладёт рядом файл поставки
 		const locked = menuFor('metadataSourceConfigLike mdSupportRules mdDesigner');
-		const order = ['Собрать', 'Снять с поддержки', 'Проверить выгрузку', 'Свойства'];
+		const order = ['Снять с поддержки', 'Проверить выгрузку', 'Свойства'];
 		const positions = order.map((title) => locked.indexOf(title));
 		assert.ok(positions.every((value) => value >= 0), locked.join(' → '));
 		assert.deepStrictEqual(positions, [...positions].sort((a, b) => a - b), locked.join(' → '));

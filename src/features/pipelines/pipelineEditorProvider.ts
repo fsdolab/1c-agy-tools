@@ -106,8 +106,6 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		webviewPanel.webview.options = { enableScripts: true };
 		webviewPanel.webview.html = await buildHtml(this.extensionUri);
 		const root = projectRootOf(document);
-		// Профили проекта зависят от версии vanessa-runner
-		await runWithProject(root, () => VRunnerManager.getInstance().getVRunnerVersion());
 
 		const post = (): void => {
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });

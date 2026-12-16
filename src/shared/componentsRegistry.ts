@@ -14,7 +14,6 @@ import {
 	clearOnecDebugAdapterCache,
 	downloadOnecDebugAdapter,
 } from '../features/debug/onecDebugAdapterBootstrap';
-import { cachedOvmPath, cachedOvmTag, clearOvmCache, downloadOvm } from './ovmComponent';
 import { cachedAllurePath, cachedAllureTag, clearAllureCache, downloadAllure } from './allureComponent';
 import {
 	cachedVanessaAutomationPath,
@@ -33,7 +32,7 @@ import { currentRoot } from './workspaceProjects';
 /** Описание одного загружаемого компонента. */
 export interface ComponentSpec {
 	/** Идентификатор для журнала и тестов. */
-	id: 'adapter' | 'ovm' | 'allure' | 'vanessaAutomation' | 'vanessaExt';
+	id: 'adapter' | 'allure' | 'vanessaAutomation' | 'vanessaExt';
 	/** Название в списке выбора: что это и для чего. */
 	title: string;
 	/** Настройка своего пути: с ней обычная работа идёт мимо загрузки. */
@@ -63,16 +62,6 @@ export const COMPONENTS: ComponentSpec[] = [
 		clear: clearOnecDebugAdapterCache,
 		download: downloadOnecDebugAdapter,
 		cachePath: cachedOnecDebugAdapterPath,
-	},
-	{
-		id: 'ovm',
-		title: 'OVM (менеджер версий OneScript)',
-		pathSetting: 'components.path.ovm',
-		autoloadSetting: 'components.autoload.ovm',
-		version: cachedOvmTag,
-		clear: clearOvmCache,
-		download: downloadOvm,
-		cachePath: cachedOvmPath,
 	},
 	{
 		id: 'allure',

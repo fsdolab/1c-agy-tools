@@ -33,7 +33,7 @@ import { edtProjectName, readEdtSettings, resolveEdt } from '../edt/edtRunner';
 import { edtBaseProjectOf } from '../edt/edtSourceBridge';
 import { findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
 import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
-import { TaskOutputChain } from '../tasks/vrunnerTask';
+import { TaskOutputChain } from '../tasks/platformTask';
 import {
 	acquireExclusiveLock,
 	buildGetGenerationIdDesignerArgs,

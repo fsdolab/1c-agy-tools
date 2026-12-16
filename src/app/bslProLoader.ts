@@ -2,9 +2,14 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { WorkspaceMetadataIndexHost } from '../features/metadata/workspaceMetadataIndexHost';
 import { logger } from '../shared/logger';
+import type { CompactCatalogSnapshot, ObjectStructureSummary } from '../shared/metadataIndexContract';
 import {
 	BSL_PRO_MODULE_ID,
+	BSL_PRO_RECOMMENDED_VERSION,
+	type BslProModuleSource,
+	isProPackOutdated,
 	loadExternalCjsModule,
 	resolveBslProModuleLocation,
 	resolveSharedProModuleDir,
@@ -33,12 +38,29 @@ export interface BslProHostContext {
 	readonly storageRoot: string;
 	readonly isTestMode: boolean;
 	readonly log: BslProLogger;
+	readonly proPackVersion?: string;
+	readonly proPackSource?: BslProModuleSource;
+	readonly extensionVersion?: string;
+	readonly recommendedProPackVersion?: string;
 	getProjectRoots(): string[];
 	getCurrentProjectRoot(): string | undefined;
 	getProjectLayout(root: string): Promise<ProjectLayout>;
 	readonly onDidChangeProjects: vscode.Event<void>;
 	readonly onDidChangeCurrentProject: vscode.Event<string | undefined>;
 	readonly onDidChangeProjectLayout: vscode.Event<{ projects: boolean }>;
+	waitForMetadataReady?(): Promise<void>;
+	getMetadataCatalogSnapshot?(root: string): Promise<CompactCatalogSnapshot | undefined>;
+	getMetadataObjectStructure?(
+		root: string,
+		sourceId: string,
+		kind: string,
+		name: string,
+		mdoAbsPath?: string
+	): Promise<ObjectStructureSummary | undefined>;
+}
+
+export interface TryLoadBslProEngineOptions {
+	readonly waitForMetadataReady?: () => Promise<void>;
 }
 
 export interface BslProEngineRegistration {
@@ -56,8 +78,42 @@ export interface BslProModuleApi {
 }
 
 const BSL_PRO_AVAILABLE_CONTEXT = '1c-agy-tools.bsl.proAvailable';
+const METADATA_READY_TIMEOUT_MS = 5000;
 const INACTIVE_MESSAGE =
 	'Движок 1С: BSL Pro недоступен в текущей сборке или отключён настройкой 1c-agy-tools.bsl.engineMode.';
+
+async function waitWithSafetyTimeout(
+	waitFn: (() => Promise<void>) | undefined,
+	log: BslProLogger
+): Promise<void> {
+	if (!waitFn) {
+		return;
+	}
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const readyPromise = Promise.resolve()
+			.then(() => waitFn())
+			.catch((error) => {
+				log.debug(
+					`ожидание готовности метаданных завершилось с ошибкой: ${
+						error instanceof Error ? error.message : String(error)
+					}`
+				);
+			});
+		const timeoutPromise = new Promise<void>((resolve) => {
+			timer = setTimeout(() => {
+				timer = undefined;
+				resolve();
+			}, METADATA_READY_TIMEOUT_MS);
+		});
+		await Promise.race([readyPromise, timeoutPromise]);
+	} finally {
+		if (timer !== undefined) {
+			clearTimeout(timer);
+			timer = undefined;
+		}
+	}
+}
 
 function collectProjectRoots(): string[] {
 	const projects = projectsSnapshot().projects;
@@ -201,7 +257,8 @@ async function removeProPackCommand(log: BslProLogger): Promise<void> {
 }
 
 export async function tryLoadBslProEngine(
-	context: vscode.ExtensionContext
+	context: vscode.ExtensionContext,
+	options?: TryLoadBslProEngineOptions
 ): Promise<vscode.Disposable[]> {
 	const log = logger.scope('bsl-pro');
 	const isTestMode = context.extensionMode === vscode.ExtensionMode.Test;
@@ -232,6 +289,41 @@ export async function tryLoadBslProEngine(
 		onDidChangeProjects,
 		onDidChangeCurrentProject: currentProjectEmitter.event,
 		onDidChangeProjectLayout,
+		waitForMetadataReady: () => waitWithSafetyTimeout(options?.waitForMetadataReady, log),
+		getMetadataCatalogSnapshot: async (root: string): Promise<CompactCatalogSnapshot | undefined> => {
+			try {
+				const idx =
+					WorkspaceMetadataIndexHost.tryGet(root) ??
+					(await WorkspaceMetadataIndexHost.getOrCreate(context, root));
+				return await idx.getCatalogSnapshot();
+			} catch (error) {
+				log.debug(
+					`getMetadataCatalogSnapshot(${root}): ${error instanceof Error ? error.message : String(error)}`
+				);
+				return undefined;
+			}
+		},
+		getMetadataObjectStructure: async (
+			root: string,
+			sourceId: string,
+			kind: string,
+			name: string,
+			mdoAbsPath?: string
+		): Promise<ObjectStructureSummary | undefined> => {
+			try {
+				const idx =
+					WorkspaceMetadataIndexHost.tryGet(root) ??
+					(await WorkspaceMetadataIndexHost.getOrCreate(context, root));
+				return await idx.getObjectStructure(sourceId, kind, name, mdoAbsPath);
+			} catch (error) {
+				log.debug(
+					`getMetadataObjectStructure(${root}, ${sourceId}, ${kind}, ${name}): ${
+						error instanceof Error ? error.message : String(error)
+					}`
+				);
+				return undefined;
+			}
+		},
 	};
 
 	let registration: BslProEngineRegistration | undefined;
@@ -252,6 +344,17 @@ export async function tryLoadBslProEngine(
 			}
 		} else {
 			try {
+				const rawExtVersion = (context.extension?.packageJSON as { version?: unknown } | undefined)?.version;
+				const extensionVersion = typeof rawExtVersion === 'string' && rawExtVersion.trim()
+					? rawExtVersion.trim()
+					: undefined;
+				const hostForEngine: BslProHostContext = {
+					...host,
+					proPackVersion: verification.version,
+					proPackSource: location.source,
+					extensionVersion,
+					recommendedProPackVersion: BSL_PRO_RECOMMENDED_VERSION,
+				};
 				let loaded: Partial<BslProModuleApi> | undefined;
 				if (location.source === 'extension') {
 					const nodeRequire = createRequire(__filename);
@@ -261,12 +364,17 @@ export async function tryLoadBslProEngine(
 				}
 
 				if (loaded && typeof loaded.registerBslProEngine === 'function') {
-					registration = await loaded.registerBslProEngine(context, host);
+					registration = await loaded.registerBslProEngine(context, hostForEngine);
 					proAvailable = true;
 					const verLabel = verification.version ? ` v${verification.version}` : '';
 					log.info(
 						`Загружен движок 1C-AGY BSL Pro${verLabel} (источник: ${location.source}, путь: ${location.rootDir}).`
 					);
+					if (isProPackOutdated(verification.version, BSL_PRO_RECOMMENDED_VERSION)) {
+						log.warn(
+							`Доступно обновление пакета 1C-AGY BSL Pro v${verification.version} (рекомендуемая версия: v${BSL_PRO_RECOMMENDED_VERSION}, источник: ${location.source}, путь: ${location.rootDir}).`
+						);
+					}
 				} else {
 					log.warn('Модуль BSL Pro найден, но не экспортирует registerBslProEngine.');
 				}

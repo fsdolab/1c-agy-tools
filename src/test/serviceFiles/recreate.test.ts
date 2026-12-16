@@ -21,12 +21,8 @@ suite('служебные файлы: пересоздание', () => {
 			'.env.ci',
 			'.agt/hooks.json',
 			'.agt/pipelines.json',
-			'tools/vrunner.json',
-			'tools/vrunner.init.json',
-			'tools/vrunner.ci.json',
 			'tools/VAParams.json',
 			'tools/VAParams.init.json',
-			'tools/xUnitParams.json',
 			'tools/yaxunit.json',
 			'tools/syntax-check-excludes.txt',
 		]) {
@@ -51,7 +47,7 @@ suite('служебные файлы: пересоздание', () => {
 		const created = await fs.mkdtemp(path.join(os.tmpdir(), 'svc-created-'));
 		const recreated = await fs.mkdtemp(path.join(os.tmpdir(), 'svc-recreated-'));
 		try {
-			for (const relPath of ['tools/vrunner.ci.json', 'tools/VAParams.json', 'tools/xUnitParams.json', 'tools/yaxunit.json', 'tools/syntax-check-excludes.txt']) {
+			for (const relPath of ['tools/VAParams.json', 'tools/yaxunit.json', 'tools/syntax-check-excludes.txt']) {
 				await writeBuildFile(created, relPath, 'v3', extensionPath);
 				await fs.mkdir(path.dirname(path.join(recreated, relPath)), { recursive: true });
 				await fs.writeFile(path.join(recreated, relPath), 'правка человека', 'utf8');

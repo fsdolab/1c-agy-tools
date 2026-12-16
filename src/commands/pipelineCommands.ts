@@ -117,8 +117,6 @@ export class PipelineCommands extends BaseCommand {
 			);
 		}
 
-		// Профили проекта зависят от версии vanessa-runner
-		await this.vrunner.getVRunnerVersion();
 		const problems = [
 			...validatePipeline(pipeline),
 			...missingLaunchReferences(
@@ -200,7 +198,6 @@ export class PipelineCommands extends BaseCommand {
 		if (!pipeline) {
 			return;
 		}
-		await this.vrunner.getVRunnerVersion();
 		const use = editorLaunchUse(pipeline);
 		if (!use.profile && !use.environment) {
 			void vscode.window.showInformationMessage(`Профиль и окружение шагов заданы в пайплайне «${pipeline.name}»`);

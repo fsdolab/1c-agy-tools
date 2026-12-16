@@ -1,28 +1,18 @@
 import * as vscode from 'vscode';
 import { registerCommands } from '../commands/commandRegistry';
-import { InfobaseCommands } from '../commands/infobaseCommands';
 import { ConfigurationCommands } from '../commands/configurationCommands';
 import { ExtensionsCommands } from '../commands/extensionsCommands';
-import { ExternalFilesCommands } from '../commands/externalFilesCommands';
-import { SupportCommands } from '../commands/supportCommands';
-import { DependenciesCommands } from '../commands/dependenciesCommands';
+import { ProjectSetupCommands } from '../commands/projectSetupCommands';
 import { RunCommands } from '../commands/runCommands';
 import { TestCommands } from '../commands/testCommands';
-import { SessionCommands } from '../commands/sessionCommands';
 import { PipelineCommands } from '../commands/pipelineCommands';
 import { HooksCommands } from '../commands/hooksCommands';
-import { SetVersionCommands } from '../commands/setVersionCommands';
 import { WorkspaceTasksCommands } from '../commands/workspaceTasksCommands';
 import { ArtifactCommands } from '../commands/artifactCommands';
-import { OscriptTasksCommands } from '../commands/oscriptTasksCommands';
 import { ServiceFilesCommands } from '../commands/serviceFilesCommands';
 import { ODataCommands } from '../commands/odataCommands';
-import { PackageCommands } from '../commands/packageCommands';
 
 export interface CoreCommands {
-	dependencies: DependenciesCommands;
-	setVersion: SetVersionCommands;
-	oscriptTasks: OscriptTasksCommands;
 	workspaceTasks: WorkspaceTasksCommands;
 }
 
@@ -38,32 +28,22 @@ export function registerCoreCommands(
 	context: vscode.ExtensionContext
 ): CoreCommandsRegistration {
 	const commandObjects = {
-		infobase: new InfobaseCommands(),
 		configuration: new ConfigurationCommands(context),
 		extensions: new ExtensionsCommands(context),
 		artifact: new ArtifactCommands(),
-		externalFiles: new ExternalFilesCommands(context),
-		support: new SupportCommands(),
-		dependencies: new DependenciesCommands(context),
+		projectSetup: new ProjectSetupCommands(context),
 		run: new RunCommands(),
 		test: new TestCommands(context),
-		session: new SessionCommands(),
 		pipelines: new PipelineCommands(),
 		hooks: new HooksCommands(),
-		setVersion: new SetVersionCommands(context),
-		oscriptTasks: new OscriptTasksCommands(),
 		workspaceTasks: new WorkspaceTasksCommands(),
 		serviceFiles: new ServiceFilesCommands(),
 		odata: new ODataCommands(context),
-		package: new PackageCommands(),
 	};
 	const commandDisposables = registerCommands(context, commandObjects);
 
 	return {
 		commands: {
-			dependencies: commandObjects.dependencies,
-			setVersion: commandObjects.setVersion,
-			oscriptTasks: commandObjects.oscriptTasks,
 			workspaceTasks: commandObjects.workspaceTasks,
 		},
 		commandDisposables,

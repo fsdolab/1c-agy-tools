@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { hasConfigurationSources } from '../../features/testing/adapters/xunitAdapter';
+import { hasConfigurationSources } from '../../features/testing/adapters/adapterUtils';
 import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
 import type { VRunnerManager } from '../../shared/vrunnerManager';
 

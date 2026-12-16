@@ -52,8 +52,6 @@ import { isAdopted } from './objectBelonging';
 import {
 	OneScriptGroupTreeItem,
 	OneScriptMemberTreeItem,
-	OneScriptTaskTreeItem,
-	OneScriptTasksGroupTreeItem,
 } from './oneScriptPackageTree';
 
 export const METADATA_NAVIGATOR_VIEW_ID = '1c-agy-tools-metadata-navigator';
@@ -153,7 +151,7 @@ function topLevelExpansionId(item: vscode.TreeItem): string | undefined {
 	if (item instanceof MetadataSourceTreeItem) {
 		return item.sourceId;
 	}
-	if (item instanceof OneScriptGroupTreeItem || item instanceof OneScriptTasksGroupTreeItem) {
+	if (item instanceof OneScriptGroupTreeItem) {
 		return item.expansionId;
 	}
 	return undefined;
@@ -246,7 +244,6 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			}
 		});
 		view.webview.html = await this.buildHtml(view.webview);
-		void this.syncTreeState();
 	}
 
 	focusSearch(): void {
@@ -587,7 +584,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 					this._expandedIds.add(id);
 				}
 			}
-		} else if (item instanceof OneScriptGroupTreeItem || item instanceof OneScriptTasksGroupTreeItem) {
+		} else if (item instanceof OneScriptGroupTreeItem) {
 			if (!this._seededTopLevelIds.has(id)) {
 				this._seededTopLevelIds.add(id);
 				if (item.collapsibleState === vscode.TreeItemCollapsibleState.Expanded) {
@@ -600,8 +597,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			item instanceof MetadataSourceTreeItem ||
 			item instanceof MetadataMdGroupTreeItem ||
 			item instanceof MetadataMdSubgroupTreeItem ||
-			item instanceof OneScriptGroupTreeItem ||
-			item instanceof OneScriptTasksGroupTreeItem;
+			item instanceof OneScriptGroupTreeItem;
 
 		const nextMeta: NodeContextMeta =
 			item instanceof MetadataSourceTreeItem
@@ -610,7 +606,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 		acc.metaById.set(id, nextMeta);
 
 		if (!isSkeletonContainer) {
-			if (item instanceof MetadataLeafTreeItem || item instanceof OneScriptMemberTreeItem || item instanceof OneScriptTaskTreeItem) {
+			if (item instanceof MetadataLeafTreeItem || item instanceof OneScriptMemberTreeItem) {
 				acc.addObjectCount(1);
 			}
 			const dto = this.createDto(id, item, parentMeta, undefined, false);
@@ -678,8 +674,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 				: item instanceof MetadataMdGroupTreeItem ||
 					  item instanceof MetadataMdSubgroupTreeItem ||
 					  item instanceof MetadataSourceTreeItem ||
-					  item instanceof OneScriptGroupTreeItem ||
-					  item instanceof OneScriptTasksGroupTreeItem
+					  item instanceof OneScriptGroupTreeItem
 					? descendantLeaves
 					: undefined;
 
@@ -880,14 +875,8 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 		if (item instanceof OneScriptGroupTreeItem) {
 			return `osgrp:${item.kind}`;
 		}
-		if (item instanceof OneScriptTasksGroupTreeItem) {
-			return 'ostasks';
-		}
 		if (item instanceof OneScriptMemberTreeItem) {
 			return `osmem:${item.kind}:${item.file}`;
-		}
-		if (item instanceof OneScriptTaskTreeItem) {
-			return `ostask:${item.resourceUri?.fsPath ?? treeItemLabel(item)}`;
 		}
 		if (item instanceof MetadataNoticeTreeItem) {
 			return `notice:${index}`;
@@ -1194,7 +1183,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			};
 		}
 
-		if (item instanceof OneScriptGroupTreeItem || item instanceof OneScriptTasksGroupTreeItem) {
+		if (item instanceof OneScriptGroupTreeItem) {
 			return {
 				id,
 				label: rawLabel,
@@ -1227,24 +1216,6 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 				childrenLoaded: true,
 				contextTokens,
 				quickActions: buildNavigatorQuickActions({ nodeKind: 'oscriptMember', contextTokens, defaultCommand }),
-				defaultCommand,
-			};
-		}
-
-		if (item instanceof OneScriptTaskTreeItem) {
-			return {
-				id,
-				label: rawLabel,
-				description,
-				tooltip,
-				nodeKind: 'oscriptTask',
-				category: 'all',
-				iconKey: iconKeyForMetadataNode({ nodeKind: 'oscriptTask' }),
-				hasChildren: false,
-				expanded: false,
-				childrenLoaded: true,
-				contextTokens,
-				quickActions: buildNavigatorQuickActions({ nodeKind: 'oscriptTask', contextTokens, defaultCommand }),
 				defaultCommand,
 			};
 		}
@@ -1344,6 +1315,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			subsystemFilterCount: this._subsystemCheckedPaths.size,
 			subsystemFilterActive,
 			isOneScript: this._isOneScript,
+			isLoading: this._treeProvider.isRefreshing,
 			uiTheme: readAgyUiThemeConfig(),
 		});
 	}

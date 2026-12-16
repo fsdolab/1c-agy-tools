@@ -5,6 +5,84 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.83] - 2026-12-16
+
+### Изменения и улучшения
+- **Независимая рекомендуемая версия `BSL Pro-Pack` (`PUBLIC_MIT` + `PRIVATE_GITLAB_ONLY`):**
+  - В `src/shared/proPackCore.ts` добавлена константа `BSL_PRO_RECOMMENDED_VERSION = '0.9.83'`, а в `BslProHostContext` (`src/app/bslProLoader.ts`) — поле `recommendedProPackVersion`.
+  - Сравнение актуальности Pro-пакета при загрузке и в tooltip статусной строки (`src/private/bsl/index.ts`) отвязано от версии публичного `.vsix` и использует `BSL_PRO_RECOMMENDED_VERSION`; скрипт `scripts/build-bsl-pro-pack.mjs` также читает эту константу для `pro-manifest.json` и имени архива.
+- **Удаление UI, тестов, зависимостей и настроек OneScript (`PUBLIC_MIT`):**
+  - Из дерева «1С: Инструменты», панели тестирования, палитры команд, шаблонов цепочек и настроек удалены группы `[OS] Пакет` и `[OS] Зависимости`, адаптеры `OneScriptAdapter` и `OneBddAdapter`, мутационное тестирование `Mutatos`, `Задачи (oscript)`, компонент `ovm` и 9 настроек OneScript (`components.path.oscript`, `components.path.ovm`, `components.autoload.ovm`, `test.path.onescriptRunner`, `test.path.onebdd`, `test.path.onescriptTests`, `test.onescriptRunner`, `test.frameworks.onescript`, `test.frameworks.onebdd`).
+  - Три команды управления внешними компонентами (`1c-agy-tools.components.update`, `1c-agy-tools.components.setGithubToken`, `1c-agy-tools.components.forgetGithubToken`) перенесены в группу **«Фабрика AGY & СППР»**.
+  - Сохранены нативные `YAxUnit`, `Vanessa Automation`, `Отчёт Allure`, `Проверка проекта EDT`, `Задачи (workspace)`, команды инициализации проектов (`src/commands/projectSetupCommands.ts`) и минимальный маркер `packagedef.ts` для мультипроектного обнаружения (`DEMOAI27`, `KDM`).
+- **Новая иконка «1С: Инструменты» в Activity Bar (`PUBLIC_MIT`):**
+  - Иконка `resources/activitybar-tools.svg` обновлена в едином линейном стиле с `resources/activitybar-metadata.svg` (`24×24`, `stroke-width="1.7"`, `#808080`).
+- **Панель тестирования VS Code (`Testing`):**
+  - Корневой контроллер тестирования расширения сохраняет русскоязычный заголовок **«1С: Тесты»**; сама вкладка `Testing` (иконка колбы и системный заголовок `Testing`) принадлежит ядру VS Code (`workbench.view.testing`) и оставлена без изменений в рамках стандартного VS Code Extension API.
+
+## [0.9.82] - 2026-12-15
+
+### Удалено и заменено на нативный запуск (отказ от `vanessa-runner` / `vrunner`)
+- **Полный отказ от `vanessa-runner` (`vrunner`) и Docker-vrunner (`PUBLIC_MIT`):**
+  - Удалены все фоновые и командные запуски `vrunner --version`, `vrunner version`, `executeVRunner*`, `watchVRunnerInstallation`, `vrunnerCli/*`, `vrunnerLink.ts`, `edtBridgeService.ts`, `dockerRun.ts`, `dockerPaths.ts`, настройки `1c-agy-tools.docker.*` и `1c-agy-tools.vrunner.path.initSettings`, а также устаревшие vrunner-команды (инвентаризация legacy-функционала для последующей нативной переработки сохранена в `SRC/LEGACY_TOOLS_PANEL_INVENTORY.md`).
+  - Задачи и запуск переведены на `src/features/tasks/platformTask.ts` (`PLATFORM_TASK_TYPE = '1c-platform'`, `PLATFORM_TASK_SOURCE = '1C-AGY Tools'`).
+- **Нативный запуск платформы и тестов (`PUBLIC_MIT`):**
+  - Команды `1c-agy-tools.run.enterprise` и `1c-agy-tools.run.designer` (`src/commands/runCommandsCore.ts`, `src/commands/runCommands.ts`) запускают `1cv8c` / `1cv8` напрямую через `buildNative1cRunCall` и `runCancellableCommand` с защитой от запуска в сервисной базе `DEMOAI27-STR`.
+  - Панель тестирования VS Code (`Testing`): `VanessaAdapter` и `YaxunitAdapter` работают исключительно напрямую через `1cv8c` / `1cv8` / `1С:Элемент`, `XUnitAdapter` и `vrunner` в раннерах удалены, из дерева панели тестирования убрана надпись `профиль: Нет файла настроек`.
+  - Обновлены поставляемые шаблоны цепочек (`resources/templates/pipelines.template.json`), `commandNames.ts` и `metadata-navigator.js`, а также добавлены unit-тесты `src/test/commands/nativeRunCommands.node.ts`.
+
+## [0.9.81] - 2026-12-15
+
+### Исправления и улучшения
+- **Видимая версия `BSL Pro-Pack` в интерфейсе (`PUBLIC_MIT` + `PRIVATE_GITLAB_ONLY`):**
+  - В `src/shared/proPackCore.ts` добавлены `compareSemverVersions` и `isProPackOutdated`.
+  - В `src/app/bslProLoader.ts` и `src/private/bsl/index.ts` загруженная версия и источник (`shared` / `extension` / `setting`) отображаются в tooltip статусной строки (`1C-AGY BSL Pro v0.9.81 (shared): ...`), а при отставании версии Pro-пакета от версии расширения в Output `1C-AGY Tools` выводится явное предупреждение.
+- **Семантическая подсветка методов и неявных локальных переменных (`PRIVATE_GITLAB_ONLY` + TextMate):**
+  - В `src/private/bsl/providers/bslProviderCore.ts` исправлена разметка ключевых слов и встроенных функций сразу после точки (`Запрос.Выполнить()` теперь `method`, `Документ.Дата` — `property`, а самостоятельный `Выполнить(...)` остаётся `keyword`), а также добавлено в `resources/bsl/syntaxes/bsl.tmLanguage.json` исключение точки в lookbehind для `#keywords`.
+  - В `syncMethodAtOffset` в `activeMethodLocals` добавлены простые неявные присваивания `m.assignments`, благодаря чему `Запрос.Текст`, `РезультатЗапроса.Выбрать()` и `ВыборкаДетальныеЗаписи.Следующий()` подсвечиваются как `variable` вместо `namespace`.
+- **Отключение фонового опроса `vrunner` на старте IDE (`PUBLIC_MIT`):**
+  - В `src/features/tools/registerMainTreeView.ts` убран безусловный прогрев `getVRunnerVersion()` при активации расширения (панель не тратит старт на запуск `vrunner --version` / `vrunner version`), а в `src/shared/vrunnerManager.ts` сообщение об отсутствии `vrunner` переведено в `debug`.
+
+## [0.9.80] - 2026-12-15
+
+### Семантический анализ запросов SDBL внутри BSL (`BSL Pro-Pack` / `PRIVATE_GITLAB_ONLY`)
+- **Анализатор SDBL в строках BSL ([`src/private/bsl/bslSdblAnalyzer.ts`](src/private/bsl/bslSdblAnalyzer.ts)):**
+  - **Семантическая подсветка поверх BSL:** `computeSemanticTokens` теперь детализирует SDBL-запросы внутри одиночных и многострочных строковых литералов (`|///...`, `|ВЫБРАТЬ ...`, `|ПОМЕСТИТЬ ВТ...`), не перекрывая их сплошным цветом строки (`keyword`, `function`, `parameter`, `namespace`, `class`, `property`, `variable`, `comment`, `string`, `number`, `operator`, `decorator` для `{}`). Порог защиты: `200 000` символов, 0 дискового I/O.
+  - **Контекстное автодополнение (`computeCompletions`):**
+    - параметры `&Имя` из вызовов `УстановитьПараметр(...)` / `Параметры.Вставить(...)` текущего метода (исправлен конфликт с директивами компиляции `&НаСервере` внутри строк запроса);
+    - префиксы таблиц (`Справочник`, `Документ`, `РегистрНакопления`, …), объекты метаданных из `BslMetadataBridge`, табличные части и виртуальные таблицы (`.СрезПоследних`, `.Остатки`, `.Обороты`, `.ОстаткиИОбороты`, `.Изменения` и др.);
+    - поля таблиц и алиасов (включая производные ресурсы виртуальных таблиц вроде `<Ресурс>Остаток`), колонки временных таблиц `ПОМЕСТИТЬ ВТ...` с учётом `УНИЧТОЖИТЬ`, подзапросы и многоуровневое разыменование ссылок через точку (до 5 уровней).
+  - **Навигация по `Ctrl+Click` / `F12` (`computeDefinition`) и Hover (`computeHover`):**
+    - переход на `<Объект>.mdo` и конкретный реквизит/измерение/ресурс/ТЧ внутри `.mdo`;
+    - переход на объявление временной таблицы `ПОМЕСТИТЬ ВТ...`, на псевдоним `КАК Алиас` и на вызов `УстановитьПараметр("Имя", ...)`.
+- **Расширение моста метаданных (`bslMetadataBridge.ts`):** добавлены единственные русские префиксы запросов (`Справочник`, `Документ`, `РегистрНакопления` и др.).
+- **Тесты:** добавлен набор [`src/private/bsl/tests/bslSdbl.node.ts`](src/private/bsl/tests/bslSdbl.node.ts) для `npm run test:pro`.
+
+## [0.9.79] - 2026-12-15
+
+### Улучшения подсветки запросов (SDBL)
+- **Вложенная подсветка запросов SDBL в многострочных строках BSL (`PUBLIC_MIT`):**
+  - В `resources/bsl/syntaxes/bsl.tmLanguage.json` правило `#strings` дополнено блоком `meta.embedded.block.sdbl`, который распознаёт начало запроса с новой строки (`|ВЫБРАТЬ`, `|SELECT`, `|УНИЧТОЖИТЬ`, `|DROP`), даже если перед ним в той же строке идут `|///` или пустые строки-продолжения.
+  - В `resources/bsl/syntaxes/sdbl.tmLanguage.json` добавлен репозиторий `#embedded` с корректной обработкой экранированных кавычек `""...""`, дат, комментариев `//` до закрывающей кавычки, фигурных скобок СКД `{}` и расширенного набора функций/ключевых слов SDBL.
+- **Легковесная подсветка SDBL в Конструкторе запросов и Редакторе СКД (`PUBLIC_MIT`):**
+  - В `resources/webview/query-builder.js`, `query-builder.css` и `dcs-editor.js` добавлен однопроходный backdrop-лексер `highlightSdblHtml` / `attachSdblHighlight` (без тяжёлых редакторов вроде Monaco/CodeMirror и без inline `style=`, совместимый со строгим CSP и Light/Dark/High-Contrast темами VS Code) для `#qbFullQueryText`, `#qbPreviewText` и `#dcsQueryTextarea`.
+  - Для защиты от лагов на сверхдлинных текстах предусмотрено автоматическое переключение в plain-режим (`.is-plain`) при объёме текста свыше `80 000` символов и rAF-коалесцирование свыше `20 000` символов.
+- **Регрессионные тесты (`PUBLIC_MIT`):**
+  - Добавлен набор `src/test/metadata/sdblHighlight.node.ts` с проверкой грамматик BSL/SDBL, токенизации, защиты от XSS, порога 80 КБ, производительности и соблюдения CSP.
+
+## [0.9.78] - 2026-12-15
+
+### Исправления и оптимизация
+- **Studio-навигатор и дерево метаданных (`PUBLIC_MIT`):**
+  - Исправлена обрезка списков >100 объектов (документы, справочники и др.) при строгом CSP `style-src {{CSP_SOURCE}};`: виртуальный скроллер в `metadata-navigator.js` / `metadata-navigator.css` переведён на 2-слойную CSSOM-структуру (`.nav-virtual-canvas` / `.nav-virtual-viewport`) без inline `style="..."` в `innerHTML`.
+  - Убраны все inline `style="..."` из `metadata-navigator.js` (отступы вложенных подсистем в `renderSubsystemRow` переведены на `.nav-indent-guides`), добавлен индикатор загрузки (`Загрузка метаданных проекта…`) и сброс `scrollTop = 0` при смене фильтра/категории и `collapseAll`.
+  - Оптимизированы `metadataTreeView.ts` и `metadataNavigatorView.ts`: добавлены кэши иконок, вложенных подсистем и типов макетов (`metadataSvgIconCache`, `nestedSubsystemChildrenCache`, `templateMenuTokenCache`), убран дублирующий вызов `syncTreeState()`, добавлен `whenInitialRefreshDone()`.
+- **Иконка Activity Bar (`resources/activitybar-metadata.svg`):**
+  - Иконка контейнера «1С: Метаданные» заменена на иерархическое дерево конфигурации в едином стиле соседних иконок (`24×24`, `stroke-width="1.7"`).
+- **Развязка старта BSL-индексации и обновление `1C-AGY BSL Pro` (`0.9.78`):**
+  - Добавлена настройка `1c-agy-tools.bsl.indexOnStartup` (`"deferred"` по умолчанию | `"onBslOpen"` | `"immediate"`) и интеграция `BslProHostContext` с 3-уровневым индексом `.agt/metadata-index/v1/`.
+  - В локальном Pro-Pack `1c-agy-bsl-pro-0.9.78.zip` внедрён компактный бинарный формат кэша `BSLS` v3 (исключены `regions`, `importedNames`, `doc` неэкспортных методов — снижение размера `symbols.json.gz` на ~50%), кооперативное асинхронное декодирование, debounced async сохранение (`saveCacheAsync`), смягчённый обход ФС и чтение метаданных через `WorkspaceMetadataIndex` с кэшем глобальных общих модулей.
+
 ## [0.9.77] - 2026-12-14
 
 ### Безопасное подключение `1C-AGY BSL Pro` через внешний верифицируемый Pro-Pack

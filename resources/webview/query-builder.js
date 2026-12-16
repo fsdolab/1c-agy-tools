@@ -2,6 +2,236 @@
 (function () {
 	'use strict';
 
+	const MAX_SDBL_HIGHLIGHT_CHARS = 80000;
+	const SDBL_DEBOUNCE_THRESHOLD_CHARS = 20000;
+
+	const SDBL_KEYWORDS = new Set([
+		'ВЫБРАТЬ', 'РАЗЛИЧНЫЕ', 'ПЕРВЫЕ', 'РАЗРЕШЕННЫЕ', 'ДЛЯ', 'ИЗМЕНЕНИЯ', 'КАК', 'ПОМЕСТИТЬ',
+		'УНИЧТОЖИТЬ', 'ИЗ', 'ЛЕВОЕ', 'ПРАВОЕ', 'ПОЛНОЕ', 'ВНУТРЕННЕЕ', 'ВНЕШНЕЕ', 'СОЕДИНЕНИЕ',
+		'ПО', 'ГДЕ', 'СГРУППИРОВАТЬ', 'ГРУППИРОВАТЬ', 'ИМЕЮЩИЕ', 'УПОРЯДОЧИТЬ', 'ВОЗР', 'УБЫВ',
+		'АВТОУПОРЯДОЧИВАНИЕ', 'ОБЪЕДИНИТЬ', 'ВСЕ', 'ИТОГИ', 'ОБЩИЕ', 'ТОЛЬКО', 'ИЕРАРХИЯ',
+		'ИЕРАРХИИ', 'ПЕРИОДАМИ', 'ИНДЕКСИРОВАТЬ', 'ССЫЛКА', 'МЕЖДУ', 'ПОДОБНО', 'СПЕЦСИМВОЛ',
+		'ЕСТЬ', 'НЕ', 'И', 'ИЛИ', 'В', 'ВЫБОР', 'КОГДА', 'ТОГДА', 'ИНАЧЕ', 'КОНЕЦ',
+		'SELECT', 'DISTINCT', 'TOP', 'ALLOWED', 'FOR', 'UPDATE', 'AS', 'INTO', 'DROP', 'FROM',
+		'LEFT', 'RIGHT', 'FULL', 'INNER', 'OUTER', 'JOIN', 'ON', 'WHERE', 'GROUP', 'BY',
+		'HAVING', 'ORDER', 'ASC', 'DESC', 'AUTOORDER', 'UNION', 'ALL', 'TOTALS', 'OVERALL',
+		'ONLY', 'HIERARCHY', 'PERIODS', 'INDEX', 'REFS', 'BETWEEN', 'LIKE', 'ESCAPE', 'IS',
+		'NOT', 'AND', 'OR', 'IN', 'CASE', 'WHEN', 'THEN', 'ELSE', 'END',
+	]);
+
+	const SDBL_FUNCTIONS = new Set([
+		'СУММА', 'КОЛИЧЕСТВО', 'МИНИМУМ', 'МАКСИМУМ', 'СРЕДНЕЕ', 'ПОДСТРОКА', 'ГОД', 'КВАРТАЛ',
+		'МЕСЯЦ', 'ДЕНЬ', 'НЕДЕЛЯ', 'ДЕНЬГОДА', 'ДЕНЬНЕДЕЛИ', 'ЧАС', 'МИНУТА', 'СЕКУНДА',
+		'НАЧАЛОПЕРИОДА', 'КОНЕЦПЕРИОДА', 'ДОБАВИТЬКДАТЕ', 'РАЗНОСТЬДАТ', 'ДАТАВРЕМЯ', 'ЕСТЬNULL',
+		'ПРЕДСТАВЛЕНИЕ', 'ПРЕДСТАВЛЕНИЕСЫЛКИ', 'ТИПЗНАЧЕНИЯ', 'ТИП', 'ЗНАЧЕНИЕ', 'ВЫРАЗИТЬ',
+		'АВТОНОМЕРЗАПИСИ', 'УРОВЕНЬ', 'УРОВЕНЬВГРУППИРОВКЕ', 'ДЛИНАСТРОКИ', 'СОКРЛП', 'ВРЕГ',
+		'НРЕГ', 'ЗАПОЛНЕНО', 'СТРНАЙТИ', 'ЛЕВ', 'ПРАВ', 'СРЕД',
+		'SUM', 'COUNT', 'MIN', 'MAX', 'AVG', 'SUBSTRING', 'YEAR', 'QUARTER', 'MONTH', 'DAY',
+		'WEEK', 'DAYOFYEAR', 'WEEKDAY', 'HOUR', 'MINUTE', 'SECOND', 'BEGINOFPERIOD', 'ENDOFPERIOD',
+		'DATEADD', 'DATEDIFF', 'DATETIME', 'ISNULL', 'PRESENTATION', 'REFPRESENTATION', 'VALUETYPE',
+		'TYPE', 'VALUE', 'CAST', 'RECORDNUMBER', 'LEVEL', 'GROUPING', 'STRINGLENGTH', 'TRIMALL',
+		'UPPER', 'LOWER', 'ISFILLED', 'STRFIND', 'LEFT', 'RIGHT', 'MID',
+	]);
+
+	const SDBL_CONSTANTS = new Set([
+		'ИСТИНА', 'ЛОЖЬ', 'НЕОПРЕДЕЛЕНО', 'NULL', 'TRUE', 'FALSE', 'UNDEFINED', 'ПУСТАЯТАБЛИЦА', 'EMPTYTABLE',
+	]);
+
+	const SDBL_TOKEN_RE = /(\/\/[^\r\n]*)|("(?:""|[^"])*")|('[^'\r\n]*')|([{}])|(&[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)|([A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*)|(\d+(?:\.\d+)?)/g;
+
+	function escapeSdblHtml(value) {
+		return value
+			.replace(/&/g, '&amp;')
+			.replace(/</g, '&lt;')
+			.replace(/>/g, '&gt;');
+	}
+
+	function isFollowedByParen(text, index) {
+		for (let i = index; i < text.length; i += 1) {
+			const ch = text[i];
+			if (ch === ' ' || ch === '\t' || ch === '\r' || ch === '\n') {
+				continue;
+			}
+			return ch === '(';
+		}
+		return false;
+	}
+
+	/**
+	 * Однопроходный легкий лексер SDBL -> HTML для backdrop-подсветки `<textarea>`.
+	 * Возвращает экранированный HTML со `<span class="sdbl-...">` без inline-стилей.
+	 */
+	function highlightSdblHtml(text) {
+		const src = typeof text === 'string' ? text : '';
+		if (!src) {
+			return '';
+		}
+		let out = '';
+		let lastIndex = 0;
+		SDBL_TOKEN_RE.lastIndex = 0;
+		let m;
+		while ((m = SDBL_TOKEN_RE.exec(src)) !== null) {
+			const idx = m.index;
+			if (idx > lastIndex) {
+				out += escapeSdblHtml(src.slice(lastIndex, idx));
+			}
+			const full = m[0];
+			if (m[1]) {
+				out += '<span class="sdbl-comment">' + escapeSdblHtml(full) + '</span>';
+			} else if (m[2] || m[3]) {
+				out += '<span class="sdbl-str">' + escapeSdblHtml(full) + '</span>';
+			} else if (m[4]) {
+				out += '<span class="sdbl-dcs">' + full + '</span>';
+			} else if (m[5]) {
+				out += '<span class="sdbl-param">' + escapeSdblHtml(full) + '</span>';
+			} else if (m[6]) {
+				const prevIsDot = idx > 0 && src[idx - 1] === '.';
+				if (prevIsDot) {
+					out += escapeSdblHtml(full);
+				} else {
+					const upper = full.toUpperCase();
+					if (SDBL_FUNCTIONS.has(upper) && isFollowedByParen(src, idx + full.length)) {
+						out += '<span class="sdbl-fn">' + escapeSdblHtml(full) + '</span>';
+					} else if (SDBL_CONSTANTS.has(upper)) {
+						out += '<span class="sdbl-const">' + escapeSdblHtml(full) + '</span>';
+					} else if (SDBL_KEYWORDS.has(upper)) {
+						out += '<span class="sdbl-kw">' + escapeSdblHtml(full) + '</span>';
+					} else {
+						out += escapeSdblHtml(full);
+					}
+				}
+			} else if (m[7]) {
+				out += '<span class="sdbl-num">' + full + '</span>';
+			}
+			lastIndex = idx + full.length;
+		}
+		if (lastIndex < src.length) {
+			out += escapeSdblHtml(src.slice(lastIndex));
+		}
+		if (src.endsWith('\n')) {
+			out += ' ';
+		}
+		return out;
+	}
+
+	/**
+	 * Подключает легкую backdrop-подсветку SDBL к `<textarea>` с авто-отключением выше 80 КБ.
+	 */
+	function attachSdblHighlight(textarea, options) {
+		if (!textarea || typeof document === 'undefined') {
+			return null;
+		}
+		if (textarea.dataset && textarea.dataset.sdblAttached === '1') {
+			return null;
+		}
+		const parent = textarea.parentNode;
+		if (!parent) {
+			return null;
+		}
+		if (textarea.dataset) {
+			textarea.dataset.sdblAttached = '1';
+		}
+
+		const wrap = document.createElement('div');
+		const extraClass = options && options.wrapClass ? ' ' + options.wrapClass : '';
+		wrap.className = 'sdbl-editor-wrap' + extraClass;
+
+		const backdrop = document.createElement('pre');
+		backdrop.className = 'sdbl-editor-backdrop';
+		backdrop.setAttribute('aria-hidden', 'true');
+
+		const codeEl = document.createElement('code');
+		codeEl.className = 'sdbl-editor-code';
+		backdrop.appendChild(codeEl);
+
+		parent.insertBefore(wrap, textarea);
+		wrap.appendChild(backdrop);
+		wrap.appendChild(textarea);
+		textarea.classList.add('sdbl-editor-input');
+
+		const protoDesc = typeof HTMLTextAreaElement !== 'undefined'
+			? Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')
+			: null;
+		const readRawValue = () => (protoDesc && protoDesc.get ? protoDesc.get.call(textarea) : textarea.value);
+
+		let lastRenderedText = null;
+		let rafId = 0;
+
+		const syncScroll = () => {
+			backdrop.scrollTop = textarea.scrollTop;
+			backdrop.scrollLeft = textarea.scrollLeft;
+		};
+
+		const applyHighlightNow = () => {
+			rafId = 0;
+			const text = readRawValue() || '';
+			if (text === lastRenderedText) {
+				syncScroll();
+				return;
+			}
+			lastRenderedText = text;
+			if (text.length > MAX_SDBL_HIGHLIGHT_CHARS) {
+				wrap.classList.add('is-plain');
+				codeEl.textContent = '';
+			} else {
+				wrap.classList.remove('is-plain');
+				codeEl.innerHTML = highlightSdblHtml(text);
+			}
+			syncScroll();
+		};
+
+		const scheduleSync = () => {
+			const text = readRawValue() || '';
+			if (text.length <= SDBL_DEBOUNCE_THRESHOLD_CHARS || text.length > MAX_SDBL_HIGHLIGHT_CHARS) {
+				if (rafId && typeof cancelAnimationFrame === 'function') {
+					cancelAnimationFrame(rafId);
+					rafId = 0;
+				}
+				applyHighlightNow();
+				return;
+			}
+			if (!rafId && typeof requestAnimationFrame === 'function') {
+				rafId = requestAnimationFrame(applyHighlightNow);
+			} else if (!rafId) {
+				applyHighlightNow();
+			}
+		};
+
+		if (protoDesc && protoDesc.get && protoDesc.set) {
+			Object.defineProperty(textarea, 'value', {
+				configurable: true,
+				get() {
+					return protoDesc.get.call(this);
+				},
+				set(nextVal) {
+					protoDesc.set.call(this, nextVal);
+					applyHighlightNow();
+				},
+			});
+		}
+
+		textarea.addEventListener('input', scheduleSync);
+		textarea.addEventListener('scroll', syncScroll, { passive: true });
+		applyHighlightNow();
+		return { sync: applyHighlightNow, syncScroll };
+	}
+
+	if (typeof window !== 'undefined') {
+		window.highlightSdblHtml = highlightSdblHtml;
+		window.attachSdblHighlight = attachSdblHighlight;
+	}
+	if (typeof module !== 'undefined' && module.exports) {
+		module.exports = {
+			MAX_SDBL_HIGHLIGHT_CHARS,
+			highlightSdblHtml,
+			attachSdblHighlight,
+		};
+	}
+
+	if (typeof window === 'undefined') {
+		return;
+	}
+
 	/**
 	 * Общий контроллер Конструктора запросов (6 вкладок + предпросмотр/правка текста + опции обработки результата).
 	 * Используется как в модальном окне `form-viewer.html`, так и в standalone-панели `query-builder.html`.
@@ -1984,6 +2214,7 @@
 		if (queryDbSearch) { queryDbSearch.addEventListener('input', renderQueryDbTree); }
 		if (funcSearch) { funcSearch.addEventListener('input', renderQueryFunctions); }
 		if (fullQueryText) {
+			attachSdblHighlight(fullQueryText, { wrapClass: 'sdbl-wrap-full' });
 			fullQueryText.addEventListener('focus', () => { lastActiveEditor = fullQueryText; });
 			fullQueryText.addEventListener('input', () => {
 				textEditedManually = true;
@@ -2056,6 +2287,7 @@
 		}
 
 		if (previewText) {
+			attachSdblHighlight(previewText, { wrapClass: 'sdbl-wrap-preview' });
 			previewText.addEventListener('focus', () => { lastActiveEditor = previewText; });
 			previewText.addEventListener('input', () => {
 				textEditedManually = true;

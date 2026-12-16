@@ -1,10 +1,7 @@
 import * as vscode from 'vscode';
 import { WorkspaceTasksCommands } from '../../commands/workspaceTasksCommands';
-import { OscriptTasksCommands } from '../../commands/oscriptTasksCommands';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import {
-	getSetVersionReportCommandName,
-	getSetVersionProcessorCommandName,
 	getOpenPipelineEditorCommandName,
 	getOpenHooksEditorCommandName
 } from './commandNames';
@@ -12,7 +9,6 @@ import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import { stepsWord } from '../../shared/pipelines/pipelineTypes';
 import { readHooks, describeHookEntry, HOOKS_WILDCARD } from '../../shared/hooks/hooksModel';
 import { commandTitle } from '../../shared/commandCatalog';
-import type { SetVersionCommands } from '../../commands/setVersionCommands';
 import { getFavorites, type FavoriteEntry } from './favorites';
 import { getHiddenToolGroups } from './toolsGroupVisibility';
 import {
@@ -45,7 +41,6 @@ export enum TreeItemType {
 	Run = 'run',
 	Test = 'test',
 	Launch = 'launch',
-	OscriptTasks = 'oscriptTasks',
 	Pipelines = 'pipelines',
 	PipelineEntry = 'pipelineEntry',
 	Hooks = 'hooks',
@@ -54,9 +49,6 @@ export enum TreeItemType {
 	Configuration = 'configuration',
 	Extension = 'extension',
 	ExternalFile = 'externalFile',
-	SetVersion = 'setVersion',
-	SetVersionReportsFolder = 'setVersionReportsFolder',
-	SetVersionProcessorsFolder = 'setVersionProcessorsFolder',
 	Favorites = 'favorites',
 	FavoritesConfigure = 'favoritesConfigure',
 	Lightbulb = 'lightbulb',
@@ -128,7 +120,6 @@ export class PlatformTreeItem extends vscode.TreeItem {
 			case TreeItemType.Test:
 				return new vscode.ThemeIcon('beaker');
 			case TreeItemType.Launch:
-			case TreeItemType.OscriptTasks:
 				return new vscode.ThemeIcon('rocket');
 			case TreeItemType.Subsystem:
 				if (this.extensionUri) {
@@ -144,10 +135,6 @@ export class PlatformTreeItem extends vscode.TreeItem {
 				return new vscode.ThemeIcon('file-code');
 			case TreeItemType.ExternalFile:
 				return new vscode.ThemeIcon('file-code');
-			case TreeItemType.SetVersion:
-			case TreeItemType.SetVersionReportsFolder:
-			case TreeItemType.SetVersionProcessorsFolder:
-				return new vscode.ThemeIcon('tag');
 			case TreeItemType.Favorites:
 				return new vscode.ThemeIcon('star-full');
 			case TreeItemType.FavoritesConfigure:
@@ -187,8 +174,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 		this._onDidChangeTreeData.event;
 
 	private readonly workspaceTasksCommands: WorkspaceTasksCommands;
-	private readonly oscriptTasksCommands: OscriptTasksCommands;
-	private readonly setVersionCommands?: SetVersionCommands;
 	private readonly extensionUri: vscode.Uri | undefined;
 	private readonly extensionContext: vscode.ExtensionContext | undefined;
 	/** Формат конфигурации проекта: от него зависят подписи и состав команд. */
@@ -201,12 +186,9 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 
 	constructor(
 		extensionUri?: vscode.Uri,
-		setVersionCommands?: SetVersionCommands,
 		extensionContext?: vscode.ExtensionContext
 	) {
 		this.workspaceTasksCommands = new WorkspaceTasksCommands();
-		this.oscriptTasksCommands = new OscriptTasksCommands();
-		this.setVersionCommands = setVersionCommands;
 		this.extensionUri = extensionUri;
 		this.extensionContext = extensionContext;
 		this.formatSubscription = onDidChangeCurrentProject(() => {
@@ -326,10 +308,8 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			session: TreeItemType.Run,
 			test: TreeItemType.Test,
 			testEnvironment: TreeItemType.Test,
-			setVersion: TreeItemType.SetVersion,
 			config: TreeItemType.Config,
 			helpAndSupport: TreeItemType.Lightbulb,
-			oscriptTasks: TreeItemType.OscriptTasks,
 			pipelines: TreeItemType.Pipelines,
 			skills: TreeItemType.Skills,
 			edt: TreeItemType.Edt,
@@ -351,20 +331,8 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			return this.getWorkspaceTasks();
 		}
 
-		if (element.type === TreeItemType.OscriptTasks) {
-			return this.getOscriptTasks();
-		}
-
 		if (element.type === TreeItemType.Pipelines) {
 			return this.getPipelines();
-		}
-
-		if (element.type === TreeItemType.SetVersionReportsFolder) {
-			return this.getSetVersionReportItems();
-		}
-
-		if (element.type === TreeItemType.SetVersionProcessorsFolder) {
-			return this.getSetVersionProcessorItems();
 		}
 
 		return Promise.resolve(element.children || []);
@@ -485,25 +453,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 				)
 			);
 
-			if (group.sectionType === 'setVersion') {
-				children.push(
-					this.createTreeItem(
-						'🏷️ Внешнего отчёта',
-						TreeItemType.SetVersionReportsFolder,
-						vscode.TreeItemCollapsibleState.Collapsed,
-						undefined,
-						[]
-					),
-					this.createTreeItem(
-						'🏷️ Внешней обработки',
-						TreeItemType.SetVersionProcessorsFolder,
-						vscode.TreeItemCollapsibleState.Collapsed,
-						undefined,
-						[]
-					)
-				);
-			}
-
 			allSections.push(
 				this.createTreeItem(
 					group.groupLabel,
@@ -528,20 +477,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 					[],
 					undefined,
 					'pipelines'
-				)
-			);
-		}
-		if (!hiddenGroups.has('oscriptTasks')) {
-			const oscriptExpanded = this.resolveGroupCollapsibleState('oscriptTasks', false) === vscode.TreeItemCollapsibleState.Expanded;
-			allSections.push(
-				this.createTreeItem(
-					'Задачи (oscript)',
-					TreeItemType.OscriptTasks,
-					oscriptExpanded ? vscode.TreeItemCollapsibleState.Expanded : vscode.TreeItemCollapsibleState.Collapsed,
-					undefined,
-					[],
-					undefined,
-					'oscriptTasks'
 				)
 			);
 		}
@@ -717,148 +652,5 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 		}
 
 		return items;
-	}
-
-	/**
-	 * Получает задачи oscript из каталога tasks (файлы *.os)
-	 * @returns Промис, который разрешается массивом элементов дерева с задачами
-	 */
-	private async getOscriptTasks(): Promise<PlatformTreeItem[]> {
-		const items: PlatformTreeItem[] = [
-			this.createTreeItem(
-				'➕ Добавить задачу',
-				TreeItemType.Task,
-				vscode.TreeItemCollapsibleState.None,
-				{
-					command: '1c-agy-tools.tasks.addOscript',
-					title: 'Добавить задачу',
-				}
-			),
-		];
-
-		try {
-			const tasks = await this.oscriptTasksCommands.getOscriptTasks();
-			for (const task of tasks) {
-				items.push(
-					this.createTreeItem(
-						`▶️ ${task.name}`,
-						TreeItemType.Launch,
-						vscode.TreeItemCollapsibleState.None,
-						{
-							command: '1c-agy-tools.tasks.runOscript',
-							title: 'Запустить задачу oscript',
-							arguments: [task.name],
-						}
-					)
-				);
-			}
-
-			if (items.length === 1) {
-				items.push(
-					this.createTreeItem(
-						'Нет файлов *.os в каталоге задач',
-						TreeItemType.Info,
-						vscode.TreeItemCollapsibleState.None
-					)
-				);
-			}
-		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error);
-			items.push(
-				this.createTreeItem(
-					`Ошибка загрузки задач: ${errorMessage}`,
-					TreeItemType.Info,
-					vscode.TreeItemCollapsibleState.None
-				)
-			);
-		}
-
-		return items;
-	}
-
-	/**
-	 * Получает элементы дерева «Внешнего отчёта»
-	 * @returns Промис, который разрешается массивом элементов дерева
-	 */
-	private async getSetVersionReportItems(): Promise<PlatformTreeItem[]> {
-		if (!this.setVersionCommands) {
-			return [];
-		}
-		try {
-			const names = await this.setVersionCommands.getReportFoldersForTree();
-			if (names.length === 0) {
-				return [
-					this.createTreeItem(
-						'Внешних отчётов нет',
-						TreeItemType.Info,
-						vscode.TreeItemCollapsibleState.None
-					)
-				];
-			}
-			return names.map((name) =>
-				this.createTreeItem(
-					name,
-					TreeItemType.Task,
-					vscode.TreeItemCollapsibleState.None,
-					{
-						command: '1c-agy-tools.epf.setVersionReport',
-						title: getSetVersionReportCommandName(name).title,
-						arguments: [name],
-					}
-				)
-			);
-		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error);
-			return [
-				this.createTreeItem(
-					`Ошибка загрузки отчётов: ${errorMessage}`,
-					TreeItemType.Info,
-					vscode.TreeItemCollapsibleState.None
-				)
-			];
-		}
-	}
-
-	/**
-	 * Получает элементы дерева «Внешней обработки»
-	 * @returns Промис, который разрешается массивом элементов дерева
-	 */
-	private async getSetVersionProcessorItems(): Promise<PlatformTreeItem[]> {
-		if (!this.setVersionCommands) {
-			return [];
-		}
-		try {
-			const names = await this.setVersionCommands.getProcessorFoldersForTree();
-			if (names.length === 0) {
-				return [
-					this.createTreeItem(
-						'Внешних обработок нет',
-						TreeItemType.Info,
-						vscode.TreeItemCollapsibleState.None
-					)
-				];
-			}
-			return names.map((name) =>
-				this.createTreeItem(
-					name,
-					TreeItemType.Task,
-					vscode.TreeItemCollapsibleState.None,
-					{
-						command: '1c-agy-tools.epf.setVersionProcessor',
-						title: getSetVersionProcessorCommandName(name).title,
-						arguments: [name],
-					}
-				)
-			);
-		} catch (error) {
-			const errorMessage = error instanceof Error ? error.message : String(error);
-			return [
-				this.createTreeItem(
-					`Ошибка загрузки обработок: ${errorMessage}`,
-					TreeItemType.Info,
-					vscode.TreeItemCollapsibleState.None
-				)
-			];
-		}
 	}
 }

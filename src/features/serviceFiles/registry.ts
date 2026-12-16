@@ -61,20 +61,6 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		recommended: false,
 	},
 	{
-		id: 'vrunner',
-		relPath: 'tools/vrunner.json',
-		label: 'Прогон тестов',
-		description: 'tools/vrunner.json — настройки прогона тестов в CI (BDD, дымовые)',
-		recommended: false,
-	},
-	{
-		id: 'vrunnerInit',
-		relPath: 'tools/vrunner.init.json',
-		label: 'Инициализация данных',
-		description: 'tools/vrunner.init.json — настройки шага инициализации данных в CI',
-		recommended: false,
-	},
-	{
 		id: 'vaParams',
 		relPath: 'tools/VAParams.json',
 		templateName: 'tools/VAParams.json.template',
@@ -88,14 +74,6 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		templateName: 'tools/VAParams.init.json.template',
 		label: 'Инициализация данных',
 		description: 'tools/VAParams.init.json — параметры Vanessa Automation для инициализации данных',
-		recommended: false,
-	},
-	{
-		id: 'xunit',
-		relPath: 'tools/xUnitParams.json',
-		templateName: 'tools/xUnitParams.json.template',
-		label: 'Прогон тестов',
-		description: 'tools/xUnitParams.json — параметры дымовых тестов xUnit',
 		recommended: false,
 	},
 	{

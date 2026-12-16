@@ -16,8 +16,6 @@ function declaredCommands(): Set<string> {
 /** Команды, которых нет в палитре: регистрируются в коде фич. */
 const UNDECLARED = [
 	'1c-agy-tools.env.status',
-	'1c-agy-tools.epf.run',
-	'1c-agy-tools.env.refreshVersion',
 ];
 
 suite('agentCommandDescriptions', () => {
@@ -46,8 +44,8 @@ suite('agentCommandDescriptions', () => {
 	});
 
 	test('команды без описания обходятся заголовком из package.json', () => {
-		assert.strictEqual(agentCommandDescription('1c-agy-tools.infobase.create'), undefined);
-		assert.ok(agentCommandDescription('1c-agy-tools.test.xunit'));
+		assert.strictEqual(agentCommandDescription('1c-agy-tools.cf.convert'), undefined);
+		assert.ok(agentCommandDescription('1c-agy-tools.test.yaxunit'));
 	});
 
 	test('у команд без палитры описание есть обязательно', () => {

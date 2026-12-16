@@ -423,9 +423,21 @@ body[data-agy-style="classic"] .nav-chip {
 	box-sizing: border-box;
 }
 
-.nav-virtual-spacer {
-	flex: none;
-	pointer-events: none;
+.nav-virtual-canvas {
+	position: relative;
+	width: 100%;
+}
+
+.nav-virtual-viewport {
+	width: 100%;
+}
+
+.nav-virtual-canvas.is-virtual > .nav-virtual-viewport {
+	position: absolute;
+	top: 0;
+	left: 0;
+	right: 0;
+	will-change: transform;
 }
 
 .nav-row:hover {
@@ -707,7 +719,7 @@ body[data-agy-style="classic"] .nav-chip {
 	align-items: center;
 	height: 22px;
 	gap: 5px;
-	padding-right: 8px;
+	padding: 0 8px 0 6px;
 	cursor: pointer;
 	white-space: nowrap;
 }

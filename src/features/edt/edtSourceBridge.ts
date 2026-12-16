@@ -19,7 +19,6 @@ import {
 	type ProjectLayout,
 	type SourceFormat,
 } from '../../shared/projectLayout';
-import type { VRunnerIntent } from '../../shared/vrunnerCli/intents';
 
 /** Насколько глубоко искать файлы описаний: внешняя обработка EDT лежит в src/ExternalDataProcessors/<Имя>. */
 const FORMAT_PROBE_DEPTH = 4;
@@ -32,23 +31,6 @@ export const EDT_IMPORT_DIR = 'edt-import';
 
 /** Имя промежуточного каталога для исходников, лежащих прямо в рабочей области: у неё самой имени нет. */
 const WORKSPACE_STAGING_NAME = 'workspace';
-
-/** Интенты, читающие исходники: проект выгружается перед командой. */
-const READ_SOURCE_INTENTS: ReadonlySet<VRunnerIntent['kind']> = new Set([
-	'infobase.init',
-	'cf.loadFromSrc',
-	'cf.build',
-	'cfe.loadFromSrc',
-	'cfe.buildCfe',
-]);
-
-/** Интенты, пишущие исходники: результат импортируется в проект после команды. */
-const WRITE_SOURCE_INTENTS: ReadonlySet<VRunnerIntent['kind']> = new Set([
-	'cf.dumpIbToSrc',
-	'cfe.dumpIbToSrc',
-	'cf.decompileFile',
-	'cfe.decompileCfeFile',
-]);
 
 /** Каталоги внешних объектов в проекте EDT. */
 const EXTERNAL_DIRECTORIES = ['ExternalDataProcessors', 'ExternalReports'] as const;
@@ -189,32 +171,12 @@ export function withBaseProject(manifest: string, baseProject: string): string {
 	return `${BASE_PROJECT_LINE}${baseProject}${eol}${manifest}`;
 }
 
-/** Команда над проектом EDT: что выгрузить, с чем запустить раннер и что импортировать. */
-export interface EdtBridgePlan {
-	intent: VRunnerIntent;
-	exports: EdtExportStep[];
-	imports: EdtImportStep[];
-}
-
 /** Что известно о рабочей области при планировании. */
 export interface EdtBridgeLayout {
 	/** Каталог сборки относительно рабочей области. */
 	buildDir: string;
 	/** Проекты внешних объектов в каталоге исходников команды; нужны сборке обработок. */
 	externalProjects?: EdtExternalProject[];
-}
-
-/**
- * Путь исходников, с которыми идёт команда.
- *
- * @param intent - Что собирались запустить
- * @returns Путь или пустая строка, если команда работает не с исходниками
- */
-export function intentSourcePath(intent: VRunnerIntent): string {
-	if ('src' in intent && typeof intent.src === 'string') {
-		return intent.src;
-	}
-	return 'out' in intent && typeof intent.out === 'string' ? intent.out : '';
 }
 
 /**
@@ -380,76 +342,6 @@ function externalProjectOf(directory: string): { names: string[]; projectDir: st
 		return candidate === directory || !names.includes(object)
 			? { names, projectDir: candidate }
 			: { names: [object], projectDir: candidate };
-	}
-	return undefined;
-}
-
-/**
- * План команды над проектом EDT.
- *
- * @param intent - Что собирались запустить
- * @param source - Формат и каталог исходников, с которыми работает команда
- * @param layout - Каталог сборки и найденные проекты внешних объектов
- * @returns План либо undefined, когда команда идёт к раннеру как есть
- */
-export function planEdtBridge(
-	intent: VRunnerIntent,
-	source: { format?: SourceFormat; dir?: string } | undefined,
-	layout: EdtBridgeLayout
-): EdtBridgePlan | undefined {
-	if (source?.format !== 'edt') {
-		return undefined;
-	}
-	// Инкремент vanessa-runner 3 считается по файлам проекта. Выгрузка в XML
-	// подменила бы каталог, и в базу ушёл бы весь проект.
-	if (intent.kind === 'cf.loadFromSrc' && intent.increment) {
-		return undefined;
-	}
-	const sourceDir = source.dir ?? intentSourcePath(intent);
-	if (!sourceDir) {
-		return undefined;
-	}
-	const target = edtStagingTarget(layout.buildDir, sourceDir);
-
-	if (READ_SOURCE_INTENTS.has(intent.kind) && 'src' in intent && typeof intent.src === 'string') {
-		return {
-			intent: { ...intent, src: target },
-			exports: [{ projectDir: runnerPath(sourceDir), target }],
-			imports: [],
-		};
-	}
-	if (WRITE_SOURCE_INTENTS.has(intent.kind) && 'out' in intent) {
-		return {
-			intent: { ...intent, out: target },
-			exports: [{ clear: target }],
-			imports: [{ source: target, projectDir: runnerPath(sourceDir), needsBase: intent.kind.startsWith('cfe.'), external: false }],
-		};
-	}
-	if (intent.kind === 'epf.build') {
-		const projects = layout.externalProjects ?? [];
-		if (projects.length === 0) {
-			return undefined;
-		}
-		// Рядом с проектами EDT бывают объекты выгрузки конфигуратора: раннер собирает промежуточный каталог целиком
-		return {
-			intent: { ...intent, src: target },
-			exports: [
-				{ designerSource: runnerPath(sourceDir), target },
-				...projects.map((project) => ({
-					projectDir: project.projectDir,
-					target: runnerPath(target, project.name),
-					externalName: project.name,
-				})),
-			],
-			imports: [],
-		};
-	}
-	if (intent.kind === 'epf.decompile') {
-		return {
-			intent: { ...intent, out: target },
-			exports: [{ clear: target }],
-			imports: [{ source: target, projectDir: runnerPath(sourceDir), needsBase: false, external: true }],
-		};
 	}
 	return undefined;
 }

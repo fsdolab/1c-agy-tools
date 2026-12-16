@@ -15,8 +15,7 @@ import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, projectByRo
 import { projectStructureDirectories } from '../../shared/projectStructure';
 import { PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
-import { detectSettingsFormat, parseEnvFileName, type SettingsFileFormat, type SettingsSchema } from '../../shared/envProfiles';
-import { readSettingsJsonSync } from '../../shared/settingsJson';
+import { parseEnvFileName, type SettingsSchema } from '../../shared/envProfiles';
 import { parseEnvironmentFileName, BASE_DOTENV_FILE } from '../../shared/environments';
 import { getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, serviceFilesFor } from './registry';
 import { canRecreateServiceFile } from './recreate';
@@ -32,7 +31,6 @@ import {
 	profileFileRows,
 	rowsOf,
 	sortServiceRows,
-	vrunnerFileRows,
 	scanServiceFiles,
 	variantPath,
 	type DiscoveredServiceFile,
@@ -64,9 +62,7 @@ const GROUPS: { id: ServiceFileKind | 'repo' | 'automation'; label: string; icon
 	{ id: 'environment', label: 'Окружение', icon: 'variable-group' },
 	{ id: 'repo', label: 'Репозиторий', icon: 'source-control' },
 	{ id: 'automation', label: 'Автоматизация', icon: 'run-all' },
-	{ id: 'vrunner', label: 'Vanessa Runner', icon: 'rocket' },
 	{ id: 'vanessa', label: 'Vanessa Automation', icon: 'beaker' },
-	{ id: 'xunit', label: 'xUnit', icon: 'beaker' },
 	{ id: 'yaxunit', label: 'YAxUnit', icon: 'beaker' },
 	{ id: 'syntax', label: 'Синтаксический контроль', icon: 'beaker' },
 ];
@@ -257,11 +253,9 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		const schema = this.vrunner.getActiveSettingsSchema();
 		const rows = kind === 'profile'
 			? profileFileRows(this.discovered, schema)
-			: kind === 'vrunner'
-				? this.vrunnerRows(schema)
-				: kind === 'environment'
-					? environmentFileRows(this.discovered)
-					: rowsOf(kind, this.discovered);
+			: kind === 'environment'
+				? environmentFileRows(this.discovered)
+				: rowsOf(kind, this.discovered);
 		return sortServiceRows(rows).map((row) => this.fileNode(row, schema, parent));
 	}
 
@@ -277,23 +271,6 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		return node;
 	}
 
-	/** Уже лежащие файлы Vanessa Runner только текущей схемы. Места для новых остаются. */
-	private vrunnerRows(schema: SettingsSchema): ServiceFileRow[] {
-		const root = currentRoot();
-		return vrunnerFileRows(this.discovered, schema, (relPath) => this.vrunnerFormat(root, relPath));
-	}
-
-	private vrunnerFormat(root: string | undefined, relPath: string): SettingsFileFormat | undefined {
-		if (!root) {
-			return undefined;
-		}
-		try {
-			return detectSettingsFormat(readSettingsJsonSync(path.join(root, relPath)));
-		} catch {
-			return undefined;
-		}
-	}
-
 	private async load(root: string): Promise<void> {
 		this.discovered = await scanServiceFiles(root);
 		this.missingStructure = await missingDirectories(root, projectStructureDirectories(projectByRoot(root)?.kind));
@@ -303,7 +280,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 
 	private async rememberProfileCalls(): Promise<void> {
 		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const files = [...referencedSettingFiles(settings, schema), this.vrunner.linkedVrunnerFile()];
+		const files = referencedSettingFiles(settings, schema);
 		this.linkedFiles = new Set(files.filter((file): file is string => file !== undefined).map(servicePathKey));
 		this.profileLabel = this.linkedFiles.size > 0 ? this.vrunner.launchSummary().profile.label : '';
 	}
@@ -415,12 +392,8 @@ function addCommand(kind: ServiceFileKind): vscode.Command {
 			return { command: '1c-agy-tools.env.createProfile', title: 'Создать профиль' };
 		case 'environment':
 			return { command: '1c-agy-tools.env.createEnvironment', title: 'Создать окружение' };
-		case 'vrunner':
-			return { command: '1c-agy-tools.serviceFiles.addVrunner', title: addLabel(kind) };
 		case 'vanessa':
 			return { command: '1c-agy-tools.serviceFiles.addVanessa', title: addLabel(kind) };
-		case 'xunit':
-			return { command: '1c-agy-tools.serviceFiles.addXunit', title: addLabel(kind) };
 		case 'yaxunit':
 			return { command: '1c-agy-tools.serviceFiles.addYaxunit', title: addLabel(kind) };
 		case 'gitignore':
@@ -460,9 +433,7 @@ function fileLabel(row: ServiceFileRow, schema: SettingsSchema): string {
 		case 'packagedef':
 		case 'hooks':
 		case 'pipelines':
-		case 'vrunner':
 		case 'vanessa':
-		case 'xunit':
 		case 'yaxunit':
 		case 'syntax':
 			return serviceFileLabel(name);
@@ -473,36 +444,8 @@ function fileLabel(row: ServiceFileRow, schema: SettingsSchema): string {
 	}
 }
 
-function databaseTooltip(root: string | undefined, row: ServiceFileRow): string {
-	if (!root || !row.exists || (row.kind !== 'profile' && row.kind !== 'vrunner')) {
-		return row.relPath;
-	}
-	const own = ibConnectionOf(readSettingsQuiet(path.join(root, row.relPath)));
-	return own ? `${row.relPath}\nБаза: ${own}` : `${row.relPath}\nБаза не задана`;
-}
-
-function readSettingsQuiet(fullPath: string): unknown {
-	try {
-		return readSettingsJsonSync(fullPath);
-	} catch {
-		return undefined;
-	}
-}
-
-function ibConnectionOf(doc: unknown): string | undefined {
-	if (typeof doc !== 'object' || doc === null) {
-		return undefined;
-	}
-	const record = doc as { vrunner?: { ibconnection?: unknown }; default?: { '--ibconnection'?: unknown } };
-	const v3 = record.vrunner?.ibconnection;
-	if (typeof v3 === 'string' && v3.trim().length > 0) {
-		return v3.trim();
-	}
-	const v2 = record.default?.['--ibconnection'];
-	if (typeof v2 === 'string' && v2.trim().length > 0) {
-		return v2.trim();
-	}
-	return undefined;
+function databaseTooltip(_root: string | undefined, row: ServiceFileRow): string {
+	return row.relPath;
 }
 
 function launchProfileLabel(): string {
@@ -531,9 +474,6 @@ function selectCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Comm
 	if (row.kind === 'profile') {
 		const parsed = parseEnvFileName(path.posix.basename(row.relPath), schema);
 		return parsed ? { command: '1c-agy-tools.env.selectProfile', title: 'Выбрать', arguments: [parsed.id] } : undefined;
-	}
-	if (row.kind === 'vrunner') {
-		return { command: '1c-agy-tools.env.selectProfile', title: 'Выбрать', arguments: [row.relPath] };
 	}
 	if (row.kind === 'environment' && row.relPath !== LOCAL_DOTENV_FILE) {
 		const id = row.relPath === BASE_DOTENV_FILE ? '' : parseEnvironmentFileName(path.posix.basename(row.relPath));
@@ -608,7 +548,7 @@ function marksOf(
 	linkedFiles: ReadonlySet<string>,
 	profileLabel: string,
 ): string {
-	if (row.exists && (row.kind === 'profile' || row.kind === 'vrunner') && row.relPath === selection.profile) {
+	if (row.exists && row.kind === 'profile' && row.relPath === selection.profile) {
 		return 'выбран';
 	}
 	if (row.exists && row.kind === 'environment' && row.relPath === selection.environmentFile) {

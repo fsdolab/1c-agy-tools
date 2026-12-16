@@ -28,7 +28,7 @@ import {
 } from './edtRunner';
 import { showValidationFindings } from './edtDiagnostics';
 import { buildProcessCommand } from '../../utils/commandUtils';
-import { createVRunnerTask, TaskOutputChain } from '../tasks/vrunnerTask';
+import { createVRunnerTask, TaskOutputChain } from '../tasks/platformTask';
 import { initEmptyEdtConfiguration } from '../metadata/edtMdoMutator';
 import { notifyQuiet } from '../../shared/notify';
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';

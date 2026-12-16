@@ -5,7 +5,7 @@ import * as vscode from 'vscode';
 import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { readTemplate } from '../features/serviceFiles/templates';
-import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, type ServiceFileSpec } from '../features/serviceFiles/registry';
+import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, type ServiceFileSpec } from '../features/serviceFiles/registry';
 import { canRecreateServiceFile, oneScriptLaunchProfileText, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
 import { PIPELINES_FILE_REL_PATH } from '../shared/pipelines/pipelineTypes';
 import { AGT_HOOKS_REL_PATH, AGT_PIPELINES_REL_PATH } from '../shared/projectStateDir';
@@ -13,10 +13,6 @@ import { isPipelineTemplatesNode, serviceRowOf } from '../features/serviceFiles/
 import { isOneScriptProject } from '../shared/workspaceProjects';
 import { buildEnvJsonWithSections, buildAutumnPropertiesWithSections } from '../features/serviceFiles/envJsonBuilder';
 import {
-	VRUNNER_DEFAULTS,
-	VRUNNER_INIT_DEFAULTS,
-	VRUNNER_DEFAULTS_V3,
-	VRUNNER_INIT_DEFAULTS_V3,
 	HOOKS_DEFAULTS,
 	PIPELINES_DEFAULTS,
 } from '../features/serviceFiles/envDefaults';
@@ -31,7 +27,6 @@ import { newEnvironmentText } from '../shared/environments';
 import { projectEnvironmentVariables } from '../features/launch/projectEnvironmentVariables';
 import { writeBuildFile } from '../features/serviceFiles/buildFile';
 import { variantPath, type ServiceFileKind } from '../features/serviceFiles/catalog';
-import { isVrunnerFile, writeVrunnerLink } from '../features/serviceFiles/vrunnerLink';
 
 const log = logger.scope('serviceFiles');
 
@@ -117,7 +112,6 @@ export class ServiceFilesCommands extends BaseCommand {
 		// «Профиль запуска» и его конкретные формы обрабатываются до реестра:
 		// файл зависит от схемы установленного vanessa-runner.
 		if (specId === 'launchProfile') {
-			await this.vrunner.getVRunnerVersion();
 			const workspaceRoot = this.ensureWorkspace();
 			if (workspaceRoot && isOneScriptProject(workspaceRoot)) {
 				await this.ensureOneScriptLaunchProfile(workspaceRoot, createOnly);
@@ -145,17 +139,6 @@ export class ServiceFilesCommands extends BaseCommand {
 		const spec = getServiceFileSpec(specId);
 		if (!spec) {
 			log.warn(`Неизвестный служебный файл: ${specId}`);
-			return;
-		}
-		if (spec.id === 'vrunner' || spec.id === 'vrunnerInit') {
-			// Формат файла зависит от установленного vanessa-runner: 2.x — env-формат,
-			// 3.x — autumn (каскад vrunner.test.vanessa.*).
-			await this.vrunner.getVRunnerVersion();
-			const v3 = this.vrunner.getActiveSettingsSchema() === 'v3';
-			const defaults = spec.id === 'vrunnerInit'
-				? (v3 ? VRUNNER_INIT_DEFAULTS_V3 : VRUNNER_INIT_DEFAULTS)
-				: (v3 ? VRUNNER_DEFAULTS_V3 : VRUNNER_DEFAULTS);
-			await this.ensureFromDefaults(spec, defaults, createOnly);
 			return;
 		}
 		if (spec.id === 'hooks') {
@@ -352,7 +335,6 @@ export class ServiceFilesCommands extends BaseCommand {
 		let profilePath = '';
 		let profileContent: string | undefined;
 		if (profileWanted) {
-			await this.vrunner.getVRunnerVersion();
 			const schema = this.vrunner.getActiveSettingsSchema();
 			profileName = baseSettingsFileName(schema);
 			profilePath = path.join(workspaceRoot, profileName);
@@ -399,8 +381,6 @@ export class ServiceFilesCommands extends BaseCommand {
 		interface FileItem extends vscode.QuickPickItem {
 			action: string;
 		}
-		// «Осн. профиль запуска» зависит от версии vrunner (env.json / autumn-properties.json)
-		await this.vrunner.getVRunnerVersion();
 		const schema = this.vrunner.getActiveSettingsSchema();
 		const oneScript = isOneScriptProject(workspaceRoot);
 		const items: FileItem[] = [
@@ -435,30 +415,6 @@ export class ServiceFilesCommands extends BaseCommand {
 	}
 
 	/**
-	 * Записывает в активный профиль ссылку на файл vrunner.
-	 *
-	 * @param relPath - Путь от корня проекта
-	 */
-	async linkVrunner(relPath: unknown): Promise<void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot || typeof relPath !== 'string' || !isVrunnerFile(relPath)) {
-			return;
-		}
-		await this.vrunner.getVRunnerVersion();
-		const schema = this.vrunner.getActiveSettingsSchema();
-		const profilePath = path.join(workspaceRoot, this.vrunner.getActiveEnvFile());
-		if (!fsSync.existsSync(profilePath)) {
-			void vscode.window.showWarningMessage('Сначала создайте профиль запуска');
-			return;
-		}
-		const current = JSON.parse(await fs.readFile(profilePath, 'utf8')) as unknown;
-		const next = writeVrunnerLink(current, schema, relPath);
-		await fs.writeFile(profilePath, `${JSON.stringify(next, null, 4)}\n`, 'utf8');
-		notifyQuiet(`Выбран ${serviceFileLabel(relPath)}`);
-		this.refreshProfileStatusBar();
-	}
-
-	/**
 	 * Записывает лежащий файл строки заново из шаблона, если человек подтвердил.
 	 *
 	 * Строка типовых пайплайнов пересоздаёт тот же файл пайплайнов.
@@ -486,7 +442,6 @@ export class ServiceFilesCommands extends BaseCommand {
 			}
 		}
 		try {
-			await this.vrunner.getVRunnerVersion();
 			const written = await recreateServiceFile(workspaceRoot, relPath, {
 				schema: this.vrunner.getActiveSettingsSchema(),
 				oneScript,
@@ -524,7 +479,6 @@ export class ServiceFilesCommands extends BaseCommand {
 		}
 		const fullPath = path.join(workspaceRoot, normalized);
 		if (!fsSync.existsSync(fullPath)) {
-			await this.vrunner.getVRunnerVersion();
 			const schema = this.vrunner.getActiveSettingsSchema();
 			await writeBuildFile(workspaceRoot, normalized, schema, this.vrunner.getExtensionPath());
 			if (!fsSync.existsSync(fullPath)) {
@@ -577,7 +531,7 @@ export class ServiceFilesCommands extends BaseCommand {
 }
 
 function isVariantKind(kind: unknown): kind is ServiceFileKind {
-	return kind === 'vrunner' || kind === 'vanessa' || kind === 'xunit' || kind === 'yaxunit';
+	return kind === 'vanessa' || kind === 'yaxunit';
 }
 
 function knownBuildSpec(relPath: string): string | undefined {
@@ -593,16 +547,10 @@ function knownBuildSpec(relPath: string): string | undefined {
 		case 'tools/syntax-check-excludes.txt':
 			return 'syntaxExcludes';
 		// В имени нет идентификатора, writeBuildFile такие файлы не собирает.
-		case 'tools/vrunner.json':
-			return 'vrunner';
-		case 'tools/vrunner.init.json':
-			return 'vrunnerInit';
 		case 'tools/VAParams.json':
 			return 'vaParams';
 		case 'tools/VAParams.init.json':
 			return 'vaParamsInit';
-		case 'tools/xUnitParams.json':
-			return 'xunit';
 		case 'tools/yaxunit.json':
 			return 'yaxunit';
 		default:

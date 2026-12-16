@@ -1,15 +1,14 @@
 import * as assert from 'node:assert';
-import { classifyServiceFile, discoverServiceFiles, environmentFileRows, pathIsNotable, profileFileRows, rowsOf, sortServiceRows, vrunnerFileRows } from '../../features/serviceFiles/catalog';
-import type { SettingsFileFormat } from '../../shared/envProfiles';
+import { classifyServiceFile, discoverServiceFiles, environmentFileRows, pathIsNotable, profileFileRows, rowsOf, sortServiceRows } from '../../features/serviceFiles/catalog';
 
 suite('служебные файлы: поиск по имени', () => {
 	test('узнаёт файлы сборки и не заходит в исходники', () => {
-		assert.strictEqual(classifyServiceFile('tools/vrunner.local.json'), 'vrunner');
+		assert.strictEqual(classifyServiceFile('tools/VAParams.ci.json'), 'vanessa');
 		assert.strictEqual(classifyServiceFile('ci/VAParams.json'), 'vanessa');
-		assert.strictEqual(classifyServiceFile('src/cfe/tools/vrunner.json'), undefined);
-		assert.strictEqual(classifyServiceFile('oscript_modules/x/vrunner.json'), undefined);
-		assert.strictEqual(classifyServiceFile('build/vrunner.json'), undefined);
-		assert.strictEqual(classifyServiceFile('.git/vrunner.json'), undefined);
+		assert.strictEqual(classifyServiceFile('src/cfe/tools/VAParams.json'), undefined);
+		assert.strictEqual(classifyServiceFile('oscript_modules/x/VAParams.json'), undefined);
+		assert.strictEqual(classifyServiceFile('build/VAParams.json'), undefined);
+		assert.strictEqual(classifyServiceFile('.git/VAParams.json'), undefined);
 	});
 
 	test('packagedef только в корне, строка есть и без файла', () => {
@@ -77,24 +76,6 @@ suite('служебные файлы: поиск по имени', () => {
 		);
 	});
 
-	test('группа vanessa-runner оставляет файлы текущей схемы и места для новых', () => {
-		const discovered = discoverServiceFiles([
-			'tools/vrunner.json',
-			'tools/vrunner.ci.json',
-			'ci/vrunner_ssl.json',
-		]);
-		const format = new Map<string, SettingsFileFormat>([
-			['tools/vrunner.json', 'v2'],
-			['tools/vrunner.ci.json', 'v3'],
-			['ci/vrunner_ssl.json', 'v2'],
-		]);
-		const rows = vrunnerFileRows(discovered, 'v3', (relPath) => format.get(relPath));
-		assert.deepStrictEqual(rows.map((row) => `${row.relPath}:${row.exists}`), [
-			'tools/vrunner.ci.json:true',
-			'tools/vrunner.init.json:false',
-		]);
-	});
-
 	test('окружение показывает общий и личный файлы, личную половину имени прячет', () => {
 		const rows = sortServiceRows(environmentFileRows(discoverServiceFiles(['.env.ci', '.env.ci.local'])));
 		assert.deepStrictEqual(rows.map((row) => `${row.relPath}:${row.exists}`), [
@@ -104,18 +85,6 @@ suite('служебные файлы: поиск по имени', () => {
 	});
 
 	test('свой файл не встаёт между постоянными строками', () => {
-		const rows = sortServiceRows([
-			{ kind: 'vrunner', relPath: 'tools/vrunner.ci.json', exists: true },
-			{ kind: 'vrunner', relPath: 'tools/vrunner.init.json', exists: false },
-			{ kind: 'vrunner', relPath: 'tools/vrunner.json', exists: true },
-			{ kind: 'vrunner', relPath: 'tools/vrunner.local.json', exists: true },
-		]);
-		assert.deepStrictEqual(rows.map((row) => row.relPath), [
-			'tools/vrunner.json',
-			'tools/vrunner.init.json',
-			'tools/vrunner.ci.json',
-			'tools/vrunner.local.json',
-		]);
 		const vanessa = sortServiceRows(rowsOf('vanessa', discoverServiceFiles(['tools/VAParams.ci.json'])));
 		assert.deepStrictEqual(vanessa.map((row) => `${row.relPath}:${row.exists}`), [
 			'tools/VAParams.json:false',
@@ -126,25 +95,24 @@ suite('служебные файлы: поиск по имени', () => {
 
 	test('создание файла не меняет порядок', () => {
 		const missing = [
-			{ kind: 'vrunner' as const, relPath: 'tools/vrunner.json', exists: false },
-			{ kind: 'vrunner' as const, relPath: 'tools/vrunner.init.json', exists: false },
+			{ kind: 'vanessa' as const, relPath: 'tools/VAParams.json', exists: false },
+			{ kind: 'vanessa' as const, relPath: 'tools/VAParams.init.json', exists: false },
 		];
 		const created = [
-			{ kind: 'vrunner' as const, relPath: 'tools/vrunner.init.json', exists: true },
-			{ kind: 'vrunner' as const, relPath: 'tools/vrunner.json', exists: false },
+			{ kind: 'vanessa' as const, relPath: 'tools/VAParams.init.json', exists: true },
+			{ kind: 'vanessa' as const, relPath: 'tools/VAParams.json', exists: false },
 		];
 		assert.deepStrictEqual(
 			sortServiceRows(missing).map((row) => row.relPath),
 			sortServiceRows(created).map((row) => row.relPath)
 		);
 		assert.deepStrictEqual(sortServiceRows(created).map((row) => row.relPath), [
-			'tools/vrunner.json',
-			'tools/vrunner.init.json',
+			'tools/VAParams.json',
+			'tools/VAParams.init.json',
 		]);
 	});
 
-	test('xUnit и YAxUnit предлагают один файл, без init', () => {
-		assert.deepStrictEqual(rowsOf('xunit', discoverServiceFiles([])).map((row) => row.relPath), ['tools/xUnitParams.json']);
+	test('YAxUnit предлагает один файл, без init', () => {
 		assert.deepStrictEqual(rowsOf('yaxunit', discoverServiceFiles([])).map((row) => row.relPath), ['tools/yaxunit.json']);
 		assert.deepStrictEqual(
 			rowsOf('vanessa', discoverServiceFiles([])).map((row) => row.relPath),
@@ -153,16 +121,16 @@ suite('служебные файлы: поиск по имени', () => {
 	});
 
 	test('строки группы держат места для новых файлов и уже найденные', () => {
-		const rows = rowsOf('vrunner', discoverServiceFiles(['tools/vrunner.json', 'ci/vrunner_ssl.json']));
+		const rows = rowsOf('vanessa', discoverServiceFiles(['tools/VAParams.json', 'ci/VAParams_ssl.json']));
 		assert.deepStrictEqual(rows.map((row) => row.relPath), [
-			'ci/vrunner_ssl.json',
-			'tools/vrunner.json',
-			'tools/vrunner.init.json',
+			'ci/VAParams_ssl.json',
+			'tools/VAParams.json',
+			'tools/VAParams.init.json',
 		]);
-		assert.strictEqual(rows.find((row) => row.relPath === 'tools/vrunner.json')?.exists, true);
-		assert.strictEqual(rows.find((row) => row.relPath === 'tools/vrunner.ci.json'), undefined);
-		assert.strictEqual(rows.find((row) => row.relPath === 'tools/vrunner.init.json')?.exists, false);
-		assert.strictEqual(pathIsNotable('vrunner', 'ci/vrunner_ssl.json'), true);
-		assert.strictEqual(pathIsNotable('vrunner', 'tools/vrunner.json'), false);
+		assert.strictEqual(rows.find((row) => row.relPath === 'tools/VAParams.json')?.exists, true);
+		assert.strictEqual(rows.find((row) => row.relPath === 'tools/VAParams.ci.json'), undefined);
+		assert.strictEqual(rows.find((row) => row.relPath === 'tools/VAParams.init.json')?.exists, false);
+		assert.strictEqual(pathIsNotable('vanessa', 'ci/VAParams_ssl.json'), true);
+		assert.strictEqual(pathIsNotable('vanessa', 'tools/VAParams.json'), false);
 	});
 });

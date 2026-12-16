@@ -788,6 +788,7 @@ body.vscode-high-contrast .qb-search-input,
 body.vscode-high-contrast .qb-batch-select,
 body.vscode-high-contrast .qb-batch-vt-input,
 body.vscode-high-contrast .dl-query-textarea,
+body.vscode-high-contrast .sdbl-editor-wrap,
 body.vscode-high-contrast .qb-footer,
 body.vscode-high-contrast .qb-standalone-header,
 body.vscode-high-contrast .dl-tabs,
@@ -808,6 +809,7 @@ body.vscode-high-contrast-light .qb-search-input,
 body.vscode-high-contrast-light .qb-batch-select,
 body.vscode-high-contrast-light .qb-batch-vt-input,
 body.vscode-high-contrast-light .dl-query-textarea,
+body.vscode-high-contrast-light .sdbl-editor-wrap,
 body.vscode-high-contrast-light .qb-footer,
 body.vscode-high-contrast-light .qb-standalone-header,
 body.vscode-high-contrast-light .dl-tabs {
@@ -837,4 +839,169 @@ body.vscode-high-contrast-light textarea:focus-visible {
 	outline: 1px solid var(--vscode-focusBorder);
 	outline-offset: -1px;
 }
+
+/* Lightweight SDBL syntax highlight backdrop for query textareas */
+.sdbl-editor-wrap {
+	position: relative;
+	width: 100%;
+	box-sizing: border-box;
+	background: var(--vscode-input-background);
+	border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+	border-radius: 2px;
+	overflow: hidden;
+}
+
+.sdbl-editor-wrap:focus-within {
+	border-color: var(--vscode-focusBorder);
+}
+
+.sdbl-editor-wrap.sdbl-wrap-full {
+	flex: 1 1 auto;
+	display: flex;
+	flex-direction: column;
+	min-height: 240px;
+	border: none;
+	border-radius: 0;
+}
+
+.sdbl-editor-wrap.sdbl-wrap-preview {
+	min-height: 110px;
+	max-height: 180px;
+	height: 130px;
+	resize: vertical;
+}
+
+.sdbl-editor-wrap.sdbl-wrap-dcs {
+	min-height: 240px;
+	height: 240px;
+	border-radius: 4px;
+	resize: vertical;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-backdrop,
+.sdbl-editor-wrap > .sdbl-editor-input {
+	margin: 0;
+	padding: 6px 8px;
+	border: none;
+	border-radius: 0;
+	box-sizing: border-box;
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	line-height: 1.4;
+	letter-spacing: normal;
+	word-spacing: normal;
+	font-variant-ligatures: none;
+	tab-size: 4;
+	white-space: pre-wrap;
+	overflow-wrap: break-word;
+	word-break: normal;
+}
+
+.sdbl-editor-wrap.sdbl-wrap-dcs > .sdbl-editor-backdrop,
+.sdbl-editor-wrap.sdbl-wrap-dcs > .sdbl-editor-input {
+	padding: 8px;
+	font-size: var(--vscode-editor-font-size, 13px);
+	line-height: 1.45;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-backdrop {
+	position: absolute;
+	inset: 0;
+	overflow: auto;
+	pointer-events: none;
+	user-select: none;
+	color: var(--vscode-input-foreground);
+	background: transparent;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-backdrop::-webkit-scrollbar-thumb,
+.sdbl-editor-wrap > .sdbl-editor-backdrop::-webkit-scrollbar-track,
+.sdbl-editor-wrap > .sdbl-editor-backdrop::-webkit-scrollbar-corner {
+	background: transparent;
+}
+
+.sdbl-editor-code {
+	display: block;
+	font: inherit;
+	margin: 0;
+	padding: 0;
+	white-space: inherit;
+	overflow-wrap: inherit;
+	word-break: inherit;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-input {
+	position: relative;
+	z-index: 1;
+	display: block;
+	width: 100%;
+	height: 100%;
+	min-height: 0;
+	max-height: none;
+	resize: none;
+	overflow: auto;
+	background: transparent;
+	color: transparent;
+	caret-color: var(--vscode-editorCursor-foreground, var(--vscode-input-foreground));
+}
+
+.sdbl-editor-wrap.sdbl-wrap-full > .sdbl-editor-input {
+	flex: 1 1 auto;
+	min-height: 240px;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-input:focus {
+	outline: none;
+}
+
+.sdbl-editor-wrap > .sdbl-editor-input::selection {
+	background: var(--vscode-editor-selectionBackground, rgba(38, 79, 120, 0.45));
+	color: transparent;
+}
+
+.sdbl-editor-wrap.is-plain > .sdbl-editor-backdrop {
+	display: none;
+}
+
+.sdbl-editor-wrap.is-plain > .sdbl-editor-input {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+}
+
+/* SDBL token colors: Dark default + Light / High-Contrast overrides */
+.sdbl-kw { color: #569cd6; font-weight: 600; }
+.sdbl-fn { color: #dcdcaa; }
+.sdbl-param { color: #9cdcfe; }
+.sdbl-dcs { color: #c586c0; font-weight: 600; }
+.sdbl-str { color: #ce9178; }
+.sdbl-num { color: #b5cea8; }
+.sdbl-const { color: #569cd6; }
+.sdbl-comment { color: #6a9955; font-style: italic; }
+
+body.vscode-light .sdbl-kw,
+body.vscode-high-contrast-light .sdbl-kw { color: #0000ff; }
+body.vscode-light .sdbl-fn,
+body.vscode-high-contrast-light .sdbl-fn { color: #795e26; }
+body.vscode-light .sdbl-param,
+body.vscode-high-contrast-light .sdbl-param { color: #001080; }
+body.vscode-light .sdbl-dcs,
+body.vscode-high-contrast-light .sdbl-dcs { color: #af00db; }
+body.vscode-light .sdbl-str,
+body.vscode-high-contrast-light .sdbl-str { color: #a31515; }
+body.vscode-light .sdbl-num,
+body.vscode-high-contrast-light .sdbl-num { color: #098658; }
+body.vscode-light .sdbl-const,
+body.vscode-high-contrast-light .sdbl-const { color: #0000ff; }
+body.vscode-light .sdbl-comment,
+body.vscode-high-contrast-light .sdbl-comment { color: #008000; }
+
+body.vscode-high-contrast .sdbl-kw { color: #569cd6; }
+body.vscode-high-contrast .sdbl-fn { color: #dcdcaa; }
+body.vscode-high-contrast .sdbl-param { color: #9cdcfe; }
+body.vscode-high-contrast .sdbl-dcs { color: #d8a0df; }
+body.vscode-high-contrast .sdbl-str { color: #f48771; }
+body.vscode-high-contrast .sdbl-num { color: #b5cea8; }
+body.vscode-high-contrast .sdbl-const { color: #569cd6; }
+body.vscode-high-contrast .sdbl-comment { color: #7ca668; }
+
 

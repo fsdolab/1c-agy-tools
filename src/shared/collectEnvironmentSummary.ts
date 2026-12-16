@@ -2,11 +2,9 @@
  * Собирает сводку окружения из настроек, кэша компонентов и найденных бинарей.
  */
 
-import { execFile } from 'node:child_process';
 import * as fssync from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { resolveAntigravityPluginDir } from '../features/agy/agyCore';
 import { evaluateOptionalModules, formatModulesSummaryLines } from '../features/agy/moduleAvailability';
@@ -14,25 +12,14 @@ import { findRac } from '../features/clusters/racLocator';
 import { findCestart } from '../features/ibases/cestart';
 import { readComponentStates } from './componentsRegistry';
 import { parseDotEnv } from './dotEnv';
-import {
-	type EnvironmentEngineInfo,
-	type EnvironmentSummary,
-	type EnvironmentToolInfo,
-} from './environmentSummary';
-import { ENGINE_SOURCE_LABELS } from './oneScriptEngine';
-import { readPackageManifest } from './oneScriptLayout';
+import { type EnvironmentSummary } from './environmentSummary';
 import { currentRoot } from './workspaceProjects';
-import { decodeProcessOutput } from './processOutput';
-import { VRunnerManager } from './vrunnerManager';
 import { findEdtInstallations, pickEdtInstallation } from './edtLocator';
 import { describePlatformInstallations } from './platformBinary';
 import { projectPlatformRoots } from './platformSettings';
 import { projectConfiguration } from './projectConfiguration';
-import { untrustedWorkspaceBlocks } from './workspaceTrust';
 
-const execFileAsync = promisify(execFile);
 const HOST_EXTENSION_ID = 'fsdolab.1c-agy-tools';
-const CLI_VERSION_TIMEOUT_MS = 5_000;
 
 function readInstalledAgyPluginVersion(): string | undefined {
 	const manifest = path.join(resolveAntigravityPluginDir(), 'plugin.json');
@@ -83,11 +70,7 @@ export async function collectEnvironmentSummary(
 	context: vscode.ExtensionContext
 ): Promise<EnvironmentSummary> {
 	const config = projectConfiguration();
-	const [oscript, vrunner, components] = await Promise.all([
-		readOscriptInfo(),
-		readVrunnerInfo(),
-		readComponents(context, config),
-	]);
+	const components = await readComponents(context, config);
 	const platformRoots = projectPlatformRoots();
 	const rac = findRac(platformRoots);
 	const cestart = findCestart({ roots: platformRoots });
@@ -105,8 +88,6 @@ export async function collectEnvironmentSummary(
 		mcpVersion: readInstalledAgyPluginVersion(),
 		optionalModules: readSafeModulesSummary(config),
 		nodeVersion: process.versions.node,
-		oscript,
-		vrunner,
 		components,
 		platformInstallations: describePlatformInstallations(platformRoots),
 		cestartPath: cestart.binary,
@@ -140,47 +121,6 @@ function fallbackExtensionVersion(context: vscode.ExtensionContext): string {
 }
 
 /**
- * Движок OneScript текущего проекта: путь, версия, откуда взят и ВерсияСреды проекта.
- *
- * @returns Сведения; без найденного движка только ВерсияСреды
- */
-async function readOscriptInfo(): Promise<EnvironmentEngineInfo> {
-	const engine = await VRunnerManager.getInstance().projectEngine();
-	if (engine === undefined) {
-		const root = currentRoot();
-		const required = root === undefined ? undefined : readPackageManifest(root)?.engineVersion;
-		return required ? { required } : {};
-	}
-	return {
-		path: engine.oscript,
-		version: engine.version?.text ?? (await readCliVersion(engine.oscript, ['-version'])),
-		source: ENGINE_SOURCE_LABELS[engine.source],
-		...(engine.required ? { required: engine.required } : {}),
-	};
-}
-
-/**
- * Путь и версия vrunner.
- *
- * @returns Сведения или пустой объект, если версию прочитать не удалось и путь — голое имя
- */
-async function readVrunnerInfo(): Promise<EnvironmentToolInfo> {
-	const vrunner = VRunnerManager.getInstance();
-	const version = await vrunner.getVRunnerVersion();
-	const vrunnerPath = vrunner.getVRunnerPath();
-	if (version === undefined && vrunnerPath === 'vrunner') {
-		const available = await vrunner.checkOscriptAvailable();
-		if (!available) {
-			return {};
-		}
-	}
-	return {
-		path: vrunnerPath,
-		version: version?.raw,
-	};
-}
-
-/**
  * Состояния загружаемых компонентов.
  *
  * @param context - Контекст расширения
@@ -203,29 +143,4 @@ async function readComponents(
 			autoloadOff: state.autoloadOff,
 		}))
 	);
-}
-
-/**
- * Первая непустая строка вывода команды версии.
- *
- * @param command - Исполняемый файл
- * @param args - Аргументы
- * @returns Строка версии или undefined
- */
-async function readCliVersion(command: string, args: string[]): Promise<string | undefined> {
-	if (untrustedWorkspaceBlocks(`версия ${command}`)) {
-		return undefined;
-	}
-	try {
-		const { stdout, stderr } = await execFileAsync(command, args, {
-			timeout: CLI_VERSION_TIMEOUT_MS,
-			windowsHide: true,
-			encoding: 'buffer',
-		});
-		const text = decodeProcessOutput(Buffer.concat([stdout, stderr])).trim();
-		const line = text.split(/\r?\n/).find((item) => item.trim() !== '');
-		return line?.trim();
-	} catch {
-		return undefined;
-	}
 }

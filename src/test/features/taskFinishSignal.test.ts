@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createVRunnerTaskTerminal } from '../../features/tasks/vrunnerTask';
+import { createVRunnerTaskTerminal } from '../../features/tasks/platformTask';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import {
 	finishMessage,

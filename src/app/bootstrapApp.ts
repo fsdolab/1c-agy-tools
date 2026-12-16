@@ -23,7 +23,6 @@ import { createExtensionApi, type AgyToolsApi } from './extensionApi';
 import { registerProjectsFlow } from './registerProjectsFlow';
 import { registerMetadataFlow } from './registerMetadataFlow';
 import { registerArtifactsFlow } from './registerArtifactsFlow';
-import { registerPackagesView } from '../features/dependencies/packagesView';
 import { registerTodoFlow } from './registerTodoFlow';
 import { registerMainTreeFlow } from './registerMainTreeFlow';
 import { registerTestingFlow } from './registerTestingFlow';
@@ -32,7 +31,6 @@ import { registerLaunchFeature } from '../features/launch/launchFeature';
 import { registerPlatformServerFeature } from '../features/launch/platformServerFeature';
 import { registerDiagnosticsFeature } from '../features/diagnostics/registerDiagnosticsFeature';
 import { SourceTerminalLinkProvider } from '../features/tools/terminalLinks';
-import { registerTasksFeature } from '../features/tasks/registerTasksFeature';
 import { registerClustersFeature } from '../features/clusters/registerClustersFeature';
 import { registerIbasesFeature } from '../features/ibases/registerIbasesFeature';
 import { registerAgyFeature } from '../features/agy/agyControlCenterProvider';
@@ -42,10 +40,9 @@ import { registerCfeAdoptCommands } from '../features/extensions/cfeAdoptCommand
 import { registerIncrementalSyncFeature } from '../features/configuration/incrementalSync';
 import { tryLoadBslProEngine } from './bslProLoader';
 import { initGithubToken } from '../shared/githubToken';
-import { initTerminalEnv } from '../shared/terminalEnv';
 import { onWorkspaceTrustGranted } from '../shared/workspaceTrust';
 import { registerProjectLayoutWatch } from '../shared/projectLayoutWatch';
-import { hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '../shared/workspaceProjects';
+import { hasProjects, initWorkspaceProjects } from '../shared/workspaceProjects';
 
 /**
  * Выполняет полную инициализацию расширения.
@@ -55,7 +52,6 @@ import { hasProjects, initWorkspaceProjects, onDidChangeCurrentProject } from '.
 export async function bootstrapApp(context: vscode.ExtensionContext): Promise<AgyToolsApi> {
 	// До первой загрузки компонентов: иначе первые запросы уйдут анонимными
 	await initGithubToken(context);
-	initTerminalEnv(context.environmentVariableCollection);
 
 	// Раньше всего, что читает корень проекта или раскладку
 	registerProjectLayoutWatch(context);
@@ -81,16 +77,6 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 
 	// Инициализируем VRunnerManager с контекстом расширения для доступа к extensionPath
 	VRunnerManager.getInstance(context);
-	// Новые терминалы получают движок OneScript выбранного проекта: он свой у каждого проекта
-	const showProjectEngine = (): void => void VRunnerManager.getInstance().checkOscriptAvailable();
-	context.subscriptions.push(
-		onDidChangeCurrentProject(showProjectEngine),
-		vscode.workspace.onDidChangeConfiguration((event) => {
-			if (event.affectsConfiguration('1c-agy-tools.components.path.oscript')) {
-				showProjectEngine();
-			}
-		})
-	);
 
 	const { commands, commandDisposables } = registerCoreCommands(context);
 
@@ -107,13 +93,10 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 		artifactsFeatureDisposables,
 		onArtifactsExcludeChanged,
 	} = registerArtifactsFlow(context, isProjectRef, showNot1CProjectMessage);
-	registerPackagesView(context);
 	const { treeDataProvider, mainTreeCommandDisposables } = registerMainTreeFlow({
 		context,
 		isProjectRef,
 		showNot1CProjectMessage,
-		setVersionCommands: commands.setVersion,
-		oscriptTasksCommands: commands.oscriptTasks,
 		workspaceTasksCommands: commands.workspaceTasks,
 	});
 
@@ -127,7 +110,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 			new SourceTerminalLinkProvider(VRunnerManager.getInstance())
 		)
 	);
-	const tasksFeatureDisposables = registerTasksFeature();
+	const tasksFeatureDisposables: vscode.Disposable[] = [];
 
 	context.subscriptions.push(
 		registerProjectCreatedHandler({
@@ -157,7 +140,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 		onProjectsConfigChange,
 	} = await registerProjectsRuntime(onArtifactsExcludeChanged);
 	registerInfrastructure(context);
-	runPostOpenProjectWorkflow(context, () => commands.dependencies.installDependencies());
+	runPostOpenProjectWorkflow(context);
 
 	const agyDisposables = registerAgyFeature(context);
 	const repoSyncDisposables = registerRepoSyncFeature(context);
@@ -165,7 +148,9 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const cfeAdoptDisposables = registerCfeAdoptCommands(context);
 	const bslBookmarksDisposables = registerBslBookmarks(context);
 	const incrementalSyncDisposables = registerIncrementalSyncFeature(context);
-	const bslProDisposables = await tryLoadBslProEngine(context);
+	const bslProDisposables = await tryLoadBslProEngine(context, {
+		waitForMetadataReady: () => metadataTreeProvider.whenInitialRefreshDone(),
+	});
 	const { todoFeatureDisposables } = registerTodoFlow(context, isProjectRef);
 
 	context.subscriptions.push(

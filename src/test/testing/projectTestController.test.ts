@@ -18,8 +18,8 @@ const SUB_PROJECT = path.join(PROJECT, 'подпроект');
 
 /** Адаптер, который запоминает корень, видимый при обнаружении и прогоне. */
 class RecordingAdapter implements TestFrameworkAdapter {
-	public readonly id: TestFrameworkId = 'onescript';
-	public readonly label: string = 'OneScript';
+	public readonly id: TestFrameworkId = 'vanessa';
+	public readonly label: string = 'Vanessa Automation';
 	public readonly usesVanessaRunner: boolean = false;
 	public readonly usesReportDir = false;
 	public readonly discoveryRoots: (string | undefined)[] = [];
@@ -61,8 +61,8 @@ class ShellAdapter extends RecordingAdapter {
 
 /** Адаптер тестов 1С: прогон идёт через vanessa-runner, файлы — в каталоге features. */
 class VRunnerShellAdapter extends ShellAdapter {
-	public override readonly id: TestFrameworkId = 'xunit';
-	public override readonly label: string = 'xUnit';
+	public override readonly id: TestFrameworkId = 'yaxunit';
+	public override readonly label: string = 'YAxUnit';
 	public override readonly usesVanessaRunner: boolean = true;
 
 	public override getIncludeGlobs(): string[] {
@@ -156,18 +156,18 @@ suite('тестирование: дерево текущего проекта', 
 		}
 	});
 
-	test('раннер OneScript получает окружение выбранного движка', async function () {
+	test('раннер получает окружение проекта', async function () {
 		this.timeout(60_000);
-		const output = path.join(os.tmpdir(), `agt-onescript-env-${process.pid}.txt`);
+		const output = path.join(os.tmpdir(), `agt-launch-env-${process.pid}.txt`);
 		const envRoots: (string | undefined)[] = [];
 		const vrunner = testingVRunner({
-			oneScriptEnv: async (extra?: NodeJS.ProcessEnv) => {
+			launchEnv: (extra?: NodeJS.ProcessEnv) => {
 				envRoots.push(currentRoot());
-				return { ...process.env, ...extra, ONESCRIPT_ENGINE: 'выбранный' };
+				return { ...process.env, ...extra, LAUNCH_ENGINE: 'выбранный' };
 			},
 		});
 		const adapter = new ShellAdapter(
-			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(output)}, process.env.ONESCRIPT_ENGINE ?? '')`]),
+			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(output)}, process.env.LAUNCH_ENGINE ?? '')`]),
 			`${output}.xml`
 		);
 		const testing = new TestingController([adapter], vrunner, { current: true }, {
@@ -190,59 +190,6 @@ suite('тестирование: дерево текущего проекта', 
 			fs.rmSync(output, { force: true });
 			cancellation.dispose();
 			testing.dispose();
-		}
-	});
-});
-
-suite('тестирование: предупреждение о движке OneScript', () => {
-	test('тесты через vanessa-runner в Docker движок машины не проверяют, тесты OneScript проверяют', async function () {
-		this.timeout(60_000);
-		const root = fs.mkdtempSync(path.join(os.tmpdir(), 'engine-warning-'));
-		fs.mkdirSync(path.join(root, 'tests'));
-		fs.mkdirSync(path.join(root, 'features'));
-		fs.writeFileSync(path.join(root, 'tests', 'Проверка.os'), '', 'utf8');
-		fs.writeFileSync(path.join(root, 'features', 'Сценарий.os'), '', 'utf8');
-		let warnings = 0;
-		const vrunner = testingVRunner({
-			shouldUseDocker: async () => true,
-			warnIfEngineUnfit: async () => {
-				warnings += 1;
-			},
-			oneScriptEnv: async (extra?: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }),
-		});
-		const noop = buildProcessCommand('node', ['-e', '']);
-		const testing = new TestingController(
-			[new ShellAdapter(noop, path.join(root, 'onescript.xml')), new VRunnerShellAdapter(noop, path.join(root, 'xunit.xml'))],
-			vrunner,
-			{ current: true },
-			{
-				id: '1c-agy-tools-tests-engine-warning',
-				scanRootOf: async (scanned: string): Promise<ProjectScanRoot> => ({ root: scanned, excludeDirs: [] }),
-			}
-		);
-		const internals = testing as unknown as ControllerInternals;
-		const cancellation = new vscode.CancellationTokenSource();
-		// Предупреждение идёт мимо прогона: даём ему завершиться
-		const settled = () => new Promise((resolve) => setTimeout(resolve, 50));
-		try {
-			testing.setProject(root);
-			await testing.enqueueRebuild();
-			const file = (label: string) => fileItems(internals.controller).find((item) => item.label === label);
-			const scenario = file('Сценарий.os');
-			const check = file('Проверка.os');
-			assert.ok(scenario && check, 'дерево должно найти оба файла');
-
-			await internals.runHandler(new vscode.TestRunRequest([scenario]), cancellation.token);
-			await settled();
-			assert.strictEqual(warnings, 0, 'vanessa-runner в Docker работает движком образа');
-
-			await internals.runHandler(new vscode.TestRunRequest([check]), cancellation.token);
-			await settled();
-			assert.strictEqual(warnings, 1, 'тесты OneScript идут движком этой машины');
-		} finally {
-			cancellation.dispose();
-			testing.dispose();
-			fs.rmSync(root, { recursive: true, force: true, maxRetries: 3 });
 		}
 	});
 });
@@ -304,7 +251,7 @@ suite('тестирование: окружение запуска', () => {
 		assert.strictEqual(fs.existsSync(output), false);
 	});
 
-	test('выбранного профиля нет: тест OneScript идёт, тест через vanessa-runner не начинается', async function () {
+	test('выбранного профиля нет: адаптер без vanessa-runner идёт, адаптер с vanessa-runner не начинается', async function () {
 		this.timeout(60_000);
 		const oneCOutput = path.join(root, 'тест-1с.txt');
 		fs.mkdirSync(path.join(root, 'features'));
@@ -327,7 +274,7 @@ suite('тестирование: окружение запуска', () => {
 
 			await mixedInternals.runHandler(new vscode.TestRunRequest(items), cancellation.token);
 
-			assert.strictEqual(fs.readFileSync(output, 'utf8'), 'нет', 'тест OneScript прошёл без профиля');
+			assert.strictEqual(fs.readFileSync(output, 'utf8'), 'нет', 'адаптер без vanessa-runner прошёл без профиля');
 			assert.strictEqual(fs.existsSync(oneCOutput), false, 'тест через vanessa-runner не начался');
 		} finally {
 			await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID));

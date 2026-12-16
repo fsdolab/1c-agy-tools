@@ -28,7 +28,7 @@ suite('caseResolver.buildCaseDescriptors', () => {
 			{ name: 'А', line: 5 },
 			{ name: 'В', line: 9 }
 		];
-		const descriptors = buildCaseDescriptors('onescript', URI, cases);
+		const descriptors = buildCaseDescriptors('yaxunit', URI, cases);
 		assert.deepStrictEqual(
 			descriptors.map((descriptor) => descriptor.name),
 			['Б', 'А', 'В']
@@ -60,7 +60,7 @@ suite('caseResolver.buildCaseDescriptors', () => {
 		const cases: DiscoveredCase[] = [
 			{ name: '[ibcmd]', line: 5, methodName: 'ТестДолжен_Собрать' }
 		];
-		const [descriptor] = buildCaseDescriptors('onescript', URI, cases);
+		const [descriptor] = buildCaseDescriptors('yaxunit', URI, cases);
 		assert.strictEqual(descriptor.name, '[ibcmd]');
 		assert.strictEqual(descriptor.methodName, 'ТестДолжен_Собрать');
 	});

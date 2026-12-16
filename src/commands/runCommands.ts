@@ -1,160 +1,176 @@
-import { BaseCommand, INFOBASE_BUSY } from './baseCommand';
-import type { VRunnerIntent } from '../shared/vrunnerCli';
-import { confirmGuiCommandInRemote } from '../shared/remoteEnv';
-import { getRunEnterpriseCommandName, getRunDesignerCommandName } from '../features/tools/commandNames';
+import { spawn } from 'node:child_process';
+import * as fssync from 'node:fs';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { BaseCommand } from './baseCommand';
+import { buildNative1cRunCall } from './runCommandsCore';
+import { parseAllowedDbs, parseProtectedIbPatterns } from '../features/configuration/incrementalSyncCore';
+import { maskSecrets } from '../features/repoSync/repoSyncCore';
+import { getRunDesignerCommandName, getRunEnterpriseCommandName } from '../features/tools/commandNames';
+import { runCancellableCommand } from '../shared/cancellableProcess';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
-import { resolvePlatformBinaryInRoots } from '../shared/platformBinary';
+import { runWithHooks } from '../shared/commandHooks';
+import { parseDotEnv } from '../shared/dotEnv';
+import { logger } from '../shared/logger';
+import { notifyQuiet } from '../shared/notify';
 import { projectPlatformRoots } from '../shared/platformSettings';
+import { confirmGuiCommandInRemote } from '../shared/remoteEnv';
+import { needsXvfbWrapper } from '../shared/vanessaComponent';
+import { resolveDirectPlatformBinary } from '../shared/yaxunitDirectCore';
+
+const log = logger.scope('commands');
+
+interface ResolvedRunConnection {
+	ibConnection: string;
+	ibUser: string;
+	ibPassword: string;
+	envMap: Map<string, string>;
+}
 
 /**
- * Команды для запуска 1С:Предприятие и Конфигуратора
+ * Команды запуска 1С:Предприятия и Конфигуратора напрямую через бинарники платформы.
  */
 export class RunCommands extends BaseCommand {
+	private async readEnvMap(workspaceRoot: string): Promise<Map<string, string>> {
+		const dotEnvPath = path.join(workspaceRoot, '.env');
+		if (!fssync.existsSync(dotEnvPath)) {
+			return new Map();
+		}
+		try {
+			return parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (name) => process.env[name]);
+		} catch {
+			return new Map();
+		}
+	}
 
-	/**
-	 * Собирает аргументы подключения для команд run/designer.
-	 *
-	 * При наличии файла активного профиля передаётся `--settings`, иначе — явный
-	 * `--ibconnection`. Временные параметры добавляются централизованно в VRunnerManager.
-	 *
-	 * @returns Аргументы vrunner без имени команды
-	 */
-	private async buildConnectionArgs(opts?: CommandExecutionOptions): Promise<string[]> {
-		// Параметры вызова имеют приоритет над активным профилем: явный
-		// settingsFile подставляется как --settings, явная строка подключения
-		// как --ibconnection (агентные вызовы, MCP)
-		if (opts?.settingsFile) {
-			return this.vrunner.getSettingsParam(opts.settingsFile);
-		}
-		if (opts?.ibConnection) {
-			return this.vrunner.getIbConnectionParam(opts.ibConnection);
-		}
-		const settingsParam = this.vrunner.getActiveSettingsParamIfExists();
-		if (settingsParam.length > 0) {
-			return settingsParam;
-		}
-		return this.vrunner.getIbConnectionParam();
+	private async resolveConnection(
+		workspaceRoot: string,
+		opts?: CommandExecutionOptions
+	): Promise<ResolvedRunConnection> {
+		const envMap = await this.readEnvMap(workspaceRoot);
+		const explicitConn = opts?.ibConnection?.trim()
+			|| envMap.get('DEV_IB_CONNECTION')?.trim()
+			|| envMap.get('IB_CONNECTION')?.trim()
+			|| envMap.get('ONEC_IB_CONNECTION')?.trim()
+			|| '';
+		const ibConnection = explicitConn || (await this.vrunner.getIbConnectionValue?.() ?? '');
+		const fallbackCreds = explicitConn ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
+		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
+		return { ibConnection, ibUser, ibPassword, envMap };
 	}
 
 	/**
-	 * Запускает 1С:Предприятие
-	 *
-	 * Выполняет команду vrunner run с параметрами подключения из активного env-профиля.
-	 * При наличии файла профиля он передаётся через --settings (применяются --v8version,
-	 * учётка, --additional и пр.); поверх накладываются временные параметры.
-	 *
-	 * @returns Промис, который разрешается после запуска команды
+	 * Запускает 1С:Предприятие напрямую через `1cv8c` (без vrunner).
 	 */
 	async runEnterprise(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		return this.runClient(() => this.startEnterprise(opts));
-	}
-
-	private async startEnterprise(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot) {
-			return;
-		}
-		if (!(await this.ensureOscriptAvailable())) {
-			return;
-		}
-		if (!(await this.ensureConnectionReady(opts))) {
-			return;
-		}
-
-		const connectionArgs = await this.buildConnectionArgs(opts);
 		const commandName = getRunEnterpriseCommandName();
-		if (!(await confirmGuiCommandInRemote(commandName.title))) {
-			return;
-		}
-		// Обработка и строка /C приходят от агента: без них открывается пустое Предприятие
-		const execute = typeof opts?.execute === 'string' && opts.execute.trim() !== '' ? opts.execute.trim() : undefined;
-		const command = typeof opts?.command === 'string' && opts.command.trim() !== '' ? opts.command.trim() : undefined;
-		const intent: VRunnerIntent = { kind: 'run.enterprise', noWait: true, execute, command, common: connectionArgs };
-		const window = await this.openInfobaseWindow([intent], opts);
-		if (window === 'blocked') {
-			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
-		}
-		const [args] = await this.vrunner.planIntent(intent, opts?.settingsFile, opts?.ibConnection);
-		const notices = this.vrunner.consumePlanNotices();
-		return this.appendNotices(
-			await this.runVRunner(args, opts, commandName.title, undefined, commandName.id, true, window.restore),
-			notices
-		);
+		const execute = typeof opts?.execute === 'string' && opts.execute.trim() !== ''
+			? opts.execute.trim()
+			: undefined;
+		const command = typeof opts?.command === 'string' && opts.command.trim() !== ''
+			? opts.command.trim()
+			: undefined;
+		return this.launchClient('ENTERPRISE', '1cv8c', commandName.id, commandName.title, opts, execute, command);
 	}
 
 	/**
-	 * Запускает Конфигуратор
-	 *
-	 * Выполняет команду vrunner designer с параметрами подключения из активного env-профиля.
-	 * При наличии файла профиля он передаётся через --settings; поверх накладываются
-	 * временные параметры.
-	 *
-	 * @returns Промис, который разрешается после запуска команды
+	 * Запускает Конфигуратор 1С напрямую через `1cv8` (без vrunner).
 	 */
 	async runDesigner(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		return this.runClient(() => this.startDesigner(opts));
-	}
-
-	private async startDesigner(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot) {
-			return;
-		}
-		if (!(await this.ensureOscriptAvailable())) {
-			return;
-		}
-		if (!(await this.ensureConnectionReady(opts))) {
-			return;
-		}
-
-		const connectionArgs = await this.buildConnectionArgs(opts);
 		const commandName = getRunDesignerCommandName();
-		if (!(await confirmGuiCommandInRemote(commandName.title))) {
+		return this.launchClient('DESIGNER', '1cv8', commandName.id, commandName.title, opts);
+	}
+
+	private async launchClient(
+		mode: 'ENTERPRISE' | 'DESIGNER',
+		tool: '1cv8c' | '1cv8',
+		commandId: string,
+		title: string,
+		opts?: CommandExecutionOptions,
+		executePath?: string,
+		cParam?: string
+	): Promise<StructuredCommandResult | void> {
+		const cwd = this.getExecutionCwd(opts);
+		if (!cwd) {
+			if (opts?.wait === true) {
+				return this.executionError('Укажите projectPath или откройте рабочую область с проектом 1С');
+			}
+			this.ensureWorkspace();
 			return;
 		}
-		const intent: VRunnerIntent = { kind: 'run.designer', noWait: true, common: connectionArgs };
-		const window = await this.openInfobaseWindow([intent], opts);
-		if (window === 'blocked') {
-			return opts?.wait === true ? this.executionError(INFOBASE_BUSY) : undefined;
+		if (opts?.wait !== true && !(await confirmGuiCommandInRemote(title))) {
+			return;
 		}
-		const [args] = await this.vrunner.planIntent(intent, opts?.settingsFile, opts?.ibConnection);
-		const notices = this.vrunner.consumePlanNotices();
-		return this.appendNotices(
-			await this.runVRunner(args, opts, commandName.title, undefined, commandName.id, true, window.restore),
-			notices
-		);
-	}
 
-	/**
-	 * Запускает клиент 1С с окном. В режиме Docker он открывается на этой машине, если на ней
-	 * есть платформа, иначе в контейнере.
-	 *
-	 * @param start - Запуск клиента
-	 */
-	private async runClient(start: () => Promise<StructuredCommandResult | void>): Promise<StructuredCommandResult | void> {
-		if ((await this.vrunner.shouldUseDocker()) && !(await this.vrunner.runOnThisMachine(() => this.platformInstalled()))) {
-			return this.vrunner.runWithWindow(start);
+		try {
+			const conn = await this.resolveConnection(cwd, opts);
+			const platformBin = resolveDirectPlatformBinary(
+				projectPlatformRoots(cwd),
+				tool,
+				conn.envMap.get('ONEC_BIN_PATH')
+			);
+			if (!platformBin) {
+				return this.reportUnavailable(
+					`Не найден исполняемый файл ${tool}. Задайте ONEC_BIN_PATH в .env или 1c-agy-tools.platform.path.`,
+					opts
+				);
+			}
+
+			const program = buildNative1cRunCall({
+				mode,
+				platformBin,
+				connectionString: conn.ibConnection,
+				ibUser: conn.ibUser,
+				ibPassword: conn.ibPassword,
+				executePath,
+				cParam,
+				useXvfb: needsXvfbWrapper(),
+				forbiddenSyncConnection: conn.envMap.get('SYNC_IB_CONNECTION'),
+				protectedPatterns: parseProtectedIbPatterns(conn.envMap.get('PROTECTED_IB_PATTERNS')),
+				allowedDbs: parseAllowedDbs(conn.envMap.get('RUNTIME_1C_ALLOWED_DBS')),
+			});
+			const secrets = conn.ibPassword ? [conn.ibPassword] : [];
+			log.info(`${title}: ${maskSecrets(`${program.file} ${program.args.join(' ')}`, secrets)}`);
+
+			if (opts?.wait === true) {
+				return await runWithHooks({
+					commandId,
+					cwd,
+					args: [...program.args],
+					workspaceRoot: cwd,
+					run: async () => {
+						const res = await runCancellableCommand(program, { cwd });
+						return {
+							success: res.success,
+							exitCode: res.exitCode,
+							stdout: maskSecrets(res.stdout, secrets),
+							stderr: maskSecrets(res.stderr, secrets),
+						};
+					},
+				});
+			}
+
+			await runWithHooks({
+				commandId,
+				cwd,
+				args: [...program.args],
+				workspaceRoot: cwd,
+				run: async () => {
+					const child = spawn(program.file, [...program.args], {
+						cwd,
+						detached: true,
+						stdio: 'ignore',
+					});
+					child.unref();
+					return { success: true, exitCode: 0, stdout: '', stderr: '' };
+				},
+			});
+			notifyQuiet(`${title}: процесс запущен`);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			log.error(message);
+			return this.reportUnavailable(message, opts);
 		}
-		return this.vrunner.runOnThisMachine(start);
-	}
-
-	/**
-	 * Готов ли запуск клиента: явная строка подключения заменяет профиль, но не окружение.
-	 *
-	 * @param opts - Параметры вызова
-	 */
-	private async ensureConnectionReady(opts: CommandExecutionOptions | undefined): Promise<boolean> {
-		return opts?.ibConnection
-			? this.vrunner.ensureEnvironmentReady()
-			: this.vrunner.ensureProfileSettingsFile(true, opts?.settingsFile);
-	}
-
-	/** Установлена ли платформа, которую запросит активный профиль запуска. */
-	private async platformInstalled(): Promise<boolean> {
-		// Файл профиля выбирается по версии vrunner
-		await this.vrunner.getVRunnerVersion();
-		const requested = await this.vrunner.getActiveV8Version();
-		const roots = projectPlatformRoots(this.vrunner.getWorkspaceRoot());
-		return resolvePlatformBinaryInRoots(roots, '1cv8', { requestedVersion: requested || undefined }) !== undefined;
 	}
 }

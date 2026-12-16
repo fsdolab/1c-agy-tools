@@ -50,12 +50,9 @@ function registeredCommands(): Set<string> {
 /** Команды контекстного меню узлов, которые и без узла делают полезное. */
 const NODE_COMMANDS_IN_PALETTE = new Map<string, string>([
 	['1c-agy-tools.metadata.validateDump', 'проверяет выгрузки текущего проекта'],
-	['1c-agy-tools.package.build', 'собирает пакет текущего проекта'],
-	['1c-agy-tools.package.install', 'предлагает собранный пакет из каталога сборки'],
 	['1c-agy-tools.pipelines.run', 'открывает выбор пайплайна'],
 	['1c-agy-tools.pipelines.runWith', 'открывает выбор пайплайна'],
 	['1c-agy-tools.project.initialize', 'предлагает папку для packagedef'],
-	['1c-agy-tools.dependencies.upgrade', 'обновляет версии зависимостей текущего проекта'],
 ]);
 
 /** Скрытые из палитры команды и команды контекстного меню узлов деревьев. */
@@ -180,10 +177,10 @@ suite('схема пользовательских хуков', () => {
 
 		assert.ok(allowed.has('*'), 'подстановка на все команды осталась');
 		for (const id of [
-			'1c-agy-tools.test.xunit',
+			'1c-agy-tools.test.yaxunit',
+			'1c-agy-tools.test.vanessa',
 			'1c-agy-tools.env.selectProfile',
-			'1c-agy-tools.cf.load',
-			'1c-agy-tools.infobase.updateDb',
+			'1c-agy-tools.edt.validate',
 		]) {
 			assert.ok(allowed.has(id), `команда ${id} должна быть в подсказках хуков`);
 		}

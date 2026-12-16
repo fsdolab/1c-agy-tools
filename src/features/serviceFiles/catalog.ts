@@ -14,7 +14,6 @@ import { BASE_DOTENV_FILE } from '../../shared/environments';
 import {
 	baseSettingsFileName,
 	parseEnvFileName,
-	type SettingsFileFormat,
 	type SettingsSchema,
 } from '../../shared/envProfiles';
 import { PROJECT_FILE } from '../../shared/projectLayout';
@@ -39,9 +38,7 @@ export type ServiceFileKind =
 	| 'packagedef'
 	| 'hooks'
 	| 'pipelines'
-	| 'vrunner'
 	| 'vanessa'
-	| 'xunit'
 	| 'yaxunit'
 	| 'syntax';
 
@@ -60,9 +57,7 @@ export interface ServiceFileRow {
 }
 
 const VARIANT_STEMS: Partial<Record<ServiceFileKind, string>> = {
-	vrunner: 'vrunner',
 	vanessa: 'VAParams',
-	xunit: 'xUnitParams',
 	yaxunit: 'yaxunit',
 };
 
@@ -76,7 +71,7 @@ const SINGLE_FILES: { kind: ServiceFileKind; relPath: string }[] = [
 ];
 
 /** Группы файлов сборки: у проекта OneScript их нет. */
-export const BUILD_KINDS = new Set<ServiceFileKind>(['vrunner', 'vanessa', 'xunit', 'yaxunit', 'syntax']);
+export const BUILD_KINDS = new Set<ServiceFileKind>(['vanessa', 'yaxunit', 'syntax']);
 
 /**
  * Узнаёт вид файла по относительному пути.
@@ -113,14 +108,8 @@ export function classifyServiceFile(relPath: string): ServiceFileKind | undefine
 	if (atRoot && isEnvironmentName(name)) {
 		return 'environment';
 	}
-	if (/^vrunner.*\.json$/i.test(name)) {
-		return 'vrunner';
-	}
 	if (/^VAParams.*\.json$/i.test(name) || name === 'vanessaConf.json') {
 		return 'vanessa';
-	}
-	if (/^xUnitParams.*\.json$/i.test(name)) {
-		return 'xunit';
 	}
 	if (/^yaxunit.*\.json$/i.test(name)) {
 		return 'yaxunit';
@@ -221,25 +210,6 @@ export function profileFileRows(discovered: readonly DiscoveredServiceFile[], sc
 }
 
 /**
- * Строки группы Vanessa Runner: уже лежащие файлы только текущей схемы.
- *
- * Файл другой версии профилем не является, поэтому в группу не попадает.
- * Место для нового файла остаётся: его ещё нет, и создаётся он в текущей схеме.
- *
- * @param discovered - Найденные файлы проекта
- * @param schema - Схема настроек установленного vanessa-runner
- * @param formatOf - Формат существующего файла; undefined, если файл не разобрать
- * @returns Строки группы
- */
-export function vrunnerFileRows(
-	discovered: readonly DiscoveredServiceFile[],
-	schema: SettingsSchema,
-	formatOf: (relPath: string) => SettingsFileFormat | undefined
-): ServiceFileRow[] {
-	return rowsOf('vrunner', discovered).filter((row) => !row.exists || formatOf(row.relPath) === schema);
-}
-
-/**
  * Строки одной группы: места для новых файлов и всё, что уже нашлось.
  *
  * @param kind - Вид группы
@@ -290,12 +260,8 @@ export function pathIsNotable(kind: ServiceFileKind, relPath: string): boolean {
 
 function defaultPaths(kind: ServiceFileKind): readonly string[] {
 	switch (kind) {
-		case 'vrunner':
-			return ['tools/vrunner.json', 'tools/vrunner.init.json'];
 		case 'vanessa':
 			return ['tools/VAParams.json', 'tools/VAParams.init.json'];
-		case 'xunit':
-			return ['tools/xUnitParams.json'];
 		case 'yaxunit':
 			return ['tools/yaxunit.json'];
 		case 'syntax':

@@ -16,7 +16,7 @@ import { logger } from '../../shared/logger';
 import { notifyQuietFailure } from '../../shared/notify';
 import type { EdtInstallation } from '../../shared/edtLocator';
 import { resolveProjectLayout, type ProjectLayout } from '../../shared/projectLayout';
-import type { TaskOutputChain } from '../tasks/vrunnerTask';
+import type { TaskOutputChain } from '../tasks/platformTask';
 import {
 	detachProject,
 	edtFailureMessage,

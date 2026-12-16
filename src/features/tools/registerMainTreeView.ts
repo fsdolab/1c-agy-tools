@@ -1,5 +1,4 @@
 import * as vscode from 'vscode';
-import type { SetVersionCommands } from '../../commands/setVersionCommands';
 import {
 	PlatformTreeDataProvider,
 	PlatformTreeItem,
@@ -19,7 +18,7 @@ import {
 	profileFileMissing,
 	profileLinks,
 } from '../testing/profileLinks';
-import { showTextTask } from '../tasks/vrunnerTask';
+import { showTextTask } from '../tasks/platformTask';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 
 export interface MainTreeViewRegistration {
@@ -30,13 +29,11 @@ export interface MainTreeViewRegistration {
  * Регистрирует tree view панели «1С: Инструменты» и сохранение состояния раскрытия групп.
  */
 export function registerMainTreeView(
-	context: vscode.ExtensionContext,
-	setVersionCommands: SetVersionCommands
+	context: vscode.ExtensionContext
 ): MainTreeViewRegistration {
 	// Дерево создаём всегда: при отсутствии проекта панель скрыта (when), после создания packagedef — показывается
 	const treeDataProvider = new PlatformTreeDataProvider(
 		context.extensionUri,
-		setVersionCommands,
 		context
 	);
 	const treeView = vscode.window.createTreeView('1c-agy-tools-tools-commands', {
@@ -116,11 +113,7 @@ export function registerMainTreeView(
 		void context.globalState.update(TREE_GROUP_EXPANDED_STATE_KEY, state);
 	};
 
-	// Схема файлов профиля зависит от версии vrunner. Прогреваем детект и перерисовываем, когда версия известна.
-	void vrunner.getVRunnerVersion().then(() => {
-		treeDataProvider.refresh();
-		serviceFilesProvider.refresh();
-	});
+	// Перерисовка дерева профилей и панели тестирования подключена к событиям Env/Profile без фоновых запусков CLI при старте IDE.
 
 	context.subscriptions.push(
 		treeView,
@@ -136,10 +129,6 @@ export function registerMainTreeView(
 		serviceFilesReveal,
 		serviceFilesView,
 		serviceFilesHelp,
-		vrunner.onDidChangeVRunnerVersion(() => {
-			treeDataProvider.refresh();
-			serviceFilesProvider.refresh();
-		}),
 		treeView.onDidExpandElement((event) =>
 			saveGroupExpandedState(event.element, true)
 		),

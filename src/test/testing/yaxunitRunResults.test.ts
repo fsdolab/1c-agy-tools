@@ -102,7 +102,7 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 		invalidateProjectLayout();
 		const vrunner = testingVRunner({
 			getWorkspaceRoot: () => PROJECT,
-			oneScriptEnv: async (extra?: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }),
+			launchEnv: (extra?: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }),
 		});
 		adapter = new ReplayedYaxunitAdapter(vrunner, path.join(target, 'junit.xml'));
 		testing = new TestingController([adapter], vrunner, { current: true }, {

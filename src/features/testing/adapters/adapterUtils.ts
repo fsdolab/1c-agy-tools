@@ -97,3 +97,17 @@ export function directorySegments(
 	}
 	return relative.split(/[\\/]/).filter((segment) => segment.length > 0);
 }
+
+/**
+ * Есть ли в рабочей области исходники конфигурации (основной ИБ).
+ *
+ * Сценарии Vanessa выполняются в информационной базе: без конфигурации
+ * каталог тестов отдаётся адаптеру 1bdd.
+ */
+export async function hasConfigurationSources(vrunner: VRunnerManager): Promise<boolean> {
+	const workspaceRoot = vrunner.getWorkspaceRoot();
+	if (!workspaceRoot) {
+		return false;
+	}
+	return (await resolveProjectLayout(workspaceRoot)).configuration !== undefined;
+}

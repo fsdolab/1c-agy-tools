@@ -32,6 +32,6 @@ suite('testItemIds', () => {
 
 	test('разные фреймворки дают разные ID для одного файла', () => {
 		const uri = 'file:///c%3A/project/tests/test.os';
-		assert.notStrictEqual(fileItemId('xunit', uri), fileItemId('onescript', uri));
+		assert.notStrictEqual(fileItemId('yaxunit', uri), fileItemId('vanessa', uri));
 	});
 });

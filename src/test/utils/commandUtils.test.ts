@@ -1,24 +1,15 @@
 import * as assert from 'node:assert';
-import * as os from 'node:os';
-import * as path from 'node:path';
 import {
 	detectShellType,
 	escapeCommandArg,
 	escapeCommandArgs,
 	normalizeArgForShell,
 	buildCommand,
-	buildDockerCommand,
-	buildDockerCommandSequence,
 	buildProcessCommand,
-	dockerRunArgs,
 	joinCommands,
-	normalizeIbPathForDocker,
 	quoteExecutable,
-	withoutPublishedPorts,
 	type ShellType
 } from '../../utils/commandUtils';
-import { pathConversionPrefix } from '../../utils/shellEscape';
-import { DOCKER_STOP_TIMEOUT_SECONDS, dockerCommandRun, dockerContainerName } from '../../shared/dockerRun';
 
 suite('commandUtils', () => {
 	// Установка кодировки (chcp/[Console]::OutputEncoding) добавляется только на Windows
@@ -26,8 +17,6 @@ suite('commandUtils', () => {
 	// выполняем только там.
 	const winTest = process.platform === 'win32' ? test : test.skip;
 	const posixTest = process.platform === 'win32' ? test.skip : test;
-	// Префикс MSYS есть у sh только на Windows, его проверяет отдельный тест
-	const shPrefix = pathConversionPrefix('sh');
 
 	test('detectShellType возвращает валидный тип оболочки', () => {
 		const shell = detectShellType();
@@ -160,133 +149,22 @@ suite('commandUtils', () => {
 		}
 	});
 
-	test('buildDockerCommand экранирует аргументы для оболочки хоста', () => {
-		// ENTRYPOINT задан exec-формой: оболочки в контейнере нет, разбирает строку хост
-		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa', '--settings', 'env one.json'], String.raw`C:\ws dir`, 'cmd');
-		assert.strictEqual(
-			result,
-			String.raw`docker run --rm -v "C:\ws dir:/workspace" -w /workspace vrunner:8.3.27 vanessa --settings "env one.json"`
-		);
-	});
-
-	winTest('buildDockerCommand нормализует путь и кавычки для bash-хоста', () => {
-		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa'], String.raw`C:\ws dir`, 'bash');
-		assert.strictEqual(
-			result,
-			"MSYS2_ARG_CONV_EXCL='*' docker run --rm -v 'C:/ws dir:/workspace' -w /workspace vrunner:8.3.27 vanessa"
-		);
-	});
-
 	winTest('команды для bash-подобных оболочек Windows выключают конвертацию путей MSYS', () => {
 		const prefix = "MSYS2_ARG_CONV_EXCL='*' ";
 		for (const shell of ['bash', 'sh', 'zsh'] as ShellType[]) {
 			assert.ok(
-				buildCommand('vrunner', ['init-dev', '--ibconnection', '/F./build/ib'], shell).includes(`${prefix}vrunner init-dev`),
+				buildCommand('1cv8c', ['ENTERPRISE', '/F./build/ib'], shell).includes(`${prefix}1cv8c ENTERPRISE`),
 				`${shell}: префикс должен стоять прямо перед исполняемым файлом`
-			);
-			assert.ok(
-				buildDockerCommandSequence('vrunner:8.3.27', [['compile']], String.raw`C:\ws`, shell).startsWith(`${prefix}docker run`),
-				`${shell}: префикс должен стоять перед docker`
 			);
 		}
 		for (const shell of ['cmd', 'powershell'] as ShellType[]) {
-			assert.ok(!buildCommand('vrunner', ['init-dev'], shell).includes('MSYS'), `${shell}: префикс MSYS не нужен`);
-			assert.ok(!buildDockerCommand('vrunner:8.3.27', ['compile'], String.raw`C:\ws`, shell).includes('MSYS'), `${shell}: префикс MSYS не нужен`);
+			assert.ok(!buildCommand('1cv8c', ['ENTERPRISE'], shell).includes('MSYS'), `${shell}: префикс MSYS не нужен`);
 		}
-		assert.ok(!buildProcessCommand('vrunner', ['init-dev']).includes('MSYS'), 'дочерний процесс идёт через cmd');
+		assert.ok(!buildProcessCommand('1cv8c', ['ENTERPRISE']).includes('MSYS'), 'дочерний процесс идёт через cmd');
 	});
 
 	posixTest('вне Windows команды для bash без префикса MSYS', () => {
-		assert.strictEqual(buildCommand('vrunner', ['init-dev'], 'bash'), 'vrunner init-dev');
-		assert.ok(buildDockerCommand('vrunner:8.3.27', ['compile'], '/home/ws', 'bash').startsWith('docker run'));
-	});
-
-	test('buildDockerCommand даёт контейнеру имя: по нему его останавливают при отмене', () => {
-		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa'], '/home/ws', 'sh', { containerName: 'agt-run-test' });
-		assert.strictEqual(
-			result,
-			`${shPrefix}docker run --rm --name agt-run-test -v /home/ws:/workspace -w /workspace vrunner:8.3.27 vanessa`
-		);
-	});
-
-	test('buildDockerCommand без имени контейнера остаётся прежним', () => {
-		const result = buildDockerCommand('vrunner:8.3.27', ['vanessa'], '/home/ws', 'sh');
-		assert.strictEqual(result, `${shPrefix}docker run --rm -v /home/ws:/workspace -w /workspace vrunner:8.3.27 vanessa`);
-	});
-
-	test('dockerRunArgs отдаёт путь проекта одним аргументом без кавычек', () => {
-		assert.deepStrictEqual(
-			dockerRunArgs('vrunner:8.3.27', ['vanessa', '--settings', 'env one.json'], String.raw`C:\ws & dir`, { containerName: 'agt-run-test' }),
-			['run', '--rm', '--name', 'agt-run-test', '-v', String.raw`C:\ws & dir:/workspace`, '-w', '/workspace', 'vrunner:8.3.27', 'vanessa', '--settings', 'env one.json']
-		);
-	});
-
-	test('buildDockerCommandSequence тоже именует контейнер', () => {
-		const result = buildDockerCommandSequence('vrunner:8.3.27', [['compile']], '/home/ws', 'sh', { containerName: 'agt-run-test' });
-		assert.ok(
-			result.startsWith(`${shPrefix}docker run --rm --name agt-run-test -v /home/ws:/workspace`),
-			`имя контейнера не попало в команду: ${result}`
-		);
-	});
-
-	test('имя контейнера уникально для каждого запуска', () => {
-		const names = new Set(Array.from({ length: 50 }, () => dockerContainerName()));
-		assert.strictEqual(names.size, 50, 'имена контейнеров повторяются');
-		for (const name of names) {
-			assert.match(name, /^agt-run-[a-z0-9]+-[a-z0-9]+$/);
-		}
-	});
-
-	test('запуск в контейнере получает новое имя на каждый вызов', () => {
-		const names: string[] = [];
-		const build = (name: string): string => {
-			names.push(name);
-			return `docker run --name ${name}`;
-		};
-
-		const first = dockerCommandRun(build);
-		const second = dockerCommandRun(build);
-
-		assert.strictEqual(names.length, 2);
-		assert.notStrictEqual(names[0], names[1], 'повтор задачи столкнулся бы с именем контейнера, который ещё останавливается');
-		assert.strictEqual(first.command, `docker run --name ${names[0]}`);
-		assert.strictEqual(second.command, `docker run --name ${names[1]}`);
-		assert.strictEqual(typeof first.onCancel, 'function');
-	});
-
-	test('отмена в контейнере: удаление ждёт остановки с таймаутом', async () => {
-		const calls: string[] = [];
-		let finishStop!: () => void;
-		const docker = (args: readonly string[]): Promise<void> => {
-			calls.push(args.join(' '));
-			return args[0] === 'stop' ? new Promise((resolve) => (finishStop = resolve)) : Promise.resolve();
-		};
-		let name = '';
-		const run = dockerCommandRun((containerName) => (name = containerName), docker);
-
-		const stopping = run.onCancel?.();
-		run.onCancelled?.();
-		await new Promise((resolve) => setTimeout(resolve, 50));
-		assert.deepStrictEqual(calls, [`stop -t ${DOCKER_STOP_TIMEOUT_SECONDS} ${name}`], 'контейнер удалён до остановки');
-
-		finishStop();
-		await stopping;
-		await new Promise((resolve) => setTimeout(resolve, 0));
-		assert.deepStrictEqual(calls, [`stop -t ${DOCKER_STOP_TIMEOUT_SECONDS} ${name}`, `rm -f ${name}`]);
-	});
-
-	test('buildDockerCommandSequence отдаёт строку sh одним аргументом хоста', () => {
-		const result = buildDockerCommandSequence(
-			'vrunner:8.3.27',
-			[['vanessa', '--settings', 'env one.json'], ['compile']],
-			'/home/ws',
-			'cmd'
-		);
-		assert.strictEqual(
-			result,
-			'docker run --rm -v /home/ws:/workspace -w /workspace --init -e TINI_KILL_PROCESS_GROUP=1 --entrypoint /bin/sh vrunner:8.3.27 -c ' +
-			String.raw`"trap 'exit 143' TERM; trap 'exit 130' INT; vrunner vanessa --settings 'env one.json' && vrunner compile"`
-		);
+		assert.strictEqual(buildCommand('1cv8c', ['ENTERPRISE'], 'bash'), '1cv8c ENTERPRISE');
 	});
 
 	test('normalizeArgForShell преобразует пути для bash на Windows', () => {
@@ -354,55 +232,6 @@ suite('commandUtils', () => {
 	test('joinCommands обрабатывает одну команду', () => {
 		const result = joinCommands(['command1'], 'bash');
 		assert.strictEqual(result, 'command1', 'Одна команда должна возвращаться без разделителей');
-	});
-	test('dockerRunArgs: тома и параметры docker.runArgs идут до образа', () => {
-		assert.deepStrictEqual(
-			dockerRunArgs('vrunner:8.3.27', ['load'], '/home/ws', {
-				containerName: 'c',
-				mounts: [{ host: '/tmp/edt', container: '/edt-staging' }],
-				runArgs: ['--network', 'host'],
-			}),
-			['run', '--rm', '--name', 'c', '-v', '/home/ws:/workspace', '-v', '/tmp/edt:/edt-staging', '-w', '/workspace', '--network', 'host', 'vrunner:8.3.27', 'load']
-		);
-	});
-
-	test('dockerRunArgs: переменные профиля передаются по имени, без значений в командной строке', () => {
-		assert.deepStrictEqual(
-			dockerRunArgs('vrunner:8.3.27', ['load'], '/home/ws', { envNames: ['VRUNNER_DBPWD', 'DB_HOST'] }),
-			['run', '--rm', '-v', '/home/ws:/workspace', '-e', 'VRUNNER_DBPWD', '-e', 'DB_HOST', '-w', '/workspace', 'vrunner:8.3.27', 'load']
-		);
-	});
-
-	test('buildDockerCommandSequence: параметры docker.runArgs стоят до точки входа', () => {
-		const result = buildDockerCommandSequence('vrunner:8.3.27', [['compile']], '/home/ws', 'sh', { runArgs: ['--network', 'host'] });
-		assert.ok(result.includes('-w /workspace --network host --init -e TINI_KILL_PROCESS_GROUP=1 --entrypoint /bin/sh vrunner:8.3.27'), result);
-	});
-
-	test('withoutPublishedPorts убирает публикацию портов в любой записи', () => {
-		assert.deepStrictEqual(
-			withoutPublishedPorts([
-				'-p', '127.0.0.1:6080:6080',
-				'--network', 'host',
-				'--publish', '5900:5900',
-				'-p8080:80',
-				'--publish=9090:90',
-				'-P',
-				'--publish-all',
-				'--publish-all=true',
-				'-e', 'DISPLAY=:0',
-				'--pid=host',
-			]),
-			['--network', 'host', '-e', 'DISPLAY=:0', '--pid=host']
-		);
-	});
-
-	test('normalizeIbPathForDocker: база внутри проекта становится относительной', () => {
-		const root = path.join(os.tmpdir(), 'ws');
-		const outside = path.join(os.tmpdir(), 'bases', 'erp');
-		assert.strictEqual(normalizeIbPathForDocker(`/F${path.join(root, 'build', 'ib')}`, root), '/F./build/ib');
-		assert.strictEqual(normalizeIbPathForDocker('/F./build/ib', root), '/F./build/ib');
-		assert.strictEqual(normalizeIbPathForDocker(`/F${outside}`, root), `/F${outside}`);
-		assert.strictEqual(normalizeIbPathForDocker(`/F${root}2`, root), `/F${root}2`);
 	});
 });
 

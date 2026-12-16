@@ -14,14 +14,10 @@ function click(target: ServiceFileRow, selection = NOTHING_SELECTED): { command?
 }
 
 suite('служебные файлы: щелчок по строке', () => {
-	test('профиль, файл Vanessa Runner и окружение выбираются', () => {
+	test('профиль и окружение выбираются', () => {
 		assert.deepStrictEqual(click(row('profile', 'autumn-properties.dev.json')), {
 			command: '1c-agy-tools.env.selectProfile',
 			arguments: ['dev'],
-		});
-		assert.deepStrictEqual(click(row('vrunner', 'tools/vrunner.ci.json')), {
-			command: '1c-agy-tools.env.selectProfile',
-			arguments: ['tools/vrunner.ci.json'],
 		});
 		assert.deepStrictEqual(click(row('environment', '.env')), {
 			command: '1c-agy-tools.env.selectEnvironment',
@@ -34,8 +30,8 @@ suite('служебные файлы: щелчок по строке', () => {
 	});
 
 	test('по выбранной строке щелчок ничего не делает', () => {
-		const selection: ServiceSelection = { profile: 'tools/vrunner.ci.json', environmentFile: '.env.ci' };
-		assert.strictEqual(clickCommand(row('vrunner', 'tools/vrunner.ci.json'), 'v3', selection), undefined);
+		const selection: ServiceSelection = { profile: 'autumn-properties.dev.json', environmentFile: '.env.ci' };
+		assert.strictEqual(clickCommand(row('profile', 'autumn-properties.dev.json'), 'v3', selection), undefined);
 		assert.strictEqual(clickCommand(row('environment', '.env.ci'), 'v3', selection), undefined);
 	});
 
@@ -43,7 +39,7 @@ suite('служебные файлы: щелчок по строке', () => {
 		assert.strictEqual(click(row('environment', '.env.local')).command, '1c-agy-tools.serviceFiles.ensure');
 		assert.strictEqual(click(row('gitignore', '.gitignore')).command, 'vscode.open');
 		assert.strictEqual(click(row('packagedef', 'packagedef')).command, 'vscode.open');
-		assert.strictEqual(click(row('xunit', 'tools/xUnitParams.json')).command, 'vscode.open');
+		assert.strictEqual(click(row('yaxunit', 'tools/yaxunit.json')).command, 'vscode.open');
 		assert.strictEqual(click(row('hooks', '.agt/hooks.json')).command, '1c-agy-tools.hooks.openEditor');
 		assert.strictEqual(click(row('pipelines', '.agt/pipelines.json')).command, '1c-agy-tools.pipelines.openEditor');
 	});
@@ -51,6 +47,6 @@ suite('служебные файлы: щелчок по строке', () => {
 	test('отсутствующий файл щелчок создаёт, а не выбирает', () => {
 		assert.strictEqual(click(row('profile', 'autumn-properties.json', false)).command, '1c-agy-tools.serviceFiles.ensure');
 		assert.strictEqual(click(row('environment', '.env', false)).command, '1c-agy-tools.serviceFiles.ensure');
-		assert.strictEqual(click(row('vrunner', 'tools/vrunner.json', false)).command, '1c-agy-tools.serviceFiles.createBuildFile');
+		assert.strictEqual(click(row('vanessa', 'tools/VAParams.json', false)).command, '1c-agy-tools.serviceFiles.createBuildFile');
 	});
 });

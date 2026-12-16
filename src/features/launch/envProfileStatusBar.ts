@@ -78,19 +78,18 @@ export function refreshEnvProfileStatusBar(visible: boolean): void {
 		return;
 	}
 
-	const versionLabel = vrunner.getCachedVRunnerVersionLabel();
 	const settings = vrunner.describeSettingsState();
 	const profileProblem = vrunner.profileProblem();
 
-	if (!settings.exists && versionLabel === undefined) {
+	if (!settings.exists) {
 		const root = vrunner.getWorkspaceRoot();
 		const devDb = root ? readDevIbStatusLabel(root) : undefined;
 		item.text = devDb ? `$(database) DEV: ${devDb}` : `$(database) .env / launch.json`;
 		item.backgroundColor = undefined;
 		item.tooltip = new vscode.MarkdownString(
 			devDb
-				? `**1С: База разработки (DEV_IB):** ${devDb}\n\nНастройки берутся из \`.env\` и \`launch.json\` (без \`vrunner\`).`
-				: `**1С: Режим без vrunner**\n\nПараметры отладки и запуска берутся из \`.env\` и \`launch.json\`.`
+				? `**1С: База разработки (DEV_IB):** ${devDb}\n\nНастройки берутся из \`.env\` и \`launch.json\`.`
+				: `**1С: Профиль запуска**\n\nПараметры отладки и запуска берутся из \`.env\` и \`launch.json\`.`
 		);
 		item.show();
 		return;
@@ -105,7 +104,6 @@ export function refreshEnvProfileStatusBar(visible: boolean): void {
 	item.tooltip = new vscode.MarkdownString(
 		[
 			`**1С: Профиль запуска:** ${label}`,
-			`vanessa-runner: ${versionLabel ?? 'версия не определена'}`,
 			profileProblem
 				? `⚠ Команды заблокированы. ${profileProblem}`
 				: settings.fileReady

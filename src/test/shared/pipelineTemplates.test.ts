@@ -12,7 +12,7 @@ import type { Pipeline } from '../../shared/pipelines/pipelineTypes';
 const extensionPath = path.resolve(__dirname, '..', '..', '..');
 
 function pipeline(id: string, name: string): Pipeline {
-	return { id, name, nodes: [{ id: 'a', type: 'command', command: '1c-agy-tools.test.xunit' }], edges: [] };
+	return { id, name, nodes: [{ id: 'a', type: 'command', command: '1c-agy-tools.test.yaxunit' }], edges: [] };
 }
 
 suite('pipelineTemplates: установка типовых цепочек', () => {
@@ -82,7 +82,7 @@ suite('pipelineTemplates: поставляемые цепочки', () => {
 	test('шаблоны читаются и ссылаются на существующие команды расширения', async () => {
 		const templates = await readPipelineTemplates(extensionPath);
 
-		assert.ok(templates.length >= 5, `шаблонов: ${templates.length}`);
+		assert.ok(templates.length >= 2, `шаблонов: ${templates.length}`);
 		for (const template of templates) {
 			assert.ok(template.id.startsWith('template-'), `идентификатор шаблона: ${template.id}`);
 			assert.ok(template.nodes.length > 0, `${template.name}: нет шагов`);
@@ -110,35 +110,33 @@ suite('pipelineTemplates: поставляемые цепочки', () => {
 		}
 	});
 
-	test('сборка поставки собирает из исходников, а не выгружает из базы', async () => {
+	test('проверка и тестирование EDT идут в правильном порядке', async () => {
 		const templates = await readPipelineTemplates(extensionPath);
-		const delivery = templates.find((template) => template.id === 'template-delivery-build');
+		const edtTest = templates.find((template) => template.id === 'template-edt-test-run');
 
-		assert.ok(delivery, 'нет шаблона сборки поставки');
+		assert.ok(edtTest, 'нет шаблона проверки и тестирования EDT');
 		assert.deepStrictEqual(
-			delivery.nodes.map((node) => node.command),
+			edtTest.nodes.map((node) => node.command),
 			[
-				'1c-agy-tools.cf.compile',
-				'1c-agy-tools.cfe.compile',
-				'1c-agy-tools.epf.compileProcessor',
-				'1c-agy-tools.epf.compileReport',
+				'1c-agy-tools.edt.validate',
+				'1c-agy-tools.test.yaxunit',
+				'1c-agy-tools.test.vanessa',
+				'1c-agy-tools.test.allure',
 			]
 		);
 	});
 
-	test('развёртывание базы идёт в правильном порядке', async () => {
+	test('прогон тестов 1С идёт в правильном порядке', async () => {
 		const templates = await readPipelineTemplates(extensionPath);
-		const deploy = templates.find((template) => template.id === 'template-infobase-deploy');
+		const testRun = templates.find((template) => template.id === 'template-test-run');
 
-		assert.ok(deploy, 'нет шаблона развёртывания');
+		assert.ok(testRun, 'нет шаблона прогона тестов 1С');
 		assert.deepStrictEqual(
-			deploy.nodes.map((node) => node.command),
+			testRun.nodes.map((node) => node.command),
 			[
-				'1c-agy-tools.infobase.create',
-				'1c-agy-tools.cf.load',
-				'1c-agy-tools.cfe.load',
-				'1c-agy-tools.infobase.runUpdateHandlers',
-				'1c-agy-tools.infobase.initialize',
+				'1c-agy-tools.test.yaxunit',
+				'1c-agy-tools.test.vanessa',
+				'1c-agy-tools.test.allure',
 			]
 		);
 	});

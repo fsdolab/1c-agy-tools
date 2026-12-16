@@ -6,9 +6,12 @@ import { after, describe, it } from 'node:test';
 import {
 	BSL_PRO_MANIFEST_FILE,
 	BSL_PRO_MODULE_ID,
+	BSL_PRO_RECOMMENDED_VERSION,
 	BSL_PRO_REQUIRED_PACK_FILES,
+	compareSemverVersions,
 	computeFileSha256,
 	getBslProEntryPath,
+	isProPackOutdated,
 	loadExternalCjsModule,
 	normalizeBslProRootPath,
 	resolveBslProModuleLocation,
@@ -198,5 +201,38 @@ describe('proPackCore', () => {
 		});
 		assert.equal(typeof loaded.greet, 'function');
 		assert.equal(loaded.greet('ok'), '1C-AGY-TEST:ok:bundle.js');
+	});
+
+	it('compareSemverVersions and isProPackOutdated detect outdated Pro-Pack accurately', () => {
+		assert.equal(compareSemverVersions('0.9.77', '0.9.80'), -1);
+		assert.equal(compareSemverVersions('v0.9.80', '0.9.80'), 0);
+		assert.equal(compareSemverVersions('0.10.0', '0.9.80'), 1);
+		assert.equal(compareSemverVersions('1.0.0-rc.1', '1.0.0'), 0);
+		assert.equal(compareSemverVersions('invalid', '0.9.80'), undefined);
+
+		assert.equal(isProPackOutdated('0.9.77', '0.9.81'), true);
+		assert.equal(isProPackOutdated('0.9.81', '0.9.81'), false);
+		assert.equal(isProPackOutdated('0.9.82', '0.9.81'), false);
+		assert.equal(isProPackOutdated(undefined, '0.9.81'), false);
+	});
+
+	it('BSL_PRO_RECOMMENDED_VERSION is valid semver', () => {
+		assert.equal(compareSemverVersions(BSL_PRO_RECOMMENDED_VERSION, BSL_PRO_RECOMMENDED_VERSION), 0);
+	});
+
+	it('BSL_PRO_RECOMMENDED_VERSION does not exceed package.json#version', () => {
+		const pkgPath = path.resolve(__dirname, '../../../package.json');
+		const pkg = JSON.parse(fs.readFileSync(pkgPath, 'utf8')) as { version: string };
+		assert.notEqual(
+			compareSemverVersions(BSL_PRO_RECOMMENDED_VERSION, pkg.version),
+			1,
+			`BSL_PRO_RECOMMENDED_VERSION (${BSL_PRO_RECOMMENDED_VERSION}) must not exceed package.json version (${pkg.version})`
+		);
+	});
+
+	it('public VSIX version bump without changing BSL_PRO_RECOMMENDED_VERSION is not treated as outdated', () => {
+		const bumpedExtensionVersion = '0.9.84';
+		assert.equal(compareSemverVersions(bumpedExtensionVersion, BSL_PRO_RECOMMENDED_VERSION), 1);
+		assert.equal(isProPackOutdated(BSL_PRO_RECOMMENDED_VERSION, BSL_PRO_RECOMMENDED_VERSION), false);
 	});
 });

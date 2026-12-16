@@ -10,9 +10,8 @@ import { TestFrameworkAdapter, AdapterRunPlan, RunUnit } from '../frameworkAdapt
 import { DiscoveredFile } from '../parsers/parserTypes';
 import { parseBslTestModule } from '../parsers/bslTestParser';
 import type { JUnitCase } from '../parsers/junitParser';
-import { resolveConfigPath, yaxunitSectionFromEnv, type ReportTarget, type YaxunitProfileSection } from '../projectTestConfig';
+import { resolveConfigPath, yaxunitSectionFromEnv, type YaxunitProfileSection } from '../projectTestConfig';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
-import type { YaxunitFilter } from '../../../shared/vrunnerCli';
 import { parseDotEnv } from '../../../shared/dotEnv';
 import { projectPlatformRoots } from '../../../shared/platformSettings';
 import { needsXvfbWrapper } from '../../../shared/vanessaComponent';
@@ -20,6 +19,7 @@ import {
 	buildYaxunitDirectConfig,
 	buildYaxunitDirectProgramCall,
 	resolveDirectPlatformBinary,
+	type YaxunitFilter,
 } from '../../../shared/yaxunitDirectCore';
 import { parseAllowedDbs, parseProtectedIbPatterns } from '../../configuration/incrementalSyncCore';
 
@@ -45,17 +45,9 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	public readonly id = 'yaxunit' as const;
 	public readonly label = 'YAxUnit';
 
-	public get usesVanessaRunner(): boolean {
-		return this.runnerMode() === 'vrunner';
-	}
+	public readonly usesVanessaRunner = false;
 
 	constructor(private readonly vrunner: VRunnerManager) {}
-
-	private runnerMode(): 'direct' | 'vrunner' {
-		const root = this.vrunner.getWorkspaceRoot();
-		const raw = projectConfiguration(root).get<string>('test.yaxunit.runner', 'direct');
-		return raw === 'vrunner' ? 'vrunner' : 'direct';
-	}
 
 	/** Корни, по которым идёт поиск; читаются вместе с масками, по ним файл получает место в дереве. */
 	private roots: SourceRoot[] = [];
@@ -145,8 +137,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	public async buildBatchRunPlan(units: RunUnit[], reportDir: string): Promise<AdapterRunPlan | undefined> {
 		const modules = [...new Set(units.map((unit) => extractModuleName(unit.fileUri.fsPath)))];
 		const extensions = await this.extensionNames(units);
-		const connectionArgs = this.runnerMode() === 'vrunner' ? await this.vrunner.getIbConnectionParam() : undefined;
-		return this.plan({ extensions, modules }, reportDir, connectionArgs);
+		return this.buildDirectRunPlan({ extensions, modules }, reportDir, this.vrunner.getWorkspaceRoot());
 	}
 
 	public async buildRunPlan(unit: RunUnit, reportDir: string): Promise<AdapterRunPlan> {
@@ -157,80 +148,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			unit.caseNames && unit.caseNames.length > 0
 				? { extensions, tests: unit.caseNames.map((name) => `${moduleName}.${name}`) }
 				: { extensions, modules: [moduleName] };
-		// --settings активного профиля подставляет planIntent централизованно.
-		return this.plan(filter, reportDir);
-	}
-
-	/**
-	 * План прогона по фильтру.
-	 *
-	 * По умолчанию (`test.yaxunit.runner = "direct"`) запускает `1cv8c` / `1cv8` напрямую
-	 * с автосгенерированным `yaxunit-config.json` без `vrunner` и OneScript.
-	 * В режиме `"vrunner"` сохранена обратная совместимость с профилями `vanessa-runner`.
-	 */
-	private async plan(filter: YaxunitFilter, reportDir: string, common?: string[]): Promise<AdapterRunPlan> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		if (this.runnerMode() === 'direct') {
-			return this.buildDirectRunPlan(filter, reportDir, workspaceRoot);
-		}
-
-		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const profile = yaxunitSectionFromEnv(settings, schema);
-		const baseConfig = await this.readBaseConfig(profile, workspaceRoot);
-		const runOptions = {
-			ordinaryApp: profile.ordinaryApp,
-			exitCodePath: profile.exitCodePath,
-			additional: profile.additional,
-			noWait: profile.noWait,
-		};
-
-		if (baseConfig === undefined) {
-			const [args] = await this.vrunner.planIntent({
-				kind: 'test.yaxunit',
-				filter,
-				...runOptions,
-				common,
-			});
-			return {
-				tool: 'vrunner',
-				args,
-				reportTarget: junitTarget(profile.report, workspaceRoot),
-				noReportHint: NO_REPORT_HINT,
-			};
-		}
-
-		const baseFilter =
-			baseConfig['filter'] && typeof baseConfig['filter'] === 'object'
-				? (baseConfig['filter'] as Record<string, unknown>)
-				: {};
-		const reportPathRaw =
-			typeof baseConfig['reportPath'] === 'string' && baseConfig['reportPath'].length > 0
-				? baseConfig['reportPath']
-				: undefined;
-		const runConfig: Record<string, unknown> = {
-			...baseConfig,
-			filter: {
-				...baseFilter,
-				extensions: filter.extensions ?? null,
-				modules: filter.modules ?? null,
-				tests: filter.tests ?? null,
-			},
-		};
-		const configPath = path.join(reportDir, 'yaxunit-config.json');
-		await fs.writeFile(configPath, JSON.stringify(runConfig, null, 2), 'utf8');
-
-		const [args] = await this.vrunner.planIntent({
-			kind: 'test.yaxunit',
-			configPath: await this.vrunner.runnerPath(configPath),
-			...runOptions,
-			common,
-		});
-		return {
-			tool: 'vrunner',
-			args,
-			reportTarget: junitTarget(reportPathRaw, workspaceRoot),
-			noReportHint: NO_REPORT_HINT,
-		};
+		return this.buildDirectRunPlan(filter, reportDir, this.vrunner.getWorkspaceRoot());
 	}
 
 	private async buildDirectRunPlan(
@@ -398,22 +316,6 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 /** Убирает BOM в начале JSON-файла. */
 function stripBom(text: string): string {
 	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
-}
-
-/**
- * Цель jUnit-отчёта по пути из профиля или конфига.
- *
- * @param reportPath - Путь, как он записан в настройках
- * @param workspaceRoot - Корень проекта
- */
-function junitTarget(reportPath: string | undefined, workspaceRoot: string | undefined): ReportTarget | undefined {
-	if (!reportPath) {
-		return undefined;
-	}
-	return {
-		format: 'junit',
-		path: workspaceRoot ? resolveConfigPath(reportPath, workspaceRoot) : reportPath,
-	};
 }
 
 /** Корень раскладки, которому принадлежит файл: из вложенных самый глубокий. */

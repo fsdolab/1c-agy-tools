@@ -149,7 +149,7 @@ test('iconKeyForMetadataNode covers all 24 navigator icon keys', () => {
 		iconKeyForMetadataNode({ childKind: 'tabularSection' }),
 		iconKeyForMetadataNode({ nodeKind: 'error' }),
 		iconKeyForMetadataNode({ nodeKind: 'notice' }),
-		iconKeyForMetadataNode({ nodeKind: 'oscriptTask' }),
+		iconKeyForMetadataNode({ nodeKind: 'oscriptGroup' }),
 	]);
 
 	const expected24: NavigatorIconKey[] = [
@@ -220,11 +220,6 @@ test('buildNavigatorQuickActions produces concise actions per token family', () 
 	);
 
 	assert.deepEqual(
-		buildNavigatorQuickActions({ contextTokens: 'oneScriptTask' }).map((a) => a.command),
-		['1c-agy-tools.metadata.runTask']
-	);
-
-	assert.deepEqual(
 		buildNavigatorQuickActions({ contextTokens: 'metadataError' }).map((a) => a.command),
 		['1c-agy-tools.metadata.copyError', '1c-agy-tools.metadata.showLog']
 	);
@@ -240,7 +235,6 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 			'1c-agy-tools.metadata.openApplicationModule',
 			'1c-agy-tools.metadata.openSessionModule',
 			'1c-agy-tools.metadata.openSourceXml',
-			'1c-agy-tools.metadata.compile',
 			'1c-agy-tools.metadata.validateDump',
 			'1c-agy-tools.metadata.openProperties',
 		]
@@ -354,17 +348,16 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 	// External artifacts & BSP
 	const epf = buildNavigatorContextMenu('metadataLeafFile mdObjModule');
 	assert.ok(epf.some((i) => i.command === '1c-agy-tools.epf.addBspRegistration'));
-	assert.ok(epf.some((i) => i.command === '1c-agy-tools.metadata.compile'));
 	const extArtifactRoot = buildNavigatorContextMenu('metadataSourceExternalArtifact');
 	assert.deepEqual(
 		extArtifactRoot.map((i) => i.command),
-		['1c-agy-tools.metadata.addObject', '1c-agy-tools.metadata.compile']
+		['1c-agy-tools.metadata.addObject']
 	);
 
 	// Unsupported source
 	assert.deepEqual(
 		buildNavigatorContextMenu('metadataSourceUnsupported').map((i) => i.command),
-		['1c-agy-tools.metadata.openSourceXml', '1c-agy-tools.metadata.compile']
+		['1c-agy-tools.metadata.openSourceXml']
 	);
 
 	// Error & Notice
@@ -386,13 +379,9 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 		buildNavigatorContextMenu('oneScriptPackageMemberDeletable').map((i) => i.command),
 		['1c-agy-tools.metadata.deleteOneScriptMember']
 	);
-	assert.deepEqual(
-		buildNavigatorContextMenu('oneScriptTask').map((i) => i.command),
-		['1c-agy-tools.metadata.runTask', '1c-agy-tools.metadata.deleteOneScriptMember']
-	);
 
 	// Deduplication: addObject appears only once even if multiple tokens match
-	const multiAdd = buildNavigatorContextMenu('mdCanAdd metadataSourceExternalArtifact oneScriptTasksGroup');
+	const multiAdd = buildNavigatorContextMenu('mdCanAdd metadataSourceExternalArtifact oneScriptPackageGroupClass');
 	assert.equal(multiAdd.filter((i) => i.command === '1c-agy-tools.metadata.addObject').length, 1);
 
 	// Register recordset & Constant value manager
@@ -453,7 +442,6 @@ test('buildNavigatorContextMenu stays aligned with package.json view/item/contex
 			'mdSupportRule',
 			'mdSupportRules',
 			'metadataError',
-			'oneScriptTask',
 			'oneScriptPackageMemberDeletable',
 		],
 		{ subsystemFilterActive: true }
@@ -639,7 +627,6 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 		'metadataNotice',
 		'oneScriptPackageGroupClass',
 		'oneScriptPackageMemberDeletable',
-		'oneScriptTask',
 	];
 
 	for (const subsystemFilterActive of [false, true]) {
@@ -678,4 +665,376 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 			);
 		}
 	}
+});
+
+test('metadata-navigator.js contains zero inline style= attributes and HTML keeps strict CSP without unsafe-inline', () => {
+	const html = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'metadata-navigator.html'), 'utf8');
+	assert.ok(html.includes("style-src {{CSP_SOURCE}};"));
+	assert.ok(!html.includes("'unsafe-inline'"));
+
+	const js = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'metadata-navigator.js'), 'utf8');
+	assert.equal(js.includes('style='), false, 'metadata-navigator.js must not contain inline style= attributes');
+	assert.equal(/\bstyle\s*=\s*['"]/i.test(js), false, 'metadata-navigator.js must not contain inline style="..." attributes');
+});
+
+test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 and 1000, handles loading/reattach, resets scrollTop, and indents subsystems without style=', () => {
+	const jsSource = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'metadata-navigator.js'), 'utf8');
+
+	interface MockElement {
+		id?: string;
+		tagName: string;
+		className: string;
+		style: Record<string, string>;
+		dataset: Record<string, string>;
+		attributes: Map<string, string>;
+		listeners: Map<string, Array<(ev: unknown) => void>>;
+		children: MockElement[];
+		parentNode: MockElement | null;
+		clientHeight: number;
+		scrollTop: number;
+		value: string;
+		checked: boolean;
+		textContent: string;
+		title: string;
+		_innerHTML: string;
+		innerHTML: string;
+		readonly scrollHeight: number;
+		readonly classList: {
+			add: (...cls: string[]) => void;
+			remove: (...cls: string[]) => void;
+			toggle: (cls: string, force?: boolean) => boolean;
+			contains: (cls: string) => boolean;
+		};
+		setAttribute: (k: string, v: string) => void;
+		getAttribute: (k: string) => string | null;
+		addEventListener: (type: string, fn: (ev: unknown) => void) => void;
+		dispatch: (type: string, ev?: Record<string, unknown>) => void;
+		appendChild: (child: MockElement) => MockElement;
+		append: (...nodes: MockElement[]) => void;
+		replaceChildren: (...nodes: MockElement[]) => void;
+		contains: (target: unknown) => boolean;
+		focus: () => void;
+		select: () => void;
+		querySelectorAll: (selector: string) => MockElement[];
+		querySelector: (selector: string) => MockElement | null;
+		closest: (selector: string) => MockElement | null;
+		getBoundingClientRect: () => { left: number; top: number; right: number; bottom: number; width: number; height: number };
+	}
+
+	function createMockElement(tagName: string, id?: string): MockElement {
+		const classes = new Set<string>();
+		const el: MockElement = {
+			id,
+			tagName,
+			get className() {
+				return Array.from(classes).join(' ');
+			},
+			set className(val: string) {
+				classes.clear();
+				for (const c of String(val ?? '').trim().split(/\s+/)) {
+					if (c) {
+						classes.add(c);
+					}
+				}
+			},
+			style: {},
+			dataset: {},
+			attributes: new Map<string, string>(),
+			listeners: new Map<string, Array<(ev: unknown) => void>>(),
+			children: [],
+			parentNode: null,
+			clientHeight: 0,
+			scrollTop: 0,
+			value: '',
+			checked: false,
+			textContent: '',
+			title: '',
+			_innerHTML: '',
+			get innerHTML() {
+				return this._innerHTML;
+			},
+			set innerHTML(val: string) {
+				for (const ch of this.children) {
+					ch.parentNode = null;
+				}
+				this.children = [];
+				this._innerHTML = String(val ?? '');
+			},
+			get scrollHeight() {
+				if (this.children.length > 0) {
+					const h = parseInt(this.children[0].style.height || '0', 10);
+					return h > 0 ? h + 11 : this.clientHeight;
+				}
+				return this.clientHeight;
+			},
+			classList: {
+				add(...cls: string[]) {
+					for (const c of cls) {
+						if (c) {
+							classes.add(c);
+						}
+					}
+					el.className = Array.from(classes).join(' ');
+				},
+				remove(...cls: string[]) {
+					for (const c of cls) {
+						classes.delete(c);
+					}
+					el.className = Array.from(classes).join(' ');
+				},
+				toggle(cls: string, force?: boolean) {
+					const next = force !== undefined ? Boolean(force) : !classes.has(cls);
+					if (next) {
+						classes.add(cls);
+					} else {
+						classes.delete(cls);
+					}
+					el.className = Array.from(classes).join(' ');
+					return next;
+				},
+				contains(cls: string) {
+					return classes.has(cls);
+				},
+			},
+			setAttribute(k: string, v: string) {
+				this.attributes.set(k, String(v));
+			},
+			getAttribute(k: string) {
+				return this.attributes.get(k) ?? null;
+			},
+			addEventListener(type: string, fn: (ev: unknown) => void) {
+				const arr = this.listeners.get(type) ?? [];
+				arr.push(fn);
+				this.listeners.set(type, arr);
+			},
+			dispatch(type: string, ev: Record<string, unknown> = {}) {
+				const arr = this.listeners.get(type) ?? [];
+				const eventObj = {
+					preventDefault: () => undefined,
+					stopPropagation: () => undefined,
+					target: this,
+					...ev,
+				};
+				for (const fn of arr) {
+					fn(eventObj);
+				}
+			},
+			appendChild(child: MockElement) {
+				child.parentNode = this;
+				this.children.push(child);
+				return child;
+			},
+			append(...nodes: MockElement[]) {
+				for (const n of nodes) {
+					this.appendChild(n);
+				}
+			},
+			replaceChildren(...nodes: MockElement[]) {
+				for (const ch of this.children) {
+					ch.parentNode = null;
+				}
+				this.children = [];
+				this._innerHTML = '';
+				for (const n of nodes) {
+					this.appendChild(n);
+				}
+			},
+			contains(target: unknown) {
+				return target === this;
+			},
+			focus: () => undefined,
+			select: () => undefined,
+			querySelectorAll: () => [],
+			querySelector: () => null,
+			closest: () => null,
+			getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 20, width: 200, height: 20 }),
+		};
+		return el;
+	}
+
+	const elements = new Map<string, MockElement>();
+	const getEl = (id: string): MockElement => {
+		let el = elements.get(id);
+		if (!el) {
+			el = createMockElement('div', id);
+			elements.set(id, el);
+		}
+		return el;
+	};
+
+	const treeRoot = getEl('treeRoot');
+	treeRoot.clientHeight = 400;
+	const categoryChipsBar = getEl('categoryChipsBar');
+	const collapseAllBtn = getEl('collapseAllBtn');
+	const searchInput = getEl('searchInput');
+	const searchClearBtn = getEl('searchClearBtn');
+	const subsystemsBtn = getEl('subsystemsBtn');
+	const subsystemsTree = getEl('subsystemsTree');
+	const subsystemsDrawer = getEl('subsystemsDrawer');
+
+	const windowListeners = new Map<string, Array<(ev: unknown) => void>>();
+	const postedMessages: unknown[] = [];
+
+	const sandbox: Record<string, unknown> = {
+		acquireVsCodeApi: () => ({
+			postMessage: (msg: unknown) => {
+				postedMessages.push(msg);
+			},
+		}),
+		document: {
+			getElementById: (id: string) => getEl(id),
+			createElement: (tag: string) => createMockElement(tag),
+			addEventListener: () => undefined,
+			activeElement: null,
+			body: { dataset: {} },
+		},
+		window: {
+			addEventListener: (type: string, fn: (ev: unknown) => void) => {
+				const arr = windowListeners.get(type) ?? [];
+				arr.push(fn);
+				windowListeners.set(type, arr);
+			},
+			requestAnimationFrame: (cb: () => void) => {
+				cb();
+				return 1;
+			},
+			innerWidth: 800,
+			innerHeight: 600,
+		},
+		setTimeout,
+		clearTimeout,
+		Set,
+		Map,
+		Array,
+		Boolean,
+		String,
+		Number,
+		Math,
+		Object,
+		JSON,
+	};
+	sandbox.globalThis = sandbox;
+	vm.runInNewContext(jsSource, sandbox, { filename: 'metadata-navigator.js' });
+
+	const sendWindowMessage = (data: Record<string, unknown>): void => {
+		const handlers = windowListeners.get('message') ?? [];
+		for (const h of handlers) {
+			h({ data });
+		}
+	};
+
+	// 1. Empty state with isLoading: true renders loading message
+	sendWindowMessage({
+		type: 'state',
+		nodes: [],
+		expandedIds: [],
+		query: '',
+		categoryChip: 'all',
+		isLoading: true,
+		totalObjects: 0,
+	});
+	assert.ok(treeRoot.innerHTML.includes('Загрузка метаданных проекта…'));
+	assert.equal(treeRoot.innerHTML.includes('Метаданные не загружены'), false);
+
+	// 2. Non-empty 1,000-node tree re-attaches virtual canvas + viewport and sets 24000px height
+	const nodes1000: NavigatorNodeDto[] = [];
+	for (let i = 1; i <= 1000; i += 1) {
+		nodes1000.push(
+			makeNode({
+				id: `item-${i}`,
+				label: `Документ_${i}`,
+				category: i <= 500 ? 'document' : 'catalog',
+				iconKey: i <= 500 ? 'document' : 'catalog',
+			})
+		);
+	}
+	sendWindowMessage({
+		type: 'state',
+		nodes: nodes1000,
+		expandedIds: [],
+		query: '',
+		categoryChip: 'all',
+		isLoading: false,
+		totalObjects: 1000,
+	});
+
+	assert.equal(treeRoot.children.length, 1);
+	const canvasEl = treeRoot.children[0];
+	assert.equal(canvasEl.parentNode, treeRoot);
+	assert.ok(canvasEl.classList.contains('nav-virtual-canvas') || canvasEl.className.includes('nav-virtual-canvas'));
+	assert.ok(canvasEl.classList.contains('is-virtual'));
+	assert.equal(canvasEl.style.height, '24000px');
+	assert.equal(canvasEl.children.length, 1);
+	const viewportEl = canvasEl.children[0];
+	assert.equal(viewportEl.style.transform, 'translateY(0px)');
+	assert.ok(viewportEl.innerHTML.includes('data-id="item-1"'));
+	assert.equal(viewportEl.innerHTML.includes('style='), false);
+
+	// 3. Scroll to index 700 (row 700)
+	treeRoot.scrollTop = 700 * 24;
+	treeRoot.dispatch('scroll');
+	assert.notEqual(viewportEl.style.transform, 'translateY(0px)');
+	assert.ok(viewportEl.innerHTML.includes('data-id="item-700"'), 'Expected item-700 to be rendered at scroll index 700');
+	assert.ok(viewportEl.innerHTML.includes('data-id="item-701"'), 'Expected item-701 to be rendered at scroll index 700');
+
+	// 4. Scroll to bottom (index 999 / 1,000th item, including bottom padding clamp)
+	treeRoot.scrollTop = 24000;
+	treeRoot.dispatch('scroll');
+	assert.ok(treeRoot.scrollTop <= 24011 - 400);
+	assert.ok(viewportEl.innerHTML.includes('data-id="item-1000"'), 'Expected 1,000th item (item-1000) to be rendered at bottom');
+
+	// 5. scrollTop resets to 0 on category switch, collapseAll, and search change
+	treeRoot.scrollTop = 5000;
+	categoryChipsBar.dispatch('click', {
+		target: {
+			closest: () => ({ getAttribute: () => 'catalog' }),
+		},
+	});
+	assert.equal(treeRoot.scrollTop, 0, 'Expected scrollTop reset to 0 on category switch');
+
+	treeRoot.scrollTop = 4000;
+	collapseAllBtn.dispatch('click');
+	assert.equal(treeRoot.scrollTop, 0, 'Expected scrollTop reset to 0 on collapseAll');
+
+	treeRoot.scrollTop = 3000;
+	searchInput.value = 'Документ';
+	searchClearBtn.dispatch('click');
+	assert.equal(treeRoot.scrollTop, 0, 'Expected scrollTop reset to 0 on search clear');
+
+	treeRoot.scrollTop = 2500;
+	sendWindowMessage({
+		type: 'state',
+		nodes: nodes1000,
+		expandedIds: [],
+		query: 'Документ_10',
+		categoryChip: 'all',
+		isLoading: false,
+		totalObjects: 1000,
+	});
+	assert.equal(treeRoot.scrollTop, 0, 'Expected scrollTop reset to 0 when query changes via state message');
+
+	// 6. Subsystem drawer rows use .nav-indent-guides without inline style=
+	sendWindowMessage({
+		type: 'subsystemsData',
+		nodes: [
+			{
+				key: 'Продажи',
+				name: 'Продажи',
+				children: [
+					{
+						key: 'Продажи.Опт',
+						name: 'Опт',
+						children: [],
+					},
+				],
+			},
+		],
+		checked: [],
+		options: { includeNested: true, includeParents: false },
+	});
+	subsystemsBtn.dispatch('click');
+	assert.equal(subsystemsDrawer.classList.contains('hidden'), false);
+	assert.ok(subsystemsTree.innerHTML.includes('nav-indent-guides'));
+	assert.ok(subsystemsTree.innerHTML.includes('nav-indent-guide'));
+	assert.equal(subsystemsTree.innerHTML.includes('style='), false);
 });

@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { createVRunnerTask, createVRunnerTaskTerminal, VRUNNER_TASK_SOURCE } from '../../features/tasks/vrunnerTask';
+import { createPlatformTask, createPlatformTaskTerminal, PLATFORM_TASK_SOURCE } from '../../features/tasks/platformTask';
 import {
 	rememberTaskProject,
 	rememberTerminalProject,
@@ -79,7 +79,7 @@ suite('проект команды в терминале', () => {
 	test('терминал задачи отдаёт проект последней задачи с его именем', () => {
 		const first = path.resolve('/w/задача-первая');
 		const second = path.resolve('/w/задача-вторая');
-		const task = { name: 'Проверка', source: VRUNNER_TASK_SOURCE };
+		const task = { name: 'Проверка', source: PLATFORM_TASK_SOURCE };
 
 		rememberTaskProject(task, first);
 		assert.strictEqual(terminalProjectRoot(fakeTerminal('Проверка')), first);
@@ -95,7 +95,7 @@ suite('проект команды в терминале', () => {
 		}
 		const root = folder.uri.fsPath;
 
-		rememberTaskProject({ name: 'Метка задачи', source: VRUNNER_TASK_SOURCE }, root);
+		rememberTaskProject({ name: 'Метка задачи', source: PLATFORM_TASK_SOURCE }, root);
 
 		assert.strictEqual(terminalProjectRoot(fakeTerminal('Метка задачи')), root);
 		assert.strictEqual(terminalProjectRoot(fakeTerminal(`Метка задачи (${folder.name})`)), root);
@@ -124,12 +124,12 @@ suite('проект команды в терминале', () => {
 		const listener = vscode.window.onDidOpenTerminal((terminal) => opened.push(terminal));
 
 		try {
-			await runTask(createVRunnerTask({ name: 'Проверка проекта задачи', command: 'echo ok', cwd: os.tmpdir(), root: first }));
+			await runTask(createPlatformTask({ name: 'Проверка проекта задачи', command: 'echo ok', cwd: os.tmpdir(), root: first }));
 			assert.strictEqual(opened.length, 1);
 			const [terminal] = opened;
 			assert.strictEqual(terminalProjectRoot(terminal), first);
 
-			await runTask(createVRunnerTask({ name: 'Сборка проекта задачи', command: 'echo ok', cwd: os.tmpdir(), root: second }));
+			await runTask(createPlatformTask({ name: 'Сборка проекта задачи', command: 'echo ok', cwd: os.tmpdir(), root: second }));
 			assert.strictEqual(opened.length, 1, 'терминал первой задачи не переиспользован');
 			assert.strictEqual(terminalProjectRoot(terminal), second);
 		} finally {
@@ -140,7 +140,7 @@ suite('проект команды в терминале', () => {
 
 	test('псевдотерминал задачи при запуске запоминает проект задачи', async () => {
 		const root = path.resolve('/w/псевдотерминал');
-		const terminal = createVRunnerTaskTerminal({ name: 'Запуск в проекте', command: 'echo ok', cwd: os.tmpdir(), root });
+		const terminal = createPlatformTaskTerminal({ name: 'Запуск в проекте', command: 'echo ok', cwd: os.tmpdir(), root });
 
 		await new Promise<void>((resolve) => {
 			terminal.onDidClose?.(() => resolve());

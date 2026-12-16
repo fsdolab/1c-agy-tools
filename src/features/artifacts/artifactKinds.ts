@@ -5,43 +5,34 @@
 
 import * as path from 'node:path';
 
-/** Бинарный файл 1С, который расширение умеет разобрать. */
+/** Бинарный файл 1С. */
 export interface BinaryArtifactKind {
 	/** Подпись вида файла */
 	label: string;
 	/** Значок из resources/metadata-tree-icons */
 	icon?: string;
-	/** Команда разбора; принимает элемент с resourceUri */
-	decompileCommand?: string;
-	/** Пакет OneScript ставится, а не разбирается */
-	install?: boolean;
 }
 
 const KINDS: Record<string, BinaryArtifactKind> = {
 	'.cf': {
 		label: 'Конфигурация',
 		icon: 'configuration.svg',
-		decompileCommand: '1c-agy-tools.artifacts.decompileConfiguration',
 	},
 	'.cfe': {
 		label: 'Расширение конфигурации',
 		icon: 'extension.svg',
-		decompileCommand: '1c-agy-tools.artifacts.decompileExtension',
 	},
 	'.epf': {
 		label: 'Внешняя обработка',
 		icon: 'dataProcessor.svg',
-		decompileCommand: '1c-agy-tools.artifacts.decompileProcessor',
 	},
 	'.erf': {
 		label: 'Внешний отчёт',
 		icon: 'report.svg',
-		decompileCommand: '1c-agy-tools.artifacts.decompileReport',
 	},
 	'.ospx': {
 		label: 'Пакет',
 		icon: 'package.svg',
-		install: true,
 	},
 };
 

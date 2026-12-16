@@ -14,7 +14,7 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import type { SourceFormat } from '../../shared/projectLayout';
-import { TaskOutputChain } from '../tasks/vrunnerTask';
+import { TaskOutputChain } from '../tasks/platformTask';
 import {
 	detachProject,
 	edtProjectName,

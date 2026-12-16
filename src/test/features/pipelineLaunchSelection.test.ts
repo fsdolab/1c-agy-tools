@@ -7,7 +7,6 @@ import type { StructuredCommandResult } from '../../shared/commandExecutionTypes
 import { VRunnerManager } from '../../shared/vrunnerManager';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { buildProcessCommand } from '../../utils/commandUtils';
-import { writeLocalRunner } from '../fixtures/helpers/vrunnerStub';
 
 /**
  * Пайплайн запускается здесь, а не командой: у расширения в хосте тестов свой
@@ -19,7 +18,6 @@ suite('пайплайн: профиль и окружение шагов', () =>
 
 	setup(() => {
 		root = fs.mkdtempSync(path.join(os.tmpdir(), 'pipeline-launch-'));
-		writeLocalRunner(root, '3.0.0');
 		for (const id of ['ci', 'dev', 'test']) {
 			fs.writeFileSync(path.join(root, `.env.${id}`), `DB=${id}\n`, 'utf8');
 		}

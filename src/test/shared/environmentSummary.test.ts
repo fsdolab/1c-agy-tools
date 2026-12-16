@@ -1,7 +1,6 @@
 import * as assert from 'node:assert';
 import {
 	formatComponentLine,
-	formatEngineLine,
 	formatEnvironmentSummary,
 	formatToolLine,
 	type EnvironmentSummary,
@@ -16,8 +15,6 @@ function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): Environment
 		extensionVersion: '0.8.9',
 		mcpVersion: '0.2.0',
 		nodeVersion: '20.11.0',
-		oscript: { path: 'C:/ovm/current/bin/oscript.exe', version: '2.0.0' },
-		vrunner: { path: 'oscript_modules/bin/vrunner.bat', version: '3.0.0' },
 		components: [
 			{
 				title: 'Отладчик 1С (onec-debug-adapter)',
@@ -26,7 +23,7 @@ function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): Environment
 				autoloadOff: false,
 			},
 			{
-				title: 'OVM (менеджер версий OneScript)',
+				title: 'Allure (отчёты о прогонах тестов)',
 				autoloadOff: true,
 			},
 		],
@@ -44,27 +41,13 @@ function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): Environment
 
 suite('сводка окружения', () => {
 	test('инструмент без пути и версии — не найден', () => {
-		assert.strictEqual(formatToolLine('OneScript', {}), '- OneScript: не найден');
-	});
-
-	test('движок проекта: откуда взят и какую ВерсияСреды требует проект', () => {
-		assert.strictEqual(
-			formatEngineLine({
-				path: 'C:/ovm/2.2.1/bin/oscript.exe',
-				version: '2.2.1',
-				source: 'ВерсияСреды в packagedef',
-				required: '2.2.1',
-			}),
-			'- OneScript: 2.2.1, C:/ovm/2.2.1/bin/oscript.exe (выбран: ВерсияСреды в packagedef; ВерсияСреды: 2.2.1)'
-		);
-		assert.strictEqual(formatEngineLine({ required: '2.0.0' }), '- OneScript: не найден (ВерсияСреды: 2.0.0)');
-		assert.strictEqual(formatEngineLine({ path: 'oscript' }), formatToolLine('OneScript', { path: 'oscript' }));
+		assert.strictEqual(formatToolLine('Инструмент', {}), '- Инструмент: не найден');
 	});
 
 	test('компонент без кэша — не загружен', () => {
 		assert.strictEqual(
-			formatComponentLine({ title: 'OVM', autoloadOff: false }),
-			'OVM: не загружен'
+			formatComponentLine({ title: 'Allure', autoloadOff: false }),
+			'Allure: не загружен'
 		);
 	});
 
@@ -75,7 +58,6 @@ suite('сводка окружения', () => {
 		assert.match(text, /- Редактор: Cursor 1\.2\.3/);
 		assert.match(text, /- Расширение: 0\.8\.9/);
 		assert.match(text, /- MCP: 0\.2\.0/);
-		assert.match(text, /- OneScript: 2\.0\.0, C:\/ovm\/current\/bin\/oscript\.exe/);
 		assert.ok(
 			text.includes(
 				'- Платформа 1С: 8.3.27.1936, 8.3.24.1548 в C:/Program Files/1cv8; 8.5.1.1343 в C:/Users/user/AppData/Local/Programs/1cv8_x64\n'
@@ -91,8 +73,6 @@ suite('сводка окружения', () => {
 		const text = formatEnvironmentSummary(
 			sampleSummary({
 				mcpVersion: undefined,
-				oscript: {},
-				vrunner: {},
 				components: [],
 				platformInstallations: [],
 				cestartPath: undefined,
@@ -102,8 +82,6 @@ suite('сводка окружения', () => {
 			})
 		);
 		assert.match(text, /- MCP: не установлено/);
-		assert.match(text, /- OneScript: не найден/);
-		assert.match(text, /- vrunner: не найден/);
 		assert.match(text, /- Компоненты:\n  - нет/);
 		assert.match(text, /- Платформа 1С: не найдена/);
 		assert.match(text, /- 1cestart: не найден/);
