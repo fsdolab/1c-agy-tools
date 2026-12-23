@@ -4,7 +4,7 @@
  */
 
 import * as vscode from 'vscode';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { environmentLabel } from '../../shared/environments';
 
 let statusItem: vscode.StatusBarItem | undefined;
@@ -35,15 +35,15 @@ export function ensureEnvironmentStatusBar(): vscode.StatusBarItem {
  */
 export function refreshEnvironmentStatusBar(visible: boolean): void {
 	const item = ensureEnvironmentStatusBar();
-	const vrunner = VRunnerManager.getInstance();
+	const runtime = ProjectRuntimeContext.getInstance();
 
-	if (!visible || !vrunner.getWorkspaceRoot()) {
+	if (!visible || !runtime.getWorkspaceRoot()) {
 		item.hide();
 		return;
 	}
 
-	const environment = vrunner.activeEnvironment();
-	const problem = vrunner.environmentProblem();
+	const environment = runtime.activeEnvironment();
+	const problem = runtime.environmentProblem();
 	const label = environmentLabel(environment.id, environment.files);
 	const names = Object.keys(environment.variables);
 	item.text = `$(variable-group) ${label}`;

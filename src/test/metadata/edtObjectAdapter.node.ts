@@ -680,4 +680,157 @@ describe('edtObjectAdapter (Pure Node 1C:EDT engine)', () => {
 			`Expected buffered add op for operationParameter, got ${JSON.stringify(childOps)}`,
 		);
 	});
+
+	it('renders 10 UPPER_SNAKE_CASE templateType options, ignores #text scalars, and buffers templateType on add', () => {
+		const repoRoot = path.resolve(__dirname, '../../../');
+		const widgetsCode = fs.readFileSync(path.join(repoRoot, 'resources', 'webview', 'studio-object-widgets.js'), 'utf8');
+		const editorCode = fs.readFileSync(path.join(repoRoot, 'resources', 'webview', 'studio-object-editor.js'), 'utf8');
+		assert.ok(!widgetsCode.includes('innerHTML'), 'studio-object-widgets.js must stay CSP-safe without innerHTML');
+		assert.ok(!editorCode.includes('innerHTML'), 'studio-object-editor.js must stay CSP-safe without innerHTML');
+
+		interface MockEl {
+			tagName: string;
+			className: string;
+			textContent: string;
+			value: string;
+			disabled: boolean;
+			type: string;
+			children: MockEl[];
+			dataset: Record<string, string>;
+			style: Record<string, string>;
+			classList: { add: () => void; remove: () => void; toggle: () => void; contains: () => boolean };
+			setAttribute: () => void;
+			appendChild: (c: MockEl) => MockEl;
+			replaceChildren: (...c: MockEl[]) => void;
+			addEventListener: (ev: string, fn: (e?: unknown) => void) => void;
+			dispatchEvent: (e: unknown) => void;
+			contains: () => boolean;
+			querySelector: () => null;
+		}
+		const byId = new Map<string, MockEl>();
+		const makeEl = (tag: string): MockEl => {
+			const listeners: Record<string, Array<(e?: unknown) => void>> = {};
+			const node: MockEl = {
+				tagName: tag.toUpperCase(),
+				className: '',
+				textContent: '',
+				value: '',
+				disabled: false,
+				type: '',
+				children: [],
+				dataset: {},
+				style: {},
+				classList: { add: () => {}, remove: () => {}, toggle: () => {}, contains: () => false },
+				setAttribute: () => {},
+				appendChild: (c) => {
+					node.children.push(c);
+					return c;
+				},
+				replaceChildren: (...c) => {
+					node.children = [...c];
+				},
+				addEventListener: (ev, fn) => {
+					listeners[ev] = listeners[ev] ?? [];
+					listeners[ev].push(fn);
+				},
+				dispatchEvent: (e) => {
+					for (const fn of listeners[(e as { type: string }).type] ?? []) {
+						fn(e);
+					}
+				},
+				contains: () => false,
+				querySelector: () => null,
+			};
+			return node;
+		};
+		for (const id of [
+			'kindBadge', 'originBadges', 'engineBadge', 'enginePopover', 'dirtyBadge',
+			'pageTitle', 'pageSubtitle', 'modulesBar', 'openMdoBtn', 'openRightsBtn',
+			'openPredefinedBtn', 'openDcsBtn', 'revealTreeBtn', 'undoBtn', 'redoBtn',
+			'discardBtn', 'saveBtn', 'externalChangeBanner', 'externalChangeText',
+			'externalReloadBtn', 'externalKeepBtn', 'externalOverwriteBtn',
+			'validationBanner', 'filterBar', 'propSearchInput', 'propSearchClearBtn',
+			'cfeModifiedOnlyWrap', 'cfeModifiedOnlyChk', 'editLangBadge',
+			'validationSummaryPill', 'tabs', 'content', 'statusText', 'undoDepthText',
+			'saveBar', 'saveStatus', 'saveBarDiscardBtn', 'saveBarSaveBtn',
+		]) {
+			byId.set(id, makeEl('div'));
+		}
+		const posted: Array<Record<string, unknown>> = [];
+		const sandbox: Record<string, unknown> = {
+			window: null,
+			document: {
+				body: makeEl('body'),
+				createElement: makeEl,
+				createTextNode: (t: string) => ({ textContent: t }),
+				getElementById: (id: string) => byId.get(id) ?? null,
+				addEventListener: () => {},
+			},
+			acquireVsCodeApi: () => ({ postMessage: (m: Record<string, unknown>) => posted.push(m) }),
+			CSS: { escape: (s: string) => s },
+			setTimeout,
+			clearTimeout,
+			addEventListener: () => {},
+		};
+		sandbox.window = sandbox;
+		sandbox.__INITIAL_DATA__ = {
+			mode: 'object',
+			objectType: 'Report',
+			objectKind: 'report',
+			internalName: 'ОтчётТест',
+			dto: {
+				kind: 'Report',
+				internalName: 'ОтчётТест',
+				templates: [
+					{
+						name: 'Макет1',
+						synonym: 'Макет1',
+						scalars: { templateType: 'SPREADSHEET_DOCUMENT', '#text': 'leak', '@_nil': 'true' },
+					},
+				],
+			},
+			tabs: [
+				{
+					id: 'section_templates',
+					title: 'Макеты',
+					kind: 'templates',
+					childSection: { kind: 'template', collectionKey: 'templates', title: 'Макеты', itemTitle: 'Макет' },
+					groups: [],
+				},
+			],
+			initialSelectChild: 'Макет1',
+			capabilities: { modules: [] },
+		};
+		vm.createContext(sandbox);
+		vm.runInContext(widgetsCode, sandbox);
+		vm.runInContext(editorCode, sandbox);
+
+		const collectTexts = (n: MockEl): string[] => [n.textContent, ...n.children.flatMap(collectTexts)];
+		const contentNode = byId.get('content')!;
+		const texts = collectTexts(contentNode);
+		assert.ok(!texts.includes('#text'), 'studio-object-widgets must filter #text scalar keys');
+		assert.ok(!texts.includes('@_nil'), 'studio-object-widgets must filter @_ scalar keys');
+
+		const findSelects = (n: MockEl): MockEl[] => [
+			...(n.tagName === 'SELECT' ? [n] : []),
+			...n.children.flatMap(findSelects),
+		];
+		const selects = findSelects(contentNode);
+		const tplTypeSelect = selects.find((s) => s.children.some((o) => o.value === 'DATA_COMPOSITION_APPEARANCE_TEMPLATE'));
+		assert.ok(tplTypeSelect, 'Expected templateType select with 10 UPPER_SNAKE_CASE options');
+		assert.equal(tplTypeSelect.children.length, 10);
+
+		// Select HTML_DOCUMENT in the toolbar add select and click '+ Добавить'
+		const toolbarSelect = selects[0];
+		toolbarSelect.value = 'HTML_DOCUMENT';
+		const findBtn = (n: MockEl, label: string): MockEl | undefined =>
+			n.tagName === 'BUTTON' && n.textContent === label ? n : n.children.map((c) => findBtn(c, label)).find(Boolean);
+		const addBtn = findBtn(contentNode, '+ Добавить')!;
+		assert.ok(addBtn);
+		addBtn.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+		byId.get('saveBtn')!.dispatchEvent({ type: 'click', stopPropagation: () => {} });
+		const saveMsg = posted.find((m) => m.type === 'save')!;
+		const childOps = saveMsg.childOps as Array<{ op: string; childKind: string; templateType?: string }>;
+		assert.ok(childOps.some((op) => op.op === 'add' && op.childKind === 'template' && op.templateType === 'HTML_DOCUMENT'));
+	});
 });

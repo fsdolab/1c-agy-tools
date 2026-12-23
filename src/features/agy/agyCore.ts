@@ -37,6 +37,13 @@ export const AGY_ENV_KEYS = [
 	'RUNTIME_1C_ALLOWED_DBS',
 	'RUNTIME_1C_EDT_PERSISTENT',
 	'YAXUNIT_CONFIG_PATH',
+	'PROJECT_LAYOUT',
+	'GITLAB_URL',
+	'GITLAB_GROUP_PATH',
+	'GITLAB_REMOTE_PROTOCOL',
+	'GITLAB_RUNNER_DIR',
+	'GITLAB_RUNNER_TAG',
+	'GITLAB_RUNNER_DOWNLOAD_URL',
 ] as const;
 
 export interface EnabledMcpServersOption {
@@ -342,4 +349,43 @@ export async function installBundledAgyPlugin(
 		registeredMcpServers,
 		skippedMcpServers,
 	};
+}
+
+/**
+ * Путь к общему указателю активного проекта (используется глобально запущенными MCP-серверами
+ * Antigravity, когда процесс стартует с `cwd` внутри каталога плагина и без `workspace_root`).
+ * Файл не содержит паролей или секретов — только пути к каталогу проекта и `.env`.
+ */
+export function resolveActiveProjectPointerPath(): string {
+	return path.join(os.homedir(), '.1c-agy-tools', 'active-project-env.json');
+}
+
+/**
+ * Атомарно записывает указатель на активный проект, если в нём существует файл `.env`.
+ * Возвращает `false`, если `.env` не найден (файл-указатель в этом случае не перезаписывается).
+ */
+export async function writeActiveProjectEnvPointer(
+	projectRoot: string,
+	pointerPath: string = resolveActiveProjectPointerPath()
+): Promise<boolean> {
+	const trimmedRoot = projectRoot.trim();
+	if (!trimmedRoot) {
+		return false;
+	}
+	const resolvedRoot = path.resolve(trimmedRoot);
+	const envPath = path.join(resolvedRoot, '.env');
+	if (!fssync.existsSync(envPath)) {
+		return false;
+	}
+	const payload = {
+		workspaceRoot: resolvedRoot,
+		envPath: path.resolve(envPath),
+		updatedAt: new Date().toISOString(),
+	};
+	const dir = path.dirname(pointerPath);
+	await fs.mkdir(dir, { recursive: true });
+	const tmpPath = `${pointerPath}.tmp-${process.pid}-${Date.now()}`;
+	await fs.writeFile(tmpPath, `${JSON.stringify(payload, null, 2)}\n`, 'utf8');
+	await fs.rename(tmpPath, pointerPath);
+	return true;
 }

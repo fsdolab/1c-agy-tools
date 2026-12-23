@@ -10,9 +10,9 @@ export interface CommandExecutionOptions {
 	wait?: boolean;
 	/** Путь к корню проекта (передаётся из MCP вместо или вместе с контекстом workspace). */
 	projectPath?: string;
-	/** Каталог, в котором команда инициализации создаёт packagedef. */
+	/** Каталог, в котором команда инициализации создаёт проект AGY. */
 	root?: string;
-	/** Путь к env.json относительно projectPath. */
+	/** Устаревший параметр (не используется). */
 	settingsFile?: string;
 	/** Явная строка подключения к ИБ. */
 	ibConnection?: string;
@@ -33,9 +33,9 @@ export interface CommandExecutionOptions {
 	environment?: string;
 	/** Ключи включаемых тестовых фреймворков (test.configure). */
 	frameworks?: string[];
-	/** Путь к внешней обработке/отчёту для запуска в Предприятии (vrunner run --execute). */
+	/** Путь к внешней обработке/отчёту для запуска в Предприятии (параметр /Execute). */
 	execute?: string;
-	/** Строка параметров запуска /C (vrunner run --command). */
+	/** Строка параметров запуска /C. */
 	command?: string;
 	/** Сообщение при попытке начать сеанс в заблокированной базе. */
 	lockMessage?: string;
@@ -113,12 +113,12 @@ export interface TestRunStats {
 
 /**
  * Результат синхронного выполнения команды.
- * Возвращается командой при wait: true; channelServer оборачивает в commandResult.
+ * Возвращается командой при wait: true.
  */
 export interface StructuredCommandResult {
 	/** Признак успешного завершения (exitCode === 0). */
 	success: boolean;
-	/** Код возврата vrunner. */
+	/** Код возврата процесса. */
 	exitCode: number;
 	/** Стандартный вывод. */
 	stdout: string;

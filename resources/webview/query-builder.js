@@ -58,6 +58,68 @@
 	}
 
 	/**
+	 * Однопроходный легкий лексер SDBL -> DocumentFragment для безопасной backdrop-подсветки через DOM.
+	 */
+	function highlightSdblToFragment(doc, text) {
+		const frag = doc.createDocumentFragment();
+		const src = typeof text === 'string' ? text : '';
+		if (!src) {
+			return frag;
+		}
+		const appendSpan = (cls, value) => {
+			const span = doc.createElement('span');
+			span.className = cls;
+			span.textContent = value;
+			frag.appendChild(span);
+		};
+		let lastIndex = 0;
+		SDBL_TOKEN_RE.lastIndex = 0;
+		let m;
+		while ((m = SDBL_TOKEN_RE.exec(src)) !== null) {
+			const idx = m.index;
+			if (idx > lastIndex) {
+				frag.appendChild(doc.createTextNode(src.slice(lastIndex, idx)));
+			}
+			const full = m[0];
+			if (m[1]) {
+				appendSpan('sdbl-comment', full);
+			} else if (m[2] || m[3]) {
+				appendSpan('sdbl-str', full);
+			} else if (m[4]) {
+				appendSpan('sdbl-dcs', full);
+			} else if (m[5]) {
+				appendSpan('sdbl-param', full);
+			} else if (m[6]) {
+				const prevIsDot = idx > 0 && src[idx - 1] === '.';
+				if (prevIsDot) {
+					frag.appendChild(doc.createTextNode(full));
+				} else {
+					const upper = full.toUpperCase();
+					if (SDBL_FUNCTIONS.has(upper) && isFollowedByParen(src, idx + full.length)) {
+						appendSpan('sdbl-fn', full);
+					} else if (SDBL_CONSTANTS.has(upper)) {
+						appendSpan('sdbl-const', full);
+					} else if (SDBL_KEYWORDS.has(upper)) {
+						appendSpan('sdbl-kw', full);
+					} else {
+						frag.appendChild(doc.createTextNode(full));
+					}
+				}
+			} else if (m[7]) {
+				appendSpan('sdbl-num', full);
+			}
+			lastIndex = idx + full.length;
+		}
+		if (lastIndex < src.length) {
+			frag.appendChild(doc.createTextNode(src.slice(lastIndex)));
+		}
+		if (src.endsWith('\n')) {
+			frag.appendChild(doc.createTextNode(' '));
+		}
+		return frag;
+	}
+
+	/**
 	 * Однопроходный легкий лексер SDBL -> HTML для backdrop-подсветки `<textarea>`.
 	 * Возвращает экранированный HTML со `<span class="sdbl-...">` без inline-стилей.
 	 */
@@ -175,7 +237,7 @@
 				codeEl.textContent = '';
 			} else {
 				wrap.classList.remove('is-plain');
-				codeEl.innerHTML = highlightSdblHtml(text);
+				codeEl.replaceChildren(highlightSdblToFragment(document, text));
 			}
 			syncScroll();
 		};
@@ -218,12 +280,14 @@
 
 	if (typeof window !== 'undefined') {
 		window.highlightSdblHtml = highlightSdblHtml;
+		window.highlightSdblToFragment = highlightSdblToFragment;
 		window.attachSdblHighlight = attachSdblHighlight;
 	}
 	if (typeof module !== 'undefined' && module.exports) {
 		module.exports = {
 			MAX_SDBL_HIGHLIGHT_CHARS,
 			highlightSdblHtml,
+			highlightSdblToFragment,
 			attachSdblHighlight,
 		};
 	}

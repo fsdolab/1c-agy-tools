@@ -21,7 +21,7 @@ import {
 import { notifyQuiet } from '../../shared/notify';
 import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import type { Pipeline } from '../../shared/pipelines/pipelineTypes';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { withWorkspaceTrust } from '../../shared/workspaceTrust';
 
 const log = logger.scope('ui');
@@ -85,7 +85,7 @@ async function pushPipelineItems(
 	items: vscode.QuickPickItem[],
 	favoriteKeys: Set<string>
 ): Promise<void> {
-	const workspaceRoot = VRunnerManager.getInstance().getWorkspaceRoot();
+	const workspaceRoot = ProjectRuntimeContext.getInstance().getWorkspaceRoot();
 	if (!workspaceRoot) {
 		return;
 	}

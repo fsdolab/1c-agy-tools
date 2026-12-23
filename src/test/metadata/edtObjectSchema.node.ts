@@ -275,4 +275,28 @@ describe('edtObjectRegistry & edtObjectSchema', () => {
 		const paletteTabs = objectPaletteTabs(makeMinimalDto('catalog', 'Товары'), undefined, 'Товары', undefined);
 		assert.ok(paletteTabs.length >= 1);
 	});
+
+	it('builds CommonTemplate tab with 10 TemplateType options & openTemplate and template child tabs with DCS action', () => {
+		const ctDto = makeMinimalDto('commonTemplate', 'ОбщийМакет1');
+		(ctDto.scalars as Record<string, unknown>).templateType = 'SPREADSHEET_DOCUMENT';
+		const ctTabs = buildEdtObjectTabs(ctDto, { internalName: 'ОбщийМакет1' });
+		const ctFields = ctTabs.flatMap((t) => t.groups.flatMap((g) => g.fields));
+		const ttField = ctFields.find((f) => f.path === 'scalars.templateType');
+		assert.ok(ttField, 'CommonTemplate must have scalars.templateType field');
+		assert.equal(ttField.options?.length, 10);
+		assert.ok(ttField.options?.some((o) => o.value === 'DATA_COMPOSITION_APPEARANCE_TEMPLATE'));
+		assert.ok(ctFields.some((f) => f.path === 'openTemplate' && f.control === 'action'));
+
+		const childTabs = buildEdtChildItemTabs(
+			'template',
+			{ name: 'ОсновнаяСКД', templateType: 'DATA_COMPOSITION_SCHEMA', isMainDataCompositionSchema: true },
+			{ ownerKind: 'Report', ownerName: 'Продажи' },
+		);
+		const childFields = childTabs.flatMap((t) => t.groups.flatMap((g) => g.fields));
+		const childTt = childFields.find((f) => f.path === 'templateType');
+		assert.equal(childTt?.options?.length, 10);
+		assert.ok(childFields.some((f) => f.path === 'openTemplate' && f.control === 'action'));
+		assert.ok(childFields.some((f) => f.path === 'isMainDataCompositionSchema'));
+		assert.ok(childFields.some((f) => f.path === 'setMainDataCompositionSchema' && f.control === 'action'));
+	});
 });

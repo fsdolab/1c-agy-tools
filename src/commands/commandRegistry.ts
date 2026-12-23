@@ -1,6 +1,4 @@
 import * as vscode from 'vscode';
-import * as path from 'node:path';
-import { logger } from '../shared/logger';
 import { ConfigurationCommands } from './configurationCommands';
 import { ExtensionsCommands } from './extensionsCommands';
 import { ProjectSetupCommands } from './projectSetupCommands';
@@ -12,15 +10,11 @@ import { WorkspaceTasksCommands } from './workspaceTasksCommands';
 import { ArtifactCommands } from './artifactCommands';
 import { ServiceFilesCommands } from './serviceFilesCommands';
 import { ODataCommands } from './odataCommands';
-import { VRunnerManager } from '../shared/vrunnerManager';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 import { isAgentOptions, agentInteractiveError, uiOnlyHandler } from '../shared/agentGate';
 import { askGithubToken, forgetGithubToken } from '../shared/githubToken';
-import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { withWorkspaceTrust } from '../shared/workspaceTrust';
 import { inCurrentProject, inProjectOf } from './projectScope';
-
-const log = logger.scope('commands');
 
 /** Команда, которая выполняется в проекте, текущем на момент вызова. */
 function registerProjectCommand<A extends unknown[], R>(id: string, handler: (...args: A) => R): vscode.Disposable {
@@ -47,7 +41,7 @@ interface Commands {
 /**
  * Регистрация доверенной команды проекта с поддержкой CommandExecutionOptions (MCP wait: true).
  */
-function registerVRunnerCommand(
+function registerRuntimeCommand(
 	id: string,
 	handler: (opts?: CommandExecutionOptions) => Promise<StructuredCommandResult | void>
 ): vscode.Disposable {
@@ -80,7 +74,7 @@ export function registerCommands(
 	// Команды служебных файлов
 	const serviceFilesCommands = [
 		registerProjectCommand('1c-agy-tools.serviceFiles.create', uiOnlyHandler(
-			'Используйте serviceFiles.createRecommendedSet, createGitignore, createGitattributes, createEnvJson или serviceFiles.ensure с id файла.',
+			'Используйте serviceFiles.createRecommendedSet, createGitignore, createGitattributes или serviceFiles.ensure с id файла.',
 			() => commands.serviceFiles.pickAndCreate()
 		)),
 		registerProjectCommand('1c-agy-tools.serviceFiles.ensure', (specId?: unknown, opts?: unknown) => {
@@ -98,9 +92,6 @@ export function registerCommands(
 		),
 		registerProjectCommand('1c-agy-tools.serviceFiles.createGitattributes', () =>
 			commands.serviceFiles.createGitattributes()
-		),
-		registerProjectCommand('1c-agy-tools.serviceFiles.createEnvJson', () =>
-			commands.serviceFiles.createEnvJson()
 		),
 		registerProjectCommand('1c-agy-tools.serviceFiles.createRecommendedSet', () =>
 			commands.serviceFiles.createRecommendedSet()
@@ -128,11 +119,11 @@ export function registerCommands(
 
 	// Пайплайны и хуки: автоматизация вокруг команд расширения
 	const pipelineCommands = [
-		registerVRunnerCommand('1c-agy-tools.pipelines.run', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.pipelines.run', (opts) =>
 			commands.pipelines.run(opts)
 		),
 		registerRunningCommand('1c-agy-tools.pipelines.runWith', uiOnlyHandler(
-			'Профиль и окружение прогона выбираются в окне VS Code; агенту — pipelines.run с параметрами profile и environment.',
+			'Окружение прогона выбирается в окне VS Code; агенту — pipelines.run с параметром environment.',
 			(source?: unknown) => commands.pipelines.runWith(source as { pipelineId?: string } | undefined)
 		)),
 		registerProjectCommand('1c-agy-tools.pipelines.openEditor', (pipelineId?: string) =>
@@ -148,10 +139,10 @@ export function registerCommands(
 
 	// Команды конвертации исходников конфигурации и расширений (1С:EDT)
 	const configurationCommands = [
-		registerVRunnerCommand('1c-agy-tools.cf.convert', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.cf.convert', (opts) =>
 			commands.configuration.convertSources(opts)
 		),
-		registerVRunnerCommand('1c-agy-tools.cfe.convert', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.cfe.convert', (opts) =>
 			commands.extensions.convertExtensionSources(opts)
 		),
 	];
@@ -162,9 +153,6 @@ export function registerCommands(
 		vscode.commands.registerCommand('1c-agy-tools.dependencies.initializeProjectStructure', () => {
 			commands.projectSetup.initializeProjectStructure();
 		}),
-		vscode.commands.registerCommand('1c-agy-tools.dependencies.initializePackagedef', (arg?: unknown, opts?: unknown) =>
-			commands.projectSetup.initializePackagedef(arg, opts)
-		),
 		vscode.commands.registerCommand('1c-agy-tools.projects.create', () => {
 			commands.projectSetup.createProjectFromWelcome(context);
 		}),
@@ -177,30 +165,31 @@ export function registerCommands(
 		})
 	];
 
-	// Команды запуска 1С (прямой запуск без vrunner)
+	// Команды запуска 1С
 	const runCommands = [
-		registerVRunnerCommand('1c-agy-tools.run.enterprise', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.run.enterprise', (opts) =>
 			commands.run.runEnterprise(opts)
 		),
-		registerVRunnerCommand('1c-agy-tools.run.designer', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.run.designer', (opts) =>
 			commands.run.runDesigner(opts)
 		)
 	];
 
 	// Стандартный интерфейс OData: запросы к данным
 	const odataCommands = [
-		registerVRunnerCommand('1c-agy-tools.odata.query', (opts) => commands.odata.query(opts)),
+		registerRuntimeCommand('1c-agy-tools.odata.query', (opts) => commands.odata.query(opts)),
+		registerProjectCommand('1c-agy-tools.odata.openConsole', () => commands.odata.openConsole()),
 	];
 
 	// Команды тестирования
 	const testCommands = [
-		registerVRunnerCommand('1c-agy-tools.test.vanessa', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.test.vanessa', (opts) =>
 			commands.test.runVanessa('normal', opts)
 		),
-		registerVRunnerCommand('1c-agy-tools.test.yaxunit', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.test.yaxunit', (opts) =>
 			commands.test.runYAxUnit(opts)
 		),
-		registerVRunnerCommand('1c-agy-tools.test.allure', (opts) =>
+		registerRuntimeCommand('1c-agy-tools.test.allure', (opts) =>
 			commands.test.generateAllureReport(opts)
 		),
 	];
@@ -228,20 +217,6 @@ export function registerCommands(
 		),
 	];
 
-	// Команда редактирования env.json
-	const vrunnerManager = VRunnerManager.getInstance();
-	const envEditCommand = registerProjectCommand('1c-agy-tools.env.editSettingsFile', async () => {
-		const workspaceRoot = vrunnerManager.getWorkspaceRoot();
-		if (!workspaceRoot) {
-			log.warn('Команда env.edit вызвана без открытой рабочей области');
-			showWorkspaceRequired();
-			return;
-		}
-		const envPath = vscode.Uri.file(path.join(workspaceRoot, 'env.json'));
-		const doc = await vscode.workspace.openTextDocument(envPath);
-		await vscode.window.showTextDocument(doc);
-	});
-
 	disposables.push(
 		...pipelineCommands,
 		...configurationCommands,
@@ -249,8 +224,7 @@ export function registerCommands(
 		...runCommands,
 		...odataCommands,
 		...testCommands,
-		...artifactCommands,
-		envEditCommand
+		...artifactCommands
 	);
 
 	return disposables;

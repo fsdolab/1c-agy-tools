@@ -1,16 +1,13 @@
 /**
  * TreeDataProvider плашки «Профиль запуска» в панели «1С: Инструменты».
  *
- * Показывает, с чем реально работают команды: активный профиль, версию
- * vanessa-runner, файл настроек её схемы, окружение, строку подключения к ИБ и
- * временные параметры. У проекта OneScript профиль один, это файл
- * `autumn-properties.json`, и отдельно окружение. Каждый пункт кликабелен.
+ * Показывает привязанную ИБ по умолчанию (`.agt/infobase-links.json`), активное
+ * окружение (`.env` / `.env.<имя>`), версию платформы и проект 1С:EDT.
+ * Каждый пункт кликабелен.
  */
 
 import * as vscode from 'vscode';
-import * as path from 'node:path';
-import { VRunnerManager, type SettingsFileState } from '../../shared/vrunnerManager';
-import { BASE_AUTUMN_FILE, LOCAL_OVERRIDES_FILE } from '../../shared/envProfiles';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { environmentLabel } from '../../shared/environments';
 import { configurationScope } from '../../shared/activeConfiguration';
 import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
@@ -31,46 +28,19 @@ function item(
 	return treeItem;
 }
 
-/** Файл профиля: существующий открывается редактором, отсутствующий только создаётся. */
-function profileFileCommand(state: SettingsFileState): vscode.Command {
-	if (state.exists) {
-		return { command: '1c-agy-tools.env.openProfileEditor', title: 'Редактор профиля' };
-	}
-	return {
-		command: '1c-agy-tools.serviceFiles.ensure',
-		title: 'Профиль',
-		arguments: ['launchProfile', { createOnly: true }],
-	};
-}
-
-/** Подсказка к строке файла настроек: почему файл не годится. */
-function settingsHint(state: SettingsFileState, vrunner: VRunnerManager): string {
-	if (state.fileReady) {
-		return 'Открыть в редакторе профиля';
-	}
-	if (!state.exists) {
-		return 'Профиль запуска не создан, команды заблокированы. Нажмите, чтобы создать.';
-	}
-	return `Команды заблокированы. ${vrunner.settingsFileProblemMessage(state)}`;
-}
-
 export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode.TreeItem>, vscode.Disposable {
 	private readonly _onDidChangeTreeData = new vscode.EventEmitter<void>();
 	public readonly onDidChangeTreeData = this._onDidChangeTreeData.event;
 	private readonly disposables: vscode.Disposable[] = [];
 	/** Проект активной конфигурации, если она в формате 1С:EDT. */
 	private edtProject: string | undefined;
-	/** Наблюдатель за файлами настроек текущего проекта. */
+	/** Наблюдатель за файлами профиля и `.env` текущего проекта. */
 	private projectWatcher: vscode.Disposable | undefined;
 
-	constructor(private readonly vrunner: VRunnerManager) {
-		// Плашка живая: обновляется при смене профиля, временных параметров, проекта и при изменении
-		// файлов настроек в корне проекта (создание, правка, удаление).
+	constructor(private readonly runtime: ProjectRuntimeContext) {
 		this.disposables.push(
-			this.vrunner.onDidChangeActiveEnvProfile(() => this.refresh()),
-			this.vrunner.onDidChangeActiveEnvironment(() => this.refresh()),
-			this.vrunner.onDidChangeEnvOverrides(() => this.refresh()),
-			// Вид проекта, от которого зависит состав плашки, известен после обнаружения
+			this.runtime.onDidChangeActiveEnvironment(() => this.refresh()),
+			this.runtime.onDidChangeRuntimeState(() => this.refresh()),
 			onDidChangeProjects(() => this.refresh()),
 			onDidChangeCurrentProject((change) => {
 				this.watchProject(change.current);
@@ -80,10 +50,10 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 			new vscode.Disposable(() => this.projectWatcher?.dispose())
 		);
 		void this.refreshEdtProject();
-		this.watchProject(this.vrunner.getWorkspaceRoot());
+		this.watchProject(this.runtime.getWorkspaceRoot());
 	}
 
-	/** Следит за файлами настроек проекта; HEAD репозитория — за строкой ИБ с ${gitBranch}. */
+	/** Следит за `.agt/infobase-links.json`, `.env*` и HEAD репозитория. */
 	private watchProject(root: string | undefined): void {
 		this.projectWatcher?.dispose();
 		this.projectWatcher = undefined;
@@ -94,7 +64,7 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 			this.refresh();
 		};
 		const watcher = vscode.workspace.createFileSystemWatcher(
-			new vscode.RelativePattern(root, '{env*.json,autumn-properties*.json,.env,.env.*}')
+			new vscode.RelativePattern(root, '{.agt/infobase-links.json,.env,.env.*}')
 		);
 		this.projectWatcher = vscode.Disposable.from(
 			watcher,
@@ -107,7 +77,7 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 
 	/** Формат активной конфигурации: у проекта EDT команды идут через 1cedtcli. */
 	private async refreshEdtProject(): Promise<void> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		let project: string | undefined;
 		if (workspaceRoot) {
 			const scope = await configurationScope(workspaceRoot);
@@ -129,14 +99,14 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 		}
 	}
 
-	/** Проект EDT: его исходники раннер получает через 1cedtcli. */
+	/** Проект EDT: его исходники обрабатываются через 1cedtcli. */
 	private edtItem(project: string): vscode.TreeItem {
 		const installation = resolveEdt(readEdtSettings());
 		return item(
 			`1С:EDT: ${installation?.version ?? 'не найдена'}`,
 			installation ? 'verified' : 'warning',
 			installation
-				? `Проект ${project} идёт через 1cedtcli: выгрузка перед загрузкой, сборкой и тестами, импорт после выгрузки из базы.`
+				? `Проект ${project} идёт через 1cedtcli.`
 				: `Проект ${project} в формате 1С:EDT, а 1cedtcli не найдена: команды над исходниками не выполнятся.`,
 			{ command: '1c-agy-tools.edt.projectInfo', title: 'Сведения о проекте' }
 		);
@@ -148,8 +118,8 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 
 	/** Окружение: выбранное окружение, его файлы и имена переменных без значений. */
 	private environmentItem(): vscode.TreeItem {
-		const { id, files, variables } = this.vrunner.activeEnvironment();
-		const problem = this.vrunner.environmentProblem();
+		const { id, files, variables } = this.runtime.activeEnvironment();
+		const problem = this.runtime.environmentProblem();
 		const names = Object.keys(variables);
 		return item(
 			`Окружение: ${environmentLabel(id, files)}`,
@@ -161,87 +131,32 @@ export class LaunchProfileViewProvider implements vscode.TreeDataProvider<vscode
 		);
 	}
 
-	/** Профиль проекта OneScript: один файл, его читает само приложение. */
-	private oneScriptProfileItem(workspaceRoot: string | undefined, exists: boolean): vscode.TreeItem {
-		if (workspaceRoot !== undefined && exists) {
-			return item(`Профиль: ${BASE_AUTUMN_FILE}`, 'rocket', 'Открыть профиль', {
-				command: 'vscode.openWith',
-				title: 'Редактор профиля',
-				arguments: [vscode.Uri.file(path.join(workspaceRoot, BASE_AUTUMN_FILE)), '1c-agy-tools.profileEditor'],
-			});
-		}
-		return item(
-			'Профиль: не создан',
-			'warning',
-			'Профиль не создан. Нажмите, чтобы создать.',
-			{ command: '1c-agy-tools.serviceFiles.ensure', title: 'Профиль', arguments: ['launchProfile', { createOnly: true }] }
-		);
-	}
-
 	getChildren(): vscode.TreeItem[] {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
-		const { profile } = this.vrunner.launchSummary();
-		const profileProblem = this.vrunner.profileProblem();
-		// У проекта OneScript профиль один: сам файл, без отдельной строки настроек
-		if (!this.vrunner.usesVanessaRunner()) {
-			return [
-				this.oneScriptProfileItem(workspaceRoot, profile.settingsFiles.length > 0),
-				this.environmentItem(),
-			];
-		}
-		const profileItem = item(
-			`Профиль: ${profile.label}`,
-			profileProblem ? 'warning' : 'rocket',
-			profileProblem ?? 'Выбрать профиль запуска',
-			{ command: '1c-agy-tools.env.selectProfile', title: 'Выбрать профиль запуска' }
-		);
-		const settings = this.vrunner.describeSettingsState();
-		// эффективная строка подключения: временные параметры > env.local.json >
-		// профиль (в том числе значения с подставленным ${gitBranch})
-		const ibConnection = this.vrunner.getEffectiveEnvOverrides()?.ibConnection
-			?? this.vrunner.readActiveProfileSettingSync('ibconnection');
-		const hasOverrides = this.vrunner.hasActiveEnvOverrides();
-		const hasLocalOverrides = this.vrunner.hasLocalEnvOverrides();
+		const summary = this.runtime.launchSummary();
+		const problem = this.runtime.launchProblem();
+		const ibText = summary.infobaseName ?? summary.connect ?? 'не выбрана';
+		const platformVersion = summary.platformVersion ?? this.runtime.getEffectivePlatformVersion();
 
-		const items = [
-			profileItem,
-			...(this.edtProject ? [this.edtItem(this.edtProject)] : []),
+		const items: vscode.TreeItem[] = [
 			item(
-				`Файл настроек: ${settings.fileName}`,
-				settings.fileReady ? 'check' : 'warning',
-				settingsHint(settings, this.vrunner),
-				profileFileCommand(settings)
+				`ИБ: ${ibText}`,
+				problem ? 'warning' : 'database',
+				problem ?? (summary.connect
+					? `Подключение: ${summary.connect}. Нажмите, чтобы открыть редактор профиля (.agt/infobase-links.json и .env).`
+					: 'Открыть редактор привязок ИБ и .env'),
+				{ command: '1c-agy-tools.env.openProfileEditor', title: 'Редактор профиля' }
 			),
+			...(this.edtProject ? [this.edtItem(this.edtProject)] : []),
 			this.environmentItem(),
 			item(
-				`ИБ: ${ibConnection ?? '/F./build/ib'}`,
-				'database',
-				ibConnection
-					? 'Строка подключения для команд проекта (профиль и перекрытия, ${gitBranch} подставлен)'
-					: 'В файле настроек не задана, используется каталог build/ib по умолчанию',
-				profileFileCommand(settings)
-			),
-			item(
-				hasOverrides ? 'Временные параметры: заданы' : 'Временные параметры: нет',
-				hasOverrides ? 'record' : 'circle-outline',
-				'Разовые параметры поверх файла настроек (строка подключения, версия платформы и др.)',
-				{ command: '1c-agy-tools.env.setOverrides', title: 'Временные параметры' }
+				`Платформа: ${platformVersion ?? 'авто'}`,
+				'versions',
+				platformVersion
+					? `Эффективная версия платформы: ${platformVersion}`
+					: 'Версия платформы не зафиксирована — будет выбрана автоматически.',
+				{ command: '1c-agy-tools.env.openProfileEditor', title: 'Настроить платформу' }
 			),
 		];
-		if (hasLocalOverrides && workspaceRoot) {
-			items.push(
-				item(
-					`Локальные перекрытия: ${LOCAL_OVERRIDES_FILE}`,
-					'layers-active',
-					'Значения из env.local.json применяются поверх активного профиля (приоритет ниже временных параметров). Нажмите, чтобы открыть файл.',
-					{
-						command: 'vscode.open',
-						title: 'Открыть env.local.json',
-						arguments: [vscode.Uri.file(path.join(workspaceRoot, LOCAL_OVERRIDES_FILE))],
-					}
-				)
-			);
-		}
 		return items;
 	}
 }

@@ -1,7 +1,7 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import * as fs from 'node:fs/promises';
-import { VRunnerManager, type VRunnerExecutionResult } from '../shared/vrunnerManager';
+import { ProjectRuntimeContext, type ProcessExecutionResult } from '../shared/projectRuntimeContext';
 import { resolveProjectLayout, type SourceFormat } from '../shared/projectLayout';
 import { showWorkspaceRequired } from '../shared/configurationWriteTarget';
 import { logger } from '../shared/logger';
@@ -83,22 +83,20 @@ export async function pickProjectDirectory(
  * Предоставляет общие методы для проверки workspace и работы с файловой системой
  */
 export abstract class BaseCommand {
-	protected readonly vrunner: VRunnerManager;
-
-	constructor() {
-		this.vrunner = VRunnerManager.getInstance();
+	protected get runtime(): ProjectRuntimeContext {
+		return ProjectRuntimeContext.getInstance();
 	}
 
 	/**
 	 * Проверяет корень проекта.
 	 *
 	 * Пустое окно просит открыть папку. Окно с папками без проекта молчит:
-	 * панели проекта без packagedef не активны.
+	 * панели без корня проекта не активны.
 	 *
 	 * @returns Корень проекта или undefined, если его нет
 	 */
 	protected ensureWorkspace(): string | undefined {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			log.warn('Команда вызвана без корня проекта');
 			showWorkspaceRequired();
@@ -266,7 +264,7 @@ export abstract class BaseCommand {
 		if (fromOpts) {
 			return path.resolve(fromOpts);
 		}
-		return this.vrunner.getWorkspaceRoot();
+		return this.runtime.getWorkspaceRoot();
 	}
 
 	/**
@@ -305,8 +303,8 @@ export abstract class BaseCommand {
 		return this.ensureDirectoryExists(dirPath, errorMessage);
 	}
 
-	protected vrunnerResultToStructured(
-		result: VRunnerExecutionResult,
+	protected processResultToStructured(
+		result: ProcessExecutionResult,
 		artifact?: string
 	): StructuredCommandResult {
 		return {
@@ -342,7 +340,7 @@ export abstract class BaseCommand {
 			return fail(used.error);
 		}
 
-		const branch = used.variables.has('gitBranch') ? this.vrunner.getGitBranchDirName() : undefined;
+		const branch = used.variables.has('gitBranch') ? this.runtime.getGitBranchDirName() : undefined;
 		const withValues: BuildOutputTarget[] = [];
 		for (const target of targets) {
 			const variables = { ...target.variables, gitBranch: branch };
@@ -427,7 +425,7 @@ export abstract class BaseCommand {
 
 	/** Каталог проекта активной конфигурации, если она в формате EDT. */
 	private async activeEdtProjectDir(): Promise<string | undefined> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return undefined;
 		}
@@ -454,7 +452,7 @@ export abstract class BaseCommand {
 
 	/** Пути раскладки рабочей области; undefined без рабочей области. */
 	protected async paths(): Promise<ProjectPaths | undefined> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		return workspaceRoot ? projectPaths(workspaceRoot) : undefined;
 	}
 
@@ -489,7 +487,7 @@ export abstract class BaseCommand {
 	 * @returns Имя из метаданных, каталог относительно рабочей области и формат
 	 */
 	protected async activeExtensions(): Promise<{ name: string; dir: string; format: SourceFormat }[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return [];
 		}

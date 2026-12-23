@@ -161,11 +161,11 @@ function buildEnv(
 ): NodeJS.ProcessEnv {
 	return {
 		...process.env,
-		VRUNNER_COMMAND_ID: commandId,
-		VRUNNER_CWD: cwd,
-		VRUNNER_ARGS: args.join(' '),
-		VRUNNER_PHASE: phase,
-		...(exitCode !== undefined ? { VRUNNER_EXIT_CODE: String(exitCode) } : {}),
+		AGY_COMMAND_ID: commandId,
+		AGY_CWD: cwd,
+		AGY_ARGS: args.join(' '),
+		AGY_PHASE: phase,
+		...(exitCode !== undefined ? { AGY_EXIT_CODE: String(exitCode) } : {}),
 	};
 }
 

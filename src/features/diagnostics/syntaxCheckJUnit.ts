@@ -5,18 +5,17 @@ import { resolveBslPathFromMetadata } from './metadataPathResolver';
 import { parseJUnitXml, JUnitCase } from '../testing/parsers/junitParser';
 
 /**
- * Разбор jUnit-отчёта синтаксического контроля (vrunner syntax-check) в плоский
+ * Разбор jUnit-отчёта синтаксического контроля в плоский
  * список находок для DiagnosticCollection.
  *
- * Форматы двух версий (проверено живыми прогонами на ssl_3_1):
- *   - 2.x: корень <testsuites name="CheckConfig.<режим>">, classname вида
- *     `CheckConfig.<режим>.Ошибка`, в name только путь по метаданным;
- *   - 3.x: classname `syntax-check`, в name путь и текст ошибки склеены
+ * Поддерживаются форматы jUnit-отчётов:
+ *   - `CheckConfig.<режим>`: classname вида `CheckConfig.<режим>.Ошибка`, в name только путь по метаданным;
+ *   - `syntax-check`: classname `syntax-check`, в name путь и текст ошибки склеены
  *     через пробел, message повторяет ту же строку целиком;
  *   - в одном testcase атрибут message элемента <failure> содержит НЕСКОЛЬКО
  *     ошибок, разделённых переводом строки (&#xA;) — каждую разворачиваем в
  *     отдельную находку;
- *   - номера строк vrunner не выдаёт (только путь по метаданным в name).
+ *   - без номеров строк (только путь по метаданным в name).
  *
  * Чистый модуль — тестируется без vscode.
  */
@@ -37,7 +36,7 @@ export interface SyntaxCheckFinding {
 /**
  * Определяет уровень находки по classname/типу testcase
  *
- * vrunner помечает большинство проблем как ERROR (classname `...Ошибка`).
+ * Инструменты проверки помечают большинство проблем как ERROR (classname `...Ошибка`).
  * Предупреждения, если появятся, распознаём по «Предупреждени» в classname.
  */
 function severityFromCase(testCase: JUnitCase): SyntaxCheckSeverity {
@@ -51,7 +50,7 @@ function severityFromCase(testCase: JUnitCase): SyntaxCheckSeverity {
 /**
  * Разбивает message элемента failure на отдельные ошибки
  *
- * vrunner разделяет ошибки переводом строки, но в атрибуте он закодирован
+ * Отчёт может разделять ошибки переводом строки, но в атрибуте он закодирован
  * числовой сущностью (&#xA;), а fast-xml-parser числовые сущности в атрибутах
  * НЕ раскрывает (именованные — &quot; и т.п. — раскрывает). Поэтому делим как по
  * сырым переводам строки, так и по литеральным сущностям LF/CR (hex и dec, с

@@ -124,7 +124,7 @@ test('matchesCategoryChip handles direct, CFE, and nested children matching', ()
 	assert.equal(matchesCategoryChip(mainRoot, 'cfe'), true);
 });
 
-test('iconKeyForMetadataNode covers all 24 navigator icon keys', () => {
+test('iconKeyForMetadataNode covers all 23 navigator icon keys', () => {
 	const produced = new Set<NavigatorIconKey>([
 		iconKeyForMetadataNode({ objectType: 'Catalog' }),
 		iconKeyForMetadataNode({ objectType: 'Document' }),
@@ -149,10 +149,9 @@ test('iconKeyForMetadataNode covers all 24 navigator icon keys', () => {
 		iconKeyForMetadataNode({ childKind: 'tabularSection' }),
 		iconKeyForMetadataNode({ nodeKind: 'error' }),
 		iconKeyForMetadataNode({ nodeKind: 'notice' }),
-		iconKeyForMetadataNode({ nodeKind: 'oscriptGroup' }),
 	]);
 
-	const expected24: NavigatorIconKey[] = [
+	const expected23: NavigatorIconKey[] = [
 		'catalog',
 		'document',
 		'register',
@@ -176,13 +175,12 @@ test('iconKeyForMetadataNode covers all 24 navigator icon keys', () => {
 		'tabularSection',
 		'error',
 		'info',
-		'oscript',
 	];
 
-	for (const key of expected24) {
+	for (const key of expected23) {
 		assert.ok(produced.has(key), `Missing iconKey coverage for ${key}`);
 	}
-	assert.equal(produced.size, 24);
+	assert.equal(produced.size, 23);
 });
 
 test('buildNavigatorQuickActions produces concise actions per token family', () => {
@@ -227,7 +225,7 @@ test('buildNavigatorQuickActions produces concise actions per token family', () 
 
 test('buildNavigatorContextMenu covers all metadata-tree context menu token families and exclusions', () => {
 	// Main config root
-	const sourceMenu = buildNavigatorContextMenu('metadataSourceConfigLike mdEdt');
+	const sourceMenu = buildNavigatorContextMenu('metadataSourceConfigLike mdMainSource mdEdt');
 	assert.deepEqual(
 		sourceMenu.map((i) => i.command),
 		[
@@ -235,6 +233,8 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 			'1c-agy-tools.metadata.openApplicationModule',
 			'1c-agy-tools.metadata.openSessionModule',
 			'1c-agy-tools.metadata.openSourceXml',
+			'1c-agy-tools.metadata.addExternalReport',
+			'1c-agy-tools.metadata.addExternalProcessor',
 			'1c-agy-tools.metadata.validateDump',
 			'1c-agy-tools.metadata.openProperties',
 		]
@@ -353,6 +353,12 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 		extArtifactRoot.map((i) => i.command),
 		['1c-agy-tools.metadata.addObject']
 	);
+	const mainCfgRoot = buildNavigatorContextMenu('metadataSourceConfigLike mdMainSource mdEdt');
+	assert.ok(mainCfgRoot.some((i) => i.command === '1c-agy-tools.metadata.addExternalReport'));
+	assert.ok(mainCfgRoot.some((i) => i.command === '1c-agy-tools.metadata.addExternalProcessor'));
+	const extCfgRoot = buildNavigatorContextMenu('metadataSourceConfigLike metadataExtensionRoot mdEdt');
+	assert.ok(!extCfgRoot.some((i) => i.command === '1c-agy-tools.metadata.addExternalReport'));
+	assert.ok(!extCfgRoot.some((i) => i.command === '1c-agy-tools.metadata.addExternalProcessor'));
 
 	// Unsupported source
 	assert.deepEqual(
@@ -370,18 +376,8 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 		['1c-agy-tools.metadata.copyError', '1c-agy-tools.metadata.showLog']
 	);
 
-	// OneScript tokens
-	assert.deepEqual(
-		buildNavigatorContextMenu('oneScriptPackageGroupClass').map((i) => i.command),
-		['1c-agy-tools.metadata.addObject']
-	);
-	assert.deepEqual(
-		buildNavigatorContextMenu('oneScriptPackageMemberDeletable').map((i) => i.command),
-		['1c-agy-tools.metadata.deleteOneScriptMember']
-	);
-
 	// Deduplication: addObject appears only once even if multiple tokens match
-	const multiAdd = buildNavigatorContextMenu('mdCanAdd metadataSourceExternalArtifact oneScriptPackageGroupClass');
+	const multiAdd = buildNavigatorContextMenu('mdCanAdd metadataSourceExternalArtifact');
 	assert.equal(multiAdd.filter((i) => i.command === '1c-agy-tools.metadata.addObject').length, 1);
 
 	// Register recordset & Constant value manager
@@ -442,7 +438,6 @@ test('buildNavigatorContextMenu stays aligned with package.json view/item/contex
 			'mdSupportRule',
 			'mdSupportRules',
 			'metadataError',
-			'oneScriptPackageMemberDeletable',
 		],
 		{ subsystemFilterActive: true }
 	);
@@ -468,7 +463,7 @@ test('buildNavigatorNodeId is deterministic and collision-resistant', () => {
 	assert.equal(buildNavigatorNodeId(undefined, 'main'), 'main');
 });
 
-test('Studio navigator webview assets wire strict CSP, theme tokens, and all 24 icon keys', () => {
+test('Studio navigator webview assets wire strict CSP, theme tokens, and all 23 icon keys', () => {
 	const html = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'metadata-navigator.html'), 'utf8');
 	assert.ok(html.includes("default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';"));
 	assert.ok(html.includes('{{AGY_UI_CSS_URI}}'));
@@ -502,10 +497,12 @@ test('Studio navigator webview assets wire strict CSP, theme tokens, and all 24 
 		'tabularSection',
 		'error',
 		'info',
-		'oscript',
 	];
 	for (const key of expectedIcons) {
-		assert.ok(js.includes(`${key}: '<svg`), `metadata-navigator.js missing SVG icon for ${key}`);
+		assert.ok(
+			js.includes(`${key}: { viewBox:`) || js.includes(`${key}: '<svg`),
+			`metadata-navigator.js missing SVG icon for ${key}`
+		);
 	}
 });
 
@@ -605,6 +602,7 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 
 	const tokenCases: readonly string[] = [
 		'metadataSourceConfigLike mdEdt',
+		'metadataSourceConfigLike mdMainSource mdEdt',
 		'metadataSourceConfigLike metadataExtensionRoot mdSupportRules mdSupportRule',
 		'metadataSourceUnsupported',
 		'metadataSourceExternalArtifact',
@@ -625,8 +623,6 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 		'metadataChild_command mdChildEdit',
 		'metadataError',
 		'metadataNotice',
-		'oneScriptPackageGroupClass',
-		'oneScriptPackageMemberDeletable',
 	];
 
 	for (const subsystemFilterActive of [false, true]) {
@@ -696,14 +692,14 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 		checked: boolean;
 		textContent: string;
 		title: string;
-		_innerHTML: string;
-		innerHTML: string;
+		readonly innerHTML: string;
 		readonly scrollHeight: number;
 		readonly classList: {
 			add: (...cls: string[]) => void;
 			remove: (...cls: string[]) => void;
 			toggle: (cls: string, force?: boolean) => boolean;
 			contains: (cls: string) => boolean;
+			toString: () => string;
 		};
 		setAttribute: (k: string, v: string) => void;
 		getAttribute: (k: string) => string | null;
@@ -719,6 +715,47 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 		querySelector: (selector: string) => MockElement | null;
 		closest: (selector: string) => MockElement | null;
 		getBoundingClientRect: () => { left: number; top: number; right: number; bottom: number; width: number; height: number };
+	}
+
+	function matchesSimpleSelector(node: MockElement, selector: string): boolean {
+		const trimmed = selector.trim();
+		if (trimmed.startsWith('.')) {
+			return trimmed
+				.slice(1)
+				.split('.')
+				.every((cls) => node.classList.contains(cls));
+		}
+		if (trimmed.startsWith('#')) {
+			return node.id === trimmed.slice(1);
+		}
+		return node.tagName.toLowerCase() === trimmed.toLowerCase();
+	}
+
+	function collectMatching(root: MockElement, selector: string, out: MockElement[]): void {
+		for (const child of root.children) {
+			if (matchesSimpleSelector(child, selector)) {
+				out.push(child);
+			}
+			collectMatching(child, selector, out);
+		}
+	}
+
+	function serializeMockElement(node: MockElement): string {
+		const attrParts: string[] = [];
+		const cls = node.classList.toString();
+		if (cls) {
+			attrParts.push(`class="${cls}"`);
+		}
+		for (const [k, v] of node.attributes) {
+			attrParts.push(`${k}="${v}"`);
+		}
+		const styleEntries = Object.entries(node.style).filter(([, v]) => v !== '');
+		if (styleEntries.length > 0) {
+			attrParts.push(`style="${styleEntries.map(([k, v]) => `${k}:${v}`).join(';')}"`);
+		}
+		const open = attrParts.length > 0 ? `<${node.tagName} ${attrParts.join(' ')}>` : `<${node.tagName}>`;
+		const body = node.children.length > 0 ? node.children.map(serializeMockElement).join('') : node.textContent;
+		return `${open}${body}</${node.tagName}>`;
 	}
 
 	function createMockElement(tagName: string, id?: string): MockElement {
@@ -749,16 +786,8 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 			checked: false,
 			textContent: '',
 			title: '',
-			_innerHTML: '',
 			get innerHTML() {
-				return this._innerHTML;
-			},
-			set innerHTML(val: string) {
-				for (const ch of this.children) {
-					ch.parentNode = null;
-				}
-				this.children = [];
-				this._innerHTML = String(val ?? '');
+				return this.children.map(serializeMockElement).join('');
 			},
 			get scrollHeight() {
 				if (this.children.length > 0) {
@@ -794,6 +823,9 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 				},
 				contains(cls: string) {
 					return classes.has(cls);
+				},
+				toString() {
+					return Array.from(classes).join(' ');
 				},
 			},
 			setAttribute(k: string, v: string) {
@@ -834,7 +866,6 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 					ch.parentNode = null;
 				}
 				this.children = [];
-				this._innerHTML = '';
 				for (const n of nodes) {
 					this.appendChild(n);
 				}
@@ -844,8 +875,16 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 			},
 			focus: () => undefined,
 			select: () => undefined,
-			querySelectorAll: () => [],
-			querySelector: () => null,
+			querySelectorAll(selector: string) {
+				const out: MockElement[] = [];
+				collectMatching(this, selector, out);
+				return out;
+			},
+			querySelector(selector: string) {
+				const out: MockElement[] = [];
+				collectMatching(this, selector, out);
+				return out[0] ?? null;
+			},
 			closest: () => null,
 			getBoundingClientRect: () => ({ left: 0, top: 0, right: 200, bottom: 20, width: 200, height: 20 }),
 		};
@@ -884,6 +923,7 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 		document: {
 			getElementById: (id: string) => getEl(id),
 			createElement: (tag: string) => createMockElement(tag),
+			createElementNS: (_ns: string, tag: string) => createMockElement(tag),
 			addEventListener: () => undefined,
 			activeElement: null,
 			body: { dataset: {} },
@@ -933,7 +973,7 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 		isLoading: true,
 		totalObjects: 0,
 	});
-	assert.ok(treeRoot.innerHTML.includes('Загрузка метаданных проекта…'));
+	assert.ok(treeRoot.querySelector('.nav-empty-state')?.textContent.includes('Загрузка метаданных проекта…'));
 	assert.equal(treeRoot.innerHTML.includes('Метаданные не загружены'), false);
 
 	// 2. Non-empty 1,000-node tree re-attaches virtual canvas + viewport and sets 24000px height
@@ -967,21 +1007,30 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 	assert.equal(canvasEl.children.length, 1);
 	const viewportEl = canvasEl.children[0];
 	assert.equal(viewportEl.style.transform, 'translateY(0px)');
-	assert.ok(viewportEl.innerHTML.includes('data-id="item-1"'));
+	assert.ok(viewportEl.querySelectorAll('.nav-row').some((r) => r.getAttribute('data-id') === 'item-1'));
 	assert.equal(viewportEl.innerHTML.includes('style='), false);
 
 	// 3. Scroll to index 700 (row 700)
 	treeRoot.scrollTop = 700 * 24;
 	treeRoot.dispatch('scroll');
 	assert.notEqual(viewportEl.style.transform, 'translateY(0px)');
-	assert.ok(viewportEl.innerHTML.includes('data-id="item-700"'), 'Expected item-700 to be rendered at scroll index 700');
-	assert.ok(viewportEl.innerHTML.includes('data-id="item-701"'), 'Expected item-701 to be rendered at scroll index 700');
+	assert.ok(
+		viewportEl.querySelectorAll('.nav-row').some((r) => r.getAttribute('data-id') === 'item-700'),
+		'Expected item-700 to be rendered at scroll index 700'
+	);
+	assert.ok(
+		viewportEl.querySelectorAll('.nav-row').some((r) => r.getAttribute('data-id') === 'item-701'),
+		'Expected item-701 to be rendered at scroll index 700'
+	);
 
 	// 4. Scroll to bottom (index 999 / 1,000th item, including bottom padding clamp)
 	treeRoot.scrollTop = 24000;
 	treeRoot.dispatch('scroll');
 	assert.ok(treeRoot.scrollTop <= 24011 - 400);
-	assert.ok(viewportEl.innerHTML.includes('data-id="item-1000"'), 'Expected 1,000th item (item-1000) to be rendered at bottom');
+	assert.ok(
+		viewportEl.querySelectorAll('.nav-row').some((r) => r.getAttribute('data-id') === 'item-1000'),
+		'Expected 1,000th item (item-1000) to be rendered at bottom'
+	);
 
 	// 5. scrollTop resets to 0 on category switch, collapseAll, and search change
 	treeRoot.scrollTop = 5000;
@@ -1034,7 +1083,7 @@ test('metadata-navigator.js virtual scroller renders 1000 nodes, scrolls to 700 
 	});
 	subsystemsBtn.dispatch('click');
 	assert.equal(subsystemsDrawer.classList.contains('hidden'), false);
-	assert.ok(subsystemsTree.innerHTML.includes('nav-indent-guides'));
-	assert.ok(subsystemsTree.innerHTML.includes('nav-indent-guide'));
+	assert.ok(subsystemsTree.querySelectorAll('.nav-indent-guides').length > 0);
+	assert.ok(subsystemsTree.querySelectorAll('.nav-indent-guide').length > 0);
 	assert.equal(subsystemsTree.innerHTML.includes('style='), false);
 });

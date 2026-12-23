@@ -1,25 +1,14 @@
 /**
- * Константы для работы с vrunner и обработками
+ * Константы имён и параметров служебных обработок платформы 1С.
  */
 
 /**
- * Путь к обработке из поставки vanessa-runner для параметра --execute.
- * Макрос $runnerRoot разворачивает сам vrunner в свой каталог — работает
- * и для локальной установки (oscript_modules), и для глобальной.
- */
-export function vanessaRunnerEpf(epfName: string): string {
-	return `$runnerRoot/epf/${epfName}`;
-}
-
-/**
- * Имена обработок vanessa-runner
+ * Имена служебных внешних обработок
  */
 export const EPF_NAMES = {
 	CLOSE_ENTERPRISE: 'ЗакрытьПредприятие.epf',
 	BLOCK_EXTERNAL_RESOURCES: 'БлокировкаРаботыСВнешнимиРесурсами.epf',
-	/** Загрузка .cfe в режиме предприятия, vanessa-runner 2.x */
 	LOAD_EXTENSION: 'ЗагрузитьРасширениеВРежимеПредприятия.epf',
-	/** То же в 3.x — обработка переименована (параметр Путь= прежний) */
 	LOAD_EXTENSION_V3: 'РаботаСРасширениями.epf'
 } as const;
 

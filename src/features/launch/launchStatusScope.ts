@@ -6,7 +6,7 @@
 
 import * as vscode from 'vscode';
 import { isOneCProjectKind, type ProjectKind } from '../../shared/projectKind';
-import type { VRunnerManager } from '../../shared/vrunnerManager';
+import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { currentProject, outsideProject, projectByRoot, projectOf } from '../../shared/workspaceProjects';
 
 /** Проект с видом, известным или ещё нет. */
@@ -21,15 +21,15 @@ export type ActiveFilePlace = 'none' | 'outside' | KindOf;
  * Показывать ли автономный сервер.
  *
  * Выбранный проект должен работать с платформой: вид проекта 1С, а пока вид не
- * известен, годный файл настроек vanessa-runner. Открытый файл, если он есть,
- * должен лежать в проекте, который не OneScript.
+ * известен — при готовом окружении запуска. Открытый файл, если он есть, должен
+ * лежать в проекте 1С.
  *
  * @param current - Выбранный проект
- * @param settingsReady - Файл настроек выбранного проекта годен
+ * @param launchReady - Окружение запуска выбранного проекта готово
  * @param activeFile - Где открытый файл
  */
-export function showsServerStatus(current: KindOf | undefined, settingsReady: boolean, activeFile: ActiveFilePlace): boolean {
-	if (!current || !(current.kind ? isOneCProjectKind(current.kind) : settingsReady)) {
+export function showsServerStatus(current: KindOf | undefined, launchReady: boolean, activeFile: ActiveFilePlace): boolean {
+	if (!current || !(current.kind ? isOneCProjectKind(current.kind) : launchReady)) {
 		return false;
 	}
 	if (activeFile === 'none') {
@@ -65,13 +65,13 @@ function activeFilePlace(): ActiveFilePlace {
 /**
  * Показывать ли автономный сервер выбранного проекта при открытом сейчас файле.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  */
-export function serverStatusVisible(vrunner: VRunnerManager): boolean {
+export function serverStatusVisible(runtime: ProjectRuntimeContext): boolean {
 	return outsideProject(() => {
 		const project = currentProject();
-		const settingsReady = project !== undefined && project.kind === undefined && vrunner.describeSettingsState().fileReady;
-		return showsServerStatus(project, settingsReady, activeFilePlace());
+		const launchReady = project !== undefined && project.kind === undefined && runtime.ensureLaunchReady();
+		return showsServerStatus(project, launchReady, activeFilePlace());
 	});
 }
 

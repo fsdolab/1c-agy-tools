@@ -2,7 +2,7 @@
 
 > Панель живёт внизу, рядом с терминалом.
 
-Панель **1С: Список дел** в нижней панели VS Code собирает комментарии с тегами `TODO`, `FIXME`, `XXX`, `HACK`, `BUG` по файлам BSL, 1С:Элемент (`.sbsl`), Markdown, Gherkin (`.feature`) и опциональным скриптам `.os`.
+Панель **1С: Список дел** в нижней панели VS Code собирает комментарии с тегами `TODO`, `FIXME`, `XXX`, `HACK`, `BUG` по файлам BSL, 1С:Элемент (`.sbsl`), Markdown и Gherkin (`.feature`).
 
 ![Панель «1С: Список дел»](../walkthrough/images/step12.png)
 
@@ -16,4 +16,4 @@
 
 - `1c-agy-tools.todo.tags` — свои теги (регистр не учитывается).
 - `1c-agy-tools.todo.include` — glob-паттерны сканируемых файлов.
-- `1c-agy-tools.todo.exclude` — исключаемые сегменты пути (например `build`, `oscript_modules`).
+- `1c-agy-tools.todo.exclude` — исключаемые сегменты пути (например `build`, `.agt`).

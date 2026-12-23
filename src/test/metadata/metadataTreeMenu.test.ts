@@ -55,7 +55,7 @@ function menuFor(viewItem: string): string[] {
 
 /** contextValue узлов дерева: собирается в metadataTreeView по виду объекта. */
 const NODES = {
-	source: 'metadataSourceConfigLike mdDesigner',
+	source: 'metadataSourceConfigLike mdMainSource mdDesigner',
 	externalRoot: 'metadataSourceExternalArtifact mdDesigner',
 	group: 'metadataGroup_catalogs',
 	groupWithoutCreate: 'metadataGroup_informationRegisters',
@@ -76,7 +76,7 @@ const NODES = {
 	dimension: 'metadataChild_dimension mdChildEdit mdChildTyped mdChildDuplicate',
 	command: 'metadataChild_command mdChildEdit',
 	enumValue: 'metadataChild_value mdChildEdit mdChildDuplicate',
-	edtSource: 'metadataSourceConfigLike mdEdt',
+	edtSource: 'metadataSourceConfigLike mdMainSource mdEdt',
 	edtCatalog: 'metadataObjectProperties mdMainSource mdObjModule mdMgrModule mdEdt',
 	edtAttribute: 'metadataChild_attribute mdChildEdit mdChildTyped mdChildDuplicate mdEdt',
 };
@@ -216,15 +216,20 @@ suite('контекстное меню дерева метаданных', () =>
 		}
 	});
 
-	test('на корне выгрузки: смотрим, проверяем, свойства замыкают', () => {
+	test('на корне выгрузки: смотрим, создаём внешние, проверяем, свойства замыкают', () => {
 		assert.deepStrictEqual(menuFor(NODES.source), [
 			'Открыть модуль внешнего соединения',
 			'Открыть модуль приложения',
 			'Открыть модуль сеанса',
 			'Открыть XML',
+			'Создать внешний отчёт',
+			'Создать внешнюю обработку',
 			'Проверить выгрузку',
 			'Свойства',
 		]);
+		const extMenu = menuFor('metadataSourceConfigLike metadataExtensionRoot mdEdt');
+		assert.ok(!extMenu.includes('Создать внешний отчёт'), 'не должно быть на корне расширения');
+		assert.ok(!extMenu.includes('Создать внешнюю обработку'), 'не должно быть на корне расширения');
 	});
 
 	test('у внешней обработки просмотр стоит до правок', () => {

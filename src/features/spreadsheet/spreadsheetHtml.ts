@@ -39,6 +39,7 @@ interface SpreadsheetCell {
 	text?: string;
 	formatIndex?: number;
 	parameter?: boolean;
+	fillType?: 'text' | 'parameter' | 'template';
 	detail?: string;
 	/** Колонка в файле, если на листе она сдвинута в общую сетку. */
 	sourceColumn?: number;
@@ -61,6 +62,7 @@ interface SpreadsheetFormat {
 	hAlign?: string;
 	vAlign?: string;
 	wrap?: boolean;
+	fillType?: 'text' | 'parameter' | 'template';
 }
 
 interface SpreadsheetFont {
@@ -101,6 +103,8 @@ interface SpreadsheetDrawing {
 }
 
 const MAX_ROWS = 400;
+const MIN_ROWS = 20;
+const MIN_COLS = 10;
 const DEFAULT_COLUMN_WIDTH = 72;
 
 function escapeHtml(text: string): string {
@@ -279,7 +283,7 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 		}
 		columns = Math.max(columns, merge.column + (merge.colSpan ?? 1));
 	}
-	columns = Math.max(columns, 1);
+	columns = Math.max(columns, MIN_COLS);
 	const formats = new Map<string, number>();
 	for (const [index, row] of rows) {
 		for (const cell of row.cells ?? []) {
@@ -327,7 +331,10 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 		}
 		drawings.set(`${drawing.row}:${drawing.column}`, drawing.label);
 	}
-	const cols = Array.from({ length: columns }, (_, column) => `<col style="width:${widths.get(column) ?? DEFAULT_COLUMN_WIDTH}px">`).join('');
+	const cols = Array.from({ length: columns }, (_, column) => {
+		const w = widths.get(column) ?? DEFAULT_COLUMN_WIDTH;
+		return `<col style="width:${w}px" data-col-width="${w}">`;
+	}).join('');
 	const head = Array.from({ length: columns }, (_, column) => `<th class="col">${column + 1}</th>`).join('');
 	const body: string[] = [];
 	for (let index = section.from; index <= section.to; index += 1) {
@@ -344,21 +351,40 @@ function renderSection(sheet: SpreadsheetDto, section: Section, rows: Map<number
 			const span = spans.get(key);
 			const drawing = drawings.get(key);
 			const raw = cell?.text ?? '';
-			const shown = cell?.parameter && raw.length > 0 ? `<${raw}>` : raw.length > 0 ? raw : (drawing ?? '');
+			const fillType: 'text' | 'parameter' | 'template' = cell?.fillType
+				?? (cell?.parameter ? 'parameter' : 'text');
+			const isParam = fillType === 'parameter';
+			const shown = isParam && raw.length > 0 ? `<${raw}>` : raw.length > 0 ? raw : (drawing ?? '');
 			const spanSize = span ?? { rowSpan: 1, colSpan: 1 };
-			const css = `${cellCss(sheet, formatAt(sheet, cell?.formatIndex))}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
+			const fmt = formatAt(sheet, cell?.formatIndex);
+			const font = fmt?.font !== undefined ? sheet.fonts?.[fmt.font] : undefined;
+			const css = `${cellCss(sheet, fmt)}${spanBorders(sheet, formats, index, column, spanSize.rowSpan, spanSize.colSpan)}`;
 			const title = cell?.detail ? ` title="${escapeHtml(cell.detail)}"` : '';
 			const spanAttr = span ? ` rowspan="${span.rowSpan}" colspan="${span.colSpan}"` : '';
-			const editable = raw.length > 0 || cell?.parameter === true;
 			const srcRow = row?.sourceIndex ?? index;
 			const srcCol = cell?.sourceColumn ?? column;
-			const mark = cell?.parameter ? ' class="param"' : !raw && drawing ? ' class="drawing"' : '';
-			const editAttr = editable
-				? ` data-edit="1" data-src-row="${srcRow}" data-src-col="${srcCol}" data-text="${escapeHtml(raw)}"${cell?.parameter ? ' data-parameter="1"' : ''}`
-				: '';
-			tds.push(`<td data-col="${column}" style="${css}"${spanAttr}${title}${mark}${editAttr}>${escapeHtml(shown)}</td>`);
+			const classes: string[] = [];
+			if (isParam) {
+				classes.push('param');
+			} else if (fillType === 'template') {
+				classes.push('tpl');
+			} else if (!raw && drawing) {
+				classes.push('drawing');
+			}
+			const mark = classes.length > 0 ? ` class="${classes.join(' ')}"` : '';
+			const fmtAttrs = [
+				font?.bold ? ' data-bold="1"' : '',
+				font?.italic ? ' data-italic="1"' : '',
+				font?.underline ? ' data-underline="1"' : '',
+				font?.sizePt ? ` data-font-size="${font.sizePt}"` : '',
+				fmt?.hAlign ? ` data-halign="${escapeHtml(fmt.hAlign)}"` : '',
+				fmt?.wrap ? ' data-wrap="1"' : '',
+			].join('');
+			const editAttr = ` data-edit="1" data-row="${index}" data-src-row="${srcRow}" data-src-col="${srcCol}" data-text="${escapeHtml(raw)}" data-fill-type="${fillType}"${isParam ? ' data-parameter="1"' : ''}${fmtAttrs}`;
+			const styleAttrs = css ? ` style="${css}" data-cell-style="${escapeHtml(css)}"` : '';
+			tds.push(`<td data-col="${column}"${styleAttrs}${spanAttr}${title}${mark}${editAttr}>${escapeHtml(shown)}</td>`);
 		}
-		body.push(`<tr data-row="${index}"${height ? ` style="height:${height}px"` : ''}>${tds.join('')}</tr>`);
+		body.push(`<tr data-row="${index}"${height ? ` style="height:${height}px" data-row-height="${height}"` : ''}>${tds.join('')}</tr>`);
 	}
 	return `<div class="paper"><table><colgroup><col class="rn">${cols}</colgroup><thead><tr><th class="corner"></th>${head}</tr></thead><tbody>${body.join('')}</tbody></table></div>`;
 }
@@ -472,23 +498,32 @@ export function renderSpreadsheetHtml(
 	title: string,
 	nonce: string,
 	webviewDir: string,
-	options?: { uiTheme?: AgyUiThemeConfig; agyUiCssUri?: string; cspSource?: string }
+	options?: {
+		uiTheme?: AgyUiThemeConfig;
+		agyUiCssUri?: string;
+		cssUri?: string;
+		jsUri?: string;
+		cspSource?: string;
+		canUndo?: boolean;
+	}
 ): string {
 	sheet = unifySheet(sheet);
 	const declared = sheet.rowCount ?? 0;
 	const last = (sheet.rows ?? []).reduce((max, row) => Math.max(max, (row.index ?? 0) + 1), 0);
-	const rowCount = Math.min(Math.max(declared, last), MAX_ROWS);
-	const truncated = Math.max(declared, last) > rowCount;
+	const effectiveRows = Math.max(declared, last, MIN_ROWS);
+	const rowCount = Math.min(effectiveRows, MAX_ROWS);
+	const truncated = effectiveRows > rowCount;
 	const rows = new Map(
 		(sheet.rows ?? [])
 			.filter((row) => row.index !== undefined && row.index < rowCount)
 			.map((row) => [row.index as number, row])
 	);
 	const areas = sectionAreas(sheet.areas ?? [], rowCount);
-	const columnCount = Math.max(...(sheet.columnSets ?? []).map((set) => set.size ?? 0), 0);
+	const columnCount = Math.max(...(sheet.columnSets ?? []).map((set) => set.size ?? 0), MIN_COLS);
 	const stateJson = JSON.stringify({
 		rowCount,
 		columnCount,
+		canUndo: options?.canUndo === true,
 		areas: areas.map((area) => ({
 			name: area.name,
 			kind: area.kind ?? 'rows',
@@ -499,7 +534,7 @@ export function renderSpreadsheetHtml(
 		})),
 	}).replace(/</g, '\\u003c');
 	const chip = (area: (typeof areas)[number], index: number): string =>
-		`<button type="button" class="chip" data-area="${index}">${escapeHtml(area.name ?? '')}</button>`;
+		`<div class="chip-wrap"><button type="button" class="chip" data-area="${index}">${escapeHtml(area.name ?? '')}</button><button type="button" class="chip-del" data-area-delete="${escapeHtml(area.name ?? '')}" title="Удалить область" aria-label="Удалить область">×</button></div>`;
 	const sideAreas = areas
 		.map((area, index) => ((area.kind ?? 'rows') === 'columns' ? '' : chip(area, index)))
 		.join('');
@@ -509,34 +544,35 @@ export function renderSpreadsheetHtml(
 	const tables = rowCount > 0 ? sectionsOf(rows, rowCount).map((section) => renderSection(sheet, section, rows)).join('') : '';
 	const note = truncated ? `<div class="note">Показаны первые ${rowCount} строк</div>` : '';
 	const sheetHtml = `${note}${tables || '<div class="empty">В документе нет строк</div>'}`;
+
+	const agyCssUri = options?.agyUiCssUri ?? 'agy-studio-ui.css';
+	const deriveSiblingUri = (fileName: string): string => {
+		if (options?.agyUiCssUri) {
+			return options.agyUiCssUri.replace(/\/agy-studio-ui\.css(\?.*)?$/, `/${fileName}$1`);
+		}
+		return fileName;
+	};
+	const cssUri = options?.cssUri ?? deriveSiblingUri('spreadsheet.css');
+	const jsUri = options?.jsUri ?? deriveSiblingUri('spreadsheet.js');
+	const themeAttrs = agyUiThemeHtmlAttrs(options?.uiTheme ?? DEFAULT_AGY_UI_THEME);
+
 	const slots: Record<string, string> = {
 		TITLE: escapeHtml(title),
+		CSP_SOURCE: options?.cspSource ?? "'self'",
 		NONCE: nonce,
-		CSS: webviewFile(webviewDir, 'spreadsheet.css'),
-		JS: webviewFile(webviewDir, 'spreadsheet.js'),
-		STATE_JSON: stateJson,
+		AGY_UI_CSS_URI: escapeHtml(agyCssUri),
+		CSS_URI: escapeHtml(cssUri),
+		JS_URI: escapeHtml(jsUri),
+		AGY_UI_ATTRS: themeAttrs,
+		STATE_JSON_ATTR: escapeHtml(stateJson),
 		SIDE_AREAS: sideAreas,
 		TOP_AREAS: topAreas,
 		SHEET: sheetHtml,
 	};
-	let html = webviewFile(webviewDir, 'spreadsheet.html').replace(
-		/\{\{(TITLE|NONCE|CSS|JS|STATE_JSON|SIDE_AREAS|TOP_AREAS|SHEET)\}\}/g,
+	return webviewFile(webviewDir, 'spreadsheet.html').replace(
+		/\{\{(TITLE|CSP_SOURCE|NONCE|AGY_UI_CSS_URI|CSS_URI|JS_URI|AGY_UI_ATTRS|STATE_JSON_ATTR|SIDE_AREAS|TOP_AREAS|SHEET)\}\}/g,
 		(_match, key: string) => slots[key] ?? ''
 	);
-	const themeAttrs = agyUiThemeHtmlAttrs(options?.uiTheme ?? DEFAULT_AGY_UI_THEME);
-	html = html.replace('<body>', `<body ${themeAttrs}>`);
-	if (options?.agyUiCssUri && options?.cspSource) {
-		html = html
-			.replace(
-				"style-src 'unsafe-inline';",
-				`style-src ${options.cspSource} 'unsafe-inline';`
-			)
-			.replace(
-				'<style>',
-				`<link rel="stylesheet" href="${escapeHtml(options.agyUiCssUri)}">\n<style>`
-			);
-	}
-	return html;
 }
 
 function webviewFile(dir: string, name: string): string {

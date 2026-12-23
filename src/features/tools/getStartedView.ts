@@ -183,8 +183,8 @@ async function loadWalkthroughData(context: vscode.ExtensionContext): Promise<Wa
 
 	if (!walkthrough?.steps?.length) {
 		return {
-			title: walkthrough?.title ?? 'Начало работы с 1C-AGY Tools',
-			description: walkthrough?.description ?? 'Проект, зависимости и панели расширения, затем отладка, тесты и агенты.',
+			title: walkthrough?.title ?? 'Начало работы с 1C-AGY Tools (v0.9.86)',
+			description: walkthrough?.description ?? 'Нативные проекты 1C:EDT, 1cv8/ibcmd, сравнение и объединение, Studio-редакторы, отладка RDBG и OData Studio Console.',
 			steps,
 		};
 	}
@@ -222,7 +222,7 @@ async function loadWalkthroughData(context: vscode.ExtensionContext): Promise<Wa
 
 	return {
 		title: walkthrough.title ?? 'Начало работы с 1C-AGY Tools',
-		description: walkthrough.description ?? 'Пошаговое знакомство с панелями расширения.',
+		description: walkthrough.description ?? 'Нативные проекты 1C:EDT, 1cv8/ibcmd, .env и .agt/infobase-links.json, Studio-редакторы и OData Studio Console.',
 		steps,
 	};
 }
@@ -304,7 +304,7 @@ async function buildWalkthroughWebviewContent(
 				})
 				.join('');
 			return `
-		<div class="step-content" data-step="${i}" ${i > 0 ? 'style="display:none"' : ''}>
+		<div class="step-content" data-step="${i}" ${i > 0 ? 'hidden' : ''}>
 			<h2>${escapeHtml(step.title)}</h2>
 			<p class="lead">${escapeHtml(step.shortDescription)}</p>
 			<div class="extended">${simpleMarkdownToHtml(step.extendedContent)}</div>

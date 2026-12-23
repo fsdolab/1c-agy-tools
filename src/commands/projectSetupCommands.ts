@@ -1,16 +1,13 @@
 /**
  * @module projectSetupCommands
- * Команды инициализации и создания проектов 1С: packagedef, структура каталогов, мастер создания проекта.
+ * Команды инициализации и создания проектов 1С: структура каталогов, мастер создания проекта.
  */
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
-import { initializeProjectCommand } from '../features/projects/workspaceProjectCommands';
-import { workspaceProjectsSource } from '../features/projects/workspaceProjectsSource';
-import type { StructuredCommandResult } from '../shared/commandExecutionTypes';
 import { detectProjectKind } from '../shared/projectKind';
 import { projectStructureItems } from '../shared/projectStructure';
-import { PROJECT_FILE_TEMPLATE, writeProjectFile } from '../shared/workspaceProjects';
+import { writeProjectFile } from '../shared/workspaceProjects';
 import { notifyQuiet } from '../shared/notify';
 import { BaseCommand } from './baseCommand';
 
@@ -28,13 +25,6 @@ export class ProjectSetupCommands extends BaseCommand {
 
 	constructor(private readonly context?: vscode.ExtensionContext) {
 		super();
-	}
-
-	/**
-	 * Инициализирует файл packagedef в корне проекта (или в указанном каталоге).
-	 */
-	async initializePackagedef(arg?: unknown, opts?: unknown): Promise<StructuredCommandResult | undefined> {
-		return await initializeProjectCommand(workspaceProjectsSource(), arg, opts);
 	}
 
 	/**
@@ -64,14 +54,8 @@ export class ProjectSetupCommands extends BaseCommand {
 	/**
 	 * Запрашивает у пользователя формат каталогов нового/существующего проекта 1С.
 	 */
-	private async pickOneCStructure(
-		includePackagedefOnly: boolean,
-	): Promise<'designer' | 'edt' | 'packagedefOnly' | undefined> {
-		const items: Array<{ label: string; layout: 'designer' | 'edt' | 'packagedefOnly' }> = [
-			...ProjectSetupCommands.ONE_C_FORMATS,
-			...(includePackagedefOnly ? [{ label: 'Только packagedef', layout: 'packagedefOnly' as const }] : []),
-		];
-		const choice = await vscode.window.showQuickPick(items, {
+	private async pickOneCStructure(): Promise<'designer' | 'edt' | undefined> {
+		const choice = await vscode.window.showQuickPick(ProjectSetupCommands.ONE_C_FORMATS, {
 			placeHolder: 'Какую структуру каталогов создать?',
 		});
 		return choice?.layout;
@@ -81,7 +65,7 @@ export class ProjectSetupCommands extends BaseCommand {
 	 * Мастер создания нового проекта 1С (из Welcome View / палитры команд).
 	 */
 	async createProjectFromWelcome(context?: vscode.ExtensionContext): Promise<void> {
-		const layout = await this.pickOneCStructure(true);
+		const layout = await this.pickOneCStructure();
 		if (!layout) {
 			return;
 		}
@@ -96,11 +80,11 @@ export class ProjectSetupCommands extends BaseCommand {
 			return;
 		}
 		const targetDir = selected[0].fsPath;
-		const packagedefPath = path.join(targetDir, 'packagedef');
-		const alreadyExists = fs.existsSync(packagedefPath);
+		const linksPath = path.join(targetDir, '.agt', 'infobase-links.json');
+		const alreadyExists = fs.existsSync(linksPath);
 		if (alreadyExists) {
 			const action = await vscode.window.showWarningMessage(
-				'В этой папке уже есть packagedef. Перезаписать?',
+				'В этой папке уже есть .agt/infobase-links.json. Перезаписать?',
 				'Перезаписать',
 				'Отмена',
 			);
@@ -109,16 +93,8 @@ export class ProjectSetupCommands extends BaseCommand {
 			}
 		}
 		const extContext = context ?? this.context;
-		const extensionPath = extContext?.extensionPath ?? this.vrunner.getExtensionPath();
-		if (!extensionPath) {
-			void vscode.window.showErrorMessage('Не удалось определить путь расширения для шаблона packagedef');
-			return;
-		}
-		const templateFile = path.join(extensionPath, PROJECT_FILE_TEMPLATE);
-		await writeProjectFile(targetDir, templateFile, alreadyExists);
-		if (layout !== 'packagedefOnly') {
-			await this.createProjectStructureInFolder(targetDir, layout);
-		}
+		await writeProjectFile(targetDir, alreadyExists);
+		await this.createProjectStructureInFolder(targetDir, layout);
 		if (extContext) {
 			await extContext.globalState.update(ProjectSetupCommands.SHOW_GET_STARTED_FOR_PATH_KEY, targetDir);
 		}
@@ -129,18 +105,18 @@ export class ProjectSetupCommands extends BaseCommand {
 	 * Инициализирует стандартную структуру каталогов 1С в текущем проекте.
 	 */
 	async initializeProjectStructure(): Promise<void> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return;
 		}
 		const kind = await detectProjectKind(workspaceRoot);
-		const format: 'designer' | 'edt' | 'packagedefOnly' | undefined =
+		const format: 'designer' | 'edt' | undefined =
 			kind === 'edt'
 				? 'edt'
 				: kind === 'designer'
 					? 'designer'
-					: await this.pickOneCStructure(false);
-		if (!format || format === 'packagedefOnly') {
+					: await this.pickOneCStructure();
+		if (!format) {
 			return;
 		}
 		try {

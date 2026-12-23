@@ -3,7 +3,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { YaxunitAdapter, extractModuleName, procedureCase } from '../../features/testing/adapters/yaxunitAdapter';
 import { parseJUnitXml, type JUnitCase } from '../../features/testing/parsers/junitParser';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -15,19 +15,13 @@ const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayo
 const DESIGNER_WORKSPACE = path.join(FIXTURES, 'designer');
 const EDT_WORKSPACE = path.join(FIXTURES, 'edt-workspace');
 
-/** Раннер, знающий только корень рабочей области: остальное адаптер берёт из раскладки. */
-function vrunnerAt(workspaceRoot: string, configPath?: string, schema: 'v2' | 'v3' = 'v2'): VRunnerManager {
-	const settings = configPath
-		? schema === 'v3'
-			? { vrunner: { test: { yaxunit: { 'yaxunit-config': configPath } } } }
-			: { yaxunit: { '--command': `RunUnitTests=${configPath}` } }
-		: {};
+/** Контекст, знающий корень рабочей области: остальное адаптер берёт из раскладки и `.env`. */
+function runtimeAt(workspaceRoot: string): ProjectRuntimeContext {
 	return {
 		getWorkspaceRoot: () => workspaceRoot,
-		readActiveSettings: async () => ({ settings, schema }),
-		planIntent: async () => [['run', 'enterprise']],
-		runnerPath: async (hostPath: string) => hostPath,
-	} as unknown as VRunnerManager;
+		getIbConnectionValue: async () => undefined,
+		getIbCredentials: async () => ({ user: '', password: '' }),
+	} as unknown as ProjectRuntimeContext;
 }
 
 /** Положение модуля в дереве по пути внутри рабочей области. */
@@ -48,7 +42,7 @@ async function withYaxunitRunner<T>(mode: 'direct', fn: () => Promise<T>): Promi
 
 suite('yaxunitAdapter', () => {
 	test('isTestFile: служебный модуль фреймворка (без зарегистрированных тестов) отсекается', async () => {
-		const adapter = new YaxunitAdapter(VRunnerManager.getInstance());
+		const adapter = new YaxunitAdapter(ProjectRuntimeContext.getInstance());
 		// Похоже на ЮТТестыСлужебный: есть ИсполняемыеСценарии и текст «ДобавитьТест(»,
 		// но нет ни одной регистрации .ДобавитьТест("Имя") — это плумбинг, не тесты
 		const serviceModule = [
@@ -64,7 +58,7 @@ suite('yaxunitAdapter', () => {
 	});
 
 	test('isTestFile: модуль с .ДобавитьТест("...") распознаётся тестовым', async () => {
-		const adapter = new YaxunitAdapter(VRunnerManager.getInstance());
+		const adapter = new YaxunitAdapter(ProjectRuntimeContext.getInstance());
 		const testModule = [
 			'Процедура ИсполняемыеСценарии() Экспорт',
 			'\tЮТТесты.ДобавитьТест("ПроверитьЗапись");',
@@ -87,7 +81,7 @@ suite('yaxunitAdapter', () => {
 		);
 	});
 
-	test('по умолчанию (direct): использует нативный запуск 1cv8c/1cv8 без vrunner и передаёт diagnosticLogPaths', async () => {
+	test('по умолчанию (direct): использует нативный запуск 1cv8c/1cv8 и передаёт diagnosticLogPaths', async () => {
 		const tmpWs = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-direct-ws-'));
 		const reportDir = await fs.mkdtemp(path.join(os.tmpdir(), 'yaxunit-direct-rep-'));
 		const fakeBinName = process.platform === 'win32' ? '1cv8c.exe' : '1cv8c';
@@ -100,8 +94,7 @@ suite('yaxunitAdapter', () => {
 				`DEV_IB_CONNECTION=Srvr="127.0.0.1";Ref="DemoDev";\nONEC_BIN_PATH=${tmpWs}\n`,
 				'utf8'
 			);
-			const adapter = new YaxunitAdapter(vrunnerAt(tmpWs));
-			assert.strictEqual(adapter.usesVanessaRunner, false);
+			const adapter = new YaxunitAdapter(runtimeAt(tmpWs));
 			const plan = await adapter.buildRunPlan({ fileUri, caseNames: ['ТестОдин'] }, reportDir);
 			assert.strictEqual(plan.tool, 'direct');
 			assert.ok(plan.program, 'program must be defined in direct mode');
@@ -120,7 +113,7 @@ suite('yaxunitAdapter', () => {
 
 	test('поиск идёт и по расширениям решения, и по тестовым', async () => {
 		invalidateProjectLayout();
-		const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(DESIGNER_WORKSPACE));
 
 		const globs = await adapter.getIncludeGlobs();
 
@@ -140,7 +133,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('модули ищутся в проекте конфигурации, в расширениях проекта и в тестовых проектах', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(EDT_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(EDT_WORKSPACE));
 
 		const globs = await adapter.getIncludeGlobs();
 
@@ -153,7 +146,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('в дереве модули группируются по проекту, а не по каталогу src', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(EDT_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(EDT_WORKSPACE));
 		await adapter.getIncludeGlobs();
 
 		assert.deepStrictEqual(locate(adapter, EDT_WORKSPACE, 'ssl31', 'src', 'CommonModules', 'ОбщийТест', 'Module.bsl'), {
@@ -171,7 +164,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('у выгрузки конфигуратора группа тоже имя расширения из метаданных', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(DESIGNER_WORKSPACE));
 		await adapter.getIncludeGlobs();
 
 		// имя расширения в метаданных отличается от имени каталога
@@ -186,7 +179,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('модуль вне корней раскладки группируется по каталогу перед CommonModules', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(DESIGNER_WORKSPACE));
 		await adapter.getIncludeGlobs();
 
 		assert.deepStrictEqual(
@@ -196,7 +189,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('модуль назван для отчёта с расширением из метаданных', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(DESIGNER_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(DESIGNER_WORKSPACE));
 		await adapter.getIncludeGlobs();
 		const content = await fs.readFile(fixturePath('yaxunit', 'TestPresentation.bsl'), 'utf8');
 		const label = (...segments: string[]) =>
@@ -212,7 +205,7 @@ suite('yaxunitAdapter: раскладка EDT', () => {
 	});
 
 	test('у проекта EDT модуль назван с расширением проекта, у конфигурации - без расширения', async () => {
-		const adapter = new YaxunitAdapter(vrunnerAt(EDT_WORKSPACE));
+		const adapter = new YaxunitAdapter(runtimeAt(EDT_WORKSPACE));
 		await adapter.getIncludeGlobs();
 		const content = await fs.readFile(fixturePath('yaxunit', 'TestPresentation.bsl'), 'utf8');
 		const label = (...segments: string[]) =>
@@ -278,7 +271,7 @@ suite('yaxunitAdapter: testcase отчёта', () => {
 			await fs.writeFile(modFile, '// test', 'utf8');
 
 			await withYaxunitRunner('direct', async () => {
-				const adapter = new YaxunitAdapter(vrunnerAt(tmpRoot));
+				const adapter = new YaxunitAdapter(runtimeAt(tmpRoot));
 				const plan = await adapter.buildRunPlan({ fileUri: vscode.Uri.file(modFile) }, reportDir);
 				assert.strictEqual(plan.tool, 'direct');
 				assert.strictEqual(plan.ibLockConnection, 'Srvr="127.0.0.1";Ref="DemoDirect";');

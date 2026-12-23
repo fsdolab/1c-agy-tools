@@ -159,7 +159,6 @@ async function discoverBaseConfigurations(searchRoots: readonly string[]): Promi
 		'.metadata',
 		'backups',
 		'dist',
-		'oscript_modules',
 		'target',
 	]);
 

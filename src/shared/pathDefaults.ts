@@ -60,8 +60,7 @@ function normalizeRelative(value: string): string {
 /**
  * Подкаталоги результатов сборки внутри `path.out` по типу артефакта.
  *
- * Раскладка наша: ни vanessa-runner, ни его файлы настроек эти каталоги не
- * объявляют - пути передаются командам аргументами. Держим их одной картой,
+ * Пути передаются инструментам аргументами; держим их одной картой,
  * чтобы литерал не расползался по командам.
  *
  * Тестовое собирается отдельно от решения: иначе «Загрузить расширения из
@@ -96,18 +95,6 @@ export const DEFAULT_TESTING = {
 	featuresPath: 'features',
 } as const;
 
-/** Дефолты путей группы 1c-agy-tools.vrunner.path.* */
-export const DEFAULT_VRUNNER = {
-	/** Файл настроек инициализации ИБ (vrunner.path.initSettings) */
-	initSettingsPath: 'tools/vrunner.init.json'
-} as const;
-
-/** Дефолты группы 1c-agy-tools env-профилей */
-export const DEFAULT_ENV = {
-	/** Идентификатор профиля по умолчанию (env.defaultProfile); '' — базовый env.json */
-	defaultProfile: ''
-} as const;
-
 /**
  * Полный ключ настройки для каждого дефолта.
  *
@@ -119,5 +106,4 @@ export const SETTING_DEFAULTS: ReadonlyArray<{ readonly key: string; readonly va
 	{ key: '1c-agy-tools.path.out', value: DEFAULT_PATHS.out },
 	{ key: '1c-agy-tools.test.directoryName', value: DEFAULT_TESTING.directoryName },
 	{ key: '1c-agy-tools.test.path.features', value: DEFAULT_TESTING.featuresPath },
-	{ key: '1c-agy-tools.env.defaultProfile', value: DEFAULT_ENV.defaultProfile },
 ];

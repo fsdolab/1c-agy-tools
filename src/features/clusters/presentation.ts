@@ -19,6 +19,7 @@ import type {
 	ServerInfo,
 	SessionInfo,
 } from './model';
+import type { RasOwnershipStatus } from './rasManager';
 
 /** Подпись узла: заголовок и уточнение справа. */
 export interface NodePresentation {
@@ -117,13 +118,26 @@ export function formatBytes(value: string): string {
 }
 
 /** Подпись подключения к серверу администрирования. */
-export function connectionPresentation(connection: ClusterConnection): NodePresentation {
+export function connectionPresentation(
+	connection: ClusterConnection,
+	rasStatus?: RasOwnershipStatus
+): NodePresentation {
 	const address = `${connection.host}:${connection.port}`;
+	const statusLabel =
+		rasStatus === 'owned'
+			? 'локальный RAS (запущен расширением)'
+			: rasStatus === 'external'
+				? 'RAS подключён'
+				: undefined;
 	const tooltip = [connection.name, `Сервер администрирования: ${address}`];
+	if (statusLabel) {
+		tooltip.push(`Статус RAS: ${statusLabel}`);
+	}
 	if (connection.platformVersion) {
 		tooltip.push(`Версия платформы: ${connection.platformVersion}`);
 	}
-	return { label: connection.name, description: address, tooltip };
+	const description = statusLabel ? `${address} · ${statusLabel}` : address;
+	return { label: connection.name, description, tooltip };
 }
 
 /** Подпись кластера. */

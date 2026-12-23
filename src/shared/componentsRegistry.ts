@@ -8,12 +8,6 @@
  */
 
 import * as vscode from 'vscode';
-import {
-	cachedOnecDebugAdapterPath,
-	cachedOnecDebugAdapterTag,
-	clearOnecDebugAdapterCache,
-	downloadOnecDebugAdapter,
-} from '../features/debug/onecDebugAdapterBootstrap';
 import { cachedAllurePath, cachedAllureTag, clearAllureCache, downloadAllure } from './allureComponent';
 import {
 	cachedVanessaAutomationPath,
@@ -32,7 +26,7 @@ import { currentRoot } from './workspaceProjects';
 /** Описание одного загружаемого компонента. */
 export interface ComponentSpec {
 	/** Идентификатор для журнала и тестов. */
-	id: 'adapter' | 'allure' | 'vanessaAutomation' | 'vanessaExt';
+	id: 'allure' | 'vanessaAutomation' | 'vanessaExt';
 	/** Название в списке выбора: что это и для чего. */
 	title: string;
 	/** Настройка своего пути: с ней обычная работа идёт мимо загрузки. */
@@ -53,16 +47,6 @@ export interface ComponentSpec {
  * Все загружаемые компоненты в порядке показа.
  */
 export const COMPONENTS: ComponentSpec[] = [
-	{
-		id: 'adapter',
-		title: 'Отладчик 1С (onec-debug-adapter)',
-		pathSetting: 'components.path.adapter',
-		autoloadSetting: 'components.autoload.adapter',
-		version: cachedOnecDebugAdapterTag,
-		clear: clearOnecDebugAdapterCache,
-		download: downloadOnecDebugAdapter,
-		cachePath: cachedOnecDebugAdapterPath,
-	},
 	{
 		id: 'allure',
 		title: 'Allure (отчёты о прогонах тестов)',

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<title>Консоль кластеров 1С</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body {{AGY_UI_ATTRS}}>
+	<div class="cs-shell">
+		<header class="cs-header">
+			<div class="cs-brand">
+				<div class="cs-badge" aria-hidden="true">RAS</div>
+				<div class="cs-title-group">
+					<h1 class="cs-title">Консоль кластеров 1С</h1>
+					<div class="cs-context-row">
+						<select id="ctxConnection" class="cs-select cs-select-sm" aria-label="Подключение"></select>
+						<select id="ctxCluster" class="cs-select cs-select-sm" aria-label="Кластер"></select>
+						<span id="hdrRasPill" class="cs-pill">RAS: —</span>
+						<button type="button" id="hdrRasBtn" class="cs-btn cs-btn-sm">▶ Запустить RAS</button>
+					</div>
+				</div>
+			</div>
+			<div class="cs-header-actions">
+				<select id="autoRefreshSelect" class="cs-select cs-select-sm" aria-label="Автообновление" title="Автообновление">
+					<option value="0">Авто: выкл</option>
+					<option value="10">Авто: 10с</option>
+					<option value="30">Авто: 30с</option>
+				</select>
+				<button type="button" id="btnRefreshAll" class="cs-btn cs-btn-sm">↻ Обновить</button>
+				<button type="button" id="btnAddServerTop" class="cs-btn cs-btn-primary cs-btn-sm">+ Подключение</button>
+			</div>
+		</header>
+
+		<div id="toastBanner" class="cs-toast hidden" role="status"></div>
+
+		<section class="cs-kpi-strip" aria-label="Сводка кластера">
+			<button type="button" class="cs-kpi-card" data-jump-tab="connections">
+				<div class="cs-kpi-label">Серверы / Кластеры</div>
+				<div class="cs-kpi-value" id="kpiServers">—</div>
+			</button>
+			<button type="button" class="cs-kpi-card" data-jump-tab="infobases">
+				<div class="cs-kpi-label">Базы</div>
+				<div class="cs-kpi-value" id="kpiInfobases">—</div>
+			</button>
+			<button type="button" class="cs-kpi-card" data-jump-tab="sessions">
+				<div class="cs-kpi-label">Сеансы</div>
+				<div class="cs-kpi-value" id="kpiSessions">—</div>
+			</button>
+			<button type="button" class="cs-kpi-card" data-jump-tab="connectionsLocks" data-jump-sub="connections">
+				<div class="cs-kpi-label">Соединения</div>
+				<div class="cs-kpi-value" id="kpiConnections">—</div>
+			</button>
+			<button type="button" class="cs-kpi-card" data-jump-tab="connectionsLocks" data-jump-sub="locks">
+				<div class="cs-kpi-label">Блокировки</div>
+				<div class="cs-kpi-value" id="kpiLocks">—</div>
+			</button>
+			<button type="button" class="cs-kpi-card" data-jump-tab="infra">
+				<div class="cs-kpi-label">Процессы / RAM</div>
+				<div class="cs-kpi-value" id="kpiProcesses">—</div>
+			</button>
+		</section>
+
+		<nav class="cs-tabs" role="tablist" aria-label="Разделы консоли кластеров">
+			<button type="button" class="cs-tab is-active" data-tab="infobases" role="tab">1. Базы</button>
+			<button type="button" class="cs-tab" data-tab="sessions" role="tab">2. Сеансы</button>
+			<button type="button" class="cs-tab" data-tab="connectionsLocks" role="tab">3. Соединения и блокировки</button>
+			<button type="button" class="cs-tab" data-tab="infra" role="tab">4. Инфраструктура</button>
+			<button type="button" class="cs-tab" data-tab="connections" role="tab">5. Подключения и RAS</button>
+			<button type="button" class="cs-tab" data-tab="credentials" role="tab">6. Учётные данные и привязки</button>
+		</nav>
+
+		<main class="cs-main">
+			<!-- TAB 1: INFOBASE LIST -->
+			<section class="cs-panel is-active" id="panel-infobases">
+				<div class="cs-toolbar">
+					<input type="text" id="ibSearch" class="cs-input cs-search" placeholder="Поиск базы по имени или описанию…" />
+					<div class="cs-chips" id="ibChips">
+						<button type="button" class="cs-chip is-active" data-filter="all">Все</button>
+						<button type="button" class="cs-chip" data-filter="locked">Заблокированы</button>
+						<button type="button" class="cs-chip" data-filter="withCreds">С доступом</button>
+						<button type="button" class="cs-chip" data-filter="withoutCreds">Без доступа</button>
+					</div>
+					<span class="cs-spacer"></span>
+					<button type="button" id="btnCheckAllIbStatuses" class="cs-btn cs-btn-sm">Проверить статусы всех</button>
+				</div>
+				<div id="ibState" class="cs-empty-card hidden"></div>
+				<div class="cs-table-wrap" id="ibTableWrap">
+					<table class="cs-table" aria-label="Информационные базы кластера">
+						<thead>
+							<tr>
+								<th>Имя базы</th>
+								<th>Описание</th>
+								<th>Сеансы</th>
+								<th>Рег. задания</th>
+								<th>Учётные данные ИБ</th>
+								<th class="cs-col-actions">Действия</th>
+							</tr>
+						</thead>
+						<tbody id="ibTableBody"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<!-- TAB 2: SESSIONS -->
+			<section class="cs-panel" id="panel-sessions">
+				<div class="cs-toolbar">
+					<input type="text" id="sessSearch" class="cs-input cs-search" placeholder="Поиск по пользователю, хосту, ИБ…" />
+					<select id="sessInfobaseFilter" class="cs-select cs-select-sm" aria-label="Фильтр по информационной базе">
+						<option value="">Все базы</option>
+					</select>
+					<div class="cs-chips" id="sessChips">
+						<button type="button" class="cs-chip is-active" data-filter="all">Все</button>
+						<button type="button" class="cs-chip" data-filter="blocked">Блокированные</button>
+						<button type="button" class="cs-chip" data-filter="hibernate">Спящие</button>
+					</div>
+					<span id="sessCount" class="cs-muted-label"></span>
+					<span class="cs-spacer"></span>
+					<button type="button" id="btnSessBulkTerminate" class="cs-btn cs-btn-danger cs-btn-sm hidden"></button>
+					<button type="button" id="btnSessCsv" class="cs-btn cs-btn-sm">Копировать CSV</button>
+				</div>
+				<div id="sessState" class="cs-empty-card hidden"></div>
+				<div class="cs-table-wrap" id="sessTableWrap">
+					<table class="cs-table" aria-label="Сеансы кластера">
+						<thead id="sessTableHead"></thead>
+						<tbody id="sessTableBody"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<!-- TAB 3: CONNECTIONS & LOCKS -->
+			<section class="cs-panel" id="panel-connectionsLocks">
+				<div class="cs-toolbar">
+					<div class="cs-seg-group" role="group" aria-label="Соединения или блокировки">
+						<button type="button" class="cs-seg is-active" id="subTabConnections">Соединения</button>
+						<button type="button" class="cs-seg" id="subTabLocks">Блокировки</button>
+					</div>
+					<input type="text" id="clSearch" class="cs-input cs-search" placeholder="Поиск по таблице…" />
+					<select id="clInfobaseFilter" class="cs-select cs-select-sm" aria-label="Фильтр по информационной базе">
+						<option value="">Все базы</option>
+					</select>
+					<span id="clCount" class="cs-muted-label"></span>
+					<span class="cs-spacer"></span>
+					<button type="button" id="btnClBulkDisconnect" class="cs-btn cs-btn-danger cs-btn-sm hidden"></button>
+					<button type="button" id="btnClCsv" class="cs-btn cs-btn-sm">Копировать CSV</button>
+				</div>
+				<div id="clState" class="cs-empty-card hidden"></div>
+				<div class="cs-table-wrap" id="clTableWrap">
+					<table class="cs-table" aria-label="Соединения и блокировки">
+						<thead id="clTableHead"></thead>
+						<tbody id="clTableBody"></tbody>
+					</table>
+				</div>
+			</section>
+
+			<!-- TAB 4: INFRASTRUCTURE -->
+			<section class="cs-panel" id="panel-infra">
+				<div id="infraGrid" class="cs-infra-grid"></div>
+			</section>
+
+			<!-- TAB 5: CONNECTIONS & RAS -->
+			<section class="cs-panel" id="panel-connections">
+				<div class="cs-split">
+					<aside class="cs-list-pane">
+						<div class="cs-pane-head">
+							<span class="cs-pane-title">Серверы RAS</span>
+							<button type="button" id="btnNewConnection" class="cs-btn cs-btn-sm cs-btn-primary">+ Новый</button>
+						</div>
+						<button type="button" id="btnImportV8i" class="cs-btn cs-btn-sm cs-btn-block">Найти серверы из ibases.v8i</button>
+						<div id="connList" class="cs-item-list"></div>
+					</aside>
+					<div class="cs-detail-pane" id="connDetailPane"></div>
+				</div>
+			</section>
+
+			<!-- TAB 6: CREDENTIALS 2.0 -->
+			<section class="cs-panel" id="panel-credentials">
+				<div class="cs-split">
+					<aside class="cs-list-pane">
+						<div class="cs-pane-head">
+							<span class="cs-pane-title">Наборы доступа</span>
+							<button type="button" id="btnNewSet" class="cs-btn cs-btn-sm cs-btn-primary">+ Новый</button>
+						</div>
+						<div class="cs-chips" id="setRoleChips">
+							<button type="button" class="cs-chip is-active" data-role="all">Все</button>
+							<button type="button" class="cs-chip" data-role="cluster">Кластер</button>
+							<button type="button" class="cs-chip" data-role="agent">Сервер</button>
+							<button type="button" class="cs-chip" data-role="infobase">ИБ</button>
+						</div>
+						<div class="cs-btn-col">
+							<button type="button" id="btnImportEnvSet" class="cs-btn cs-btn-sm">Импорт из .env / проекта</button>
+							<button type="button" id="btnCheckAllSets" class="cs-btn cs-btn-sm">Проверить все наборы</button>
+						</div>
+						<div id="setList" class="cs-item-list"></div>
+					</aside>
+					<div class="cs-detail-pane" id="setDetailPane"></div>
+				</div>
+			</section>
+		</main>
+	</div>
+
+	<!-- Slide-Over Binding Drawer 2.0 -->
+	<div id="bindingBackdrop" class="cs-backdrop hidden"></div>
+	<aside id="bindingDrawer" class="cs-drawer cs-drawer-wide hidden" aria-label="Привязка учётных данных">
+		<div class="cs-drawer-head">
+			<div>
+				<h2 class="cs-drawer-title" id="bindingDrawerTitle">Привязка учётных данных</h2>
+				<div class="cs-drawer-sub" id="bindingDrawerSub"></div>
+			</div>
+			<div class="cs-drawer-head-actions">
+				<button type="button" id="btnBindingRefresh" class="cs-btn cs-btn-sm">↻ Опросить живые серверы</button>
+				<button type="button" id="btnBindingClose" class="cs-btn cs-btn-sm">✕</button>
+			</div>
+		</div>
+		<div class="cs-drawer-toolbar">
+			<input type="text" id="bindingSearch" class="cs-input cs-search" placeholder="Поиск базы, кластера или сервера…" />
+			<span id="bindingStatusBadge" class="cs-pill">Кэш</span>
+		</div>
+		<div id="bindingDrawerBody" class="cs-drawer-body"></div>
+		<div class="cs-drawer-foot">
+			<span id="bindingSummary" class="cs-muted-label"></span>
+			<button type="button" id="btnBindingCancel" class="cs-btn">Отмена</button>
+			<button type="button" id="btnBindingApply" class="cs-btn cs-btn-primary">Применить</button>
+		</div>
+	</aside>
+
+	<!-- Slide-Over Property Inspector Drawer -->
+	<div id="inspectorBackdrop" class="cs-backdrop hidden"></div>
+	<aside id="inspectorDrawer" class="cs-drawer hidden" aria-label="Свойства объекта кластера">
+		<div class="cs-drawer-head">
+			<div>
+				<h2 class="cs-drawer-title" id="inspectorTitle">Свойства</h2>
+				<div class="cs-drawer-sub" id="inspectorSub"></div>
+			</div>
+			<div class="cs-drawer-head-actions">
+				<button type="button" id="btnInspectorReload" class="cs-btn cs-btn-sm">↻</button>
+				<button type="button" id="btnInspectorClose" class="cs-btn cs-btn-sm">✕</button>
+			</div>
+		</div>
+		<div id="inspectorBody" class="cs-drawer-body"></div>
+		<div class="cs-drawer-foot">
+			<span id="inspectorStatus" class="cs-muted-label"></span>
+			<button type="button" id="btnInspectorCancel" class="cs-btn">Отмена</button>
+			<button type="button" id="btnInspectorSave" class="cs-btn cs-btn-primary">Сохранить</button>
+		</div>
+	</aside>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

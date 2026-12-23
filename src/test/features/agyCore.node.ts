@@ -12,6 +12,7 @@ import {
 	parseAndMergeDotEnv,
 	resolveAntigravityPluginDir,
 	resolvePythonVenvPackages,
+	writeActiveProjectEnvPointer,
 } from '../../features/agy/agyCore';
 
 test('parseAndMergeDotEnv: сохраняет комментарии, обновляет ключи с цифрой в начале и экранирует пробелы', () => {
@@ -113,6 +114,17 @@ test('installBundledAgyPlugin: копирует файлы плагина и о�
 		assert.ok(!('runtime_1c' in cfgFiltered.mcpServers));
 		assert.deepStrictEqual(resFiltered.registeredMcpServers, ['rag_1c']);
 		assert.deepStrictEqual(resFiltered.skippedMcpServers, ['data_1c', 'techlog_ch', 'runtime_1c']);
+
+		// Повторная установка без projectEnvFile удаляет устаревший AGY_PROJECT_ENV (изоляция нескольких проектов)
+		await installBundledAgyPlugin(bundled, target, {
+			venvPythonPath: venvPy,
+		});
+		const cfgClean = JSON.parse(await fs.readFile(res.mcpConfigPath, 'utf8')) as {
+			mcpServers: Record<string, { env: Record<string, string> }>;
+		};
+		for (const key of ['rag_1c', 'data_1c', 'techlog_ch', 'runtime_1c']) {
+			assert.strictEqual(cfgClean.mcpServers[key].env.AGY_PROJECT_ENV, undefined);
+		}
 	} finally {
 		await fs.rm(tmp, { recursive: true, force: true });
 	}
@@ -145,4 +157,30 @@ test('resolvePythonVenvPackages: модульный состав пакетов 
 		resolvePythonVenvPackages({ rag: true, dataConnector: true, dataAnonymizeNer: true, techlogCh: true, runtime: true }),
 		['mcp>=1.2,<3', 'psycopg2-binary', 'sentence-transformers', 'natasha']
 	);
+});
+
+test('writeActiveProjectEnvPointer: пишет JSON только при наличии .env в корне проекта', async () => {
+	const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'agy-ptr-'));
+	try {
+		const pointer = path.join(tmp, 'state', 'active-project-env.json');
+		const emptyDir = path.join(tmp, 'no-env');
+		await fs.mkdir(emptyDir, { recursive: true });
+		assert.strictEqual(await writeActiveProjectEnvPointer(emptyDir, pointer), false);
+
+		const projectDir = path.join(tmp, 'with-env');
+		await fs.mkdir(projectDir, { recursive: true });
+		await fs.writeFile(path.join(projectDir, '.env'), 'TECHLOG_CH_URL=http://127.0.0.1:8123\n', 'utf8');
+		assert.strictEqual(await writeActiveProjectEnvPointer(projectDir, pointer), true);
+
+		const saved = JSON.parse(await fs.readFile(pointer, 'utf8')) as {
+			workspaceRoot: string;
+			envPath: string;
+			updatedAt: string;
+		};
+		assert.strictEqual(saved.workspaceRoot, path.resolve(projectDir));
+		assert.strictEqual(saved.envPath, path.resolve(path.join(projectDir, '.env')));
+		assert.ok(typeof saved.updatedAt === 'string' && saved.updatedAt.length > 0);
+	} finally {
+		await fs.rm(tmp, { recursive: true, force: true });
+	}
 });

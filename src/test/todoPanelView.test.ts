@@ -1,25 +1,81 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { TodoPanelTreeDataProvider } from '../features/todo/todoPanelView';
-import { scanWorkspaceForTodos, type TodoEntry, type TodoScanResult } from '../features/todo/todoScanner';
+import { clearTodoCache, scanWorkspaceForTodos, type TodoEntry, type TodoScanResult } from '../features/todo/todoScanner';
 import type { ProjectScanRoot } from '../shared/workspaceProjects';
 import { createMockExtensionContext } from './fixtures/mocks/vscodeMocks';
 
-/** Проект с подпроектом и зависимостями. */
-const PROJECT = path.resolve(__dirname, '../../src/test/fixtures/workspaceScan/проект');
-const SUB_PROJECT = path.join(PROJECT, 'подпроект');
+function createTodoPanelFixtureWorkspace(): {
+	tempRoot: string;
+	projectDir: string;
+	subProjectDir: string;
+	withoutSubProject: ProjectScanRoot[];
+	withSubProject: ProjectScanRoot[];
+} {
+	const tempRoot = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), '1c-agy-todo-panel-')));
+	const projectDir = path.join(tempRoot, 'проект');
+	const subProjectDir = path.join(projectDir, 'подпроект');
 
-const WITHOUT_SUB_PROJECT: ProjectScanRoot[] = [{ root: PROJECT, excludeDirs: [] }];
-const WITH_SUB_PROJECT: ProjectScanRoot[] = [
-	{ root: PROJECT, excludeDirs: [SUB_PROJECT] },
-	{ root: SUB_PROJECT, excludeDirs: [] },
-];
+	fs.mkdirSync(path.join(projectDir, 'tests'), { recursive: true });
+	fs.mkdirSync(path.join(subProjectDir, 'tests'), { recursive: true });
+	fs.mkdirSync(path.join(projectDir, 'oscript_modules', 'пакет', 'tests'), { recursive: true });
+
+	fs.writeFileSync(
+		path.join(projectDir, 'tests', 'Проверка.bsl'),
+		'// TODO: проверить сложение\n&Тест\nПроцедура ПроверитьСложение() Экспорт\nКонецПроцедуры\n',
+		'utf8'
+	);
+	fs.writeFileSync(
+		path.join(subProjectDir, 'tests', 'Подпроект.bsl'),
+		'// FIXME: тест подпроекта\n&Тест\nПроцедура ПроверитьПодпроект() Экспорт\nКонецПроцедуры\n',
+		'utf8'
+	);
+	fs.writeFileSync(
+		path.join(projectDir, 'oscript_modules', 'пакет', 'tests', 'Пакет.bsl'),
+		'// TODO: чужой пакет\n&Тест\nПроцедура ПроверитьПакет() Экспорт\nКонецПроцедуры\n',
+		'utf8'
+	);
+
+	return {
+		tempRoot,
+		projectDir,
+		subProjectDir,
+		withoutSubProject: [{ root: projectDir, excludeDirs: [] }],
+		withSubProject: [
+			{ root: projectDir, excludeDirs: [subProjectDir] },
+			{ root: subProjectDir, excludeDirs: [] },
+		],
+	};
+}
 
 suite('список дел: панель', () => {
+	let tempRoot = '';
+	let projectDir = '';
+	let subProjectDir = '';
+	let withoutSubProject: ProjectScanRoot[] = [];
+	let withSubProject: ProjectScanRoot[] = [];
+	const providersToDispose: TodoPanelTreeDataProvider[] = [];
+
+	setup(() => {
+		({ tempRoot, projectDir, subProjectDir, withoutSubProject, withSubProject } = createTodoPanelFixtureWorkspace());
+	});
+
+	teardown(() => {
+		while (providersToDispose.length > 0) {
+			providersToDispose.pop()?.dispose();
+		}
+		clearTodoCache();
+		if (tempRoot) {
+			fs.rmSync(tempRoot, { recursive: true, force: true });
+		}
+	});
+
 	test('новый проект во время скана: скан повторяется с новым списком проектов', async function () {
 		this.timeout(60_000);
-		let roots = WITHOUT_SUB_PROJECT;
+		let roots = withoutSubProject;
 		let release: () => void = () => undefined;
 		const gate = new Promise<void>((resolve) => {
 			release = resolve;
@@ -34,21 +90,22 @@ suite('список дел: панель', () => {
 			return scanWorkspaceForTodos(scanRoots);
 		};
 		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => roots);
+		providersToDispose.push(provider);
 
 		await provider.refresh();
 		const running = provider.refresh();
-		roots = WITH_SUB_PROJECT;
+		roots = withSubProject;
 		provider.projectsChanged();
 		release();
 		await running;
 
-		assert.deepStrictEqual(scanned, [[PROJECT], [PROJECT], [PROJECT, SUB_PROJECT]]);
+		assert.deepStrictEqual(scanned, [[projectDir], [projectDir], [projectDir, subProjectDir]]);
 		const groups = provider.getChildren().map((node) =>
 			node.kind === 'project' ? [node.root, node.entries.map((entry) => entry.tag)] : node.kind
 		);
 		assert.deepStrictEqual(groups, [
-			[PROJECT, ['TODO']],
-			[SUB_PROJECT, ['FIXME']],
+			[projectDir, ['TODO']],
+			[subProjectDir, ['FIXME']],
 		]);
 	});
 
@@ -59,9 +116,10 @@ suite('список дел: панель', () => {
 		const scan = async (): Promise<TodoScanResult> => {
 			scans += 1;
 			await new Promise<void>((resolve) => gates.push(resolve));
-			return scanWorkspaceForTodos(WITH_SUB_PROJECT);
+			return scanWorkspaceForTodos(withSubProject);
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITH_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withSubProject);
+		providersToDispose.push(provider);
 
 		const running = provider.refresh();
 		void provider.refresh();
@@ -80,20 +138,21 @@ suite('список дел: панель', () => {
 		let scans = 0;
 		const scan = (): Promise<TodoScanResult> => {
 			scans += 1;
-			return scanWorkspaceForTodos(WITH_SUB_PROJECT);
+			return scanWorkspaceForTodos(withSubProject);
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITH_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withSubProject);
+		providersToDispose.push(provider);
 		await provider.refresh();
 
-		provider.documentSaved(savedDocument(path.join(PROJECT, 'tests', 'Проверка.os'), '// FIXME: первое\n\n// HACK: второе\n'));
-		provider.documentSaved(savedDocument(path.join(SUB_PROJECT, 'tests', 'Подпроект.os'), 'Процедура Пусто()\n'));
-		provider.documentSaved(savedDocument(path.join(PROJECT, 'oscript_modules', 'пакет', 'tests', 'Пакет.os'), '// TODO: зависимость\n'));
+		provider.documentSaved(savedDocument(path.join(projectDir, 'tests', 'Проверка.bsl'), '// FIXME: первое\n\n// HACK: второе\n'));
+		provider.documentSaved(savedDocument(path.join(subProjectDir, 'tests', 'Подпроект.bsl'), 'Процедура Пусто()\n'));
+		provider.documentSaved(savedDocument(path.join(projectDir, 'oscript_modules', 'пакет', 'tests', 'Пакет.bsl'), '// TODO: зависимость\n'));
 
 		assert.strictEqual(scans, 1);
 		const groups = provider.getChildren().map((node) =>
 			node.kind === 'project' ? [node.root, node.entries.map((entry) => `${entry.tag}:${entry.line}`)] : node.kind
 		);
-		assert.deepStrictEqual(groups, [[PROJECT, ['FIXME:1', 'HACK:3']]]);
+		assert.deepStrictEqual(groups, [[projectDir, ['FIXME:1', 'HACK:3']]]);
 	});
 
 	test('сохранение до первого скана ничего не сканирует', () => {
@@ -102,10 +161,11 @@ suite('список дел: панель', () => {
 			scans += 1;
 			return { roots: [], entries: [] };
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITH_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withSubProject);
+		providersToDispose.push(provider);
 
-		provider.documentSaved(savedDocument(path.join(PROJECT, 'tests', 'Проверка.os'), '// TODO: дело\n'));
-		provider.pathsChanged([vscode.Uri.file(path.join(PROJECT, 'tests'))], true);
+		provider.documentSaved(savedDocument(path.join(projectDir, 'tests', 'Проверка.bsl'), '// TODO: дело\n'));
+		provider.pathsChanged([vscode.Uri.file(path.join(projectDir, 'tests'))], true);
 
 		assert.strictEqual(scans, 0);
 		assert.strictEqual(provider.getLastFilteredCount(), 0);
@@ -114,7 +174,7 @@ suite('список дел: панель', () => {
 
 	test('удалённые файл и каталог: их дела убираются без скана проектов', async function () {
 		this.timeout(60_000);
-		const found = await scanWorkspaceForTodos([WITH_SUB_PROJECT[0]]);
+		const found = await scanWorkspaceForTodos([withSubProject[0]]);
 		const removed = (file: string): TodoEntry => ({ ...found.entries[0], uri: vscode.Uri.file(file) });
 		let scans = 0;
 		const scan = async (): Promise<TodoScanResult> => {
@@ -123,22 +183,23 @@ suite('список дел: панель', () => {
 				roots: found.roots,
 				entries: [
 					...found.entries,
-					removed(path.join(PROJECT, 'удалённое', 'Модуль.bsl')),
-					removed(path.join(PROJECT, 'Удалённый.bsl')),
+					removed(path.join(projectDir, 'удалённое', 'Модуль.bsl')),
+					removed(path.join(projectDir, 'Удалённый.bsl')),
 				],
 			};
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITH_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withSubProject);
+		providersToDispose.push(provider);
 		await provider.refresh();
 		assert.strictEqual(provider.getLastFilteredCount(), 3);
 
-		provider.pathsChanged([vscode.Uri.file(path.join(PROJECT, 'удалённое'))], true);
-		provider.pathsChanged([vscode.Uri.file(path.join(PROJECT, 'Удалённый.bsl'))], true);
-		provider.pathsChanged([vscode.Uri.file(path.join(PROJECT, 'tests'))], false);
+		provider.pathsChanged([vscode.Uri.file(path.join(projectDir, 'удалённое'))], true);
+		provider.pathsChanged([vscode.Uri.file(path.join(projectDir, 'Удалённый.bsl'))], true);
+		provider.pathsChanged([vscode.Uri.file(path.join(projectDir, 'tests'))], false);
 		await waitUntil(() => provider.getLastFilteredCount() === 1);
 
 		assert.strictEqual(scans, 1);
-		assert.deepStrictEqual(projectGroups(provider), [['tests/Проверка.os', ['TODO:1']]]);
+		assert.deepStrictEqual(projectGroups(provider), [['tests/Проверка.bsl', ['TODO:1']]]);
 		provider.dispose();
 	});
 
@@ -147,22 +208,23 @@ suite('список дел: панель', () => {
 		let scans = 0;
 		const scan = async (): Promise<TodoScanResult> => {
 			scans += 1;
-			return { roots: [PROJECT, SUB_PROJECT], entries: [] };
+			return { roots: [projectDir, subProjectDir], entries: [] };
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITH_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withSubProject);
+		providersToDispose.push(provider);
 		await provider.refresh();
 
 		provider.pathsChanged(
-			[vscode.Uri.file(path.join(PROJECT, 'tests')), vscode.Uri.file(path.join(PROJECT, 'oscript_modules'))],
+			[vscode.Uri.file(path.join(projectDir, 'tests')), vscode.Uri.file(path.join(projectDir, 'oscript_modules'))],
 			true
 		);
-		provider.pathsChanged([vscode.Uri.file(path.join(SUB_PROJECT, 'tests', 'Подпроект.os'))], false);
+		provider.pathsChanged([vscode.Uri.file(path.join(subProjectDir, 'tests', 'Подпроект.bsl'))], false);
 		await waitUntil(() => provider.getLastFilteredCount() === 2);
 
 		assert.strictEqual(scans, 1);
 		assert.deepStrictEqual(projectGroups(provider), [
-			[PROJECT, ['TODO:1']],
-			[SUB_PROJECT, ['FIXME:1']],
+			[projectDir, ['TODO:1']],
+			[subProjectDir, ['FIXME:1']],
 		]);
 		provider.dispose();
 	});
@@ -179,13 +241,14 @@ suite('список дел: панель', () => {
 			if (scans === 2) {
 				await gate;
 			}
-			return { roots: [PROJECT], entries: [] };
+			return { roots: [projectDir], entries: [] };
 		};
-		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITHOUT_SUB_PROJECT);
+		const provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withoutSubProject);
+		providersToDispose.push(provider);
 		await provider.refresh();
 
 		const running = provider.refresh();
-		provider.pathsChanged([vscode.Uri.file(path.join(PROJECT, 'tests', 'Проверка.os'))], false);
+		provider.pathsChanged([vscode.Uri.file(path.join(projectDir, 'tests', 'Проверка.bsl'))], false);
 		release();
 		await running;
 		await waitUntil(() => provider.getLastFilteredCount() === 1);
@@ -196,7 +259,7 @@ suite('список дел: панель', () => {
 
 	test('обновление сразу после конца скана не теряется', async function () {
 		this.timeout(60_000);
-		const result: TodoScanResult = { roots: [PROJECT], entries: [] };
+		const result: TodoScanResult = { roots: [projectDir], entries: [] };
 		for (let depth = 0; depth <= 8; depth++) {
 			let scans = 0;
 			let provider: TodoPanelTreeDataProvider | undefined;
@@ -212,7 +275,8 @@ suite('список дел: панель', () => {
 				}
 				return done;
 			};
-			provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => WITHOUT_SUB_PROJECT);
+			provider = new TodoPanelTreeDataProvider(createMockExtensionContext(), scan, () => withoutSubProject);
+			providersToDispose.push(provider);
 
 			await provider.refresh();
 			await waitUntil(() => scans === 2, `обновление через ${depth} микрозадач потеряно`);

@@ -36,14 +36,17 @@ function hasEdtWorkspaceMarkers(): boolean {
 			fssync.existsSync(path.join(root, 'src', 'Configuration', 'Configuration.mdo')) ||
 			fssync.existsSync(path.join(root, 'Configuration', 'Configuration.mdo')) ||
 			fssync.existsSync(path.join(root, 'DT-INF', 'PROJECT.PMF')) ||
-			fssync.existsSync(path.join(root, 'cfg')) && fssync.existsSync(path.join(root, 'cfe'))
+			fssync.existsSync(path.join(root, 'Configuration.xml')) ||
+			fssync.existsSync(path.join(root, 'src', 'cf', 'Configuration.xml')) ||
+			fssync.existsSync(path.join(root, '.agt', 'infobase-links.json')) ||
+			(fssync.existsSync(path.join(root, 'cfg')) && fssync.existsSync(path.join(root, 'cfe')))
 		) {
 			return true;
 		}
 		const dotEnv = path.join(root, '.env');
 		if (fssync.existsSync(dotEnv)) {
 			try {
-				if (/^\s*(?:EDT_PROJECT_SRC|SYNC_CFG_EDT_DIR|SYNC_EXT_EDT_DIR)\s*=/m.test(fssync.readFileSync(dotEnv, 'utf8'))) {
+				if (/^\s*(?:EDT_PROJECT_SRC|DEV_IB_CONNECTION|SYNC_CFG_EDT_DIR|SYNC_EXT_EDT_DIR)\s*=/m.test(fssync.readFileSync(dotEnv, 'utf8'))) {
 					return true;
 				}
 			} catch {
@@ -56,7 +59,7 @@ function hasEdtWorkspaceMarkers(): boolean {
 
 /**
  * Определяет стартовый статус проекта и обновляет контекст `1c-agy-tools.is1CProject`.
- * Учитывает как проекты с `packagedef`, так и проекты 1C:EDT / `.env` с `EDT_PROJECT_SRC`.
+ * Учитывает проекты 1C:EDT, Конфигуратора, `.agt/infobase-links.json` и `.env` с `EDT_PROJECT_SRC`/`DEV_IB_CONNECTION`.
  *
  * @returns Промис, который разрешается в `true`, если в окне есть проект 1С.
  */

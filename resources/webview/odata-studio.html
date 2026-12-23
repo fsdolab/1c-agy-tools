@@ -1,0 +1,265 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta
+		http-equiv="Content-Security-Policy"
+		content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';"
+	/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>1С: OData Studio Console</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body
+	class="agy-page-body odata-body"
+	data-agy-style="{{AGY_UI_STYLE}}"
+	data-agy-accent="{{AGY_UI_ACCENT}}"
+	data-agy-color-kind="{{AGY_UI_COLOR_KIND}}"
+>
+	<div class="odata-shell">
+		<header class="agy-workbench-header odata-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24">
+						<ellipse cx="12" cy="5" rx="8" ry="3" />
+						<path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+						<path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+					</svg>
+				</span>
+				<div class="agy-brand-titles">
+					<div class="odata-title-row">
+						<h1 class="odata-title">OData Studio Console</h1>
+						<span id="metadataStatusPill" class="agy-pill">Схема не загружена</span>
+					</div>
+					<div id="headerSubtitle" class="odata-subtitle">Выберите целевую ИБ, загрузите $metadata и выполняйте запросы к standard.odata</div>
+				</div>
+			</div>
+
+			<div class="odata-header-actions">
+				<button type="button" id="refreshTargetsBtn" class="ghost-btn" title="Перечитать список ИБ и .env">↻ Цели ИБ</button>
+				<button type="button" id="refreshMetadataBtn" class="ghost-btn" title="Принудительно обновить $metadata без кэша">Обновить $metadata</button>
+				<button type="button" id="cancelMetadataBtn" class="ghost-btn hidden" title="Отменить загрузку $metadata">Отмена</button>
+				<button type="button" id="toggleCompositionTabBtn" class="ghost-btn">Состав standard.odata</button>
+			</div>
+		</header>
+
+		<section class="odata-connection-bar">
+			<div class="odata-conn-field odata-conn-target">
+				<label class="odata-label" for="targetSelect">Целевая ИБ</label>
+				<select id="targetSelect" class="odata-select"></select>
+			</div>
+			<div class="odata-conn-field odata-conn-url">
+				<label class="odata-label" for="urlInput">URL публикации OData</label>
+				<input
+					id="urlInput"
+					class="odata-input"
+					type="text"
+					placeholder="http://localhost:8314/ib/odata/standard.odata/"
+					autocomplete="off"
+				/>
+			</div>
+			<div class="odata-conn-field odata-conn-user">
+				<label class="odata-label" for="userInput">Пользователь</label>
+				<input id="userInput" class="odata-input" type="text" placeholder="Администратор" autocomplete="off" />
+			</div>
+			<div class="odata-conn-field odata-conn-pwd">
+				<span class="odata-label">Пароль (SecretStorage / .env)</span>
+				<div class="odata-pwd-actions">
+					<span id="passwordBadge" class="agy-pill">Не задан</span>
+					<button type="button" id="setPasswordBtn" class="ghost-btn">Задать…</button>
+					<button type="button" id="clearPasswordBtn" class="ghost-btn" disabled>Сбросить</button>
+				</div>
+			</div>
+			<div class="odata-conn-run">
+				<button type="button" id="loadMetadataBtn" class="primary-btn agy-btn-primary">Загрузить $metadata</button>
+			</div>
+		</section>
+
+		<div id="globalBanner" class="odata-banner hidden" role="alert"></div>
+
+		<div class="odata-workspace">
+			<aside class="odata-sidebar" aria-label="Обозреватель $metadata">
+				<div class="odata-sidebar-head">
+					<div class="odata-sidebar-title-row">
+						<span class="odata-section-title">Обозреватель $metadata</span>
+						<span id="entityTotalBadge" class="agy-pill">0</span>
+					</div>
+					<input
+						id="metadataSearchInput"
+						class="odata-input"
+						type="search"
+						placeholder="Поиск наборов (Catalog_, Номенклатура)…"
+						autocomplete="off"
+					/>
+				</div>
+				<div id="metadataTree" class="odata-tree"></div>
+			</aside>
+
+			<main class="odata-main">
+				<nav class="odata-tabs" role="tablist">
+					<button type="button" id="tabQueryBtn" class="tab active" role="tab" aria-selected="true">Конструктор запроса</button>
+					<button type="button" id="tabHistoryBtn" class="tab" role="tab" aria-selected="false">История (<span id="historyCountLabel">0</span>)</button>
+					<button type="button" id="tabCompositionBtn" class="tab" role="tab" aria-selected="false">Состав standard.odata</button>
+				</nav>
+
+				<section id="panelQuery" class="odata-tab-panel">
+					<div class="odata-query-bar">
+						<select id="methodSelect" class="odata-select odata-method-select" aria-label="HTTP метод">
+							<option value="GET">GET</option>
+							<option value="POST">POST</option>
+							<option value="PUT">PUT</option>
+							<option value="PATCH">PATCH</option>
+							<option value="DELETE">DELETE</option>
+						</select>
+						<input
+							id="resourceInput"
+							class="odata-input odata-resource-input"
+							type="text"
+							placeholder="Catalog_Номенклатура или Catalog_Номенклатура(guid'…')"
+							value="$metadata"
+							autocomplete="off"
+						/>
+						<button type="button" id="executeQueryBtn" class="primary-btn agy-btn-primary">Выполнить</button>
+						<button type="button" id="cancelQueryBtn" class="ghost-btn hidden">Отмена</button>
+					</div>
+
+					<div class="odata-options-grid">
+						<div class="odata-opt-field">
+							<label class="odata-label" for="selectInput">$select</label>
+							<input id="selectInput" class="odata-input" type="text" placeholder="Ref_Key,Description" autocomplete="off" />
+						</div>
+						<div class="odata-opt-field">
+							<label class="odata-label" for="filterInput">$filter</label>
+							<input id="filterInput" class="odata-input" type="text" placeholder="DeletionMark eq false" autocomplete="off" />
+						</div>
+						<div class="odata-opt-field">
+							<label class="odata-label" for="orderbyInput">$orderby</label>
+							<input id="orderbyInput" class="odata-input" type="text" placeholder="Description asc" autocomplete="off" />
+						</div>
+						<div class="odata-opt-field">
+							<label class="odata-label" for="expandInput">$expand</label>
+							<input id="expandInput" class="odata-input" type="text" placeholder="Parent" autocomplete="off" />
+						</div>
+						<div class="odata-opt-field odata-opt-sm">
+							<label class="odata-label" for="topInput">$top</label>
+							<input id="topInput" class="odata-input" type="number" min="0" placeholder="100" />
+						</div>
+						<div class="odata-opt-field odata-opt-sm">
+							<label class="odata-label" for="skipInput">$skip</label>
+							<input id="skipInput" class="odata-input" type="number" min="0" placeholder="0" />
+						</div>
+						<label class="odata-check-wrap">
+							<input id="inlinecountCheck" type="checkbox" />
+							<span>$inlinecount</span>
+						</label>
+					</div>
+
+					<div id="entityInspector" class="odata-inspector hidden">
+						<div class="odata-inspector-head">
+							<span id="selectedEntityLabel" class="odata-inspector-title"></span>
+							<span id="selectedEntityKeys" class="odata-muted"></span>
+						</div>
+						<div id="propertyChips" class="odata-chips"></div>
+						<div id="navChips" class="odata-chips"></div>
+					</div>
+
+					<div id="bodyWrap" class="odata-body-wrap hidden">
+						<label class="odata-label" for="bodyTextarea">Тело запроса (JSON для POST / PUT / PATCH)</label>
+						<textarea id="bodyTextarea" class="odata-textarea" rows="5" placeholder='{"Description": "Новое значение"}'></textarea>
+					</div>
+
+					<div class="odata-url-preview">
+						<span class="odata-label">URL:</span>
+						<code id="urlPreviewCode" class="odata-url-code"></code>
+					</div>
+
+					<section class="odata-response-section">
+						<div class="odata-response-toolbar">
+							<div class="odata-response-meta">
+								<span id="responseStatusPill" class="agy-pill">Готов</span>
+								<span id="responseDurationLabel" class="odata-muted"></span>
+								<span id="responseNotesLabel" class="odata-muted"></span>
+							</div>
+							<div class="odata-response-actions">
+								<input id="tableFilterInput" class="odata-input odata-table-filter" type="search" placeholder="Фильтр в таблице…" autocomplete="off" />
+								<div class="odata-seg-group" role="group" aria-label="Режим просмотра ответа">
+									<button type="button" id="viewTableBtn" class="odata-seg-btn is-active">Таблица</button>
+									<button type="button" id="viewJsonBtn" class="odata-seg-btn">JSON</button>
+								</div>
+								<button type="button" id="copyJsonBtn" class="ghost-btn" disabled>Копировать JSON</button>
+								<button type="button" id="copyCsvBtn" class="ghost-btn" disabled>Копировать CSV</button>
+								<button type="button" id="exportJsonBtn" class="ghost-btn" disabled>Экспорт JSON</button>
+								<button type="button" id="exportCsvBtn" class="ghost-btn" disabled>Экспорт CSV</button>
+							</div>
+						</div>
+
+						<div id="responseErrorBox" class="odata-error-box hidden"></div>
+
+						<div id="responseTableWrap" class="odata-table-wrap">
+							<table id="responseTable" class="data-table">
+								<thead id="responseTableHead"></thead>
+								<tbody id="responseTableBody"></tbody>
+							</table>
+							<div id="responseEmptyState" class="odata-empty">Выполните запрос для просмотра данных.</div>
+						</div>
+
+						<div id="responseJsonWrap" class="odata-json-wrap hidden">
+							<pre id="responseJsonPre" class="code odata-json-pre"></pre>
+						</div>
+					</section>
+				</section>
+
+				<section id="panelHistory" class="odata-tab-panel hidden">
+					<div class="odata-panel-toolbar">
+						<span class="odata-section-title">Последние 25 запросов (без учётных данных)</span>
+						<button type="button" id="clearHistoryBtn" class="ghost-btn">Очистить историю</button>
+					</div>
+					<div id="historyList" class="odata-history-list"></div>
+				</section>
+
+				<section id="panelComposition" class="odata-tab-panel hidden">
+					<div class="odata-panel-toolbar">
+						<div>
+							<div class="odata-section-title">Управление составом standard.odata</div>
+							<div id="compositionSubtitle" class="odata-muted">Текущий состав читается из $metadata и сопоставляется с объектами EDT проекта.</div>
+						</div>
+						<div class="odata-comp-actions">
+							<button type="button" id="reloadCompositionBtn" class="ghost-btn">Обновить список</button>
+							<button type="button" id="copyCompositionReqBtn" class="ghost-btn">Копировать JSON</button>
+							<button type="button" id="applyCompositionBtn" class="primary-btn agy-btn-primary">Применить состав (1С)</button>
+						</div>
+					</div>
+
+					<div id="compositionBanner" class="odata-banner hidden"></div>
+
+					<div class="odata-comp-manual">
+						<input id="compositionManualInput" class="odata-input" type="text" placeholder="Имя объекта (например, Справочник.Номенклатура или Catalog_Номенклатура)" autocomplete="off" />
+						<button type="button" id="compositionManualIncludeBtn" class="ghost-btn">+ Включить</button>
+						<button type="button" id="compositionManualExcludeBtn" class="ghost-btn">− Исключить</button>
+					</div>
+
+					<div class="odata-comp-columns">
+						<div class="odata-comp-col">
+							<div class="odata-comp-col-head">
+								<span>В составе (<span id="compIncludedCount">0</span>)</span>
+								<input id="compIncludedSearch" class="odata-input odata-input-sm" type="search" placeholder="Фильтр…" autocomplete="off" />
+							</div>
+							<div id="compIncludedList" class="odata-comp-list"></div>
+						</div>
+						<div class="odata-comp-col">
+							<div class="odata-comp-col-head">
+								<span>Доступно в проекте (<span id="compAvailableCount">0</span>)</span>
+								<input id="compAvailableSearch" class="odata-input odata-input-sm" type="search" placeholder="Фильтр…" autocomplete="off" />
+							</div>
+							<div id="compAvailableList" class="odata-comp-list"></div>
+						</div>
+					</div>
+				</section>
+			</main>
+		</div>
+	</div>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

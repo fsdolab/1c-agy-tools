@@ -11,7 +11,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../../shared/logger';
-import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../../shared/agyUiTheme';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../../shared/agyUiTheme';
 import { sameProjectRoot } from '../../../shared/workspaceProjects';
 import { supportedErFormats } from './erExporters/exporterRegistry';
 import { buildSubgraph, listObjectTypes, listRelationKinds } from './erFilters';
@@ -464,9 +464,12 @@ async function loadCanvasHtml(
 		vscode.Uri.joinPath(extensionUri, 'out', 'webviews', 'metadataErCanvas', 'index.js')
 	);
 	const initialJson = JSON.stringify(init).replaceAll('<', String.raw`\u003c`);
+	const uiTheme = readAgyUiThemeConfig();
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
+		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyUiCssUri(webview, extensionUri))
+		.replaceAll('{{AGY_UI_ATTRS}}', () => agyUiThemeHtmlAttrs(uiTheme))
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{INITIAL_JSON}}', () => initialJson)

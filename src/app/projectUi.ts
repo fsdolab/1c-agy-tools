@@ -4,12 +4,12 @@ import { logger } from '../shared/logger';
 
 const log = logger.scope('ui');
 
-const NOT_1C_PROJECT_MESSAGE = 'В рабочей области нет проекта 1С: ни в одной папке нет файла packagedef.';
+const NOT_1C_PROJECT_MESSAGE = 'В рабочей области нет проекта 1С: откройте папку с проектом EDT, Конфигуратора, .env или .agt/infobase-links.json.';
 const INITIALIZE_ACTION = 'Инициализировать проект';
 const OPEN_LIST_ACTION = 'Открыть проект из списка';
 
 /**
- * Создаёт handler с уведомлением, если в окне нет packagedef.
+ * Создаёт handler с уведомлением, если в окне нет проекта 1С.
  */
 export function createShowNot1CProjectMessage(): () => void {
 	return (): void => {

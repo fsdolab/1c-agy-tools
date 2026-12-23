@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { runCancellableCommand, CancellableProcessResult, type ProgramCall } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
 import { decodeProcessOutput } from '../../shared/processOutput';
@@ -29,7 +29,6 @@ import { RunQueue } from './runQueue';
 import { routeReportCases, RoutableFile } from './batchRouter';
 import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/pathDefaults';
 import { formatLaunchPreface } from './launchPreface';
-import { hasProjectFile } from '../../shared/projectLayout';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import {
 	currentRoot,
@@ -65,7 +64,7 @@ function getExcludeSegments(root: string): string[] {
 	const configured = projectConfiguration(root).get<string[]>('test.exclude');
 	const segments = Array.isArray(configured)
 		? configured.filter((segment): segment is string => typeof segment === 'string' && segment.length > 0)
-		: ['oscript_modules', 'build'];
+		: ['build'];
 	return [...new Set([...segments, '.git'])];
 }
 
@@ -88,10 +87,9 @@ const ERROR_OUTPUT_TAIL_LENGTH = 4096;
 const REBUILD_DEBOUNCE_MS = 400;
 
 /**
- * Подсказка при падении прогона из-за отсутствующего раннера
+ * Подсказка при падении прогона из-за отсутствующего исполняемого файла
  *
- * Типичная ситуация: зависимости проекта не установлены (пустой
- * oscript_modules/bin), раннер не найден ни локально, ни в PATH.
+ * Типичная ситуация: платформа 1С или инструмент запуска не найден ни по настройкам, ни в PATH.
  */
 function missingRunnerHint(result: { stdout: string; stderr: string; exitCode: number }): string {
 	const output = result.stdout + result.stderr;
@@ -221,7 +219,7 @@ export class TestingController implements vscode.Disposable {
 
 	constructor(
 		private readonly adapters: TestFrameworkAdapter[],
-		private readonly vrunner: VRunnerManager,
+		private readonly runtime: ProjectRuntimeContext,
 		private readonly isProjectRef: { current: boolean },
 		options: TestingControllerOptions = {}
 	) {
@@ -251,27 +249,27 @@ export class TestingController implements vscode.Disposable {
 
 		this.disposables.push(
 			this.controller,
-			this.vrunner.onDidChangeActiveEnvProfile(() => this.showLaunch()),
-			this.vrunner.onDidChangeActiveEnvironment(() => this.showLaunch())
+			this.runtime.onDidChangeRuntimeState(() => this.showLaunch()),
+			this.runtime.onDidChangeActiveEnvironment(() => this.showLaunch())
 		);
 	}
 
 	/**
-	 * Подпись корня: профиль у тестов через vanessa-runner и окружение проекта.
-	 *
-	 * @param adapter - Фреймворк корня
+	 * Подпись корня: активная ИБ и окружение проекта.
 	 */
-	private launchDescription(adapter: TestFrameworkAdapter): string | undefined {
+	private launchDescription(_adapter: TestFrameworkAdapter): string | undefined {
 		const root = this.treeRoot ?? this.projectRoot;
 		if (root === undefined) {
 			return undefined;
 		}
 		return runWithProject(root, () => {
-			const { profile, environment } = this.vrunner.launchSummary();
-			const hasEnvironment = environment.files.length > 0 || environment.id !== undefined;
+			const summary = this.runtime.launchSummary();
+			const env = this.runtime.activeEnvironment();
+			const hasEnvironment = env.files.length > 0 || env.id !== undefined;
+			const ibLabel = summary.infobaseName ?? summary.connect;
 			const parts = [
-				adapter.usesVanessaRunner ? `профиль: ${profile.label}` : '',
-				hasEnvironment ? `окружение: ${environmentLabel(environment.id, environment.files)}` : '',
+				ibLabel ? `ИБ: ${ibLabel}` : '',
+				hasEnvironment ? `окружение: ${environmentLabel(env.id, env.files)}` : '',
 			].filter(Boolean);
 			return parts.length > 0 ? parts.join(', ') : undefined;
 		});
@@ -299,22 +297,18 @@ export class TestingController implements vscode.Disposable {
 		units: T[]
 	): Promise<{ header?: string; units: T[]; refused: { unit: T; problem: string }[] }> {
 		return runWithProject(root, async () => {
-			const profileProblem = this.vrunner.profileProblem();
-			const environmentProblem = this.vrunner.environmentProblem();
+			const environmentProblem = this.runtime.environmentProblem();
 			const allowed: T[] = [];
 			const refused: { unit: T; problem: string }[] = [];
 			for (const unit of units) {
-				const problem = (unit.entry.adapter.usesVanessaRunner ? profileProblem : undefined) ?? environmentProblem;
-				if (problem === undefined) {
+				if (environmentProblem === undefined) {
 					allowed.push(unit);
 				} else {
-					refused.push({ unit, problem });
+					refused.push({ unit, problem: environmentProblem });
 				}
 			}
-			const frameworkIds = allowed
-				.filter((unit) => unit.entry.adapter.usesVanessaRunner)
-				.map((unit) => unit.entry.adapter.id);
-			const body = await formatLaunchPreface(this.vrunner, root, frameworkIds);
+			const frameworkIds = [...new Set(allowed.map((unit) => unit.entry.adapter.id))];
+			const body = await formatLaunchPreface(this.runtime, root, frameworkIds);
 			return {
 				header: body === '' ? undefined : `${body}\r\n`,
 				units: allowed,
@@ -1262,8 +1256,8 @@ export class TestingController implements vscode.Disposable {
 			return;
 		}
 
-		// Временный scratch-каталог нужен не всем адаптерам (OneScript/1bdd
-		// пишут в свои постоянные каталоги и задают reportTarget сами)
+		// Временный scratch-каталог нужен не всем адаптерам (часть
+		// пишет в свои постоянные каталоги и задаёт reportTarget сама)
 		let reportDir = '';
 		if (adapter.usesReportDir !== false) {
 			const created = await this.createReportDir(adapter.id, root);
@@ -1406,7 +1400,7 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Выполняет один шаг плана запуска (`vrunner`, `shell` или прямой `direct` без shell)
+	 * Выполняет один шаг плана запуска (`shell` или прямой `direct` без shell)
 	 */
 	private async executeStep(
 		tool: 'shell' | 'direct',
@@ -1455,7 +1449,7 @@ export class TestingController implements vscode.Disposable {
 				linked.dispose();
 			}
 		}
-		const processEnv = await runWithProject(root, () => this.vrunner.launchEnv(env));
+		const processEnv = await runWithProject(root, () => this.runtime.launchEnv(env));
 		return runCancellableCommand(args[0], {
 			cwd: root,
 			env: processEnv,
@@ -1641,16 +1635,19 @@ export class TestingController implements vscode.Disposable {
 	}
 
 	/**
-	 * Удаляет базовый каталог отчётов проекта целиком
+	 * Удаляет базовый каталог отчётов проекта целиком.
 	 *
 	 * Вызывается при старте, чтобы убрать каталоги, оставшиеся от прерванных
-	 * прогонов прошлых сессий. Папку без `packagedef` не трогает.
+	 * прогонов прошлых сессий.
 	 */
 	public async cleanupAllReports(): Promise<void> {
-		if (!this.projectRoot || !hasProjectFile(this.projectRoot)) {
+		if (!this.projectRoot) {
 			return;
 		}
 		const baseDir = this.reportsBaseDir(this.projectRoot);
+		if (!fssync.existsSync(baseDir)) {
+			return;
+		}
 		try {
 			await fs.rm(baseDir, { recursive: true, force: true });
 		} catch (error) {

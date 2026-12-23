@@ -1,72 +1,52 @@
 import * as fs from 'node:fs/promises';
+import * as fssync from 'node:fs';
 import * as path from 'node:path';
-import type { SettingsSchema } from '../../shared/envProfiles';
-import {
-	extractJUnitPathFromReportsXunit,
-	reportsXunitFromEnv,
-	resolveConfigPath,
-	syntaxCheckExceptionFileFromEnv,
-	syntaxCheckJUnitPathFromEnv,
-	vanessaReportSpec,
-	vanessaSettingsPathFromEnv,
-	xunitSettingsPathFromEnv,
-	yaxunitSectionFromEnv,
-} from './projectTestConfig';
+import { parseDotEnv } from '../../shared/dotEnv';
+import { AGT_INFOBASE_LINKS_REL_PATH, infobaseLinksFilePath } from '../../shared/projectStateDir';
+import { DEFAULT_PATHS } from '../../shared/pathDefaults';
+import { projectConfiguration } from '../../shared/projectConfiguration';
+import { resolveConfigPath, vanessaReportSpec } from './projectTestConfig';
 
-/** Незаданная настройка: в каком файле и какая. */
-export interface SettingGap {
-	/** Файл, где нет настройки. Пусто: файл профиля. */
-	where?: string;
-	/** Какой настройки нет. */
-	text: string;
-}
-
-/** Связь профиля: откуда прогон узнает, куда писать отчёт. */
+/** Связь конфигурации тестирования и запуска проекта. */
 export interface ProfileLink {
-	/** Короткое имя фреймворка. */
+	/** Короткое имя фреймворка / компонента. */
 	short: string;
 	/** Заголовок в отчёте проверки. */
 	title: string;
-	/** Связь задана. */
+	/** Связь настроена и готова. */
 	ok: boolean;
 	/** Строки отчёта проверки. */
 	lines: string[];
-	/** Служебный файл из профиля, если ключ задан. */
+	/** Относительный или абсолютный путь к файлу настроек, если используется. */
 	file?: string;
-	/** Незаданная настройка. Есть, когда связи нет. */
-	gap?: SettingGap;
 }
 
-const ORDER = ['vanessa', 'xunit', 'yaxunit', 'syntax-check'] as const;
+const ORDER = ['vanessa', 'yaxunit', 'syntax-check'] as const;
 
 /**
- * Связи активного профиля: файл настроек и каталог отчёта.
+ * Проверяет связи конфигурации запуска и тестов проекта (`.agt/infobase-links.json`, `.env`, VA, YAxUnit, syntax-check).
  *
  * @param root - Корень проекта
- * @param settings - Разобранный профиль
- * @param schema - Схема профиля
  */
-export async function profileLinks(
-	root: string,
-	settings: Record<string, unknown>,
-	schema: SettingsSchema,
-): Promise<ProfileLink[]> {
+export async function profileLinks(root: string): Promise<ProfileLink[]> {
+	const envMap = await readDotEnvSafe(root);
+	const config = projectConfiguration(root);
 	return [
-		await vanessaLink(root, settings, schema),
-		xunitLink(settings, schema),
-		await yaxunitLink(root, settings, schema),
-		syntaxLink(settings, schema),
+		await infobaseLink(root, envMap),
+		await vanessaLink(root, envMap, config.get<string>('test.path.vanessaSettings', '').trim()),
+		await yaxunitLink(root, envMap, config.get<string>('test.path.yaxunitConfig', '').trim()),
+		syntaxLink(root, envMap, config.get<string>('test.syntaxCheck.junitPath', '').trim(), config.get<string>('path.out', DEFAULT_PATHS.out)),
 	];
 }
 
 /**
- * Текст проверки для терминала задачи: файл профиля и ветки под ним.
+ * Текст проверки связей для терминала задачи.
  *
- * @param file - Файл профиля
- * @param links - Связи профиля
+ * @param title - Заголовок (путь или название профиля)
+ * @param links - Найденные связи
  */
-export function formatProfileLinks(file: string, links: readonly ProfileLink[]): string {
-	const lines = [shownProfilePath(file)];
+export function formatProfileLinks(title: string, links: readonly ProfileLink[]): string {
+	const lines = [shownProfilePath(title)];
 	for (let index = 0; index < links.length; index++) {
 		lines.push(...linkBranch(links[index], index === links.length - 1));
 	}
@@ -74,37 +54,9 @@ export function formatProfileLinks(file: string, links: readonly ProfileLink[]):
 }
 
 /**
- * Красная строка: файла профиля нет.
+ * Служебные файлы фреймворков прогона для первой строки вывода.
  *
- * @param file - Файл профиля
- */
-export function formatMissingProfileFile(file: string): string {
-	return red(`${shownProfilePath(file)}  файл не найден`);
-}
-
-/**
- * Есть ли файл профиля на диске.
- *
- * @param root - Корень проекта
- * @param file - Файл профиля, абсолютный или от корня
- * @returns true, если файла нет
- */
-export async function profileFileMissing(root: string, file: string): Promise<boolean> {
-	try {
-		await fs.access(path.resolve(root, file));
-		return false;
-	} catch (error) {
-		if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
-			return true;
-		}
-		throw error;
-	}
-}
-
-/**
- * Служебные файлы фреймворков прогона для заголовка.
- *
- * @param links - Связи профиля
+ * @param links - Связи проекта
  * @param ids - Фреймворки прогона
  */
 export function serviceFileClauses(links: readonly ProfileLink[], ids: readonly string[]): string[] {
@@ -112,32 +64,10 @@ export function serviceFileClauses(links: readonly ProfileLink[], ids: readonly 
 	return ORDER
 		.filter((id) => wanted.has(id))
 		.map((id) => links.find((link) => link.short === shortOf(id)))
-		.filter((link): link is ProfileLink => link !== undefined)
-		.map(frameworkClause)
-		.filter((clause) => clause !== '');
+		.filter((link): link is ProfileLink => link !== undefined && link.file !== undefined)
+		.map((link) => `${link.title}: ${link.file}`);
 }
 
-/** Фраза заголовка: служебный файл и, если настройки не хватает, жёлтый текст проблемы. */
-function frameworkClause(link: ProfileLink): string {
-	const problem = link.gap?.text;
-	if (link.file && problem) {
-		return `${link.title}: ${link.file}, ${yellow(problem)}`;
-	}
-	if (link.file) {
-		return `${link.title}: ${link.file}`;
-	}
-	if (problem) {
-		return `${link.title}: ${yellow(problem)}`;
-	}
-	return '';
-}
-
-/** Имя опции так, как она записана в файле профиля. */
-function optionKey(schema: SettingsSchema, option: string): string {
-	return schema === 'v3' ? option : `--${option}`;
-}
-
-/** Имя файла профиля как путь от корня проекта: по нему терминал открывает файл. */
 function shownProfilePath(file: string): string {
 	if (path.isAbsolute(file) || file.startsWith('.') || file.includes('/') || file.includes('\\')) {
 		return file;
@@ -149,8 +79,6 @@ function shortOf(id: (typeof ORDER)[number]): string {
 	switch (id) {
 		case 'vanessa':
 			return 'VA';
-		case 'xunit':
-			return 'xUnit';
 		case 'yaxunit':
 			return 'YAxUnit';
 		case 'syntax-check':
@@ -187,110 +115,118 @@ function yellow(text: string): string {
 	return `\u001b[33m${text}\u001b[0m`;
 }
 
-function red(text: string): string {
-	return `\u001b[31m${text}\u001b[0m`;
+async function readDotEnvSafe(root: string): Promise<Map<string, string>> {
+	const dotEnvPath = path.join(root, '.env');
+	try {
+		return parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (n) => process.env[n]);
+	} catch {
+		return new Map();
+	}
 }
 
-async function vanessaLink(
-	root: string,
-	settings: Record<string, unknown>,
-	schema: SettingsSchema,
-): Promise<ProfileLink> {
-	const title = 'Vanessa';
-	const file = vanessaSettingsPathFromEnv(settings, schema);
-	if (!file) {
-		return { short: 'VA', title, ok: false, lines: ['файл настроек не задан'], gap: { text: `${optionKey(schema, 'vanessasettings')} не задан` } };
+async function infobaseLink(root: string, envMap: Map<string, string>): Promise<ProfileLink> {
+	const title = 'Информационная база';
+	const linksFile = infobaseLinksFilePath(root);
+	const parsedLinks = await readJsonFile(linksFile);
+	const linksCount = parsedLinks !== 'missing' && parsedLinks !== 'bad' && Array.isArray(parsedLinks['links'])
+		? parsedLinks['links'].length
+		: 0;
+	const envConn = envMap.get('DEV_IB_CONNECTION') ?? envMap.get('IB_CONNECTION') ?? envMap.get('ONEC_IB_CONNECTION');
+	const lines: string[] = [];
+	if (linksCount > 0) {
+		lines.push(`файл  ${AGT_INFOBASE_LINKS_REL_PATH} (привязок: ${linksCount})`);
 	}
-	const parsed = await readJsonFile(resolveConfigPath(file, root));
+	if (envConn?.trim()) {
+		lines.push(`.env  DEV_IB_CONNECTION=${envConn.trim()}`);
+	}
+	if (lines.length === 0) {
+		return {
+			short: 'IB',
+			title,
+			ok: false,
+			lines: [`нет привязок в ${AGT_INFOBASE_LINKS_REL_PATH} и DEV_IB_CONNECTION в .env`],
+		};
+	}
+	return {
+		short: 'IB',
+		title,
+		ok: true,
+		...(linksCount > 0 ? { file: AGT_INFOBASE_LINKS_REL_PATH } : {}),
+		lines,
+	};
+}
+
+async function vanessaLink(root: string, envMap: Map<string, string>, settingPath: string): Promise<ProfileLink> {
+	const title = 'Vanessa';
+	const explicit = settingPath || envMap.get('VANESSA_SETTINGS_PATH')?.trim() || '';
+	const candidate = explicit || (fssync.existsSync(path.join(root, 'tools', 'VAParams.json')) ? 'tools/VAParams.json' : '');
+	if (!candidate) {
+		return {
+			short: 'VA',
+			title,
+			ok: true,
+			lines: ['прямой запуск без VAParams.json (конфиг генерируется на лету)'],
+		};
+	}
+	const parsed = await readJsonFile(resolveConfigPath(candidate, root));
 	if (parsed === 'missing') {
-		return { short: 'VA', title, ok: false, file, lines: [`файл  ${file}`, 'файл не найден'], gap: { where: file, text: 'файл не найден' } };
+		return { short: 'VA', title, ok: false, file: candidate, lines: [`файл  ${candidate}`, 'файл не найден'] };
 	}
 	if (parsed === 'bad') {
-		return { short: 'VA', title, ok: false, file, lines: [`файл  ${file}`, 'файл не разобран'], gap: { where: file, text: 'файл не разобран' } };
+		return { short: 'VA', title, ok: false, file: candidate, lines: [`файл  ${candidate}`, 'файл не разобран'] };
 	}
 	const target = vanessaReportSpec(parsed);
-	if (!target) {
-		return { short: 'VA', title, ok: false, file, lines: [`файл  ${file}`, 'каталог отчёта не задан'], gap: { where: file, text: 'каталог отчёта не задан' } };
-	}
-	return { short: 'VA', title, ok: true, file, lines: [`файл  ${file}`, `отчёт  ${target.path}`] };
+	return target
+		? { short: 'VA', title, ok: true, file: candidate, lines: [`файл  ${candidate}`, `отчёт  ${target.path}`] }
+		: { short: 'VA', title, ok: true, file: candidate, lines: [`файл  ${candidate}`] };
 }
 
-function xunitLink(settings: Record<string, unknown>, schema: SettingsSchema): ProfileLink {
-	const title = 'xUnit';
-	const file = xunitSettingsPathFromEnv(settings, schema);
-	const reports = reportsXunitFromEnv(settings, schema);
-	const junit = reports ? extractJUnitPathFromReportsXunit(reports) : undefined;
-	const lines = file ? [`файл  ${file}`] : [];
-	const named = file ? { file } : {};
-	if (!junit) {
+async function yaxunitLink(root: string, envMap: Map<string, string>, settingPath: string): Promise<ProfileLink> {
+	const title = 'YAxUnit';
+	const explicit = settingPath || envMap.get('YAXUNIT_CONFIG_PATH')?.trim() || '';
+	const candidate = explicit || (fssync.existsSync(path.join(root, 'tools', 'yaxunit.json')) ? 'tools/yaxunit.json' : '');
+	if (!candidate) {
 		return {
-			short: 'xUnit',
+			short: 'YAxUnit',
 			title,
-			ok: false,
-			...named,
-			lines: [...lines, 'генератор jUnit не задан'],
-			gap: { text: reports ? 'генератор jUnit не задан' : `${optionKey(schema, 'reportsxunit')} не задан` },
+			ok: true,
+			lines: ['прямой запуск (конфиг и отчёт создаются во временном каталоге прогона)'],
 		};
 	}
-	return { short: 'xUnit', title, ok: true, ...named, lines: [...lines, `отчёт  ${junit}`] };
-}
-
-async function yaxunitLink(
-	root: string,
-	settings: Record<string, unknown>,
-	schema: SettingsSchema,
-): Promise<ProfileLink> {
-	const title = 'YAxUnit';
-	const section = yaxunitSectionFromEnv(settings, schema);
-	if (!section.configPath) {
-		return section.report
-			? { short: 'YAxUnit', title, ok: true, lines: [`отчёт  ${section.report}`] }
-			: {
-				short: 'YAxUnit',
-				title,
-				ok: false,
-				lines: ['конфиг и отчёт не заданы'],
-				gap: { text: schema === 'v3' ? 'yaxunit-config не задан' : 'RunUnitTests не задан' },
-			};
-	}
-	const parsed = await readJsonFile(resolveConfigPath(section.configPath, root));
+	const parsed = await readJsonFile(resolveConfigPath(candidate, root));
 	if (parsed === 'missing') {
-		return { short: 'YAxUnit', title, ok: false, file: section.configPath, lines: [`файл  ${section.configPath}`, 'файл не найден'], gap: { where: section.configPath, text: 'файл не найден' } };
+		return { short: 'YAxUnit', title, ok: false, file: candidate, lines: [`файл  ${candidate}`, 'файл не найден'] };
 	}
 	if (parsed === 'bad') {
-		return { short: 'YAxUnit', title, ok: false, file: section.configPath, lines: [`файл  ${section.configPath}`, 'файл не разобран'], gap: { where: section.configPath, text: 'файл не разобран' } };
+		return { short: 'YAxUnit', title, ok: false, file: candidate, lines: [`файл  ${candidate}`, 'файл не разобран'] };
 	}
 	const report = typeof parsed['reportPath'] === 'string' && parsed['reportPath'].length > 0 ? parsed['reportPath'] : undefined;
-	if (!report) {
-		return { short: 'YAxUnit', title, ok: false, file: section.configPath, lines: [`файл  ${section.configPath}`, 'отчёт не задан'], gap: { where: section.configPath, text: 'reportPath не задан' } };
-	}
-	return { short: 'YAxUnit', title, ok: true, file: section.configPath, lines: [`файл  ${section.configPath}`, `отчёт  ${report}`] };
+	return {
+		short: 'YAxUnit',
+		title,
+		ok: true,
+		file: candidate,
+		lines: report ? [`файл  ${candidate}`, `отчёт  ${report}`] : [`файл  ${candidate}`],
+	};
 }
 
-function syntaxLink(settings: Record<string, unknown>, schema: SettingsSchema): ProfileLink {
+function syntaxLink(root: string, envMap: Map<string, string>, settingPath: string, outPath: string): ProfileLink {
 	const title = 'Синтаксический контроль';
-	const file = syntaxCheckExceptionFileFromEnv(settings, schema);
-	const report = syntaxCheckJUnitPathFromEnv(settings, schema);
-	const lines = file ? [`файл  ${file}`] : [];
-	const named = file ? { file } : {};
-	return report
-		? { short: 'синтаксис', title, ok: true, ...named, lines: [...lines, `отчёт  ${report}`] }
-		: {
-			short: 'синтаксис',
-			title,
-			ok: false,
-			...named,
-			lines: [...lines, 'отчёт не задан'],
-			gap: { text: `${optionKey(schema, schema === 'v3' ? 'report-path' : 'junitpath')} не задан` },
-		};
+	const configured = settingPath || envMap.get('SYNTAX_CHECK_JUNIT_PATH')?.trim() || path.join(outPath, 'syntax-check', 'junit.xml');
+	const abs = resolveConfigPath(configured, root);
+	const exists = fssync.existsSync(abs);
+	return {
+		short: 'синтаксис',
+		title,
+		ok: true,
+		lines: [exists ? `отчёт  ${configured}` : `ожидаемый отчёт  ${configured}`],
+	};
 }
 
-/** Убирает BOM в начале JSON-файла. */
 function stripBom(text: string): string {
 	return text.charCodeAt(0) === 0xfeff ? text.slice(1) : text;
 }
 
-/** JSON-объект файла. `missing`, если файла нет; `bad`, если он не разбирается. */
 async function readJsonFile(filePath: string): Promise<Record<string, unknown> | 'missing' | 'bad'> {
 	try {
 		return JSON.parse(stripBom(await fs.readFile(filePath, 'utf8'))) as Record<string, unknown>;

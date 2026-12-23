@@ -16,6 +16,7 @@ import {
 	type SourceRoot,
 } from '../../shared/projectLayout';
 import { changesConfigurations, type ProjectLayoutChange } from '../../shared/projectLayoutWatch';
+import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 import {
 	CURRENT_PROJECT_KEY,
 	DETECTING_CONTEXT,
@@ -30,9 +31,9 @@ import {
 	detectWorkspaceProjects,
 	nestedWorkspaceFolders,
 	normalizeProjectRoot,
-	packagedefTargetDir,
 	projectDisplayName,
 	projectOverride,
+	projectTargetDir,
 	resolveCurrentRoot,
 	runWithProject,
 	sameProjectRoot,
@@ -44,36 +45,15 @@ import {
 } from '../../shared/workspaceProjects';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/workspaceProjects');
-const TEMPLATE = path.resolve(__dirname, '../../../resources/templates/packagedef-1c.template');
 const at = (...parts: string[]) => normalizeProjectRoot(path.join(FIXTURES, ...parts));
 
-const PROJECT = at('проект');
-const SUB_PROJECT = at('проект', 'src', 'cfe', 'подпроект');
-const PACKAGE = at('проект', 'oscript_modules', 'пакет');
-const NOT_PROJECT = at('без-packagedef');
 const EMPTY = at('пустая');
 const TWO_CONFIGURATIONS = at('две-конфигурации');
 const DELIVERY = at('две-конфигурации', 'поставка');
-const MONOREPO = at('монорепозиторий');
-const APPLICATION = at('монорепозиторий', 'приложение');
-const MODULE = at('монорепозиторий', 'приложение', 'src', 'cfe', 'модуль');
-const LIBRARY = at('монорепозиторий', 'библиотека');
-const MONOREPO_WITH_CONFIGURATION = at('монорепозиторий-с-конфигурацией');
-const SERVICE = at('монорепозиторий-с-конфигурацией', 'сервис');
 const NESTED_PARENT = at('вложенная-папка');
 const NESTED_FOLDER = at('вложенная-папка', 'app');
-const RETAIL = at('розница');
-const RETAIL_EXTENSIONS = at('розница', 'src', 'cfe');
-const ADAPTER = at('розница', 'src', 'cfe', 'адаптер');
-const PACKAGE_MANAGER = at('розница', 'src', 'cfe', 'менеджер-пакетов');
-const METRICS = at('розница', 'src', 'cfe', 'метрики');
-const EXPORT = at('розница', 'src', 'cfe', 'метрики', 'src', 'cfe', 'экспорт');
-const TOOLS = at('инструменты');
-const PRINT = at('инструменты', 'src', 'epf', 'печать');
-const DEPLOY = at('инструменты', 'tools', 'deploy');
 
 const folder = (root: string): WorkspaceFolderRef => ({ name: path.basename(root), root });
-const FOLDERS = [folder(PROJECT), folder(NOT_PROJECT), folder(EMPTY), folder(TWO_CONFIGURATIONS)];
 
 /** На Windows то же написание другим регистром; на остальных системах путь как есть. */
 const otherCase = (root: string) => (process.platform === 'win32' ? root.toUpperCase() : root);
@@ -90,12 +70,33 @@ function memoryMemento(): vscode.Memento {
 	} as vscode.Memento;
 }
 
-/** Копия каталога фикстуры во временном каталоге: тесты удаления и создания меняют файлы. */
+function seedAgyLinks(dir: string): string {
+	const file = path.join(dir, AGT_INFOBASE_LINKS_REL_PATH);
+	fs.mkdirSync(path.dirname(file), { recursive: true });
+	fs.writeFileSync(file, JSON.stringify({ version: 1, links: [] }, null, 2), 'utf8');
+	return file;
+}
+
+/** Копия каталога фикстуры во временном каталоге. */
 function copyFixture(name: string): { root: string; dispose: () => void } {
 	const base = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-projects-'));
 	const root = normalizeProjectRoot(path.join(base, name));
 	fs.cpSync(path.join(FIXTURES, name), root, { recursive: true });
+	if (name === 'проект') {
+		seedAgyLinks(path.join(root, 'src', 'cfe', 'подпроект'));
+	} else if (name === 'розница') {
+		seedAgyLinks(path.join(root, 'src', 'cfe', 'менеджер-пакетов'));
+		seedAgyLinks(path.join(root, 'src', 'cfe', 'метрики'));
+		seedAgyLinks(path.join(root, 'src', 'cfe', 'метрики', 'src', 'cfe', 'экспорт'));
+	}
 	return { root, dispose: () => fs.rmSync(base, { recursive: true, force: true }) };
+}
+
+/** Неинициализированный кандидат: конфигурация лежит глубже `src/cf`. */
+function createCandidateDir(parent: string, name = 'кандидат'): string {
+	const root = normalizeProjectRoot(path.join(parent, name));
+	fs.cpSync(path.join(FIXTURES, 'без-packagedef', 'src', 'cf'), path.join(root, 'dump'), { recursive: true });
+	return root;
 }
 
 /** Ждёт первого события. */
@@ -109,17 +110,31 @@ function nextEvent<T>(event: vscode.Event<T>, read: (value: T) => unknown): Prom
 }
 
 suite('проекты рабочей области: обнаружение', () => {
+	let tmpDir: string;
+	let PROJECT: string;
+	let SUB_PROJECT: string;
+	let NOT_PROJECT: string;
+	let FOLDERS: WorkspaceFolderRef[];
+
 	setup(() => {
 		setLayoutExclusions(() => []);
 		setLayoutBoundaries(() => []);
 		invalidateProjectLayout();
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-detect-'));
+		PROJECT = normalizeProjectRoot(path.join(tmpDir, 'проект'));
+		fs.cpSync(path.join(FIXTURES, 'проект'), PROJECT, { recursive: true });
+		SUB_PROJECT = normalizeProjectRoot(path.join(PROJECT, 'src', 'cfe', 'подпроект'));
+		seedAgyLinks(SUB_PROJECT);
+		NOT_PROJECT = createCandidateDir(tmpDir, 'кандидат');
+		FOLDERS = [folder(PROJECT), folder(NOT_PROJECT), folder(EMPTY), folder(TWO_CONFIGURATIONS)];
 	});
 
 	teardown(() => {
 		setLayoutBoundaries(() => []);
+		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
-	test('проекты: папки с packagedef по порядку, подпроект вслед за родителем', async () => {
+	test('проекты по порядку, подпроект с маркером AGY вслед за родителем', async () => {
 		const { projects, complete } = await detectWorkspaceProjects(FOLDERS);
 
 		assert.strictEqual(complete, true);
@@ -146,7 +161,7 @@ suite('проекты рабочей области: обнаружение', ()
 		assert.deepStrictEqual(child.subProjects, []);
 	});
 
-	test('не проекты: папка с исходным кодом без packagedef и вторые конфигурации проекта', async () => {
+	test('не проекты: папка с исходным кодом глубже корня и вторые конфигурации проекта', async () => {
 		const { candidates } = await detectWorkspaceProjects(FOLDERS);
 
 		assert.deepStrictEqual(
@@ -166,14 +181,15 @@ suite('проекты рабочей области: обнаружение', ()
 		assert.deepStrictEqual(found.candidates, []);
 	});
 
-	test('вид проекта: пакет OneScript, проект и подпроект в формате конфигуратора', async () => {
-		const scripts = at('инструменты', 'tools', 'deploy');
-		const { projects } = await detectWorkspaceProjects([folder(scripts), folder(PROJECT)]);
+	test('вид проекта: AGY (onec), проект и подпроект в формате конфигуратора', async () => {
+		const agyOnly = normalizeProjectRoot(path.join(tmpDir, 'agy-only'));
+		seedAgyLinks(agyOnly);
+		const { projects } = await detectWorkspaceProjects([folder(agyOnly), folder(PROJECT)]);
 
 		assert.deepStrictEqual(
 			projects.map((project) => [project.root, project.kind]),
 			[
-				[scripts, 'onescript'],
+				[agyOnly, 'onec'],
 				[PROJECT, 'designer'],
 				[SUB_PROJECT, 'designer'],
 			]
@@ -189,43 +205,67 @@ suite('проекты рабочей области: обнаружение', ()
 		);
 	});
 
-	test('папка без packagedef с проектами внутри: проекты верхнего уровня, пакеты не проекты', async () => {
-		const { projects, candidates } = await detectWorkspaceProjects([folder(MONOREPO)]);
+	test('папка-контейнер с проектами внутри: проекты верхнего уровня и подпроект', async () => {
+		const copy = copyFixture('монорепозиторий');
+		try {
+			const library = normalizeProjectRoot(path.join(copy.root, 'библиотека'));
+			const application = normalizeProjectRoot(path.join(copy.root, 'приложение'));
+			const mod = normalizeProjectRoot(path.join(application, 'src', 'cfe', 'модуль'));
+			seedAgyLinks(mod);
 
-		assert.deepStrictEqual(
-			projects.map((project) => [project.root, project.name, project.folder, project.parent, project.subProject, project.configuration?.name]),
-			[
-				[LIBRARY, 'библиотека', MONOREPO, undefined, false, 'Библиотека'],
-				[APPLICATION, 'приложение', MONOREPO, undefined, false, 'Приложение'],
-				[MODULE, 'модуль', MONOREPO, APPLICATION, true, 'Модуль'],
-			]
-		);
-		assert.deepStrictEqual(candidates, []);
+			const { projects, candidates } = await detectWorkspaceProjects([folder(copy.root)]);
+
+			assert.deepStrictEqual(
+				projects.map((project) => [project.root, project.name, project.folder, project.parent, project.subProject, project.configuration?.name]),
+				[
+					[library, 'библиотека', copy.root, undefined, false, 'Библиотека'],
+					[application, 'приложение', copy.root, undefined, false, 'Приложение'],
+					[mod, 'модуль', copy.root, application, true, 'Модуль'],
+				]
+			);
+			assert.deepStrictEqual(candidates, []);
+		} finally {
+			copy.dispose();
+		}
 	});
 
-	test('папка без packagedef со своей конфигурацией вне проектов остаётся не проектом', async () => {
-		const { projects, candidates } = await detectWorkspaceProjects([folder(MONOREPO_WITH_CONFIGURATION)]);
+	test('папка-контейнер со своей конфигурацией глубже корня вне проектов остаётся кандидатом', async () => {
+		const container = normalizeProjectRoot(path.join(tmpDir, 'монорепозиторий-с-конфигурацией'));
+		fs.cpSync(path.join(FIXTURES, 'монорепозиторий-с-конфигурацией', 'src', 'cf'), path.join(container, 'dump'), { recursive: true });
+		const service = normalizeProjectRoot(path.join(container, 'сервис'));
+		fs.cpSync(path.join(FIXTURES, 'монорепозиторий-с-конфигурацией', 'сервис'), service, { recursive: true });
 
-		assert.deepStrictEqual(projects.map((project) => [project.root, project.subProject]), [[SERVICE, false]]);
+		const { projects, candidates } = await detectWorkspaceProjects([folder(container)]);
+
+		assert.deepStrictEqual(projects.map((project) => [project.root, project.subProject]), [[service, false]]);
 		assert.deepStrictEqual(
 			candidates.map((candidate) => [candidate.kind, candidate.root, candidate.configuration.name]),
-			[['folder', MONOREPO_WITH_CONFIGURATION, 'Общая']]
+			[['folder', container, 'Общая']]
 		);
 	});
 
-	test('каталог с packagedef и своей конфигурацией подпроект, репозиторий расширения часть проекта', async () => {
-		const { projects, candidates } = await detectWorkspaceProjects([folder(RETAIL)]);
+	test('подпроекты с маркером AGY и своей конфигурацией вложены, репозиторий расширения часть проекта', async () => {
+		const copy = copyFixture('розница');
+		try {
+			const packageManager = normalizeProjectRoot(path.join(copy.root, 'src', 'cfe', 'менеджер-пакетов'));
+			const metrics = normalizeProjectRoot(path.join(copy.root, 'src', 'cfe', 'метрики'));
+			const exp = normalizeProjectRoot(path.join(metrics, 'src', 'cfe', 'экспорт'));
 
-		assert.deepStrictEqual(
-			projects.map((project) => [project.root, project.parent, project.subProject, project.configuration?.name]),
-			[
-				[RETAIL, undefined, false, 'Розница'],
-				[PACKAGE_MANAGER, RETAIL, true, 'БазаМенеджераПакетов'],
-				[METRICS, RETAIL, true, 'БазаМетрик'],
-				[EXPORT, METRICS, true, 'БазаЭкспорта'],
-			]
-		);
-		assert.deepStrictEqual(candidates, []);
+			const { projects, candidates } = await detectWorkspaceProjects([folder(copy.root)]);
+
+			assert.deepStrictEqual(
+				projects.map((project) => [project.root, project.parent, project.subProject, project.configuration?.name]),
+				[
+					[copy.root, undefined, false, 'Розница'],
+					[packageManager, copy.root, true, 'БазаМенеджераПакетов'],
+					[metrics, copy.root, true, 'БазаМетрик'],
+					[exp, metrics, true, 'БазаЭкспорта'],
+				]
+			);
+			assert.deepStrictEqual(candidates, []);
+		} finally {
+			copy.dispose();
+		}
 	});
 
 	test('подпроект без выгрузки конфигурации остаётся подпроектом и текущим', async () => {
@@ -256,7 +296,7 @@ suite('проекты рабочей области: обнаружение', ()
 			assert.deepStrictEqual(retail.extensions.map((root) => root.name), ['Адаптер', 'Доработки', 'МенеджерПакетов', 'КлиентМетрик', 'ЭкспортМетрик']);
 			assert.deepStrictEqual(retail.testExtensions, []);
 
-			fs.cpSync(path.join(PACKAGE_MANAGER, 'src', 'cf'), configuration, { recursive: true });
+			fs.cpSync(path.join(FIXTURES, 'розница', 'src', 'cfe', 'менеджер-пакетов', 'src', 'cf'), configuration, { recursive: true });
 			assert.strictEqual(invalidateProjectLayoutsForFile(path.join(configuration, 'Configuration.xml')), true);
 			await local.refresh();
 			assert.strictEqual(local.projectByRoot(packageManager)?.configuration?.name, 'БазаМенеджераПакетов');
@@ -267,42 +307,12 @@ suite('проекты рабочей области: обнаружение', ()
 		}
 	});
 
-	test('репозиторий расширения без описания остаётся частью проекта, расширение возвращается к проекту', async () => {
-		const copy = copyFixture('розница');
-		const description = path.join(copy.root, 'src', 'cfe', 'адаптер', 'Configuration.xml');
-		const local = new WorkspaceProjects({ folders: () => [folder(copy.root)] });
-		try {
-			const projects = (await local.listProjects()).map((project) => project.root);
-			fs.rmSync(description);
-
-			assert.strictEqual(invalidateProjectLayoutsForFile(description), true);
-			await local.refresh();
-			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), projects);
-			assert.deepStrictEqual(
-				(await resolveProjectLayout(copy.root)).extensions.map((root) => root.name),
-				['Доработки', 'МенеджерПакетов', 'КлиентМетрик', 'ЭкспортМетрик']
-			);
-
-			fs.copyFileSync(path.join(ADAPTER, 'Configuration.xml'), description);
-			assert.strictEqual(invalidateProjectLayoutsForFile(description), true);
-			await local.refresh();
-			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), projects);
-			assert.deepStrictEqual(
-				(await resolveProjectLayout(copy.root)).extensions.map((root) => root.name),
-				['Адаптер', 'Доработки', 'МенеджерПакетов', 'КлиентМетрик', 'ЭкспортМетрик']
-			);
-		} finally {
-			local.dispose();
-			copy.dispose();
-		}
-	});
-
-	test('удаление и появление packagedef решают о каталоге заново', async () => {
+	test('удаление и появление .agt/infobase-links.json решают о каталоге заново', async () => {
 		const copy = copyFixture('розница');
 		const packageManager = normalizeProjectRoot(path.join(copy.root, 'src', 'cfe', 'менеджер-пакетов'));
 		const metrics = normalizeProjectRoot(path.join(copy.root, 'src', 'cfe', 'метрики'));
 		const exported = normalizeProjectRoot(path.join(metrics, 'src', 'cfe', 'экспорт'));
-		const file = path.join(packageManager, 'packagedef');
+		const file = path.join(packageManager, AGT_INFOBASE_LINKS_REL_PATH);
 		const local = new WorkspaceProjects({ folders: () => [folder(copy.root)] });
 		try {
 			await local.refresh();
@@ -316,82 +326,88 @@ suite('проекты рабочей области: обнаружение', ()
 			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), [copy.root, metrics, exported]);
 			assert.deepStrictEqual((await resolveProjectLayout(copy.root)).testExtensions.map((root) => root.name), ['ТестыМенеджераПакетов']);
 
-			fs.copyFileSync(path.join(PACKAGE_MANAGER, 'packagedef'), file);
+			seedAgyLinks(packageManager);
 			assert.strictEqual(local.projectFileChanged(file, true), true);
-			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), [copy.root, metrics, exported]);
-			assert.deepStrictEqual((await resolveProjectLayout(copy.root)).testExtensions.map((root) => root.name), ['ТестыМенеджераПакетов']);
+			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), [copy.root, packageManager, metrics, exported]);
 		} finally {
 			local.dispose();
 			copy.dispose();
 		}
 	});
 
-	test('репозиторий обработки и пакет OneScript с packagedef без своей конфигурации принадлежат проекту', async () => {
-		const local = new WorkspaceProjects({ folders: () => [folder(TOOLS)] });
+	test('внешняя обработка и безмаркерный каталог принадлежат проекту', async () => {
+		const tools = at('инструменты');
+		const print = at('инструменты', 'src', 'epf', 'печать');
+		const local = new WorkspaceProjects({ folders: () => [folder(tools)] });
 		try {
 			assert.deepStrictEqual(
 				(await local.listProjects()).map((project) => [project.root, project.subProject, project.configuration?.name]),
-				[[TOOLS, false, 'Инструменты']]
+				[[tools, false, 'Инструменты']]
 			);
 			assert.deepStrictEqual(await local.listCandidates(), []);
-			const layout = await resolveProjectLayout(TOOLS);
-			assert.deepStrictEqual(layout.processors.map((root) => [root.file, normalizeProjectRoot(root.dir)]), [['Печать', PRINT]]);
+			const layout = await resolveProjectLayout(tools);
+			assert.deepStrictEqual(layout.processors.map((root) => [root.file, normalizeProjectRoot(root.dir)]), [['Печать', print]]);
 			assert.deepStrictEqual(layout.subProjects, []);
-			assert.strictEqual(local.projectOf(path.join(PRINT, 'Печать.xml')), TOOLS);
-			assert.strictEqual(local.projectOf(path.join(DEPLOY, 'main.os')), TOOLS);
+			assert.strictEqual(local.projectOf(path.join(print, 'Печать.xml')), tools);
 		} finally {
 			local.dispose();
 		}
 	});
 
 	test('расширения подпроектов входят в проект без тестовых, у подпроекта своя раскладка', async () => {
-		const retail = await resolveProjectLayout(RETAIL);
-		const packageManager = await resolveProjectLayout(PACKAGE_MANAGER);
-		const metrics = await resolveProjectLayout(METRICS);
+		const copy = copyFixture('розница');
+		try {
+			const retailDir = copy.root;
+			const packageManagerDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'менеджер-пакетов'));
+			const metricsDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'метрики'));
+			const exportDir = normalizeProjectRoot(path.join(metricsDir, 'src', 'cfe', 'экспорт'));
 
-		assert.deepStrictEqual(retail.subProjects.map(normalizeProjectRoot), [PACKAGE_MANAGER, METRICS]);
-		assert.deepStrictEqual(
-			retail.extensions.map((root) => [root.name, normalizeProjectRoot(root.dir)]),
-			[
-				['Адаптер', ADAPTER],
-				['Доработки', at('розница', 'src', 'cfe', 'доработки')],
-				['МенеджерПакетов', at('розница', 'src', 'cfe', 'менеджер-пакетов', 'src', 'cfe', 'МенеджерПакетов')],
-				['КлиентМетрик', at('розница', 'src', 'cfe', 'метрики', 'src', 'cfe', 'КлиентМетрик')],
-				['ЭкспортМетрик', at('розница', 'src', 'cfe', 'метрики', 'src', 'cfe', 'экспорт', 'src', 'cfe', 'ЭкспортМетрик')],
-			]
-		);
-		assert.deepStrictEqual(retail.testExtensions, []);
-		assert.deepStrictEqual(retail.others, []);
-		assert.strictEqual(packageManager.configuration?.name, 'БазаМенеджераПакетов');
-		assert.deepStrictEqual(packageManager.extensions.map((root) => root.name), ['МенеджерПакетов']);
-		assert.deepStrictEqual(packageManager.testExtensions.map((root) => root.name), ['ТестыМенеджераПакетов']);
-		assert.deepStrictEqual(metrics.extensions.map((root) => root.name), ['КлиентМетрик', 'ЭкспортМетрик']);
-		assert.deepStrictEqual(metrics.subProjects.map(normalizeProjectRoot), [EXPORT]);
+			const retail = await resolveProjectLayout(retailDir);
+			const packageManager = await resolveProjectLayout(packageManagerDir);
+			const metrics = await resolveProjectLayout(metricsDir);
+
+			assert.deepStrictEqual(retail.subProjects.map(normalizeProjectRoot), [packageManagerDir, metricsDir]);
+			assert.deepStrictEqual(
+				retail.extensions.map((root) => [root.name, normalizeProjectRoot(root.dir)]),
+				[
+					['Адаптер', normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'адаптер'))],
+					['Доработки', normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'доработки'))],
+					['МенеджерПакетов', path.join(packageManagerDir, 'src', 'cfe', 'МенеджерПакетов')],
+					['КлиентМетрик', path.join(metricsDir, 'src', 'cfe', 'КлиентМетрик')],
+					['ЭкспортМетрик', path.join(exportDir, 'src', 'cfe', 'ЭкспортМетрик')],
+				]
+			);
+			assert.deepStrictEqual(retail.testExtensions, []);
+			assert.deepStrictEqual(retail.others, []);
+			assert.strictEqual(packageManager.configuration?.name, 'БазаМенеджераПакетов');
+			assert.deepStrictEqual(packageManager.extensions.map((root) => root.name), ['МенеджерПакетов']);
+			assert.deepStrictEqual(packageManager.testExtensions.map((root) => root.name), ['ТестыМенеджераПакетов']);
+			assert.deepStrictEqual(metrics.extensions.map((root) => root.name), ['КлиентМетрик', 'ЭкспортМетрик']);
+			assert.deepStrictEqual(metrics.subProjects.map(normalizeProjectRoot), [exportDir]);
+		} finally {
+			copy.dispose();
+		}
 	});
 
 	test('каталоги поиска: репозиторий расширения у проекта, подпроекты отдельно', async () => {
-		const snapshot = await detectWorkspaceProjects([folder(RETAIL)]);
+		const copy = copyFixture('розница');
+		try {
+			const retailDir = copy.root;
+			const packageManagerDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'менеджер-пакетов'));
+			const metricsDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'метрики'));
+			const exportDir = normalizeProjectRoot(path.join(metricsDir, 'src', 'cfe', 'экспорт'));
 
-		assert.deepStrictEqual(scanRootsOf(snapshot, [folder(RETAIL)]), [
-			{ root: RETAIL, excludeDirs: [PACKAGE_MANAGER, METRICS] },
-			{ root: PACKAGE_MANAGER, excludeDirs: [] },
-			{ root: METRICS, excludeDirs: [EXPORT] },
-			{ root: EXPORT, excludeDirs: [] },
-		]);
-	});
+			const snapshot = await detectWorkspaceProjects([folder(retailDir)]);
 
-	test('в папке без packagedef каталог с packagedef проект и без своей конфигурации', async () => {
-		const { projects } = await detectWorkspaceProjects([folder(RETAIL_EXTENSIONS)]);
-
-		assert.deepStrictEqual(
-			projects.map((project) => [project.root, project.parent, project.subProject]),
-			[
-				[ADAPTER, undefined, false],
-				[PACKAGE_MANAGER, undefined, false],
-				[METRICS, undefined, false],
-				[EXPORT, METRICS, true],
-			]
-		);
+			assert.deepStrictEqual(scanRootsOf(snapshot, [folder(retailDir)]), [
+				{ root: retailDir, excludeDirs: [packageManagerDir, metricsDir] },
+				{ root: packageManagerDir, excludeDirs: [] },
+				{ root: metricsDir, excludeDirs: [exportDir] },
+				{ root: exportDir, excludeDirs: [] },
+			]);
+		} finally {
+			copy.dispose();
+		}
 	});
 
 	test('вложенная папка рабочей области: не кандидат дважды', async () => {
@@ -418,20 +434,20 @@ suite('проекты рабочей области: обнаружение', ()
 		);
 	});
 
-	test('packagedef ставится над src/cf выгрузки конфигуратора, иначе в каталог конфигурации', () => {
+	test('маркер проекта ставится над src/cf выгрузки конфигуратора, иначе в каталог конфигурации', () => {
 		const root = (dir: string, format: SourceRoot['format']): SourceRoot => ({ dir, format, name: '', isExtension: false });
 
-		assert.strictEqual(packagedefTargetDir(root(path.join('/w', 'p', 'src', 'cf'), 'designer')), path.resolve('/w/p'));
-		assert.strictEqual(packagedefTargetDir(root(path.join('/w', 'p', 'cf'), 'designer')), path.resolve('/w/p/cf'));
-		assert.strictEqual(packagedefTargetDir(root(path.join('/w', 'учёт'), 'edt')), path.resolve('/w/учёт'));
+		assert.strictEqual(projectTargetDir(root(path.join('/w', 'p', 'src', 'cf'), 'designer')), path.resolve('/w/p'));
+		assert.strictEqual(projectTargetDir(root(path.join('/w', 'p', 'cf'), 'designer')), path.resolve('/w/p/cf'));
+		assert.strictEqual(projectTargetDir(root(path.join('/w', 'учёт'), 'edt')), path.resolve('/w/учёт'));
 	});
 
-	test('packagedef второй конфигурации не выше и не в корне родительского проекта', () => {
+	test('маркер второй конфигурации не выше и не в корне родительского проекта', () => {
 		const second: SourceRoot = { dir: path.resolve('/w/x/src/cf'), format: 'designer', name: '', isExtension: false };
 
-		assert.strictEqual(packagedefTargetDir(second, path.resolve('/w/x/src')), path.resolve('/w/x/src/cf'));
-		assert.strictEqual(packagedefTargetDir(second, path.resolve('/w/x')), path.resolve('/w/x/src/cf'));
-		assert.strictEqual(packagedefTargetDir(second, path.resolve('/w')), path.resolve('/w/x'));
+		assert.strictEqual(projectTargetDir(second, path.resolve('/w/x/src')), path.resolve('/w/x/src/cf'));
+		assert.strictEqual(projectTargetDir(second, path.resolve('/w/x')), path.resolve('/w/x/src/cf'));
+		assert.strictEqual(projectTargetDir(second, path.resolve('/w')), path.resolve('/w/x'));
 	});
 
 	test('путь принадлежит самому глубокому проекту', async () => {
@@ -447,7 +463,7 @@ suite('проекты рабочей области: обнаружение', ()
 		await resolveProjectLayout(SUB_PROJECT);
 
 		assert.strictEqual(invalidateProjectLayoutsAffectedBy(path.join(PROJECT, 'src', 'cf', 'Catalogs')), false);
-		assert.strictEqual(invalidateProjectLayoutsAffectedBy(path.join(PROJECT, 'oscript_modules')), false);
+		assert.strictEqual(invalidateProjectLayoutsAffectedBy(path.join(PROJECT, 'node_modules')), false);
 		assert.strictEqual(invalidateProjectLayoutsAffectedBy(path.join(PROJECT, 'src', 'cfe')), true);
 		assert.strictEqual(invalidateProjectLayoutsAffectedBy(path.join(PROJECT, 'src', 'cfe')), false);
 	});
@@ -455,7 +471,7 @@ suite('проекты рабочей области: обнаружение', ()
 	test('файл в пропускаемом каталоге раскладку не сбрасывает', async () => {
 		const layout = await resolveProjectLayout(PROJECT);
 
-		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(PACKAGE, 'src', 'cf', 'Configuration.xml')), false);
+		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(PROJECT, 'node_modules', 'pkg', 'src', 'cf', 'Configuration.xml')), false);
 		assert.strictEqual(await resolveProjectLayout(PROJECT), layout);
 		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(PROJECT, 'src', 'cf', 'Configuration.xml')), true);
 		assert.notStrictEqual(await resolveProjectLayout(PROJECT), layout);
@@ -505,17 +521,28 @@ suite('проекты рабочей области: имена и катало�
 		setLayoutExclusions(() => []);
 		setLayoutBoundaries(() => []);
 		invalidateProjectLayout();
-		const snapshot = await detectWorkspaceProjects(FOLDERS);
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-scan-roots-'));
+		try {
+			const proj = normalizeProjectRoot(path.join(tmp, 'проект'));
+			fs.cpSync(path.join(FIXTURES, 'проект'), proj, { recursive: true });
+			const sub = normalizeProjectRoot(path.join(proj, 'src', 'cfe', 'подпроект'));
+			seedAgyLinks(sub);
+			const notProj = createCandidateDir(tmp, 'кандидат');
+			const folders = [folder(proj), folder(notProj), folder(EMPTY), folder(TWO_CONFIGURATIONS)];
+			const snapshot = await detectWorkspaceProjects(folders);
 
-		assert.deepStrictEqual(scanRootsOf(snapshot, [...FOLDERS, folder(DELIVERY)]), [
-			{ root: PROJECT, excludeDirs: [SUB_PROJECT] },
-			{ root: SUB_PROJECT, excludeDirs: [] },
-			{ root: TWO_CONFIGURATIONS, excludeDirs: [DELIVERY] },
-		]);
-		assert.deepStrictEqual(scanRootsOf({ projects: [], candidates: [], complete: true }, [folder(NOT_PROJECT)], NOT_PROJECT), [
-			{ root: NOT_PROJECT, excludeDirs: [] },
-		]);
-		assert.deepStrictEqual(scanRootsOf({ projects: [], candidates: [], complete: true }, FOLDERS), []);
+			assert.deepStrictEqual(scanRootsOf(snapshot, [...folders, folder(DELIVERY)]), [
+				{ root: proj, excludeDirs: [sub] },
+				{ root: sub, excludeDirs: [] },
+				{ root: TWO_CONFIGURATIONS, excludeDirs: [DELIVERY] },
+			]);
+			assert.deepStrictEqual(scanRootsOf({ projects: [], candidates: [], complete: true }, [folder(notProj)], notProj), [
+				{ root: notProj, excludeDirs: [] },
+			]);
+			assert.deepStrictEqual(scanRootsOf({ projects: [], candidates: [], complete: true }, folders), []);
+		} finally {
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 
 	test('папка рабочей области корня: самая глубокая из содержащих', () => {
@@ -525,11 +552,11 @@ suite('проекты рабочей области: имена и катало�
 			index,
 		});
 		const outer = workspaceFolder(FIXTURES, 0);
-		const inner = workspaceFolder(PROJECT, 1);
+		const inner = workspaceFolder(at('проект'), 1);
 		const folders = [outer, inner, { ...workspaceFolder(TWO_CONFIGURATIONS, 2), uri: vscode.Uri.parse('untitled:две') }];
 
-		assert.strictEqual(workspaceFolderOf(SUB_PROJECT, folders), inner);
-		assert.strictEqual(workspaceFolderOf(otherCase(SUB_PROJECT), folders), inner);
+		assert.strictEqual(workspaceFolderOf(at('проект', 'src', 'cfe', 'подпроект'), folders), inner);
+		assert.strictEqual(workspaceFolderOf(otherCase(at('проект', 'src', 'cfe', 'подпроект')), folders), inner);
 		assert.strictEqual(workspaceFolderOf(TWO_CONFIGURATIONS, folders), outer);
 		assert.strictEqual(workspaceFolderOf(path.parse(FIXTURES).root, folders), undefined);
 	});
@@ -570,7 +597,7 @@ suite('текущий проект: порядок выбора', () => {
 		assert.strictEqual(resolveCurrentRoot({ ...base, projects: [projects[1], projects[2], projects[0]] }), r('/w/b'));
 	});
 
-	test('проект в корне папки важнее проекта, найденного в папке без packagedef', () => {
+	test('проект в корне папки важнее проекта, найденного в папке-контейнере', () => {
 		const nested: WorkspaceProject = { root: r('/w/c/fixtures/x'), name: 'x', folder: r('/w/c'), subProject: false };
 
 		assert.strictEqual(resolveCurrentRoot({ ...base, projects: [nested, ...projects] }), r('/w/a'));
@@ -586,6 +613,11 @@ suite('текущий проект: порядок выбора', () => {
 });
 
 suite('текущий проект: выбор и события', () => {
+	let tmpDir: string;
+	let PROJECT: string;
+	let SUB_PROJECT: string;
+	let NOT_PROJECT: string;
+	let FOLDERS: WorkspaceFolderRef[];
 	let memento: vscode.Memento;
 	let contexts: Map<string, boolean | string>;
 	let service: WorkspaceProjects;
@@ -600,6 +632,13 @@ suite('текущий проект: выбор и события', () => {
 		setLayoutExclusions(() => []);
 		setLayoutBoundaries(() => []);
 		invalidateProjectLayout();
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-select-'));
+		PROJECT = normalizeProjectRoot(path.join(tmpDir, 'проект'));
+		fs.cpSync(path.join(FIXTURES, 'проект'), PROJECT, { recursive: true });
+		SUB_PROJECT = normalizeProjectRoot(path.join(PROJECT, 'src', 'cfe', 'подпроект'));
+		seedAgyLinks(SUB_PROJECT);
+		NOT_PROJECT = createCandidateDir(tmpDir, 'кандидат');
+		FOLDERS = [folder(PROJECT), folder(NOT_PROJECT), folder(EMPTY), folder(TWO_CONFIGURATIONS)];
 		memento = memoryMemento();
 		contexts = new Map();
 		service = track(
@@ -615,6 +654,7 @@ suite('текущий проект: выбор и события', () => {
 		for (const item of disposables.splice(0)) {
 			item.dispose();
 		}
+		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
 	test('без выбора текущий первый проект', async () => {
@@ -661,10 +701,12 @@ suite('текущий проект: выбор и события', () => {
 		assert.strictEqual(restored.currentRoot(), SUB_PROJECT);
 	});
 
-	test('до конца обхода каталог в oscript_modules не текущий, после обхода смены нет', async () => {
-		await memento.update(CURRENT_PROJECT_KEY, PACKAGE);
+	test('до конца обхода каталог в node_modules не текущий, после обхода смены нет', async () => {
+		const ignoredPkg = normalizeProjectRoot(path.join(PROJECT, 'node_modules', 'пакет'));
+		seedAgyLinks(ignoredPkg);
+		await memento.update(CURRENT_PROJECT_KEY, ignoredPkg);
 		const restored = track(new WorkspaceProjects({ folders: () => FOLDERS, memento }));
-		const configured = track(new WorkspaceProjects({ folders: () => FOLDERS, defaultSetting: () => 'oscript_modules/пакет' }));
+		const configured = track(new WorkspaceProjects({ folders: () => FOLDERS, defaultSetting: () => 'node_modules/пакет' }));
 		const changes: CurrentProjectChange[] = [];
 		restored.onDidChangeCurrentProject((change) => changes.push(change));
 		configured.onDidChangeCurrentProject((change) => changes.push(change));
@@ -676,16 +718,23 @@ suite('текущий проект: выбор и события', () => {
 		assert.deepStrictEqual(changes, []);
 	});
 
-	test('до конца обхода сохранённый проект внутри папки без packagedef действует', async () => {
-		await memento.update(CURRENT_PROJECT_KEY, MODULE);
-		const restored = track(new WorkspaceProjects({ folders: () => [folder(MONOREPO)], memento }));
-		const changes: CurrentProjectChange[] = [];
-		restored.onDidChangeCurrentProject((change) => changes.push(change));
+	test('до конца обхода сохранённый проект внутри папки-контейнера действует', async () => {
+		const copy = copyFixture('монорепозиторий');
+		try {
+			const mod = normalizeProjectRoot(path.join(copy.root, 'приложение', 'src', 'cfe', 'модуль'));
+			seedAgyLinks(mod);
+			await memento.update(CURRENT_PROJECT_KEY, mod);
+			const restored = track(new WorkspaceProjects({ folders: () => [folder(copy.root)], memento }));
+			const changes: CurrentProjectChange[] = [];
+			restored.onDidChangeCurrentProject((change) => changes.push(change));
 
-		assert.strictEqual(restored.currentRoot(), MODULE);
-		await restored.refresh();
-		assert.strictEqual(restored.currentRoot(), MODULE);
-		assert.deepStrictEqual(changes, []);
+			assert.strictEqual(restored.currentRoot(), mod);
+			await restored.refresh();
+			assert.strictEqual(restored.currentRoot(), mod);
+			assert.deepStrictEqual(changes, []);
+		} finally {
+			copy.dispose();
+		}
 	});
 
 	test('настройка по умолчанию задаёт проект без выбора', () => {
@@ -763,25 +812,25 @@ suite('текущий проект: выбор и события', () => {
 		assert.strictEqual(contexts.get(PROJECT_KIND_CONTEXT), 'designer');
 	});
 
-	test('проект OneScript: вид в ключе контекста и признак пакета', async () => {
-		const oneScriptRoot = normalizeProjectRoot(path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/пакет'));
-		const library = at('инструменты', 'tools', 'deploy');
-		const oneScript = track(
+	test('проект AGY без конфигурации: вид onec в ключе контекста', async () => {
+		const agy = normalizeProjectRoot(path.join(tmpDir, 'agy-proj'));
+		seedAgyLinks(agy);
+		const onecService = track(
 			new WorkspaceProjects({
-				folders: () => [folder(oneScriptRoot), folder(library)],
+				folders: () => [folder(agy)],
 				setContext: (key, value) => contexts.set(key, value),
 			})
 		);
 
-		const projects = (await oneScript.refresh()).projects;
+		const projects = (await onecService.refresh()).projects;
 		assert.deepStrictEqual(
-			projects.map((project) => [path.basename(project.root), project.kind, project.package]),
-			[['пакет', 'onescript', false], ['deploy', 'onescript', false]]
+			projects.map((project) => [path.basename(project.root), project.kind]),
+			[['agy-proj', 'onec']]
 		);
-		assert.strictEqual(contexts.get(PROJECT_KIND_CONTEXT), 'onescript');
+		assert.strictEqual(contexts.get(PROJECT_KIND_CONTEXT), 'onec');
 	});
 
-	test('без проектов корня нет, папка с исходным кодом в не проектах', async () => {
+	test('без проектов корня нет, папка с конфигурацией глубже корня в не проектах', async () => {
 		const bare = track(
 			new WorkspaceProjects({
 				folders: () => [folder(NOT_PROJECT), folder(EMPTY)],
@@ -856,56 +905,65 @@ suite('текущий проект: выбор и события', () => {
 		}
 	});
 
-	test('packagedef в oscript_modules и уже найденный проект обнаружение не запускают', async () => {
+	test('маркер в пропускаемом каталоге и уже найденный проект обнаружение не запускают', async () => {
 		await service.refresh();
+		const ignored = path.join(PROJECT, 'node_modules', 'pkg', AGT_INFOBASE_LINKS_REL_PATH);
+		const subLinks = path.join(SUB_PROJECT, AGT_INFOBASE_LINKS_REL_PATH);
 
-		assert.strictEqual(service.projectFileChanged(path.join(PACKAGE, 'packagedef'), true), false);
-		assert.strictEqual(service.projectFileChanged(path.join(SUB_PROJECT, 'packagedef'), true), false);
-		assert.strictEqual(service.projectFileChanged(path.join(path.parse(PROJECT).root, 'packagedef'), true), false);
-		assert.strictEqual(service.projectFileChanged(path.join(SUB_PROJECT, 'packagedef'), false), true);
+		assert.strictEqual(service.projectFileChanged(ignored, true), false);
+		assert.strictEqual(service.projectFileChanged(subLinks, true), false);
+		assert.strictEqual(service.projectFileChanged(path.join(path.parse(PROJECT).root, '.env'), true), false);
+		assert.strictEqual(service.projectFileChanged(subLinks, false), true);
 	});
 
-	test('создание packagedef: проект найден, выбран, события по одному', async () => {
-		const copy = copyFixture('без-packagedef');
-		try {
-			const local = track(
-				new WorkspaceProjects({ folders: () => [folder(copy.root), folder(TWO_CONFIGURATIONS)], memento, templateFile: TEMPLATE })
-			);
-			await local.refresh();
-			assert.deepStrictEqual((await local.listCandidates()).map((candidate) => candidate.root).slice(0, 1), [copy.root]);
-			let listChanges = 0;
-			const changes: CurrentProjectChange[] = [];
-			local.onDidChangeProjects(() => listChanges++);
-			local.onDidChangeCurrentProject((change) => changes.push(change));
+	test('создание .agt/infobase-links.json: проект найден, выбран, события по одному', async () => {
+		const cand = createCandidateDir(tmpDir, 'cand-create');
+		const local = track(
+			new WorkspaceProjects({ folders: () => [folder(cand), folder(TWO_CONFIGURATIONS)], memento })
+		);
+		await local.refresh();
+		assert.deepStrictEqual((await local.listCandidates()).map((candidate) => candidate.root).slice(0, 1), [cand]);
+		let listChanges = 0;
+		const changes: CurrentProjectChange[] = [];
+		local.onDidChangeProjects(() => listChanges++);
+		local.onDidChangeCurrentProject((change) => changes.push(change));
 
-			assert.strictEqual(await local.createProjectFile(copy.root), copy.root);
+		assert.strictEqual(await local.createProjectFile(cand), cand);
 
-			assert.strictEqual(fs.readFileSync(path.join(copy.root, 'packagedef'), 'utf-8'), fs.readFileSync(TEMPLATE, 'utf-8'));
-			assert.strictEqual(local.currentRoot(), copy.root);
-			assert.strictEqual(local.projectByRoot(copy.root)?.configuration?.name, 'БезПроекта');
-			assert.strictEqual(listChanges, 1);
-			assert.deepStrictEqual(changes, [{ previous: TWO_CONFIGURATIONS, current: copy.root }]);
-			assert.strictEqual(local.projectFileChanged(path.join(copy.root, 'packagedef'), true), false);
+		const linksPath = path.join(cand, AGT_INFOBASE_LINKS_REL_PATH);
+		assert.deepStrictEqual(JSON.parse(fs.readFileSync(linksPath, 'utf-8')), { version: 1, links: [] });
+		assert.strictEqual(local.currentRoot(), cand);
+		assert.strictEqual(local.projectByRoot(cand)?.configuration?.name, 'БезПроекта');
+		assert.strictEqual(listChanges, 1);
+		assert.deepStrictEqual(changes, [{ previous: TWO_CONFIGURATIONS, current: cand }]);
+		assert.strictEqual(local.projectFileChanged(linksPath, true), false);
 
-			await assert.rejects(local.createProjectFile(copy.root), ProjectFileExistsError);
-			assert.strictEqual(await local.createProjectFile(copy.root, { overwrite: true }), copy.root);
-		} finally {
-			copy.dispose();
-		}
+		await assert.rejects(local.createProjectFile(cand), ProjectFileExistsError);
+		assert.strictEqual(await local.createProjectFile(cand, { overwrite: true }), cand);
 	});
 });
 
 suite('раскладка: удаление и изменение файлов', () => {
+	let tmpDir: string;
+	let PROJECT: string;
+	let SUB_PROJECT: string;
+
 	setup(() => {
 		setLayoutExclusions(() => []);
 		setLayoutBoundaries(() => []);
 		setTestsDirectory(() => DEFAULT_TESTING.directoryName);
 		invalidateProjectLayout();
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-layout-'));
+		PROJECT = normalizeProjectRoot(path.join(tmpDir, 'проект'));
+		fs.cpSync(path.join(FIXTURES, 'проект'), PROJECT, { recursive: true });
+		SUB_PROJECT = normalizeProjectRoot(path.join(PROJECT, 'src', 'cfe', 'подпроект'));
+		seedAgyLinks(SUB_PROJECT);
 	});
 
 	teardown(() => {
 		setLayoutExclusions(() => []);
 		setTestsDirectory(() => DEFAULT_TESTING.directoryName);
+		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
 	test('удаление обычного файла раскладку не сбрасывает, удаление расширения не ищет проекты заново', async () => {
@@ -925,21 +983,32 @@ suite('раскладка: удаление и изменение файлов',
 	});
 
 	test('изменения в подпроекте сбрасывают раскладку родителя, если их видит обход подпроекта', async () => {
-		const layout = await resolveProjectLayout(RETAIL);
+		const copy = copyFixture('розница');
+		try {
+			const retailDir = copy.root;
+			const packageManagerDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'менеджер-пакетов'));
+			const metricsDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'метрики'));
+			const exportDir = normalizeProjectRoot(path.join(metricsDir, 'src', 'cfe', 'экспорт'));
+			const adapterDir = normalizeProjectRoot(path.join(retailDir, 'src', 'cfe', 'адаптер'));
 
-		assert.deepStrictEqual(invalidateProjectLayoutsForRemoval(path.join(METRICS, 'docs')), { forgotten: false, projects: false });
-		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(EXPORT, 'src', 'cf', 'Catalogs', 'Товары.xml')), false);
-		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(ADAPTER, 'Catalogs', 'Товары.xml')), false);
-		assert.strictEqual(await resolveProjectLayout(RETAIL), layout);
+			const layout = await resolveProjectLayout(retailDir);
 
-		assert.strictEqual(invalidateProjectLayoutsForFile(path.join(METRICS, 'src', 'cfe', 'Новое', 'Configuration.xml')), true);
-		await resolveProjectLayout(RETAIL);
-		assert.deepStrictEqual(
-			invalidateProjectLayoutsForRemoval(path.join(EXPORT, 'src', 'cfe', 'ЭкспортМетрик')),
-			{ forgotten: true, projects: false }
-		);
-		await resolveProjectLayout(RETAIL);
-		assert.deepStrictEqual(invalidateProjectLayoutsForRemoval(path.join(PACKAGE_MANAGER, 'src', 'cf')), { forgotten: true, projects: true });
+			assert.deepStrictEqual(invalidateProjectLayoutsForRemoval(path.join(metricsDir, 'docs')), { forgotten: false, projects: false });
+			assert.strictEqual(invalidateProjectLayoutsForFile(path.join(exportDir, 'src', 'cf', 'Catalogs', 'Товары.xml')), false);
+			assert.strictEqual(invalidateProjectLayoutsForFile(path.join(adapterDir, 'Catalogs', 'Товары.xml')), false);
+			assert.strictEqual(await resolveProjectLayout(retailDir), layout);
+
+			assert.strictEqual(invalidateProjectLayoutsForFile(path.join(metricsDir, 'src', 'cfe', 'Новое', 'Configuration.xml')), true);
+			await resolveProjectLayout(retailDir);
+			assert.deepStrictEqual(
+				invalidateProjectLayoutsForRemoval(path.join(exportDir, 'src', 'cfe', 'ЭкспортМетрик')),
+				{ forgotten: true, projects: false }
+			);
+			await resolveProjectLayout(retailDir);
+			assert.deepStrictEqual(invalidateProjectLayoutsForRemoval(path.join(packageManagerDir, 'src', 'cf')), { forgotten: true, projects: true });
+		} finally {
+			copy.dispose();
+		}
 	});
 
 	test('файл внутри найденной конфигурации и подпроекта раскладку не сбрасывает, описание сбрасывает', async () => {
@@ -1016,7 +1085,6 @@ suite('раскладка: удаление и изменение файлов',
 			const extension = path.join(sub, 'src', 'cfe', 'РасширениеПодпроекта');
 			const during: unknown[] = [];
 			let calls = 0;
-			// Второе чтение каталога тестов идёт после обхода, до готовой раскладки
 			setTestsDirectory(() => {
 				calls += 1;
 				if (calls === 2) {
@@ -1060,61 +1128,64 @@ suite('проекты рабочей области: создание, пере�
 		}
 	});
 
-	test('событие своего packagedef до конца создания обнаружение не запускает', async () => {
-		const copy = copyFixture('без-packagedef');
+	test('событие своего .agt/infobase-links.json до конца создания обнаружение не запускает', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-own-file-'));
+		const cand = createCandidateDir(tmp, 'cand');
 		try {
 			const notified: ProjectLayoutChange[] = [];
-			const file = path.join(copy.root, 'packagedef');
+			const file = path.join(cand, AGT_INFOBASE_LINKS_REL_PATH);
 			const local = track(
 				new WorkspaceProjects({
-					folders: () => [folder(copy.root)],
+					folders: () => [folder(cand)],
 					memento: memoryMemento(),
-					templateFile: TEMPLATE,
 					notifyLayout: (change) => notified.push(change),
 				})
 			);
 			await local.refresh();
 
-			const creating = local.createProjectFile(copy.root);
+			const creating = local.createProjectFile(cand);
 			assert.strictEqual(local.projectFileChanged(file, true), false);
-			assert.strictEqual(await creating, copy.root);
+			assert.strictEqual(await creating, cand);
 			assert.strictEqual(local.projectFileChanged(file, true), false);
 			assert.deepStrictEqual(notified, []);
 
 			assert.strictEqual(local.projectFileChanged(file, false), true);
 			assert.deepStrictEqual(notified, [{ projects: true }]);
 		} finally {
-			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
-	test('правка packagedef проекта пересчитывает его вид, packagedef вне проектов не в счёт', async () => {
-		const copy = copyFixture('инструменты');
+	test('правка .env проекта планирует обновление раскладки, .env вне проектов не в счёт', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-env-edit-'));
+		const agy = normalizeProjectRoot(path.join(tmp, 'agy'));
+		const outside = normalizeProjectRoot(path.join(tmp, 'outside'));
+		fs.mkdirSync(outside, { recursive: true });
+		seedAgyLinks(agy);
 		try {
-			const scripts = normalizeProjectRoot(path.join(copy.root, 'tools', 'deploy'));
-			const local = track(new WorkspaceProjects({ folders: () => [folder(scripts)] }));
-			assert.strictEqual((await local.listProjects())[0].kind, 'onescript');
+			const local = track(new WorkspaceProjects({ folders: () => [folder(agy)] }));
+			assert.strictEqual((await local.listProjects())[0].kind, 'onec');
 
-			fs.writeFileSync(path.join(scripts, 'packagedef'), 'Описание.Имя("deploy").ЗависитОт("vanessa-runner");', 'utf-8');
-			assert.strictEqual(local.projectFileEdited(path.join(copy.root, 'packagedef')), false);
-			const changed = nextEvent(local.onDidChangeProjects, () => local.projectByRoot(scripts)?.kind);
-			assert.strictEqual(local.projectFileEdited(path.join(scripts, 'packagedef')), true);
-			assert.strictEqual(await changed, 'onec');
+			fs.writeFileSync(path.join(agy, '.env'), 'DEV_IB_CONNECTION=/F./build/ib\n', 'utf-8');
+			assert.strictEqual(local.projectFileEdited(path.join(outside, '.env')), false);
+			const refreshed = nextEvent(local.onDidChangeProjects, () => local.projectByRoot(agy)?.kind);
+			assert.strictEqual(local.projectFileEdited(path.join(agy, '.env')), true);
+			assert.strictEqual(await refreshed, 'onec');
 		} finally {
-			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
-	test('проигравший параллельный вызов создания не снимает защиту от события своего packagedef', async () => {
-		const copy = copyFixture('без-packagedef');
+	test('проигравший параллельный вызов создания не снимает защиту от события своего файла проекта', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-race-'));
+		const cand = createCandidateDir(tmp, 'cand');
 		try {
 			const notified: ProjectLayoutChange[] = [];
-			const file = path.join(copy.root, 'packagedef');
+			const file = path.join(cand, AGT_INFOBASE_LINKS_REL_PATH);
 			const local = track(
 				new WorkspaceProjects({
-					folders: () => [folder(copy.root)],
+					folders: () => [folder(cand)],
 					memento: memoryMemento(),
-					templateFile: TEMPLATE,
 					notifyLayout: (change) => notified.push(change),
 				})
 			);
@@ -1130,7 +1201,7 @@ suite('проекты рабочей области: создание, пере�
 					}
 				);
 
-			const errors = (await Promise.all([settle(local.createProjectFile(copy.root)), settle(local.createProjectFile(copy.root))])).filter(
+			const errors = (await Promise.all([settle(local.createProjectFile(cand)), settle(local.createProjectFile(cand))])).filter(
 				(error) => error !== undefined
 			);
 
@@ -1140,25 +1211,26 @@ suite('проекты рабочей области: создание, пере�
 			assert.strictEqual(local.projectFileChanged(file, true), false);
 			assert.deepStrictEqual(notified, []);
 		} finally {
-			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
 	test('первый проект окна: в слушателе списка текущий корень уже новый, смена текущего следом', async () => {
-		const copy = copyFixture('без-packagedef');
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ws-first-'));
+		const cand = createCandidateDir(tmp, 'cand');
 		try {
-			const local = track(new WorkspaceProjects({ folders: () => [folder(copy.root), folder(EMPTY)], templateFile: TEMPLATE }));
+			const local = track(new WorkspaceProjects({ folders: () => [folder(cand), folder(EMPTY)] }));
 			await local.refresh();
 			assert.strictEqual(local.currentRoot(), undefined);
 			const seen: string[] = [];
 			local.onDidChangeProjects(() => seen.push(`projects:${local.currentRoot()}`));
 			local.onDidChangeCurrentProject((change) => seen.push(`current:${change.previous}:${change.current}`));
 
-			await local.createProjectFile(copy.root);
+			await local.createProjectFile(cand);
 
-			assert.deepStrictEqual(seen, [`projects:${copy.root}`, `current:undefined:${copy.root}`]);
+			assert.deepStrictEqual(seen, [`projects:${cand}`, `current:undefined:${cand}`]);
 		} finally {
-			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
@@ -1166,15 +1238,17 @@ suite('проекты рабочей области: создание, пере�
 		const copy = copyFixture('проект');
 		try {
 			const sub = normalizeProjectRoot(path.join(copy.root, 'src', 'cfe', 'подпроект'));
+			const hidden = path.join(copy.root, 'node_modules');
+			const pkgInHidden = path.join(hidden, 'пакет');
+			seedAgyLinks(pkgInHidden);
 			const local = track(new WorkspaceProjects({ folders: () => [folder(copy.root)] }));
 			assert.deepStrictEqual((await local.listProjects()).map((project) => project.root), [copy.root, sub]);
 
 			const docs = path.join(copy.root, 'docs');
-			fs.mkdirSync(docs);
+			fs.mkdirSync(docs, { recursive: true });
 			fs.renameSync(docs, path.join(copy.root, 'документы'));
 			assert.strictEqual(local.pathsRemoved([docs], [path.join(copy.root, 'документы')]), false);
 
-			const hidden = path.join(copy.root, 'oscript_modules');
 			const visible = path.join(copy.root, 'пакеты');
 			fs.renameSync(hidden, visible);
 			assert.strictEqual(local.pathsRemoved([hidden], [visible]), true);
@@ -1219,9 +1293,10 @@ suite('проекты рабочей области: создание, пере�
 		try {
 			const first = normalizeProjectRoot(path.join(base, 'первая'));
 			const second = normalizeProjectRoot(path.join(base, 'вторая'));
+			const notProj = createCandidateDir(base, 'без-проекта');
 			fs.cpSync(TWO_CONFIGURATIONS, first, { recursive: true });
 			fs.cpSync(TWO_CONFIGURATIONS, second, { recursive: true });
-			const local = track(new WorkspaceProjects({ folders: () => [folder(first), folder(second), folder(NOT_PROJECT)] }));
+			const local = track(new WorkspaceProjects({ folders: () => [folder(first), folder(second), folder(notProj)] }));
 
 			assert.deepStrictEqual(
 				(await local.listCandidates()).map((candidate) => [candidate.name, candidate.displayName]),
@@ -1230,11 +1305,57 @@ suite('проекты рабочей области: создание, пере�
 					['учёт', 'учёт (первая)'],
 					['поставка', 'поставка (вторая)'],
 					['учёт', 'учёт (вторая)'],
-					['без-packagedef', 'без-packagedef'],
+					['без-проекта', 'без-проекта'],
 				]
 			);
 		} finally {
 			fs.rmSync(base, { recursive: true, force: true });
 		}
+	});
+});
+
+suite('проекты 1C:EDT', () => {
+	const EDT_WORKSPACE = at('..', 'projectLayout', 'edt-workspace');
+
+	setup(() => {
+		setLayoutExclusions(() => []);
+		setLayoutBoundaries(() => []);
+		invalidateProjectLayout();
+	});
+
+	test('прямые папки 1C:EDT распознаются как проекты с версиями и Base-Project', async () => {
+		const ssl = normalizeProjectRoot(path.join(EDT_WORKSPACE, 'ssl31'));
+		const accounting = normalizeProjectRoot(path.join(EDT_WORKSPACE, 'учёт'));
+		const accountingExt = normalizeProjectRoot(path.join(EDT_WORKSPACE, 'учёт.РасширениеУчёта'));
+		const dp = normalizeProjectRoot(path.join(EDT_WORKSPACE, 'dp'));
+
+		const { projects, candidates } = await detectWorkspaceProjects([
+			folder(ssl),
+			folder(accounting),
+			folder(accountingExt),
+			folder(dp),
+		]);
+
+		assert.deepStrictEqual(candidates, []);
+		assert.deepStrictEqual(
+			projects.map((p) => [p.root, p.kind, p.configuration?.name, p.configuration?.version, p.runtimeVersion, p.baseProject]),
+			[
+				[ssl, 'edt', 'БиблиотекаСтандартныхПодсистемДемо', '3.1.11.392', undefined, undefined],
+				[accounting, 'edt', 'УчётДемо', undefined, undefined, undefined],
+				[accountingExt, 'edt', 'РасширениеУчёта', '1.0.1.14', '8.3.24', 'УчётДемо'],
+				[dp, 'edt', undefined, undefined, '8.3.24', undefined],
+			]
+		);
+	});
+
+	test('контейнер с вложенными проектами EDT находит все проекты и не дублирует не-проекты', async () => {
+		const { projects, candidates } = await detectWorkspaceProjects([folder(EDT_WORKSPACE)]);
+		const foundRoots = projects.map((p) => path.basename(p.root));
+		assert.ok(foundRoots.includes('ssl31'));
+		assert.ok(foundRoots.includes('учёт'));
+		assert.ok(foundRoots.includes('учёт.РасширениеУчёта'));
+		assert.ok(foundRoots.includes('dp'));
+		assert.ok(projects.every((p) => p.kind === 'edt'));
+		assert.deepStrictEqual(candidates, []);
 	});
 });

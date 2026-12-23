@@ -17,9 +17,9 @@ function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): Environment
 		nodeVersion: '20.11.0',
 		components: [
 			{
-				title: 'Отладчик 1С (onec-debug-adapter)',
-				version: 'v1.4.0',
-				cachePath: 'C:/storage/onec-debug-adapter',
+				title: 'Vanessa Automation 1.2.043.1 (BDD-тестирование)',
+				version: 'v1.2.043.1',
+				cachePath: 'C:/storage/vanessa-automation',
 				autoloadOff: false,
 			},
 			{

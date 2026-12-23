@@ -20,7 +20,7 @@ const finding = (metadataPath: string): SyntaxCheckFinding => ({ metadataPath, m
 
 suite('syntaxCheckJUnit', () => {
 	test('разворачивает многострочный message в отдельные находки', () => {
-		// Формат vrunner syntax-check (ssl_3_1): несколько ошибок в одном message
+		// Формат отчёта синтаксического контроля: несколько ошибок в одном message
 		const xml = `<?xml version="1.0" encoding="utf-8"?>
 <testsuites name="CheckConfig.base" tests="2" failures="2">
 	<testsuite name="CheckConfig.base">

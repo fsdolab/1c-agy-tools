@@ -1,6 +1,6 @@
 /**
  * Чистый конструктор прямого (direct) запуска YAxUnit через `1cv8c` / `1cv8`
- * без OneScript и `vanessa-runner` (для Windows и Linux, включая headless `xvfb-run`).
+ * (для Windows и Linux, включая headless `xvfb-run`).
  * Не зависит от VS Code API и покрывается модульными тестами `node --test`.
  *
  * @module yaxunitDirectCore

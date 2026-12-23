@@ -413,8 +413,8 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 
 	interface MockEl {
 		id: string;
+		tagName: string;
 		className: string;
-		_innerHTML: string;
 		innerHTML: string;
 		textContent: string;
 		value: string;
@@ -424,36 +424,73 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 		readonly scrollHeight: number;
 		dataset: Record<string, string>;
 		style: Record<string, string>;
+		attributes: Map<string, string>;
 		classList: MockClassList;
 		parentNode: MockEl | null;
 		children: MockEl[];
 		setAttribute: (k: string, v: string) => void;
 		getAttribute: (k: string) => string | null;
 		addEventListener: () => void;
-		querySelectorAll: (selector: string) => Array<{
-			getAttribute: (attr: string) => string | null;
-			classList: MockClassList;
-			setAttribute: () => void;
-			scrollIntoView: () => void;
-		}>;
-		querySelector: () => null;
+		querySelectorAll: (selector: string) => MockEl[];
+		querySelector: (selector: string) => MockEl | null;
 		appendChild: (child: MockEl) => MockEl;
 		replaceChildren: (...nodes: MockEl[]) => void;
 		append: (...nodes: MockEl[]) => void;
 		focus: () => void;
 		select: () => void;
 		contains: (target: unknown) => boolean;
+		scrollIntoView: () => void;
 		getBoundingClientRect: () => { left: number; top: number; width: number; height: number; bottom: number };
 	}
 
-	const createMockEl = (id: string): MockEl => {
+	const matchesSimpleSelector = (node: MockEl, selector: string): boolean => {
+		const trimmed = selector.trim();
+		if (trimmed.startsWith('.')) {
+			return trimmed
+				.slice(1)
+				.split('.')
+				.every((cls) => node.classList.contains(cls));
+		}
+		if (trimmed.startsWith('#')) {
+			return node.id === trimmed.slice(1);
+		}
+		return node.tagName.toLowerCase() === trimmed.toLowerCase();
+	};
+
+	const collectMatching = (root: MockEl, selector: string, out: MockEl[]): void => {
+		for (const child of root.children) {
+			if (matchesSimpleSelector(child, selector)) {
+				out.push(child);
+			}
+			collectMatching(child, selector, out);
+		}
+	};
+
+	const serializeMockNode = (node: MockEl): string => {
+		const attrParts: string[] = [];
+		const cls = node.classList.toString();
+		if (cls) {
+			attrParts.push(`class="${cls}"`);
+		}
+		for (const [k, v] of node.attributes) {
+			attrParts.push(`${k}="${v}"`);
+		}
+		const styleEntries = Object.entries(node.style).filter(([, v]) => v !== '');
+		if (styleEntries.length > 0) {
+			attrParts.push(`style="${styleEntries.map(([k, v]) => `${k}:${v}`).join(';')}"`);
+		}
+		const open = attrParts.length > 0 ? `<${node.tagName} ${attrParts.join(' ')}>` : `<${node.tagName}>`;
+		const body = node.children.length > 0 ? node.children.map(serializeMockNode).join('') : node.textContent;
+		return `${open}${body}</${node.tagName}>`;
+	};
+
+	const createMockEl = (id: string, tagName = 'div'): MockEl => {
 		const attrs = new Map<string, string>();
 		const classList = new MockClassList();
-		const collectInnerHtml = (node: MockEl): string =>
-			node._innerHTML + node.children.map((ch) => collectInnerHtml(ch)).join('');
 
 		const el: MockEl = {
 			id,
+			tagName,
 			get className() {
 				return classList.toString();
 			},
@@ -465,16 +502,11 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 					}
 				}
 			},
-			_innerHTML: '',
 			get innerHTML() {
-				return el._innerHTML;
+				return el.children.map(serializeMockNode).join('');
 			},
-			set innerHTML(val: string) {
-				for (const ch of el.children) {
-					ch.parentNode = null;
-				}
-				el.children = [];
-				el._innerHTML = String(val ?? '');
+			set innerHTML(_val: string) {
+				throw new Error('innerHTML setter must not be used');
 			},
 			textContent: '',
 			value: '',
@@ -490,26 +522,23 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 			},
 			dataset: {} as Record<string, string>,
 			style: {} as Record<string, string>,
+			attributes: attrs,
 			classList,
 			parentNode: null,
 			children: [],
-			setAttribute: (k: string, v: string) => attrs.set(k, v),
+			setAttribute: (k: string, v: string) => attrs.set(k, String(v)),
 			getAttribute: (k: string) => attrs.get(k) ?? null,
 			addEventListener: () => undefined,
 			querySelectorAll: (selector: string) => {
-				if (selector === '.nav-row') {
-					const html = collectInnerHtml(el);
-					const matches = [...html.matchAll(/data-id="([^"]+)"/g)];
-					return matches.map((m) => ({
-						getAttribute: (attr: string) => (attr === 'data-id' ? m[1] : null),
-						classList: new MockClassList(),
-						setAttribute: () => undefined,
-						scrollIntoView: () => undefined,
-					}));
-				}
-				return [];
+				const out: MockEl[] = [];
+				collectMatching(el, selector, out);
+				return out;
 			},
-			querySelector: () => null,
+			querySelector: (selector: string) => {
+				const out: MockEl[] = [];
+				collectMatching(el, selector, out);
+				return out[0] ?? null;
+			},
 			appendChild: (child: MockEl) => {
 				child.parentNode = el;
 				el.children.push(child);
@@ -520,7 +549,6 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 					ch.parentNode = null;
 				}
 				el.children = [];
-				el._innerHTML = '';
 				for (const n of nodes) {
 					el.appendChild(n);
 				}
@@ -532,6 +560,7 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 			},
 			focus: () => undefined,
 			select: () => undefined,
+			scrollIntoView: () => undefined,
 			contains: (target: unknown) => target === el,
 			getBoundingClientRect: () => ({ left: 0, top: 0, width: 200, height: 240, bottom: 240 }),
 		};
@@ -557,7 +586,8 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 			body: createMockEl('body'),
 			activeElement: null,
 			getElementById: (id: string) => getEl(id),
-			createElement: (tag: string) => createMockEl(tag),
+			createElement: (tag: string) => createMockEl('', tag),
+			createElementNS: (_ns: string, tag: string) => createMockEl('', tag),
 			addEventListener: () => undefined,
 		},
 		window: {
@@ -611,9 +641,9 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 	assert.ok(viewportEl && viewportEl.classList.contains('nav-virtual-viewport'));
 	assert.equal(viewportEl.style.transform, 'translateY(0px)');
 
-	const renderedRowsTop = (viewportEl.innerHTML.match(/class="nav-row(?=[" ])/g) ?? []).length;
-	assert.equal(renderedRowsTop, 25);
-	assert.ok(!viewportEl.innerHTML.includes('data-id="row-200"'));
+	const renderedRowsTop = viewportEl.querySelectorAll('.nav-row');
+	assert.equal(renderedRowsTop.length, 25);
+	assert.equal(renderedRowsTop.some((r) => r.getAttribute('data-id') === 'row-200'), false);
 	assert.equal(viewportEl.innerHTML.includes('style='), false);
 
 	// Reveal row-200 -> scrollTop jumps, transform shifts, and row-200 is mounted inside viewportEl
@@ -624,7 +654,7 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 		},
 	});
 	assert.ok(treeRoot.scrollTop > 0);
-	assert.ok(viewportEl.innerHTML.includes('data-id="row-200"'));
+	assert.ok(viewportEl.querySelectorAll('.nav-row').some((r) => r.getAttribute('data-id') === 'row-200'));
 	assert.ok(viewportEl.style.transform.startsWith('translateY(') && viewportEl.style.transform !== 'translateY(0px)');
 	assert.equal(viewportEl.innerHTML.includes('style='), false);
 
@@ -668,7 +698,7 @@ test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-
 		`Expected scrollTop (${treeRoot.scrollTop}) to be clamped <= ${maxExpectedScrollTop}`
 	);
 	assert.equal(canvasEl.style.height, `${150 * 24}px`);
-	const clampedRows = (viewportEl.innerHTML.match(/class="nav-row(?=[" ])/g) ?? []).length;
-	assert.ok(clampedRows > 0, 'Expected .nav-row elements to be mounted instead of blank viewport');
-	assert.ok(viewportEl.innerHTML.includes('data-id="big-149"'));
+	const clampedRows = viewportEl.querySelectorAll('.nav-row');
+	assert.ok(clampedRows.length > 0, 'Expected .nav-row elements to be mounted instead of blank viewport');
+	assert.ok(clampedRows.some((r) => r.getAttribute('data-id') === 'big-149'));
 });

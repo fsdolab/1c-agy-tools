@@ -1,10 +1,10 @@
 /**
- * Поиск служебных файлов по имени.
+ * Поиск служебных файлов проекта 1С:EDT / AGY по имени.
  *
- * Каталоги `src`, `oscript_modules`, `build` и `.git` не обходятся: там исходники
- * и зависимости, а не файлы запуска. Новые файлы сборки по умолчанию лежат в
- * `tools/`, профили и `.env` — в корне. Файл из другого каталога тоже попадает
- * в группу, если его имя узнаваемо.
+ * Каталоги `src`, `build`, `.git`, `.metadata` и `node_modules` не обходятся: там исходники
+ * и артефакты сборки. Файлы конфигурации окружения лежат в корне, `.agt/` хранит привязки ИБ,
+ * хуки и пайплайны, `.vscode/launch.json` — конфигурации запуска/отладки, `tools/` — настройки
+ * тестирования и синтаксического контроля.
  */
 
 import * as fs from 'node:fs/promises';
@@ -12,30 +12,27 @@ import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
 import { BASE_DOTENV_FILE } from '../../shared/environments';
 import {
-	baseSettingsFileName,
-	parseEnvFileName,
-	type SettingsSchema,
-} from '../../shared/envProfiles';
-import { PROJECT_FILE } from '../../shared/projectLayout';
-import {
 	AGT_HOOKS_REL_PATH,
+	AGT_INFOBASE_LINKS_REL_PATH,
 	AGT_PIPELINES_REL_PATH,
 	PROJECT_STATE_DIR,
 } from '../../shared/projectStateDir';
 
-/** Каталоги, которые обход не заходит. */
-export const SKIP_DIRS = new Set(['src', 'oscript_modules', 'build', '.git']);
+/** Каталоги, в которые обход не заходит. */
+export const SKIP_DIRS = new Set(['src', 'build', '.git', '.metadata', 'node_modules']);
 
 /** Образцы `.env`, которые окружением не являются. */
 const DOTENV_TEMPLATES = new Set(['example', 'sample', 'template', 'dist']);
 
 /** Вид служебного файла в дереве панели. */
 export type ServiceFileKind =
-	| 'profile'
+	| 'infobaseLinks'
+	| 'vscodeLaunch'
 	| 'environment'
+	| 'edtProject'
+	| 'defaultVrd'
 	| 'gitignore'
 	| 'gitattributes'
-	| 'packagedef'
 	| 'hooks'
 	| 'pipelines'
 	| 'vanessa'
@@ -62,16 +59,16 @@ const VARIANT_STEMS: Partial<Record<ServiceFileKind, string>> = {
 };
 
 const SINGLE_FILES: { kind: ServiceFileKind; relPath: string }[] = [
+	{ kind: 'infobaseLinks', relPath: AGT_INFOBASE_LINKS_REL_PATH },
+	{ kind: 'vscodeLaunch', relPath: '.vscode/launch.json' },
+	{ kind: 'edtProject', relPath: 'DT-INF/PROJECT.PMF' },
+	{ kind: 'defaultVrd', relPath: 'default.vrd' },
 	{ kind: 'gitignore', relPath: '.gitignore' },
 	{ kind: 'gitattributes', relPath: '.gitattributes' },
-	{ kind: 'packagedef', relPath: PROJECT_FILE },
 	{ kind: 'hooks', relPath: AGT_HOOKS_REL_PATH },
 	{ kind: 'pipelines', relPath: AGT_PIPELINES_REL_PATH },
 	{ kind: 'syntax', relPath: 'tools/syntax-check-excludes.txt' },
 ];
-
-/** Группы файлов сборки: у проекта OneScript их нет. */
-export const BUILD_KINDS = new Set<ServiceFileKind>(['vanessa', 'yaxunit', 'syntax']);
 
 /**
  * Узнаёт вид файла по относительному пути.
@@ -93,8 +90,8 @@ export function classifyServiceFile(relPath: string): ServiceFileKind | undefine
 	if (atRoot && name === '.gitattributes') {
 		return 'gitattributes';
 	}
-	if (atRoot && name === PROJECT_FILE) {
-		return 'packagedef';
+	if (normalized === AGT_INFOBASE_LINKS_REL_PATH) {
+		return 'infobaseLinks';
 	}
 	if (normalized === AGT_HOOKS_REL_PATH) {
 		return 'hooks';
@@ -102,8 +99,14 @@ export function classifyServiceFile(relPath: string): ServiceFileKind | undefine
 	if (normalized === AGT_PIPELINES_REL_PATH) {
 		return 'pipelines';
 	}
-	if (atRoot && isProfileName(name)) {
-		return 'profile';
+	if (normalized === '.vscode/launch.json') {
+		return 'vscodeLaunch';
+	}
+	if (normalized === 'DT-INF/PROJECT.PMF' || normalized.endsWith('/DT-INF/PROJECT.PMF') || name === '.project') {
+		return 'edtProject';
+	}
+	if (name.toLowerCase() === 'default.vrd') {
+		return 'defaultVrd';
 	}
 	if (atRoot && isEnvironmentName(name)) {
 		return 'environment';
@@ -191,25 +194,6 @@ export function environmentFileRows(discovered: readonly DiscoveredServiceFile[]
 }
 
 /**
- * Строки группы «Профиль запуска»: только файлы схемы установленного vanessa-runner.
- *
- * `env.json` при схеме 3 и `autumn-properties.json` при схеме 2 профилем не являются,
- * как и в списке профиля запуска.
- *
- * @param discovered - Найденные файлы проекта
- * @param schema - Схема настроек установленного vanessa-runner
- * @returns Строки группы, с местом для основного файла, если его ещё нет
- */
-export function profileFileRows(discovered: readonly DiscoveredServiceFile[], schema: SettingsSchema): ServiceFileRow[] {
-	const rows = rowsOf('profile', discovered).filter((row) => isSchemaProfile(row.relPath, schema));
-	const base = baseSettingsFileName(schema);
-	if (!rows.some((row) => row.relPath === base)) {
-		rows.unshift({ kind: 'profile', relPath: base, exists: false });
-	}
-	return rows;
-}
-
-/**
  * Строки одной группы: места для новых файлов и всё, что уже нашлось.
  *
  * @param kind - Вид группы
@@ -219,7 +203,9 @@ export function profileFileRows(discovered: readonly DiscoveredServiceFile[], sc
 export function rowsOf(kind: ServiceFileKind, discovered: readonly DiscoveredServiceFile[]): ServiceFileRow[] {
 	const existing = discovered.filter((file) => file.kind === kind).map((file) => file.relPath).sort((a, b) => a.localeCompare(b, 'ru'));
 	const known = new Set(existing);
-	const defaults = defaultPaths(kind).filter((relPath) => !known.has(relPath));
+	const defaults = kind === 'edtProject' && existing.length > 0
+		? []
+		: defaultPaths(kind).filter((relPath) => !known.has(relPath));
 	return [
 		...existing.map((relPath) => ({ kind, relPath, exists: true })),
 		...defaults.map((relPath) => ({ kind, relPath, exists: false })),
@@ -227,7 +213,7 @@ export function rowsOf(kind: ServiceFileKind, discovered: readonly DiscoveredSer
 }
 
 /**
- * Путь нового варианта: идентификатор в середине имени, как у профиля запуска.
+ * Путь нового варианта: идентификатор в середине имени.
  *
  * @param kind - Вид файла сборки
  * @param id - Идентификатор
@@ -249,11 +235,17 @@ export function variantPath(kind: ServiceFileKind, id: string): string | undefin
  * @returns true, если в подписи нужен сам путь
  */
 export function pathIsNotable(kind: ServiceFileKind, relPath: string): boolean {
-	if (kind === 'profile' || kind === 'environment' || kind === 'gitignore' || kind === 'gitattributes' || kind === 'packagedef') {
+	if (kind === 'environment' || kind === 'gitignore' || kind === 'gitattributes' || kind === 'defaultVrd') {
 		return relPath.includes('/');
 	}
-	if (kind === 'hooks' || kind === 'pipelines') {
+	if (kind === 'infobaseLinks' || kind === 'hooks' || kind === 'pipelines') {
 		return !relPath.startsWith(`${PROJECT_STATE_DIR}/`);
+	}
+	if (kind === 'vscodeLaunch') {
+		return relPath !== '.vscode/launch.json';
+	}
+	if (kind === 'edtProject') {
+		return relPath !== 'DT-INF/PROJECT.PMF' && relPath !== '.project';
 	}
 	return !relPath.startsWith('tools/');
 }
@@ -266,13 +258,15 @@ function defaultPaths(kind: ServiceFileKind): readonly string[] {
 			return ['tools/yaxunit.json'];
 		case 'syntax':
 			return ['tools/syntax-check-excludes.txt'];
+		case 'infobaseLinks':
+		case 'vscodeLaunch':
+		case 'edtProject':
+		case 'defaultVrd':
 		case 'gitignore':
 		case 'gitattributes':
-		case 'packagedef':
 		case 'hooks':
 		case 'pipelines':
 			return SINGLE_FILES.filter((file) => file.kind === kind).map((file) => file.relPath);
-		case 'profile':
 		case 'environment':
 			return [];
 		default: {
@@ -286,13 +280,15 @@ function defaultPaths(kind: ServiceFileKind): readonly string[] {
 const FILE_ORDER = [
 	'.env',
 	'.env.local',
-	'env.json',
-	'autumn-properties.json',
-	'vrunner.json',
-	'vrunner.init.json',
+	'infobase-links.json',
+	'launch.json',
+	'PROJECT.PMF',
+	'.project',
+	'default.vrd',
+	'.gitignore',
+	'.gitattributes',
 	'VAParams.json',
 	'VAParams.init.json',
-	'xUnitParams.json',
 	'yaxunit.json',
 	'syntax-check-excludes.txt',
 	'syntax-check-exception-file.txt',
@@ -319,15 +315,6 @@ function fileOrder(relPath: string): number {
 	const name = relPath.split('/').pop() ?? relPath;
 	const index = FILE_ORDER.indexOf(name);
 	return index === -1 ? FILE_ORDER.length : index;
-}
-
-function isSchemaProfile(relPath: string, schema: SettingsSchema): boolean {
-	const name = relPath.split('/').pop() ?? relPath;
-	return parseEnvFileName(name, schema) !== undefined;
-}
-
-function isProfileName(name: string): boolean {
-	return parseEnvFileName(name, 'v2') !== undefined || parseEnvFileName(name, 'v3') !== undefined;
 }
 
 function isEnvironmentName(name: string): boolean {

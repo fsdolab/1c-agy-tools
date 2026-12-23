@@ -4,7 +4,6 @@ import {
 	MetadataSourceTreeItem,
 	MetadataTreeDataProvider,
 } from './metadataTreeView';
-import { OneScriptGroupTreeItem } from './oneScriptPackageTree';
 import { METADATA_SEARCH_VIEW_ID, MetadataSearchViewProvider } from './metadataSearchView';
 import { METADATA_FILTERS_VIEW_ID, MetadataFilterViewProvider, type FilterSelection } from './metadataFilterView';
 import { METADATA_NAVIGATOR_VIEW_ID, MetadataNavigatorViewProvider } from './metadataNavigatorView';
@@ -57,9 +56,6 @@ export interface MetadataViewRegistration {
 function expandedNodeId(element: unknown): string | undefined {
 	if (element instanceof MetadataSourceTreeItem) {
 		return element.sourceId;
-	}
-	if (element instanceof OneScriptGroupTreeItem) {
-		return element.expansionId;
 	}
 	return undefined;
 }

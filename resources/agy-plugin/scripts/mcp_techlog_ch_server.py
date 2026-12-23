@@ -18,53 +18,183 @@ except ImportError:
 _LOADED_ENV_PATH: Path | None = None
 
 
-def load_local_dotenv(override: bool = True) -> None:
-    """Загружает переменные из .env / env в открытом проекте (CWD и родители)."""
-    global _LOADED_ENV_PATH
-    candidates: list[Path] = []
-    env_file = os.getenv("AGY_PROJECT_ENV") or os.getenv("ENV_FILE") or os.getenv("ENV_PATH")
-    if env_file:
-        candidates.append(Path(env_file))
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
 
-    cur = Path.cwd().resolve()
-    for p in [cur] + list(cur.parents)[:6]:
-        candidates.append(p / ".env")
-        candidates.append(p / "env")
 
+def _read_active_project_pointer_candidates() -> list[Path]:
+    raw_ptr = (os.getenv("AGY_ACTIVE_PROJECT_FILE") or "").strip()
+    if raw_ptr:
+        ptr_path = Path(raw_ptr).expanduser()
+    else:
+        try:
+            ptr_path = Path.home() / ".1c-agy-tools" / "active-project-env.json"
+        except (RuntimeError, OSError):
+            return []
+    if not ptr_path.is_file():
+        return []
+    try:
+        payload = json.loads(ptr_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    out: list[Path] = []
+    env_raw = str(payload.get("envPath") or "").strip()
+    ws_raw = str(payload.get("workspaceRoot") or "").strip()
+    if env_raw:
+        out.append(Path(env_raw).expanduser())
+    if ws_raw:
+        out.append(Path(ws_raw).expanduser() / ".env")
+    return out
+
+
+def _parse_dotenv_entries(path: Path) -> list[tuple[str, str]]:
+    entries: list[tuple[str, str]] = []
+    with open(path, "r", encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
+                if "#" in val:
+                    val = val.split("#", 1)[0].strip()
+            else:
+                val = val.strip('"').strip("'")
+            if key:
+                entries.append((key, val))
+    return entries
+
+
+def _collect_env_candidates(workspace_root: str = "") -> tuple[list[Path], list[Path]]:
     plugin_root = Path(__file__).resolve().parent.parent
-    candidates.extend([
+    primary_raw: list[Path] = []
+    fallback_raw: list[Path] = [
         plugin_root / ".env",
         plugin_root / "env",
         plugin_root / "env-agy" / ".env",
         plugin_root.parent / "env-agy" / ".env",
-    ])
+    ]
+    ws = (workspace_root or "").strip()
+    if ws:
+        ws_path = Path(ws).expanduser()
+        try:
+            ws_res = ws_path.resolve()
+        except OSError:
+            ws_res = ws_path
+        for p in [ws_res] + list(ws_res.parents)[:3]:
+            primary_raw.append(p / ".env")
+            primary_raw.append(p / "env")
+    else:
+        for env_var in ("AGY_PROJECT_ENV", "ENV_FILE", "ENV_PATH"):
+            raw = (os.getenv(env_var) or "").strip()
+            if raw:
+                primary_raw.append(Path(raw).expanduser())
+        cur = Path.cwd().resolve()
+        if not _is_within(cur, plugin_root):
+            for p in [cur] + list(cur.parents)[:6]:
+                if _is_within(p, plugin_root):
+                    continue
+                primary_raw.append(p / ".env")
+                primary_raw.append(p / "env")
+        primary_raw.extend(_read_active_project_pointer_candidates())
 
-    for candidate in candidates:
-        if candidate.is_file():
+    def _dedup(paths: list[Path]) -> list[Path]:
+        seen: set[Path] = set()
+        res: list[Path] = []
+        for raw_p in paths:
             try:
-                with open(candidate, "r", encoding="utf-8-sig") as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line or line.startswith("#") or "=" not in line:
-                            continue
-                        key, val = line.split("=", 1)
-                        key = key.strip()
-                        val = val.strip()
-                        if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
-                            if "#" in val:
-                                val = val.split("#", 1)[0].strip()
-                        else:
-                            val = val.strip('"').strip("'")
+                rp = raw_p.expanduser().resolve()
+            except OSError:
+                rp = raw_p
+            if rp not in seen:
+                seen.add(rp)
+                res.append(rp)
+        return res
 
-                        if key and (override or key not in os.environ):
-                            os.environ[key] = val
-                _LOADED_ENV_PATH = candidate.resolve()
-                break
-            except Exception:
-                pass
+    return _dedup(primary_raw), _dedup(fallback_raw)
 
 
-load_local_dotenv()
+def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]:
+    """Читает `.env` для конкретного вызова без мутации глобального `os.environ`."""
+    primary_cands, fallback_cands = _collect_env_candidates(workspace_root)
+    merged: dict[str, str] = {}
+    primary_keys: set[str] = set()
+    loaded_path: Path | None = None
+
+    for candidate in primary_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_entries(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+            for key, val in entries:
+                primary_keys.add(key)
+                merged[key] = val
+        elif not (workspace_root or "").strip():
+            for key, val in entries:
+                if key not in primary_keys and key not in merged:
+                    merged[key] = val
+
+    for candidate in fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_entries(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+        for key, val in entries:
+            if key not in primary_keys and key not in merged:
+                merged[key] = val
+
+    # Явные переменные окружения процесса имеют приоритет над файлами `.env`
+    for key, val in os.environ.items():
+        merged[key] = val
+
+    return merged, loaded_path
+
+
+def load_local_dotenv(override: bool = True) -> None:
+    """Обратная совместимость: загружает `.env` в `os.environ` (при отсутствии `workspace_root`)."""
+    global _LOADED_ENV_PATH
+    _LOADED_ENV_PATH = None
+    primary_cands, fallback_cands = _collect_env_candidates("")
+    primary_keys: set[str] = set()
+    primary_loaded = False
+
+    for candidate in primary_cands + fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_entries(candidate)
+        except Exception:
+            continue
+        if not primary_loaded:
+            _LOADED_ENV_PATH = candidate
+            primary_loaded = True
+            for key, val in entries:
+                primary_keys.add(key)
+                if override or key not in os.environ:
+                    os.environ[key] = val
+        else:
+            for key, val in entries:
+                if key not in primary_keys and key not in os.environ:
+                    os.environ[key] = val
+
+
+load_local_dotenv(override=False)
 
 mcp = FastMCP("1c-techlog-clickhouse")
 
@@ -134,8 +264,9 @@ class TechlogNotConfiguredError(Exception):
         self.message = message
 
 
-def _is_techlog_enabled() -> bool:
-    raw = (os.getenv("TECHLOG_CH_ENABLED") or "true").strip().lower()
+def _is_techlog_enabled(env: dict[str, str] | None = None) -> bool:
+    src = env if env is not None else os.environ
+    raw = (src.get("TECHLOG_CH_ENABLED") or "true").strip().lower()
     return raw not in {"0", "false", "no", "off", "disabled"}
 
 
@@ -170,14 +301,14 @@ def _safe_techlog_tool(fn):
     return wrapper
 
 
-def _get_ch_config() -> dict[str, Any]:
-    load_local_dotenv(override=False)
-    if not _is_techlog_enabled():
+def _get_ch_config(workspace_root: str = "") -> dict[str, Any]:
+    env, _ = _resolve_env(workspace_root)
+    if not _is_techlog_enabled(env):
         raise TechlogNotConfiguredError(
             "disabled",
             "Модуль ClickHouse ТЖ (techlog_ch) отключён (TECHLOG_CH_ENABLED=false).",
         )
-    base_url = (os.getenv("TECHLOG_CH_URL") or "").strip().rstrip("/")
+    base_url = (env.get("TECHLOG_CH_URL") or "").strip().rstrip("/")
     if not base_url:
         raise TechlogNotConfiguredError(
             "not_configured",
@@ -185,14 +316,14 @@ def _get_ch_config() -> dict[str, Any]:
             "в .env проекта или в Центре управления 1C-AGY.",
         )
 
-    user = (os.getenv("TECHLOG_CH_USER") or "default").strip()
-    password = os.getenv("TECHLOG_CH_PASSWORD") or ""
-    database = (os.getenv("TECHLOG_CH_DATABASE") or "techlog").strip()
+    user = (env.get("TECHLOG_CH_USER") or "default").strip()
+    password = env.get("TECHLOG_CH_PASSWORD") or ""
+    database = (env.get("TECHLOG_CH_DATABASE") or "techlog").strip()
     if not DB_IDENT_RE.match(database):
         raise ValueError(f"Недопустимое имя базы данных TECHLOG_CH_DATABASE: {database!r}")
 
     try:
-        timeout = int(os.getenv("TECHLOG_CH_TIMEOUT") or "15")
+        timeout = int(env.get("TECHLOG_CH_TIMEOUT") or "15")
     except ValueError:
         timeout = 15
     timeout = max(3, min(timeout, 120))
@@ -206,8 +337,8 @@ def _get_ch_config() -> dict[str, Any]:
     }
 
 
-def _execute_clickhouse(sql: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
-    cfg = _get_ch_config()
+def _execute_clickhouse(sql: str, params: dict[str, Any] | None = None, workspace_root: str = "") -> dict[str, Any]:
+    cfg = _get_ch_config(workspace_root)
 
     query_params: dict[str, str] = {
         "database": cfg["database"],
@@ -279,6 +410,7 @@ def techlog_summary(
     group_by: str = "host_base",
     include_previous: bool = True,
     exclude_noise: bool = False,
+    workspace_root: str = "",
 ) -> str:
     """
     Сводка по событиям ТЖ 1С за указанное окно в часах.
@@ -294,7 +426,7 @@ def techlog_summary(
     if mode not in {"host_base", "base", "host", "event"}:
         raise ValueError("group_by должен быть одним из: host_base, base, host, event.")
 
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
     params: dict[str, Any] = {
         "hours": hours,
@@ -328,7 +460,7 @@ def techlog_summary(
             ORDER BY category ASC, tdeadlock_cnt DESC, ttimeout_cnt DESC, sql_sec DESC, total_events DESC
             LIMIT 100
             """
-            res = _execute_clickhouse(sql, params)
+            res = _execute_clickhouse(sql, params, workspace_root=workspace_root)
             res["source_table"] = f"{db}.hourly_stats"
             res["group_by"] = mode
             return json.dumps(res, ensure_ascii=False, indent=2)
@@ -384,7 +516,7 @@ def techlog_summary(
         ORDER BY {order_prefix}tdeadlock_cnt DESC, ttimeout_cnt DESC, sql_sec DESC, total_events DESC
         LIMIT 100
         """
-        res = _execute_clickhouse(sql, params)
+        res = _execute_clickhouse(sql, params, workspace_root=workspace_root)
         res["source_table"] = f"{db}.events"
         res["group_by"] = mode
         res["include_previous"] = include_previous
@@ -406,7 +538,7 @@ def techlog_summary(
     ORDER BY cnt DESC
     LIMIT 50
     """
-    res = _execute_clickhouse(sql, params)
+    res = _execute_clickhouse(sql, params, workspace_root=workspace_root)
     res["source_table"] = f"{db}.events"
     res["group_by"] = "event"
     return json.dumps(res, ensure_ascii=False, indent=2)
@@ -420,6 +552,7 @@ def techlog_ttimeout_culprits(
     process_name: str = "",
     exclude_noise: bool = False,
     limit: int = 50,
+    workspace_root: str = "",
 ) -> str:
     """
     Выборка событий TTIMEOUT с поиском виновника по WaitConnections
@@ -427,7 +560,7 @@ def techlog_ttimeout_culprits(
     """
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise, alias="v")
 
     sql = f"""
@@ -465,7 +598,7 @@ def techlog_ttimeout_culprits(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
@@ -478,6 +611,7 @@ def techlog_slow_sql(
     min_sec: float = 5.0,
     exclude_noise: bool = False,
     limit: int = 30,
+    workspace_root: str = "",
 ) -> str:
     """
     Топ медленных SQL-запросов (DBMSSQL / DBPOSTGRS), сгруппированных по host, process_name, table_name и sql_norm.
@@ -485,7 +619,7 @@ def techlog_slow_sql(
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
     min_dur_us = max(0, int(float(min_sec) * 1_000_000))
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
 
     sql = f"""
@@ -519,7 +653,7 @@ def techlog_slow_sql(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
@@ -532,6 +666,7 @@ def techlog_slow_calls(
     min_sec: float = 5.0,
     exclude_noise: bool = False,
     limit: int = 30,
+    workspace_root: str = "",
 ) -> str:
     """
     Топ долгих серверных вызовов (CALL / SCALL), сгруппированных по host, process_name и context.
@@ -539,7 +674,7 @@ def techlog_slow_calls(
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
     min_dur_us = max(0, int(float(min_sec) * 1_000_000))
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
 
     sql = f"""
@@ -572,7 +707,7 @@ def techlog_slow_calls(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
@@ -584,13 +719,14 @@ def techlog_deadlocks(
     process_name: str = "",
     exclude_noise: bool = False,
     limit: int = 30,
+    workspace_root: str = "",
 ) -> str:
     """
     Последние события взаимоблокировок TDEADLOCK с полями locks, context и props.
     """
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
 
     sql = f"""
@@ -621,7 +757,7 @@ def techlog_deadlocks(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
@@ -633,13 +769,14 @@ def techlog_exceptions_top(
     process_name: str = "",
     exclude_noise: bool = False,
     limit: int = 30,
+    workspace_root: str = "",
 ) -> str:
     """
     Топ повторяющихся исключений EXCP, сгруппированных по host, process_name и нормализованному тексту ошибки.
     """
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
 
     sql = f"""
@@ -672,7 +809,7 @@ def techlog_exceptions_top(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
@@ -684,13 +821,14 @@ def techlog_exceptions(
     process_name: str = "",
     exclude_noise: bool = False,
     limit: int = 30,
+    workspace_root: str = "",
 ) -> str:
     """
     Последние сырые исключения EXCP (для точечной отладки; для обзора используйте techlog_exceptions_top).
     """
     hours = _clamp_int(hours, 1, 24 * 30)
     limit = _clamp_int(limit, 1, 200)
-    db = _get_ch_config()["database"]
+    db = _get_ch_config(workspace_root)["database"]
     noise_sql = _noise_filter_sql(exclude_noise)
 
     sql = f"""
@@ -719,62 +857,74 @@ def techlog_exceptions(
         "host": host.strip(),
         "process_name": process_name.strip(),
         "limit": limit,
-    })
+    }, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
 @_safe_techlog_tool
-def techlog_run_readonly_query(sql: str) -> str:
+def techlog_run_readonly_query(sql: str, workspace_root: str = "") -> str:
     """
     Выполняет произвольный строго read-only диагностический запрос в ClickHouse (SELECT / WITH / SHOW / DESCRIBE / EXPLAIN).
     Автоматически ограничивает выборку LIMIT 200, если LIMIT не указан.
     """
     safe_sql = validate_readonly_sql(sql, default_limit=200)
-    res = _execute_clickhouse(safe_sql)
+    res = _execute_clickhouse(safe_sql, workspace_root=workspace_root)
     return json.dumps(res, ensure_ascii=False, indent=2)
 
 
-def _get_project_root() -> Path:
+def _get_project_root(loaded_env_path: Path | None = None, workspace_root: str = "") -> Path:
+    ws = (workspace_root or "").strip()
+    if ws:
+        return Path(ws).expanduser().resolve()
+    if loaded_env_path is not None:
+        return loaded_env_path.parent
     if _LOADED_ENV_PATH is not None:
         return _LOADED_ENV_PATH.parent
     return Path.cwd().resolve()
 
 
-def _resolve_report_dir(env_var: str, default_rel: str = "") -> Path | None:
-    load_local_dotenv(override=False)
-    raw = (os.getenv(env_var) or "").strip()
+def _resolve_report_dir(
+    env_var: str,
+    default_rel: str = "",
+    env: dict[str, str] | None = None,
+    loaded_env_path: Path | None = None,
+    workspace_root: str = "",
+) -> Path | None:
+    if env is None:
+        env, loaded_env_path = _resolve_env(workspace_root)
+    raw = (env.get(env_var) or "").strip()
     if not raw:
         raw = default_rel.strip()
     if not raw:
         return None
     p = Path(raw)
     if not p.is_absolute():
-        p = (_get_project_root() / p).resolve()
+        p = (_get_project_root(loaded_env_path, workspace_root) / p).resolve()
     return p
 
 
 @mcp.tool()
-def techlog_get_scope_config() -> str:
+def techlog_get_scope_config(workspace_root: str = "") -> str:
     """
     Возвращает настройки области аудита из .env проекта:
     доступность ClickHouse (enabled/configured), имя базы в ClickHouse (TECHLOG_CH_PROCESS_NAME),
     папку отчётов проекта (TECHLOG_REPORTS_DIR) и общую папку отчётов (TECHLOG_ALL_REPORTS_DIR).
     """
-    load_local_dotenv(override=False)
-    enabled = _is_techlog_enabled()
-    configured = bool((os.getenv("TECHLOG_CH_URL") or "").strip())
-    process_name = (os.getenv("TECHLOG_CH_PROCESS_NAME") or "").strip()
-    proj_dir = _resolve_report_dir("TECHLOG_REPORTS_DIR", "./reports/techlog")
-    all_dir = _resolve_report_dir("TECHLOG_ALL_REPORTS_DIR", "")
+    env, env_path = _resolve_env(workspace_root)
+    enabled = _is_techlog_enabled(env)
+    configured = bool((env.get("TECHLOG_CH_URL") or "").strip())
+    process_name = (env.get("TECHLOG_CH_PROCESS_NAME") or "").strip()
+    proj_dir = _resolve_report_dir("TECHLOG_REPORTS_DIR", "./reports/techlog", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
+    all_dir = _resolve_report_dir("TECHLOG_ALL_REPORTS_DIR", "", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
     return json.dumps(
         {
             "ok": True,
             "enabled": enabled,
             "configured": configured,
             "status": "disabled" if not enabled else ("active" if configured else "not_configured"),
-            "project_root": str(_get_project_root()),
-            "env_path": str(_LOADED_ENV_PATH) if _LOADED_ENV_PATH else "",
+            "project_root": str(_get_project_root(env_path, workspace_root)),
+            "env_path": str(env_path) if env_path else "",
             "process_name": process_name,
             "reports_dir": str(proj_dir) if proj_dir else "",
             "all_reports_dir": str(all_dir) if all_dir else "",
@@ -786,7 +936,7 @@ def techlog_get_scope_config() -> str:
 
 @mcp.tool()
 @_safe_techlog_tool
-def techlog_save_report(content: str, scope: str = "project", filename: str = "") -> str:
+def techlog_save_report(content: str, scope: str = "project", filename: str = "", workspace_root: str = "") -> str:
     """
     Безопасно сохраняет полный отчёт ТЖ (.md или .txt) в настроенный каталог:
       - scope='project' -> TECHLOG_REPORTS_DIR (по умолчанию ./reports/techlog)
@@ -799,11 +949,12 @@ def techlog_save_report(content: str, scope: str = "project", filename: str = ""
     if scope_norm not in {"project", "all"}:
         raise ValueError("Параметр scope должен быть 'project' или 'all'.")
 
+    env, env_path = _resolve_env(workspace_root)
     if scope_norm == "project":
-        target_dir = _resolve_report_dir("TECHLOG_REPORTS_DIR", "./reports/techlog")
+        target_dir = _resolve_report_dir("TECHLOG_REPORTS_DIR", "./reports/techlog", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
         assert target_dir is not None
     else:
-        target_dir = _resolve_report_dir("TECHLOG_ALL_REPORTS_DIR", "")
+        target_dir = _resolve_report_dir("TECHLOG_ALL_REPORTS_DIR", "", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
         if target_dir is None:
             raise RuntimeError(
                 "Не задан TECHLOG_ALL_REPORTS_DIR. Укажите путь к общей папке отчётов в .env или в Центре управления 1C-AGY."
@@ -813,7 +964,7 @@ def techlog_save_report(content: str, scope: str = "project", filename: str = ""
     if not raw_name:
         today = date.today().isoformat()
         if scope_norm == "project":
-            proc = (os.getenv("TECHLOG_CH_PROCESS_NAME") or "project").strip()
+            proc = (env.get("TECHLOG_CH_PROCESS_NAME") or "project").strip()
             safe_proc = re.sub(r"[^A-Za-zА-Яа-я0-9_.-]+", "_", proc) or "project"
             raw_name = f"audit_{safe_proc}_{today}.md"
         else:

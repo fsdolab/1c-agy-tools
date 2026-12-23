@@ -37,10 +37,8 @@ const HIDDEN_PREFIXES = [
 	`${COMMAND_PREFIX}help.`,
 	`${COMMAND_PREFIX}mcp.`,
 	`${COMMAND_PREFIX}refresh`,
-	`${COMMAND_PREFIX}env.createProfile`,
 	`${COMMAND_PREFIX}env.createEnvironment`,
 	`${COMMAND_PREFIX}env.openEnvironment`,
-	`${COMMAND_PREFIX}env.setOverrides`,
 	`${COMMAND_PREFIX}env.statusBarRefresh`,
 	// Секрет вводит человек в поле с маскировкой, агенту его передавать незачем
 	`${COMMAND_PREFIX}components.setGithubToken`,
@@ -91,9 +89,7 @@ const WITHOUT_SYNC_RESULT_PREFIXES = [
 ];
 
 /** Команды, которые исход операции возвращают, хотя их префикс в списке выше. */
-const WITH_SYNC_RESULT_EXACT = [
-	`${COMMAND_PREFIX}dependencies.initializePackagedef`,
-];
+const WITH_SYNC_RESULT_EXACT: readonly string[] = [];
 
 /**
  * Команды, которые VS Code заводит сам для представлений и их контейнера:
@@ -106,12 +102,11 @@ const HIDDEN_EXACT = [
 	`${COMMAND_PREFIX}toggleVisibility`,
 	`${COMMAND_PREFIX}resetViewLocation`,
 	`${COMMAND_PREFIX}resetViewContainerLocation`,
-	// Мастер выбора служебного файла: спрашивает, что создать. Команды на
-	// конкретный файл (createEnvJson и другие) агенту доступны
+	// Мастер выбора служебного файла: спрашивает, что создать.
 	`${COMMAND_PREFIX}serviceFiles.create`,
 	// Конструкторы пайплайнов и хуков: агент правит `.agt/pipelines.json` и
 	// `.agt/hooks.json` файлами, запуск цепочки ему доступен командой pipelines.run,
-	// профиль и окружение прогона — её параметрами
+	// окружение прогона — её параметрами
 	`${COMMAND_PREFIX}pipelines.openEditor`,
 	`${COMMAND_PREFIX}pipelines.addTemplates`,
 	`${COMMAND_PREFIX}pipelines.runWith`,
@@ -121,7 +116,7 @@ const HIDDEN_EXACT = [
 	// Обновление внешних компонентов: спрашивает список галочками и загружает
 	// выбранное. Ответить на такой вопрос агент не может
 	`${COMMAND_PREFIX}components.update`,
-	// Действия над строкой вида проектов; packagedef агент создаёт командой project.initialize
+	// Действия над строкой вида проектов; новый проект агент создаёт командой project.initialize
 	`${COMMAND_PREFIX}project.makeCurrent`,
 	`${COMMAND_PREFIX}project.separateConfiguration`,
 	`${COMMAND_PREFIX}project.refresh`,
@@ -147,6 +142,7 @@ const HIDDEN_EXACT = [
 	`${COMMAND_PREFIX}configuration.loadChangedFiles`,
 	`${COMMAND_PREFIX}configuration.showChangedFiles`,
 	`${COMMAND_PREFIX}configuration.clearChangedFilesList`,
+	`${COMMAND_PREFIX}odata.openConsole`,
 ];
 
 /**
@@ -160,11 +156,10 @@ const WINDOW_COMMANDS = [
 
 /**
  * Команды инициализации проекта: projectPath у них каталог, в котором создаётся
- * packagedef, а не проект вызова.
+ * файл привязки ИБ (`.agt/infobase-links.json`), а не проект вызова.
  */
 const DIRECTORY_COMMANDS = [
 	`${COMMAND_PREFIX}project.initialize`,
-	`${COMMAND_PREFIX}dependencies.initializePackagedef`,
 ];
 
 /**

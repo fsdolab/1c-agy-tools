@@ -4,18 +4,29 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import {
+	analyzeExclusiveLockFailure,
 	buildDesignerDumpXmlArgs,
 	buildDesignerLoadXmlArgs,
 	buildDesignerRepoUpdateArgs,
+	buildDesignerUpdateDbOnlyArgs,
 	buildEdtExportArgs,
 	buildEdtImportArgs,
+	computeEdtSourceFingerprint,
 	extractGitlabProjectPath,
 	generateGitlabSyncYaml,
+	isEdtFingerprintMatch,
 	maskSecrets,
+	normalizeConnectionKey,
 	parseGitlabOriginInfo,
 	parseIbConnectionArgs,
 	projectSecretKey,
 	readEdtProjectName,
+	isPlaceholderIbConnection,
+	repoExtEnabledEnvKey,
+	repoExtSlugKey,
+	repoExtUrlEnvKey,
+	resolveRepoSyncExtensions,
+	serializeRepoSyncExtensionsEnv,
 } from '../../features/repoSync/repoSyncCore';
 
 test('parseIbConnectionArgs: разбирает Srvr/Ref, File, прямую строку и файловые пути Windows/UNC/Linux', () => {
@@ -230,4 +241,210 @@ test('maskSecrets, readEdtProjectName и generateGitlabSyncYaml работают
 			'-Dynamic-',
 		]
 	);
+});
+
+test('multi-extension helpers: ключи .env, плейсхолдер ИБ, resolve и serialize с приоритетом primary', () => {
+	assert.equal(repoExtSlugKey('osn-1'), 'OSN_1');
+	assert.equal(repoExtSlugKey('  '), 'EXT');
+	assert.equal(repoExtUrlEnvKey('osn'), 'SYNC_EXT_OSN_REPO_URL');
+	assert.equal(repoExtEnabledEnvKey('vt-main'), 'SYNC_EXT_VT_MAIN_ENABLED');
+
+	assert.equal(isPlaceholderIbConnection(''), true);
+	assert.equal(isPlaceholderIbConnection('Srvr="127.0.0.1";Ref="MyBase-STR";'), true);
+	assert.equal(isPlaceholderIbConnection('Srvr="127.0.0.1";Ref="DEMOAI27-STR";'), false);
+
+	const detected = [
+		{ slug: 'vt', name: 'ВесТоваров', gitDirRel: './cfe/vt', projectDirRel: './cfe/vt/DEMOAI27.ВесТоваров', isPrimary: false },
+		{ slug: 'osn', name: 'ОсновноеРасширение', gitDirRel: './cfe/osn', projectDirRel: './cfe/osn/DEMOAI27.ОсновноеРасширение', isPrimary: true },
+		{ slug: 'kol', name: 'Колонтитулы', gitDirRel: './cfe/kol', projectDirRel: './cfe/kol/DEMOAI27.Колонтитулы', isPrimary: false },
+	];
+	const resolved = resolveRepoSyncExtensions(detected, {
+		SYNC_REPO_EXT_URL: 'tcp://1c-repo.example.local:2042/proj/ext/osn',
+		SYNC_EXT_VT_REPO_URL: 'tcp://1c-repo.example.local:2042/proj/ext/vt',
+		SYNC_EXT_KOL_ENABLED: 'false',
+	});
+	assert.equal(resolved.length, 3);
+	assert.equal(resolved[0].enabled, true);
+	assert.equal(resolved[0].repoUrl, 'tcp://1c-repo.example.local:2042/proj/ext/vt');
+	assert.equal(resolved[1].enabled, true);
+	assert.equal(resolved[1].repoUrl, 'tcp://1c-repo.example.local:2042/proj/ext/osn');
+	assert.equal(resolved[2].enabled, false);
+	assert.equal(resolved[2].repoUrl, '');
+
+	const resolvedOverride = resolveRepoSyncExtensions(detected, {
+		SYNC_REPO_EXT_URL: 'tcp://1c-repo.example.local:2042/proj/ext/legacy',
+		SYNC_EXT_OSN_REPO_URL: 'tcp://1c-repo.example.local:2042/proj/ext/osn-v2',
+		SYNC_EXT_OSN_ENABLED: 'false',
+	});
+	assert.equal(resolvedOverride[1].repoUrl, 'tcp://1c-repo.example.local:2042/proj/ext/osn-v2');
+	assert.equal(resolvedOverride[1].enabled, false);
+
+	const serialized = serializeRepoSyncExtensionsEnv(resolved);
+	assert.equal(serialized.SYNC_EXT_VT_REPO_URL, 'tcp://1c-repo.example.local:2042/proj/ext/vt');
+	assert.equal(serialized.SYNC_EXT_VT_ENABLED, 'true');
+	assert.equal(serialized.SYNC_EXT_OSN_REPO_URL, 'tcp://1c-repo.example.local:2042/proj/ext/osn');
+	assert.equal(serialized.SYNC_EXT_OSN_ENABLED, 'true');
+	assert.equal(serialized.SYNC_EXT_KOL_ENABLED, 'false');
+	assert.equal(serialized.SYNC_REPO_EXT_NAME, 'ОсновноеРасширение');
+	assert.equal(serialized.SYNC_EXT_GIT_DIR, './cfe/osn');
+	assert.equal(serialized.SYNC_EXT_EDT_DIR, './cfe/osn/DEMOAI27.ОсновноеРасширение');
+	assert.equal(serialized.SYNC_REPO_EXT_URL, 'tcp://1c-repo.example.local:2042/proj/ext/osn');
+});
+
+test('analyzeExclusiveLockFailure: различает только фоновые задания, пользовательские сеансы, английский лог и успех', () => {
+	const bgOnly = analyzeExclusiveLockFailure(
+		'Обновление конфигурации базы данных Обработка структуры базы данных... Сбор служебной информации... Ошибка исключительной блокировки информационной базы. База данных заблокирована: компьютер: pc-1c-ai, сеанс : 19163, начат: 22.12.2026 в 17:24:51, приложение: Фоновое задание; компьютер: pc-1c-ai, сеанс : 19162, начат: 22.12.2026 в 17:24:51, приложение: Фоновое задание'
+	);
+	assert.equal(bgOnly.isExclusiveLock, true);
+	assert.equal(bgOnly.hasUpdateDbStage, true);
+	assert.equal(bgOnly.onlyBackgroundJobs, true);
+	assert.equal(bgOnly.hasUserSessions, false);
+	assert.deepEqual(bgOnly.blockingApps, ['Фоновое задание', 'Фоновое задание']);
+
+	const mixed = analyzeExclusiveLockFailure(
+		'Ошибка исключительной блокировки информационной базы. База данных заблокирована: компьютер: pc-1, сеанс : 1, приложение: Фоновое задание; компьютер: pc-2, сеанс : 2, приложение: Тонкий клиент'
+	);
+	assert.equal(mixed.isExclusiveLock, true);
+	assert.equal(mixed.onlyBackgroundJobs, false);
+	assert.equal(mixed.hasUserSessions, true);
+	assert.deepEqual(mixed.blockingApps, ['Фоновое задание', 'Тонкий клиент']);
+
+	const english = analyzeExclusiveLockFailure(
+		'Database configuration update. Exclusive lock error. Database is locked: computer: srv, session: 5, application: Background job'
+	);
+	assert.equal(english.isExclusiveLock, true);
+	assert.equal(english.hasUpdateDbStage, true);
+	assert.equal(english.onlyBackgroundJobs, true);
+	assert.equal(english.hasUserSessions, false);
+
+	const ok = analyzeExclusiveLockFailure('Обновление конфигурации базы данных успешно завершено.');
+	assert.equal(ok.isExclusiveLock, false);
+	assert.equal(ok.onlyBackgroundJobs, false);
+	assert.equal(ok.hasUserSessions, false);
+	assert.deepEqual(ok.blockingApps, []);
+});
+
+test('buildDesignerLoadXmlArgs (sessionTerminate) и buildDesignerUpdateDbOnlyArgs формируют -SessionTerminate force', () => {
+	assert.deepEqual(
+		buildDesignerLoadXmlArgs({
+			connectionString: 'Srvr="127.0.0.1";Ref="MyBase";',
+			ibUser: 'admin',
+			ibPassword: '123',
+			xmlDir: './build/xml-dev/cfg',
+			sessionTerminate: 'force',
+			outLogPath: './build/out.log',
+		}),
+		[
+			'DESIGNER',
+			'/DisableStartupDialogs',
+			'/DisableStartupMessages',
+			'/DisableSplash',
+			'/S',
+			'127.0.0.1\\MyBase',
+			'/N',
+			'admin',
+			'/P',
+			'123',
+			'/LoadConfigFromFiles',
+			'./build/xml-dev/cfg',
+			'/UpdateDBCfg',
+			'-Server',
+			'-Dynamic-',
+			'-SessionTerminate',
+			'force',
+			'/Out',
+			'./build/out.log',
+		]
+	);
+
+	assert.deepEqual(
+		buildDesignerUpdateDbOnlyArgs({
+			connectionString: 'Srvr="127.0.0.1";Ref="MyBase";',
+			ibUser: 'admin',
+			ibPassword: '123',
+			sessionTerminate: 'force',
+			outLogPath: './build/out.log',
+		}),
+		[
+			'DESIGNER',
+			'/DisableStartupDialogs',
+			'/DisableStartupMessages',
+			'/DisableSplash',
+			'/S',
+			'127.0.0.1\\MyBase',
+			'/N',
+			'admin',
+			'/P',
+			'123',
+			'/UpdateDBCfg',
+			'-Server',
+			'-Dynamic-',
+			'-SessionTerminate',
+			'force',
+			'/Out',
+			'./build/out.log',
+		]
+	);
+
+	assert.deepEqual(
+		buildDesignerUpdateDbOnlyArgs({
+			connectionString: 'Srvr="127.0.0.1";Ref="MyBase";',
+			ibUser: 'admin',
+			extensionName: 'ОсновноеРасширение',
+			sessionTerminate: 'force',
+		}),
+		[
+			'DESIGNER',
+			'/DisableStartupDialogs',
+			'/DisableStartupMessages',
+			'/DisableSplash',
+			'/S',
+			'127.0.0.1\\MyBase',
+			'/N',
+			'admin',
+			'/UpdateDBCfg',
+			'-Extension',
+			'ОсновноеРасширение',
+			'-SessionTerminate',
+			'force',
+		]
+	);
+});
+
+test('computeEdtSourceFingerprint и isEdtFingerprintMatch: стабильность, реакция на изменение, игнор .git и смены ИБ', () => {
+	const tmp = fssync.mkdtempSync(path.join(os.tmpdir(), 'edt-fp-'));
+	try {
+		const srcDir = path.join(tmp, 'src', 'CommonModules', 'Test');
+		fssync.mkdirSync(srcDir, { recursive: true });
+		fssync.mkdirSync(path.join(tmp, 'src', '.git'), { recursive: true });
+		fssync.mkdirSync(path.join(tmp, 'DT-INF'), { recursive: true });
+		const modPath = path.join(srcDir, 'Module.bsl');
+		fssync.writeFileSync(modPath, 'Процедура Тест() КонецПроцедуры\n', 'utf8');
+		fssync.writeFileSync(path.join(tmp, 'DT-INF', 'PROJECT.PMF'), 'Runtime-Version: 8.3.27\n', 'utf8');
+		fssync.writeFileSync(path.join(tmp, 'src', '.git', 'HEAD'), 'ref: refs/heads/main\n', 'utf8');
+
+		const fp1 = computeEdtSourceFingerprint(tmp);
+		assert.ok(fp1.length === 64);
+		assert.equal(computeEdtSourceFingerprint(tmp), fp1);
+
+		// Changing ignored .git must NOT affect fingerprint
+		fssync.writeFileSync(path.join(tmp, 'src', '.git', 'HEAD'), 'ref: refs/heads/dev\n', 'utf8');
+		assert.equal(computeEdtSourceFingerprint(tmp), fp1);
+
+		const saved = {
+			fingerprint: fp1,
+			connectionKey: normalizeConnectionKey('Srvr="127.0.0.1";Ref="DEMOAI27";'),
+			updatedAt: new Date().toISOString(),
+		};
+		assert.equal(isEdtFingerprintMatch(saved, fp1, '/S 127.0.0.1\\DEMOAI27'), true);
+		assert.equal(isEdtFingerprintMatch(saved, fp1, 'Srvr="127.0.0.1";Ref="OTHER";'), false);
+
+		// Modifying BSL source changes fingerprint
+		fssync.writeFileSync(modPath, 'Процедура Тест()\n\tСообщить(1);\nКонецПроцедуры\n', 'utf8');
+		const fp2 = computeEdtSourceFingerprint(tmp);
+		assert.notEqual(fp2, fp1);
+		assert.equal(isEdtFingerprintMatch(saved, fp2, 'Srvr="127.0.0.1";Ref="DEMOAI27";'), false);
+	} finally {
+		fssync.rmSync(tmp, { recursive: true, force: true });
+	}
 });

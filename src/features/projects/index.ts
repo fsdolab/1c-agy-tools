@@ -4,9 +4,6 @@
 
 export { ProjectStorage } from './storage';
 export { ProjectsStack } from './stack';
-export { StorageProvider } from './storageProvider';
-export { AutodetectProvider } from './autodetectProvider';
-export { ProjectsProviders } from './providers';
 export { pickProjects, openPickedProject, pickFavoritesToConfigure, canSwitchOnActiveWindow, shouldOpenInNewWindow } from './projectsPicker';
 export { pickTags } from './tagsPicker';
 export { showStatusBar } from './statusBar';

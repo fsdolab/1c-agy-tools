@@ -115,6 +115,44 @@ def _env_file_candidates_from_environ() -> list[Path]:
     return out
 
 
+def _is_within_dir(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _read_active_project_root_from_pointer() -> Path | None:
+    raw_ptr = (os.environ.get("AGY_ACTIVE_PROJECT_FILE") or "").strip()
+    if raw_ptr:
+        ptr_path = Path(raw_ptr).expanduser()
+    else:
+        try:
+            ptr_path = Path.home() / ".1c-agy-tools" / "active-project-env.json"
+        except (RuntimeError, OSError):
+            return None
+    if not ptr_path.is_file():
+        return None
+    try:
+        payload = json.loads(ptr_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return None
+    if not isinstance(payload, dict):
+        return None
+    ws_raw = str(payload.get("workspaceRoot") or "").strip()
+    if ws_raw:
+        ws_path = Path(ws_raw).expanduser()
+        if ws_path.is_dir():
+            return ws_path.resolve()
+    env_raw = str(payload.get("envPath") or "").strip()
+    if env_raw:
+        env_path = Path(env_raw).expanduser()
+        if env_path.is_file():
+            return env_path.resolve().parent
+    return None
+
+
 def resolve_project_root(explicit_root: str | None = None) -> Path:
     """Resolve workspace project root safely."""
     candidates = [
@@ -127,7 +165,13 @@ def resolve_project_root(explicit_root: str | None = None) -> Path:
             return Path(candidate.strip()).resolve()
     for env_file in _env_file_candidates_from_environ():
         return env_file.parent
-    return Path.cwd().resolve()
+    cwd = Path.cwd().resolve()
+    plugin_root = Path(__file__).resolve().parents[1]
+    if _is_within_dir(cwd, plugin_root):
+        ptr_root = _read_active_project_root_from_pointer()
+        if ptr_root is not None:
+            return ptr_root
+    return cwd
 
 
 def _parse_dotenv_file(path: Path) -> dict[str, str]:

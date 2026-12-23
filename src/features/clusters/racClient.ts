@@ -17,6 +17,7 @@ import { logger } from '../../shared/logger';
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { untrustedWorkspaceBlocks, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
 import { DEFAULT_RAC_TIMEOUT_MS } from './constants';
+import { FastRacTransport, type FastRacTransportOptions } from './engine/clusterTransport';
 import { describeRacNotFound, findRac } from './racLocator';
 import {
 	decodeRacOutput,
@@ -43,6 +44,8 @@ export type RacResult =
 export interface RacRunOptions {
 	/** Версия платформы для выбора rac; задаётся подключением, пусто — наибольшая установленная. */
 	platformVersion?: string;
+	/** Игнорировать negative-health кэш (например, при ручной проверке или обновлении). */
+	bypassHealthCache?: boolean;
 }
 
 /**
@@ -58,6 +61,22 @@ export interface RacRunOptions {
  * Пароли в журнал не попадают: аргументы проходят через маскирование.
  */
 export class RacClient {
+	private readonly transport: FastRacTransport;
+
+	constructor(transportOptions?: FastRacTransportOptions) {
+		this.transport = new FastRacTransport(transportOptions);
+	}
+
+	/** Сбрасывает кэш недоступности для указанного хоста/порта (после старта/стопа локального RAS). */
+	invalidateHostHealth(host?: string, port?: number): void {
+		this.transport.invalidateHostHealth(host, port);
+	}
+
+	/** Возвращает true, если указанный `host:port` недавно не прошёл TCP pre-flight. */
+	isMarkedUnreachable(host: string, port: number): boolean {
+		return this.transport.isMarkedUnreachable(host, port);
+	}
+
 	/**
 	 * Выполняет вызов rac.
 	 *
@@ -69,38 +88,43 @@ export class RacClient {
 	 * @returns Разобранные объекты или причина неудачи
 	 */
 	async run(args: string[], options: RacRunOptions = {}): Promise<RacResult> {
-		// Дерево кластеров обновляется само, поэтому отказ уходит узлом, без всплывающего окна
 		if (untrustedWorkspaceBlocks(`rac ${args[0] ?? ''}`.trim())) {
 			return { ok: false, failure: { kind: 'unknown', message: WORKSPACE_TRUST_REQUIRED } };
 		}
 
 		const settings = readClustersSettings();
-		const lookup = findRac(projectPlatformRoots(), options.platformVersion);
-		if (!lookup.binary) {
-			const message = describeRacNotFound(lookup);
-			log.error(message);
-			return { ok: false, failure: { kind: 'notFound', message } };
-		}
-
+		const roots = projectPlatformRoots();
 		const timeoutMs = settings.timeoutMs || DEFAULT_RAC_TIMEOUT_MS;
-		const commandForLog = formatRacCommandForLog(lookup.binary, args);
-		// Ветки дерева загружаются параллельно, поэтому итог пишется одной строкой
-		// вместе с командой: пара «старт-финиш» в общем журнале перемешалась бы с
-		// чужими вызовами. Строка старта остаётся на уровне debug — она нужна,
-		// только если вызов повис и итога не будет.
-		log.debug(`старт: ${commandForLog}`);
 		const startedAt = Date.now();
 
-		const result = await this.execute(lookup.binary, args, timeoutMs);
-		const elapsed = Date.now() - startedAt;
+		const result = await this.transport.run({
+			args,
+			roots,
+			requestedVersion: options.platformVersion,
+			timeoutMs,
+			bypassHealthCache: options.bypassHealthCache,
+			onBinaryNotFound: () => {
+				const lookup = findRac(roots, options.platformVersion);
+				const message = describeRacNotFound(lookup);
+				log.error(message);
+				return { kind: 'notFound', message };
+			},
+			execute: async (request) => {
+				const commandForLog = formatRacCommandForLog(request.binary, [...request.args]);
+				log.debug(`старт: ${commandForLog}`);
+				const execResult = await this.execute(request.binary, [...request.args], request.timeoutMs);
+				const elapsed = Date.now() - startedAt;
+				if (execResult.ok) {
+					log.info(`${commandForLog} — готово за ${elapsed} мс, объектов: ${execResult.records.length}`);
+				} else {
+					log.warn(
+						`${commandForLog} — неудача за ${elapsed} мс: ${execResult.failure.output ?? execResult.failure.message}`
+					);
+				}
+				return execResult;
+			},
+		});
 
-		if (result.ok) {
-			log.info(`${commandForLog} — готово за ${elapsed} мс, объектов: ${result.records.length}`);
-		} else {
-			log.warn(
-				`${commandForLog} — неудача за ${elapsed} мс: ${result.failure.output ?? result.failure.message}`
-			);
-		}
 		return result;
 	}
 

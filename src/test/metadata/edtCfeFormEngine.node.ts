@@ -32,14 +32,17 @@ import {
 import { validateEdtForm } from '../../features/metadata/edtFormValidator';
 
 async function findDemoAi27Root(): Promise<string | undefined> {
+	const envRoot = process.env.DEMOAI27_ROOT?.trim();
 	const candidates = [
+		...(envRoot ? [path.resolve(envRoot)] : []),
+		path.resolve('d:/DEV/EDT/DEMOAI27'),
 		path.resolve(process.cwd(), 'DEMOAI27'),
 		path.resolve(process.cwd(), '..', 'DEMOAI27'),
 		path.resolve(process.cwd(), '..', '..', 'DEMOAI27'),
 	];
 	for (const candidate of candidates) {
 		try {
-			const stat = await fs.stat(candidate);
+			const stat = await fs.stat(path.join(candidate, 'cfe', 'vt', 'DEMOAI27.ВесТоваров'));
 			if (stat.isDirectory()) {
 				return candidate;
 			}

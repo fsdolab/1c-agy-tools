@@ -1,41 +1,67 @@
 /**
- * Запись файлов сборки, которые создаёт панель.
+ * Запись служебных и конфигурационных файлов, которые создаёт панель.
  *
  * Существующий файл не перезаписывается.
  */
 
 import * as fs from 'node:fs/promises';
-import * as fsSync from 'node:fs';
 import * as path from 'node:path';
-import { vrunnerVariantDocument } from './envDefaults';
+import {
+	AGT_HOOKS_REL_PATH,
+	AGT_INFOBASE_LINKS_REL_PATH,
+	AGT_PIPELINES_REL_PATH,
+} from '../../shared/projectStateDir';
+import { DEFAULT_VRD_TEMPLATE, HOOKS_DEFAULTS, PIPELINES_DEFAULTS } from './envDefaults';
+import { buildInfobaseLinksJson, buildVscodeLaunchJson } from './envJsonBuilder';
 import { readTemplate } from './templates';
-import type { SettingsSchema } from '../../shared/envProfiles';
 
 const VA_TEMPLATE = 'tools/VAParams.json.template';
-const XUNIT_TEMPLATE = 'tools/xUnitParams.json.template';
 const YAXUNIT_TEMPLATE = 'tools/yaxunit.json.template';
 const SYNTAX_TEMPLATE = 'tools/syntax-check-excludes.txt.template';
 
 /**
- * Создаёт файл сборки и файл Vanessa, на который он ссылается, если их ещё нет.
+ * Создаёт файл настроек тестирования/синтаксиса или служебный конфиг проекта, если его ещё нет.
  *
  * @param root - Корень проекта
  * @param relPath - Путь от корня
- * @param schema - Схема настроек
  * @param extensionPath - Каталог расширения, откуда читаются шаблоны
  */
 export async function writeBuildFile(
 	root: string,
 	relPath: string,
-	schema: SettingsSchema,
 	extensionPath: string | undefined
 ): Promise<void> {
 	const normalized = relPath.replace(/\\/g, '/');
 	const name = path.posix.basename(normalized);
-	const vrunnerId = /^vrunner\.([A-Za-z0-9_.-]+)\.json$/i.exec(name)?.[1];
-	if (vrunnerId) {
-		await writeIfMissing(root, `tools/VAParams.${vrunnerId}.json`, await templateOrEmpty(extensionPath, VA_TEMPLATE));
-		await writeIfMissing(root, normalized, `${JSON.stringify(vrunnerVariantDocument(schema, vrunnerId), null, 4)}\n`);
+	if (normalized === AGT_INFOBASE_LINKS_REL_PATH) {
+		await writeIfMissing(root, normalized, buildInfobaseLinksJson());
+		return;
+	}
+	if (normalized === '.vscode/launch.json') {
+		const content = await buildVscodeLaunchJson(true);
+		if (content !== undefined) {
+			await writeIfMissing(root, normalized, content);
+		}
+		return;
+	}
+	if (normalized === AGT_HOOKS_REL_PATH) {
+		await writeIfMissing(root, normalized, `${JSON.stringify(HOOKS_DEFAULTS, null, 4)}\n`);
+		return;
+	}
+	if (normalized === AGT_PIPELINES_REL_PATH) {
+		await writeIfMissing(root, normalized, `${JSON.stringify(PIPELINES_DEFAULTS, null, 4)}\n`);
+		return;
+	}
+	if (name.toLowerCase() === 'default.vrd') {
+		await writeIfMissing(root, normalized, DEFAULT_VRD_TEMPLATE);
+		return;
+	}
+	if (name === '.gitignore') {
+		await writeIfMissing(root, normalized, await templateOrEmpty(extensionPath, 'gitignore.template'));
+		return;
+	}
+	if (name === '.gitattributes') {
+		await writeIfMissing(root, normalized, await templateOrEmpty(extensionPath, 'gitattributes.template'));
 		return;
 	}
 	const template = buildFileTemplate(name);
@@ -57,9 +83,6 @@ export function buildFileTemplate(name: string): string | undefined {
 	if (/^VAParams(?:\.[A-Za-z0-9_.-]+)?\.json$/i.test(name)) {
 		return VA_TEMPLATE;
 	}
-	if (/^xUnitParams(?:\.[A-Za-z0-9_.-]+)?\.json$/i.test(name)) {
-		return XUNIT_TEMPLATE;
-	}
 	if (/^yaxunit(?:\.[A-Za-z0-9_.-]+)?\.json$/i.test(name)) {
 		return YAXUNIT_TEMPLATE;
 	}
@@ -78,8 +101,11 @@ async function templateOrEmpty(extensionPath: string | undefined, templateName: 
 
 async function writeIfMissing(root: string, relPath: string, content: string): Promise<void> {
 	const fullPath = path.join(root, relPath);
-	if (fsSync.existsSync(fullPath)) {
+	try {
+		await fs.access(fullPath);
 		return;
+	} catch {
+		// Файла нет — создаём
 	}
 	await fs.mkdir(path.dirname(fullPath), { recursive: true });
 	await fs.writeFile(fullPath, content, 'utf8');

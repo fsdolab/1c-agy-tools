@@ -14,10 +14,15 @@ import {
 } from '../../features/spreadsheet/edtMxlxParser';
 
 function resolveDemoCfgSrc(): string | undefined {
+	const envRoot = process.env.DEMOAI27_ROOT?.trim() || process.env.DEMO_EDT_ROOT?.trim();
 	const candidates = [
-		process.env.DEMO_EDT_ROOT
-			? path.resolve(process.env.DEMO_EDT_ROOT, 'cfg', 'DEMOAI27', 'src')
-			: undefined,
+		...(envRoot
+			? [
+					path.resolve(envRoot, 'DEMOAI27', 'src'),
+					path.resolve(envRoot, 'cfg', 'DEMOAI27', 'src'),
+				]
+			: []),
+		path.resolve('d:/DEV/EDT/DEMOAI27/DEMOAI27/src'),
 		path.resolve(__dirname, '../../../../DEMOAI27/cfg/DEMOAI27/src'),
 		'd:/DEV/AI/1C-AGY-TOOLS/DEMOAI27/cfg/DEMOAI27/src',
 	].filter((item): item is string => Boolean(item));

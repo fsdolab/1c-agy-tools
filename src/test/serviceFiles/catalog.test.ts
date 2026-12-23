@@ -1,87 +1,68 @@
 import * as assert from 'node:assert';
-import { classifyServiceFile, discoverServiceFiles, environmentFileRows, pathIsNotable, profileFileRows, rowsOf, sortServiceRows } from '../../features/serviceFiles/catalog';
+import {
+	classifyServiceFile,
+	discoverServiceFiles,
+	environmentFileRows,
+	pathIsNotable,
+	rowsOf,
+	sortServiceRows,
+} from '../../features/serviceFiles/catalog';
 
 suite('служебные файлы: поиск по имени', () => {
-	test('узнаёт файлы сборки и не заходит в исходники', () => {
+	test('узнаёт файлы сборки и не заходит в исходники и каталоги сборки', () => {
 		assert.strictEqual(classifyServiceFile('tools/VAParams.ci.json'), 'vanessa');
 		assert.strictEqual(classifyServiceFile('ci/VAParams.json'), 'vanessa');
 		assert.strictEqual(classifyServiceFile('src/cfe/tools/VAParams.json'), undefined);
-		assert.strictEqual(classifyServiceFile('oscript_modules/x/VAParams.json'), undefined);
+		assert.strictEqual(classifyServiceFile('node_modules/x/VAParams.json'), undefined);
 		assert.strictEqual(classifyServiceFile('build/VAParams.json'), undefined);
 		assert.strictEqual(classifyServiceFile('.git/VAParams.json'), undefined);
+		assert.strictEqual(classifyServiceFile('.metadata/VAParams.json'), undefined);
 	});
 
-	test('packagedef только в корне, строка есть и без файла', () => {
-		assert.strictEqual(classifyServiceFile('packagedef'), 'packagedef');
-		assert.strictEqual(classifyServiceFile('tools/packagedef'), undefined);
-		assert.deepStrictEqual(rowsOf('packagedef', discoverServiceFiles([])).map((row) => `${row.relPath}:${row.exists}`), ['packagedef:false']);
-		assert.strictEqual(pathIsNotable('packagedef', 'packagedef'), false);
+	test('опознаёт нативные файлы EDT/AGY: .agt/*, launch.json, PROJECT.PMF, .project, default.vrd', () => {
+		assert.strictEqual(classifyServiceFile('.agt/infobase-links.json'), 'infobaseLinks');
+		assert.strictEqual(classifyServiceFile('.agt/hooks.json'), 'hooks');
+		assert.strictEqual(classifyServiceFile('.agt/pipelines.json'), 'pipelines');
+		assert.strictEqual(classifyServiceFile('.vscode/launch.json'), 'vscodeLaunch');
+		assert.strictEqual(classifyServiceFile('DT-INF/PROJECT.PMF'), 'edtProject');
+		assert.strictEqual(classifyServiceFile('cfg/DT-INF/PROJECT.PMF'), 'edtProject');
+		assert.strictEqual(classifyServiceFile('.project'), 'edtProject');
+		assert.strictEqual(classifyServiceFile('default.vrd'), 'defaultVrd');
+		assert.strictEqual(classifyServiceFile('publish/default.vrd'), 'defaultVrd');
+		assert.strictEqual(pathIsNotable('infobaseLinks', '.agt/infobase-links.json'), false);
+		assert.strictEqual(pathIsNotable('vscodeLaunch', '.vscode/launch.json'), false);
+		assert.strictEqual(pathIsNotable('edtProject', 'DT-INF/PROJECT.PMF'), false);
+		assert.strictEqual(pathIsNotable('edtProject', 'cfg/DT-INF/PROJECT.PMF'), true);
+		assert.strictEqual(pathIsNotable('defaultVrd', 'default.vrd'), false);
+		assert.strictEqual(pathIsNotable('defaultVrd', 'publish/default.vrd'), true);
 	});
 
-	test('профиль и окружение только в корне', () => {
-		assert.strictEqual(classifyServiceFile('autumn-properties.json'), 'profile');
-		assert.strictEqual(classifyServiceFile('env.dev.json'), 'profile');
-		assert.strictEqual(classifyServiceFile('env.local.json'), undefined);
-		assert.strictEqual(classifyServiceFile('autumn-properties.local.json'), undefined);
+	test('окружение только в корне, образцы .env пропускаются', () => {
 		assert.strictEqual(classifyServiceFile('.env'), 'environment');
 		assert.strictEqual(classifyServiceFile('.env.ci'), 'environment');
+		assert.strictEqual(classifyServiceFile('.env.local'), 'environment');
 		assert.strictEqual(classifyServiceFile('.env.example'), undefined);
 		assert.strictEqual(classifyServiceFile('tools/.env.ci'), undefined);
 	});
 
-	test('основной профиль остаётся первым после создания именованного', () => {
-		const v3 = sortServiceRows(profileFileRows(discoverServiceFiles([
-			'autumn-properties.ci.json',
-			'autumn-properties.json',
-			'env.json',
-		]), 'v3'));
-		assert.deepStrictEqual(v3.map((row) => `${row.relPath}:${row.exists}`), [
-			'autumn-properties.json:true',
-			'autumn-properties.ci.json:true',
-		]);
-		const v2 = sortServiceRows(profileFileRows(discoverServiceFiles([
-			'env.ci.json',
-			'env.json',
-			'autumn-properties.json',
-		]), 'v2'));
-		assert.deepStrictEqual(v2.map((row) => `${row.relPath}:${row.exists}`), [
-			'env.json:true',
-			'env.ci.json:true',
-		]);
-		const onlyNamed = sortServiceRows(profileFileRows(discoverServiceFiles(['autumn-properties.ci.json']), 'v3'));
-		assert.deepStrictEqual(onlyNamed.map((row) => `${row.relPath}:${row.exists}`), [
-			'autumn-properties.json:false',
-			'autumn-properties.ci.json:true',
-		]);
-	});
-
-	test('профиль запуска берёт только файлы текущей схемы', () => {
-		const discovered = discoverServiceFiles([
-			'env.json',
-			'env.dev.json',
-			'autumn-properties.json',
-			'autumn-properties.ci.json',
-		]);
-		assert.deepStrictEqual(
-			profileFileRows(discovered, 'v3').map((row) => row.relPath).sort(),
-			['autumn-properties.ci.json', 'autumn-properties.json']
-		);
-		assert.deepStrictEqual(
-			profileFileRows(discovered, 'v2').map((row) => row.relPath).sort(),
-			['env.dev.json', 'env.json']
-		);
-		assert.deepStrictEqual(
-			profileFileRows(discoverServiceFiles(['env.json']), 'v3').map((row) => `${row.relPath}:${row.exists}`),
-			['autumn-properties.json:false']
-		);
-	});
-
-	test('окружение показывает общий и личный файлы, личную половину имени прячет', () => {
-		const rows = sortServiceRows(environmentFileRows(discoverServiceFiles(['.env.ci', '.env.ci.local'])));
+	test('окружение показывает общий и личный файлы, личную половину именованного прячет', () => {
+		const rows = sortServiceRows(environmentFileRows(discoverServiceFiles(['.env.ci', '.env.ci.local', '.env.local'])));
 		assert.deepStrictEqual(rows.map((row) => `${row.relPath}:${row.exists}`), [
 			'.env:false',
+			'.env.local:true',
 			'.env.ci:true',
 		]);
+	});
+
+	test('проект EDT показывает найденные маркеры, а без них — место под DT-INF/PROJECT.PMF', () => {
+		assert.deepStrictEqual(
+			rowsOf('edtProject', discoverServiceFiles([])).map((row) => `${row.relPath}:${row.exists}`),
+			['DT-INF/PROJECT.PMF:false']
+		);
+		assert.deepStrictEqual(
+			rowsOf('edtProject', discoverServiceFiles(['.project'])).map((row) => `${row.relPath}:${row.exists}`),
+			['.project:true']
+		);
 	});
 
 	test('свой файл не встаёт между постоянными строками', () => {

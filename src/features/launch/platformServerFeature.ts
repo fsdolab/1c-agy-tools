@@ -10,7 +10,7 @@ import { registerInfobaseHolder } from '../../shared/exclusiveInfobase';
 import { registerODataEndpointProvider, type ODataEndpoint } from '../../shared/odataEndpoint';
 import { ODATA_SERVICE_PATH } from '../odata/odataRequest';
 import { openLocalUrl } from '../../shared/remoteEnv';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { ServerUrls } from '../../shared/ibsrvPublication';
 import { projectPaths } from '../../shared/projectPaths';
 import { isAgentOptions, uiOnlyHandler } from '../../shared/agentGate';
@@ -404,8 +404,8 @@ function stateLabel(state: ServerState): string {
  * @returns Массив Disposable
  */
 export function registerPlatformServerFeature(context: vscode.ExtensionContext): vscode.Disposable[] {
-	const vrunner = VRunnerManager.getInstance(context);
-	const manager = new PlatformServerManager(vrunner, context);
+	const runtime = ProjectRuntimeContext.getInstance(context);
+	const manager = new PlatformServerManager(runtime, context);
 	const debugSessions = new ServerDebugSessions(manager);
 
 	const statusItem = vscode.window.createStatusBarItem(
@@ -417,7 +417,7 @@ export function registerPlatformServerFeature(context: vscode.ExtensionContext):
 	statusItem.command = '1c-agy-tools.server.menu';
 
 	const refresh = (): void => {
-		if (manager.ownerRoot === undefined && !serverStatusVisible(vrunner)) {
+		if (manager.ownerRoot === undefined && !serverStatusVisible(runtime)) {
 			statusItem.hide();
 			return;
 		}
@@ -442,10 +442,10 @@ export function registerPlatformServerFeature(context: vscode.ExtensionContext):
 		statusItem,
 		manager.onDidChangeState(() => refresh()),
 		debugSessions.onDidChange(() => refresh()),
-		// Профиль и окружение задают адрес ИБ — при их смене сервер перегенерирует
+		// Привязка ИБ и окружение задают адрес ИБ — при их смене сервер перегенерирует
 		// конфиг публикации и предложит перезапуск, если работает на другой базе
-		vrunner.onDidChangeActiveEnvProfile(() => void manager.onActiveProfileChanged()),
-		vrunner.onDidChangeActiveEnvironment(() => void manager.onActiveProfileChanged()),
+		runtime.onDidChangeRuntimeState(() => void manager.onActiveProfileChanged()),
+		runtime.onDidChangeActiveEnvironment(() => void manager.onActiveProfileChanged()),
 		// Сервер при смене проекта продолжает работать для своего проекта
 		onDidChangeCurrentProject(() => refresh()),
 		onDidChangeProjects(() => refresh()),

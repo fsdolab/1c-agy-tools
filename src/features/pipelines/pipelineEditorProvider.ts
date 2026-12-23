@@ -12,19 +12,20 @@
  * подсвечиваются по событиям выполнения.
  */
 
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
+import { readAgyUiThemeConfig, onDidChangeAnyTheme } from '../../shared/agyUiTheme';
+import { CommandCatalogEntry, readCommandCatalog } from '../../shared/commandCatalog';
 import { logger } from '../../shared/logger';
-import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { runWithProject } from '../../shared/workspaceProjects';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
+import { onPipelineRunEvent } from '../../shared/pipelines/pipelineEvents';
 import { serializePipelines } from '../../shared/pipelines/pipelineFile';
 import { normalizePipelines, Pipeline } from '../../shared/pipelines/pipelineTypes';
-import { onPipelineRunEvent } from '../../shared/pipelines/pipelineEvents';
-import { chromeScript, chromeStyles, saveBarHtml, CHROME_LABELS } from '../editors/webviewChrome';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { runWithProject } from '../../shared/workspaceProjects';
 import { registerFormPanel } from '../editors/formPanels';
+import { chromeAssets, saveBarHtml, CHROME_LABELS } from '../editors/webviewChrome';
 
 const log = logger.scope('pipelines');
 
@@ -41,8 +42,7 @@ type WebviewMessage =
 interface EditorModel {
 	pipelines: Pipeline[];
 	catalog: CommandCatalogEntry[];
-	/** Профили и окружения проекта: из них выбирают у пайплайна и шага */
-	profiles: { id: string; label: string }[];
+	/** Окружения проекта: из них выбирают у пайплайна и шага */
 	environments: string[];
 	error?: string;
 }
@@ -59,14 +59,6 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 	/** Цепочка, которую нужно выделить, когда полотно откроется */
 	private static pending: string | undefined;
 
-	/**
-	 * Просит полотно выделить цепочку.
-	 *
-	 * Панель могла ещё не открыться: тогда запрос ждёт её появления, иначе клик
-	 * по цепочке в дереве открывал бы редактор на первой попавшейся.
-	 *
-	 * @param pipelineId - Идентификатор цепочки
-	 */
 	static revealPipeline(pipelineId: string): void {
 		if (PipelineEditorProvider.panels.size === 0) {
 			PipelineEditorProvider.pending = pipelineId;
@@ -77,12 +69,6 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Регистрирует редактор пайплайнов.
-	 *
-	 * @param extensionUri - Корень расширения с ресурсами webview
-	 * @returns Disposable регистрации
-	 */
 	static register(extensionUri: vscode.Uri): vscode.Disposable {
 		return vscode.window.registerCustomEditorProvider(
 			PIPELINE_EDITOR_VIEW_TYPE,
@@ -93,18 +79,15 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 
 	constructor(private readonly extensionUri: vscode.Uri) {}
 
-	/**
-	 * Открывает документ полотном.
-	 *
-	 * @param document - Файл пайплайнов
-	 * @param webviewPanel - Панель редактора
-	 */
 	async resolveCustomTextEditor(
 		document: vscode.TextDocument,
 		webviewPanel: vscode.WebviewPanel
 	): Promise<void> {
-		webviewPanel.webview.options = { enableScripts: true };
-		webviewPanel.webview.html = await buildHtml(this.extensionUri);
+		webviewPanel.webview.options = {
+			enableScripts: true,
+			localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'resources', 'webview')],
+		};
+		webviewPanel.webview.html = await buildHtml(webviewPanel.webview, this.extensionUri);
 		const root = projectRootOf(document);
 
 		const post = (): void => {
@@ -115,7 +98,7 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		};
 
 		const launchFiles = vscode.workspace.createFileSystemWatcher(
-			new vscode.RelativePattern(root, '{env*.json,autumn-properties*.json,.env,.env.*}')
+			new vscode.RelativePattern(root, '{.env,.env.*,.agt/infobase-links.json}')
 		);
 		const subscriptions = [
 			vscode.workspace.onDidChangeTextDocument((event) => {
@@ -143,12 +126,10 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 				await this.save(document, message.data);
 				void webviewPanel.webview.postMessage({ type: 'saved' });
 				post();
-				// Дерево команд показывает сохранённое: обновляем сразу, не дожидаясь наблюдателя за файлами
 				await vscode.commands.executeCommand('1c-agy-tools.tools.refresh', { silent: true });
 				return;
 			}
 			if (message.type === 'run') {
-				// Цепочка идёт в проекте своего файла
 				await runWithProject(root, () =>
 					vscode.commands.executeCommand('1c-agy-tools.pipelines.run', {
 						pipeline: message.pipelineId,
@@ -174,18 +155,11 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Строит модель формы по тексту документа.
-	 *
-	 * @param document - Файл пайплайнов
-	 * @returns Модель с цепочками и каталогом команд
-	 */
 	private buildModel(document: vscode.TextDocument): EditorModel {
-		const vrunner = VRunnerManager.getInstance();
-		const base = runWithProject(projectRootOf(document), () => ({
+		const runtime = ProjectRuntimeContext.getInstance();
+		const base = runtime.runWithProjectRoot(projectRootOf(document), () => ({
 			catalog: readCommandCatalog(),
-			profiles: vrunner.discoverEnvProfiles().map(({ id, label }) => ({ id, label })),
-			environments: vrunner.discoverEnvironments().map(({ id }) => id),
+			environments: runtime.discoverEnvironments().map(({ id }) => id),
 		}));
 		const text = document.getText().trim();
 		if (text === '') {
@@ -202,12 +176,6 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Записывает цепочки в документ и сохраняет его.
-	 *
-	 * @param document - Файл пайплайнов
-	 * @param pipelines - Новое содержимое
-	 */
 	private async save(document: vscode.TextDocument, pipelines: Pipeline[]): Promise<void> {
 		const next = serializePipelines(normalizePipelines({ pipelines }));
 		if (next === document.getText()) {
@@ -220,16 +188,24 @@ export class PipelineEditorProvider implements vscode.CustomTextEditorProvider {
 	}
 }
 
-/** HTML редактора: полотно и палитра в инлайн-скрипте, правки уходят в extension. */
-async function buildHtml(extensionUri: vscode.Uri): Promise<string> {
-	const nonce = Math.random().toString(36).slice(2);
+/** HTML редактора: внешние стили и скрипты Studio UI со строгим CSP. */
+async function buildHtml(webview: vscode.Webview, extensionUri: vscode.Uri): Promise<string> {
+	const nonce = randomBytes(16).toString('base64');
+	const assets = chromeAssets(webview, extensionUri);
+	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'pipeline-editor.css')).toString();
+	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'pipeline-editor.js')).toString();
 	const template = await loadWebviewTemplate(extensionUri, 'pipeline-editor.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: assets.cspSource,
 		NONCE: nonce,
-		CHROME_STYLES: chromeStyles(),
+		AGY_UI_CSS_URI: assets.agyUiCssUri,
+		AGY_UI_ATTRS: assets.agyUiAttrs,
+		CHROME_CSS_URI: assets.chromeCssUri,
+		CHROME_JS_URI: assets.chromeJsUri,
+		CSS_URI: cssUri,
+		JS_URI: jsUri,
 		JSON_LABEL: CHROME_LABELS.json,
 		ADD_LABEL: CHROME_LABELS.add,
 		SAVE_BAR: saveBarHtml(),
-		CHROME_SCRIPT: chromeScript(),
 	});
 }

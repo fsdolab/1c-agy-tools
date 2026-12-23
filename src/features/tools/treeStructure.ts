@@ -25,17 +25,12 @@ import type { ProjectKind } from '../../shared/projectKind';
 export type TreeSourceFormat = 'designer' | 'edt';
 
 /**
- * Черта проекта, от которой зависит состав дерева: проект 1С, проект OneScript
- * или пакет OneScript. Пакетом собирается проект OneScript и проект 1С, чей
- * `packagedef` объявляет классы, модули или исполняемый файл.
+ * Черта проекта, от которой зависит состав дерева.
  */
-export type TreeProjectTrait = 'onec' | 'onescript' | 'package';
+export type TreeProjectTrait = 'onec';
 
-/** Только у проекта 1С. */
+/** Проект 1С. */
 const ONEC: readonly TreeProjectTrait[] = ['onec'];
-
-/** У проекта любого вида. */
-const ANY: readonly TreeProjectTrait[] = ['onec', 'onescript'];
 
 /** Элемент команды в группе (одна строка в дереве и в списке избранного) */
 export interface TreeCommandEntry {
@@ -76,7 +71,8 @@ export const TREE_GROUPS: TreeGroup[] = [
 		defaultCollapsibleState: 'expanded',
 		projects: ONEC,
 		commands: [
-			{ command: '1c-agy-tools.repoSync.updateDevIbFromEdt', title: '1C-AGY-DEV: Обновить ИБ разработки (DEV_IB) из EDT', treeLabel: '🔄 Обновить ИБ разработки (DEV_IB) из EDT' },
+			{ command: '1c-agy-tools.repoSync.updateDevIbFromEdt', title: '1C-AGY-DEV: Обновить ИБ', treeLabel: '🔄 Обновить ИБ' },
+			{ command: '1c-agy-tools.odata.openConsole', title: '1C-AGY-DEV: OData Studio Console', treeLabel: '🌐 OData Studio Console' },
 			{ command: '1c-agy-tools.repoSync.triggerGitlabCi', title: '1C-AGY-DEV: Запустить синхронизацию 1C-REP в GitLab CI', treeLabel: '🚀 Запустить синхронизацию 1C-REP в GitLab CI' },
 			{ command: '1c-agy-tools.repoSync.setGitlabToken', title: '1C-AGY-DEV: Задать токен GitLab CI (SecretStorage)', treeLabel: '🔑 Задать токен GitLab CI' },
 		],
@@ -127,11 +123,11 @@ export const TREE_GROUPS: TreeGroup[] = [
 		groupLabel: 'Тестирование',
 		sectionType: 'test',
 		defaultCollapsibleState: 'collapsed',
-		projects: ANY,
+		projects: ONEC,
 		commands: [
-			{ command: '1c-agy-tools.edt.validate', title: getEdtValidateCommandName().title, treeLabel: '🧪 Проверка проекта EDT', formats: ['edt'], projects: ONEC },
-			{ command: '1c-agy-tools.test.vanessa', title: getVanessaTestsCommandName('normal').title, treeLabel: '🧪 Vanessa тесты', projects: ONEC },
-			{ command: '1c-agy-tools.test.yaxunit', title: getYAxUnitTestsCommandName().title, treeLabel: '🧪 YAxUnit тесты', projects: ONEC },
+			{ command: '1c-agy-tools.edt.validate', title: getEdtValidateCommandName().title, treeLabel: '🧪 Проверка проекта EDT', formats: ['edt'] },
+			{ command: '1c-agy-tools.test.vanessa', title: getVanessaTestsCommandName('normal').title, treeLabel: '🧪 Vanessa тесты' },
+			{ command: '1c-agy-tools.test.yaxunit', title: getYAxUnitTestsCommandName().title, treeLabel: '🧪 YAxUnit тесты' },
 			{ command: '1c-agy-tools.test.allure', title: getAllureReportCommandName().title, treeLabel: '📊 Отчёт Allure' },
 		],
 	},
@@ -139,7 +135,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 		groupLabel: 'Фабрика AGY & СППР',
 		sectionType: 'agy',
 		defaultCollapsibleState: 'expanded',
-		projects: ANY,
+		projects: ONEC,
 		commands: [
 			{ command: '1c-agy-tools.agy.openControlCenter', title: 'Открыть AGY Фабрику & Настройки', treeLabel: '🎛️ Открыть AGY Фабрику & Настройки' },
 			{ command: '1c-agy-tools.agy.installPlugin', title: 'Установить 1c-agy-plugin в Antigravity', treeLabel: '🚀 Установить 1c-agy-plugin в Antigravity' },
@@ -163,7 +159,7 @@ export const TREE_GROUPS: TreeGroup[] = [
 		groupLabel: 'Помощь и поддержка',
 		sectionType: 'helpAndSupport',
 		defaultCollapsibleState: 'collapsed',
-		projects: ANY,
+		projects: ONEC,
 		commands: [
 			{ command: '1c-agy-tools.help.openGetStarted', title: 'С чего начать?', treeLabel: 'С чего начать?' },
 			{ command: '1c-agy-tools.help.openDocs', title: 'Документация', treeLabel: 'Документация', icon: 'book' },
@@ -183,19 +179,13 @@ function labelWithoutEmoji(treeLabel: string): string {
 /**
  * Черты проекта для дерева.
  *
- * Пока вид проекта не известен, дерево такое же, как у проекта 1С.
- *
- * @param kind - Вид проекта
- * @param isPackage - Проект собирается пакетом OneScript
+ * @param _kind - Вид проекта
  */
-export function treeTraitsOf(kind: ProjectKind | undefined, isPackage: boolean): ReadonlySet<TreeProjectTrait> {
-	if (kind === 'onescript') {
-		return new Set<TreeProjectTrait>(['onescript', 'package']);
-	}
-	return new Set<TreeProjectTrait>(isPackage ? ['onec', 'package'] : ['onec']);
+export function treeTraitsOf(_kind?: ProjectKind): ReadonlySet<TreeProjectTrait> {
+	return ONEC_TRAITS;
 }
 
-/** Черты проекта 1С без пакета: дерево, каким оно было до определения вида. */
+/** Черты проекта 1С. */
 const ONEC_TRAITS: ReadonlySet<TreeProjectTrait> = new Set(ONEC);
 
 /** Есть ли что-то из списка у проекта. */

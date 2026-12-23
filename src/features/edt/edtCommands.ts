@@ -1,9 +1,8 @@
 /**
  * Команды 1С:EDT над проектом.
  *
- * Всё, что здесь есть, выполняет сама EDT через `1cedtcli`, поэтому команды
- * работают независимо от версии vanessa-runner. Проект берётся у активной
- * конфигурации: спрашивать его каждый раз незачем.
+ * Всё, что здесь есть, выполняет сама EDT через `1cedtcli`. Проект берётся
+ * у активной конфигурации: спрашивать его каждый раз незачем.
  *
  * @module edtCommands
  */
@@ -13,7 +12,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { configurationScope } from '../../shared/activeConfiguration';
 import type { SourceFormat } from '../../shared/projectLayout';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { logger } from '../../shared/logger';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import {
@@ -28,7 +27,7 @@ import {
 } from './edtRunner';
 import { showValidationFindings } from './edtDiagnostics';
 import { buildProcessCommand } from '../../utils/commandUtils';
-import { createVRunnerTask, TaskOutputChain } from '../tasks/platformTask';
+import { createPlatformTask, TaskOutputChain } from '../tasks/platformTask';
 import { initEmptyEdtConfiguration } from '../metadata/edtMdoMutator';
 import { notifyQuiet } from '../../shared/notify';
 import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
@@ -96,8 +95,8 @@ interface EdtTarget {
  * @param requireEdt - Требовать формат EDT: команды над проектом без него бессмысленны
  */
 async function edtTarget(requireEdt = true): Promise<EdtTarget | undefined> {
-	const vrunner = VRunnerManager.getInstance();
-	const workspaceRoot = vrunner.getWorkspaceRoot();
+	const runtime = ProjectRuntimeContext.getInstance();
+	const workspaceRoot = runtime.getWorkspaceRoot();
 	if (!workspaceRoot) {
 		showWorkspaceRequired();
 		return undefined;
@@ -121,7 +120,7 @@ async function edtTarget(requireEdt = true): Promise<EdtTarget | undefined> {
 		projectPath: configuration.dir,
 		projectDir: path.relative(workspaceRoot, configuration.dir) || '.',
 		projectName: edtProjectName(configuration.dir),
-		workspaceDir: edtWorkspaceDir(workspaceRoot, vrunner.getOutPath()),
+		workspaceDir: edtWorkspaceDir(workspaceRoot, runtime.getOutPath()),
 		format: configuration.format,
 	};
 }
@@ -196,8 +195,8 @@ export async function importToEdt(): Promise<void> {
  * @returns Каталог созданного проекта либо undefined, если создание не состоялось
  */
 export async function createEdtProject(_context?: vscode.ExtensionContext): Promise<string | undefined> {
-	const vrunner = VRunnerManager.getInstance();
-	const workspaceRoot = vrunner.getWorkspaceRoot();
+	const runtime = ProjectRuntimeContext.getInstance();
+	const workspaceRoot = runtime.getWorkspaceRoot();
 	if (!workspaceRoot) {
 		showWorkspaceRequired();
 		return undefined;
@@ -272,8 +271,8 @@ export async function exportFromEdt(): Promise<void> {
 		return;
 	}
 
-	const vrunner = VRunnerManager.getInstance();
-	const defaultOut = path.join(target.workspaceRoot, vrunner.getOutPath(), 'cf-designer');
+	const runtime = ProjectRuntimeContext.getInstance();
+	const defaultOut = path.join(target.workspaceRoot, runtime.getOutPath(), 'cf-designer');
 	const out = await vscode.window.showInputBox({
 		title: 'Выгрузка проекта EDT',
 		prompt: 'Каталог для выгрузки в формате конфигуратора',
@@ -311,8 +310,8 @@ export async function validateEdtProject(projectDir?: unknown): Promise<void> {
 	}
 	const target = typeof projectDir === 'string' ? projectTarget(base, projectDir) : base;
 
-	const vrunner = VRunnerManager.getInstance();
-	const report = path.join(target.workspaceRoot, vrunner.getOutPath(), 'edt-validate.tsv');
+	const runtime = ProjectRuntimeContext.getInstance();
+	const report = path.join(target.workspaceRoot, runtime.getOutPath(), 'edt-validate.tsv');
 
 	// Расширение проверяется вместе с расширяемой конфигурацией: без неё EDT его не разберёт
 	const output = new TaskOutputChain();
@@ -443,7 +442,7 @@ export async function openInEdt(): Promise<void> {
 	}
 
 	// Задача живёт, пока открыта сама EDT: закрытие редактора завершает и её
-	const task = createVRunnerTask({
+	const task = createPlatformTask({
 		name: `EDT ${installation.version}`,
 		command: buildProcessCommand(installation.gui, ['-data', target.workspaceDir]),
 		cwd: target.workspaceRoot,

@@ -17,19 +17,15 @@ import {
 	type MetadataSourceDto,
 	type ProjectMetadataTreeDto,
 } from './metadataTreeService';
+import { isSameOrUnderSolutionPath } from './metadataSolutionRoot';
 import { WorkspaceMetadataIndexHost } from './workspaceMetadataIndexHost';
 import { readEdtObjectProperties, readEdtObjectStructure } from './edtMdoParser';
+import { resolveEdtTemplateDir, type EdtTemplateOwnerTarget } from './edtMdoMutator';
 import { readEdtObjectSupportStates } from './edtSupportRules';
 import { offerGithubTokenOnRateLimit } from '../../shared/githubToken';
 import { configurationScope, type ConfigurationScope } from '../../shared/activeConfiguration';
-import { detectProjectKind } from '../../shared/projectKind';
-import { externalEntry, PROJECT_FILE, resolveProjectLayout, type ExternalRoot, type ProjectLayout } from '../../shared/projectLayout';
-import {
-	OneScriptGroupTreeItem,
-	OneScriptMemberTreeItem,
-	oneScriptPackageRoot,
-} from './oneScriptPackageTree';
-import { currentRoot, outsideProject, projectByRoot, sameProjectRoot } from '../../shared/workspaceProjects';
+import { externalEntry, resolveProjectLayout, type ExternalRoot, type ProjectLayout } from '../../shared/projectLayout';
+import { currentRoot, outsideProject, sameProjectRoot } from '../../shared/workspaceProjects';
 import { METADATA_EXPANDED_SOURCES_STATE, projectMemento } from '../../shared/projectState';
 import { ADOPTED_HINT, SUPPORT_HINTS, adoptedIcon, initAdoptedIcons, isAdopted, supportIcon } from './objectBelonging';
 import {
@@ -45,7 +41,7 @@ import {
 	METADATA_OBJECT_SECTION_SOURCES_BY_TYPE,
 	type MetadataObjectSectionSource,
 } from './edtObjectRegistry';
-import { templateMenuToken } from '../spreadsheet/templateContent';
+import { templateMenuToken, type TemplateMenuToken } from '../spreadsheet/templateContent';
 import { isPredefinedSupportedKind } from './predefinedSpec';
 import {
 	formatOfFile,
@@ -89,6 +85,7 @@ interface MdObjectStructureDto {
 	readonly tables?: unknown[];
 	readonly cubes?: unknown[];
 	readonly functions?: unknown[];
+	readonly nestedTemplates?: Readonly<Record<string, ReadonlyArray<{ name: string; templateType?: string; contentFile?: string }>>>;
 }
 
 const METADATA_OBJECT_TYPE_ALIASES: Record<string, string> = {
@@ -370,7 +367,9 @@ export class MetadataSourceTreeItem extends vscode.TreeItem {
 		} else if (sourceKind === 'externalErf' || sourceKind === 'externalEpf') {
 			this.contextValue = 'metadataSourceExternalArtifact';
 		}
-		if (sourceKind === 'extension') {
+		if (sourceKind === 'main') {
+			this.contextValue = `${this.contextValue} mdMainSource`;
+		} else if (sourceKind === 'extension') {
 			this.contextValue = `${this.contextValue} metadataExtensionRoot`;
 		}
 		const onSupport = support === 'locked' || support === 'editable' || supportEditingEnabled === true;
@@ -820,6 +819,7 @@ type MetadataNodeKind =
 	| 'addressingAttribute'
 	| 'table'
 	| 'cube'
+	| 'dimensionTable'
 	| 'function';
 
 type MdNamedNode = { name: string; synonym: string; comment: string };
@@ -892,7 +892,8 @@ export class MetadataObjectSectionTreeItem extends vscode.TreeItem {
 		label: string,
 		hasChildren: boolean,
 		extensionUri: vscode.Uri,
-		public readonly owner: MetadataLeafTreeItem
+		public readonly owner: MetadataLeafTreeItem,
+		public readonly templateOwnerTarget?: EdtTemplateOwnerTarget
 	) {
 		super(label, hasChildren ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
 		// Токен вместо перечисления видов в условиях меню: новый вид раздела
@@ -950,10 +951,16 @@ export function childNodeSupport(
  * Меню отбирает по токенам, поэтому подключение нового вида не
  * требует правки условий в манифесте.
  */
-export function childNodeContextValue(nodeKind: MetadataNodeKind): string {
+export function childNodeContextValue(nodeKind: MetadataNodeKind, isEdt = true): string {
 	const parts = [`metadataChild_${nodeKind}`];
 	if (nodeKind === 'form') {
 		parts.push('metadataObjectForm', 'mdFormModule', 'mdChildDelete');
+	}
+	if (nodeKind === 'template') {
+		if (isEdt) {
+			parts.push('mdChildDelete', 'mdChildEdit');
+		}
+		return parts.join(' ');
 	}
 	if (childKindIsMutatable(nodeKind)) {
 		parts.push('mdChildEdit');
@@ -964,7 +971,7 @@ export function childNodeContextValue(nodeKind: MetadataNodeKind): string {
 	if (childKindSupportsDuplicate(nodeKind)) {
 		parts.push('mdChildDuplicate');
 	}
-	if (nodeKind === 'tabularSection') {
+	if (nodeKind === 'tabularSection' || nodeKind === 'table' || nodeKind === 'cube' || nodeKind === 'dimensionTable') {
 		parts.push('mdChildAdd');
 	}
 	return parts.join(' ');
@@ -983,12 +990,16 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 		/** Своё правило поддержки: у формы и макета оно отдельное от объекта. */
 		public readonly support?: string,
 		/** Имя процедуры/функции обработчика метода HTTP-сервиса. */
-		public readonly handlerName?: string
+		public readonly handlerName?: string,
+		/** Целевой владелец макета (для вложенных макетов ВнешнегоИсточникаДанных). */
+		public readonly templateOwnerTarget?: EdtTemplateOwnerTarget
 	) {
 		super(label, hasChildren ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None);
+		const formatAnchor = owner.configurationXmlAbs ?? owner.resourceUri?.fsPath;
+		const isEdt = !formatAnchor || formatOfFile(formatAnchor) === 'edt';
 		this.contextValue = withFormatToken(
-			childNodeContextValue(nodeKind),
-			owner.configurationXmlAbs ?? owner.resourceUri?.fsPath
+			childNodeContextValue(nodeKind, isEdt),
+			formatAnchor
 		);
 		const ownFile = nodeKind === 'form' || nodeKind === 'template';
 		const effectiveSupport = childNodeSupport(owner.support, support, ownFile);
@@ -1034,7 +1045,16 @@ export class MetadataObjectNodeTreeItem extends vscode.TreeItem {
 			return;
 		}
 		if (nodeKind === 'template') {
-			const token = owner.resourceUri ? cachedTemplateMenuToken(owner.resourceUri.fsPath, name) : undefined;
+			const relTplDir =
+				owner.resourceUri && templateOwnerTarget && templateOwnerTarget.kind !== 'object'
+					? path.relative(
+						path.dirname(owner.resourceUri.fsPath),
+						resolveEdtTemplateDir(owner.resourceUri.fsPath, name, templateOwnerTarget)
+					)
+					: undefined;
+			const token = owner.resourceUri
+				? cachedTemplateMenuToken(owner.resourceUri.fsPath, name, relTplDir)
+				: undefined;
 			if (token) {
 				this.contextValue = `${this.contextValue} ${token}`;
 			}
@@ -1083,17 +1103,18 @@ function metadataSectionIcon(
 
 const metadataSvgIconCache = new Map<string, { light: vscode.Uri; dark: vscode.Uri }>();
 const nestedSubsystemChildrenCache = new Map<string, boolean>();
-const templateMenuTokenCache = new Map<string, 'mdSpreadsheet' | 'mdDcs' | undefined>();
+const templateMenuTokenCache = new Map<string, TemplateMenuToken | undefined>();
 
 function cachedTemplateMenuToken(
 	objectFile: string,
-	templateName?: string
-): 'mdSpreadsheet' | 'mdDcs' | undefined {
-	const cacheKey = `${objectFile}\0${templateName ?? ''}`;
+	templateName?: string,
+	relativeTemplateDir?: string
+): TemplateMenuToken | undefined {
+	const cacheKey = `${objectFile}\0${templateName ?? ''}\0${relativeTemplateDir ?? ''}`;
 	if (templateMenuTokenCache.has(cacheKey)) {
 		return templateMenuTokenCache.get(cacheKey);
 	}
-	const token = templateMenuToken(objectFile, templateName);
+	const token = templateMenuToken(objectFile, templateName, relativeTemplateDir);
 	templateMenuTokenCache.set(cacheKey, token);
 	return token;
 }
@@ -1147,6 +1168,7 @@ function metadataNodeKindIcon(
 		addressingAttribute: 'attribute.svg',
 		table: 'tabularSection.svg',
 		cube: 'catalog.svg',
+		dimensionTable: 'catalog.svg',
 		function: 'command.svg',
 	};
 	return metadataSvgIcon(extensionUri, iconByNodeKind[nodeKind] ?? 'common.svg');
@@ -1636,15 +1658,6 @@ export function metadataCommandRoot(
 	return undefined;
 }
 
-/**
- * Проект OneScript. Пока список проектов не готов, вид берётся по `packagedef` и раскладке.
- *
- * @param root - Корень проекта
- */
-async function isOneScriptRoot(root: string): Promise<boolean> {
-	return (projectByRoot(root)?.kind ?? (await detectProjectKind(root).catch(() => undefined))) === 'onescript';
-}
-
 /** Каталоги расширений раскладки в стабильном порядке: ими дерево сверяет состав. */
 export function extensionDirsOf(scope: ConfigurationScope): readonly string[] {
 	return [...scope.extensions, ...scope.testExtensions]
@@ -1751,13 +1764,9 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 
 	private _dto: ProjectMetadataTreeDto | undefined;
 	private _lastError: string | undefined;
-	/** Почему дерева нет, когда это не ошибка: например, проект OneScript. */
+	/** Почему дерева нет, когда это не ошибка. */
 	private _notice: string | undefined;
 	private _workspaceRoot: string | undefined;
-	/** `packagedef` текущего проекта: состав OneScript читается из него. */
-	private packagedefWatcher: vscode.Disposable | undefined;
-	private packagedefWatchRoot: string | undefined;
-	private packagedefTimer: ReturnType<typeof setTimeout> | undefined;
 	private _indexDeltaSub: { dispose(): void } | undefined;
 	private _indexDeltaRoot: string | undefined;
 	private _activeRefreshCount = 0;
@@ -1793,6 +1802,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private readonly _objectNodesBySection = new Map<string, MetadataObjectNodeTreeItem[]>();
 	private readonly _tabularAttrsByNode = new Map<string, MetadataObjectNodeTreeItem[]>();
 	private readonly _httpMethodsByNode = new Map<string, MetadataObjectNodeTreeItem[]>();
+	private readonly _nestedChildrenByNode = new Map<string, Array<MetadataObjectSectionTreeItem | MetadataObjectNodeTreeItem>>();
 	private readonly _nestedSubsystemChildrenByLeaf = new Map<string, MetadataSubsystemChildTreeItem[]>();
 	private readonly _subsystemsBySource = new Map<string, Map<string, MetadataLeafTreeItem>>();
 	private readonly _leafSearchText = new WeakMap<MetadataLeafTreeItem, string>();
@@ -1800,8 +1810,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private _contentConfigurationDir: string | undefined;
 	/** Расширения, чей состав прочитан в дерево. Пусто, пока дерево ещё не читали. */
 	private _contentExtensionDirs: readonly string[] | undefined;
-	/** Дерево показывает пакет OneScript: состав пакета и внешние объекты. */
-	private _contentOneScript = false;
 	/** Внешние отчёты и обработки, уже показанные в дереве. */
 	private _contentExternalKey = '';
 	constructor(private readonly _context: vscode.ExtensionContext) {
@@ -1829,12 +1837,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		this._indexDeltaSub?.dispose();
 		this._indexDeltaSub = undefined;
 		this._indexDeltaRoot = undefined;
-		this.packagedefWatcher?.dispose();
-		this.packagedefWatcher = undefined;
-		if (this.packagedefTimer !== undefined) {
-			clearTimeout(this.packagedefTimer);
-			this.packagedefTimer = undefined;
-		}
 		this._onDidChange.dispose();
 	}
 
@@ -1872,22 +1874,16 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	private async applyIndexDeltaRefresh(root: string): Promise<void> {
 		const generation = this._refreshGeneration;
 		try {
-			if (this._contentOneScript) {
-				await this.readOneScriptExternals(root, generation);
-				if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(root)) {
-					return;
-				}
-				this._onDidChange.fire(undefined);
-				return;
-			}
 			const dto = await loadProjectMetadataTree(this._context, root);
-			if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(root)) {
+			const treeRoot = dto.projectRoot || root;
+			if (this._disposed || generation !== this._refreshGeneration || !this.showsProject(treeRoot)) {
 				return;
 			}
 			nestedSubsystemChildrenCache.clear();
 			templateMenuTokenCache.clear();
+			this._workspaceRoot = treeRoot;
 			this._dto = dto;
-			this.rebuildItemCache(root, dto);
+			this.rebuildItemCache(treeRoot, dto);
 			this._notice = this._sourceItems.length === 0 ? 'Исходный код не найден' : undefined;
 			this._onDidChange.fire(undefined);
 		} catch (e) {
@@ -1916,8 +1912,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			const scope = await configurationScope(root);
 			const externalKey = externalSignature(await resolveProjectLayout(root));
 			if (
-				(await isOneScriptRoot(root)) !== this._contentOneScript
-				|| scope.configuration?.dir !== this._contentConfigurationDir
+				scope.configuration?.dir !== this._contentConfigurationDir
 				|| !sameExtensionDirs(this._contentExtensionDirs ?? [], extensionDirsOf(scope))
 				|| externalKey !== this._contentExternalKey
 			) {
@@ -1942,7 +1937,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	 * Запоминает, раскрыт ли узел верхнего уровня. Хранится только он: глубже узлы создаются
 	 * по мере раскрытия, и восстанавливать их всё равно нечем.
 	 *
-	 * @param sourceId Идентификатор: конфигурация, расширение, внешние файлы или группа OneScript.
+	 * @param sourceId Идентификатор: конфигурация, расширение или внешние файлы.
 	 */
 	rememberSourceExpanded(sourceId: string, expanded: boolean): void {
 		const current = this.expandedSources() ?? new Set(
@@ -1982,9 +1977,24 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (node) {
 			return { node };
 		}
-		return fileProject !== undefined && this._workspaceRoot !== undefined && !sameProjectRoot(fileProject, this._workspaceRoot)
+		return fileProject !== undefined && this._workspaceRoot !== undefined && !this.isFileProjectShownInTree(fileProject)
 			? { otherProject: fileProject }
 			: undefined;
+	}
+
+	private isFileProjectShownInTree(fileProject: string): boolean {
+		if (!this._workspaceRoot) {
+			return false;
+		}
+		if (sameProjectRoot(fileProject, this._workspaceRoot)) {
+			return true;
+		}
+		return this._sourceItems.some(
+			(item) =>
+				item.metadataRootAbs !== undefined &&
+				(sameProjectRoot(fileProject, item.metadataRootAbs) ||
+					sameProjectRoot(fileProject, path.dirname(item.metadataRootAbs)))
+		);
 	}
 
 	/**
@@ -1996,8 +2006,14 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return this.showsProject(root) ? this._dto : undefined;
 	}
 
-	private showsProject(root: string | undefined): boolean {
-		return root !== undefined && this._workspaceRoot !== undefined && sameProjectRoot(root, this._workspaceRoot);
+	showsProject(root: string | undefined): boolean {
+		return (
+			root !== undefined &&
+			root.length > 0 &&
+			this._workspaceRoot !== undefined &&
+			this._workspaceRoot.length > 0 &&
+			(sameProjectRoot(root, this._workspaceRoot) || isSameOrUnderSolutionPath(root, this._workspaceRoot))
+		);
 	}
 
 	/** Дерево показывает выбранный проект, а не корень вызова команды. */
@@ -2044,83 +2060,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return this._sourceItems.find((item) => item.sourceKind === 'main');
 	}
 
-	/**
-	 * Тот же `project-metadata-tree`, что у проекта 1С: каталоги берёт раскладка.
-	 * В дереве OneScript остаются только внешние отчёты и обработки.
-	 * Конфигурации в таком проекте нет, и отказ из-за её отсутствия в дерево не попадает:
-	 * объекты берутся из раскладки.
-	 */
-	private async readOneScriptExternals(root: string, generation: number): Promise<void> {
-		let layout: ProjectLayout;
-		try {
-			layout = await resolveProjectLayout(root);
-			this._contentExternalKey = externalSignature(layout);
-		} catch (error) {
-			log.warn(`раскладка: ${error instanceof Error ? error.message : String(error)}`);
-			return;
-		}
-		if (generation !== this._refreshGeneration) {
-			return;
-		}
-		try {
-			const dto = await loadProjectMetadataTree(this._context, root);
-			if (generation !== this._refreshGeneration) {
-				return;
-			}
-			this.applyExternalSources(root, dto);
-		} catch (error) {
-			if (generation !== this._refreshGeneration) {
-				return;
-			}
-			log.warn(`внешние объекты: ${error instanceof Error ? error.message : String(error)}`);
-			this.applyExternalSources(root, externalSourcesFromLayout(root, layout));
-		}
-	}
-
-	/** Оставляет в дереве OneScript только внешние отчёты и обработки. */
+	/** Оставляет в дереве только внешние отчёты и обработки. */
 	private applyExternalSources(root: string, dto: ProjectMetadataTreeDto): void {
 		const sources = dto.sources.filter((source) => source.kind === 'externalErf' || source.kind === 'externalEpf');
 		const external = { ...dto, sources };
 		this._dto = external;
 		this.rebuildItemCache(root, external);
-	}
-
-	/**
-	 * Состав пакета OneScript берётся из `packagedef`. Вид проекта на правку файла
-	 * уже пересчитывает наблюдатель проектов; само дерево перечитывается здесь.
-	 */
-	private watchPackagedef(root: string | undefined): void {
-		if (root === this.packagedefWatchRoot) {
-			return;
-		}
-		this.packagedefWatcher?.dispose();
-		this.packagedefWatcher = undefined;
-		if (this.packagedefTimer !== undefined) {
-			clearTimeout(this.packagedefTimer);
-			this.packagedefTimer = undefined;
-		}
-		this.packagedefWatchRoot = root;
-		if (root === undefined) {
-			return;
-		}
-		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, PROJECT_FILE));
-		const schedule = (): void => {
-			if (this.packagedefTimer !== undefined) {
-				clearTimeout(this.packagedefTimer);
-			}
-			this.packagedefTimer = setTimeout(() => {
-				this.packagedefTimer = undefined;
-				if (projectByRoot(root)?.kind === 'onescript') {
-					void this.refresh();
-				}
-			}, 400);
-		};
-		this.packagedefWatcher = vscode.Disposable.from(
-			watcher,
-			watcher.onDidCreate(schedule),
-			watcher.onDidChange(schedule),
-			watcher.onDidDelete(schedule)
-		);
 	}
 
 	async refresh(options?: { forceRevalidate?: boolean }): Promise<void> {
@@ -2151,56 +2096,35 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			this._subsystemsBySource.clear();
 			nestedSubsystemChildrenCache.clear();
 			templateMenuTokenCache.clear();
-			this._osGeneration++;
-			this._osGroups = [];
-			this._osNotice = undefined;
-			this._osCacheRoot = undefined;
-			this._osLoaded = false;
 
 			const root = this.selectedRoot();
 			this._workspaceRoot = root;
-			this.watchPackagedef(root);
 			if (!root) {
 				this._indexDeltaSub?.dispose();
 				this._indexDeltaSub = undefined;
 				this._indexDeltaRoot = undefined;
-				this._contentOneScript = false;
 				this._contentExternalKey = '';
 				this._notice = 'Нет открытой папки workspace';
 				shouldFire = true;
 				return;
 			}
-			const oneScript = await isOneScriptRoot(root);
-			if (generation !== this._refreshGeneration) {
-				return;
-			}
-			this._contentOneScript = oneScript;
-			if (oneScript) {
-				this._contentConfigurationDir = undefined;
-				this._contentExtensionDirs = [];
-				await this.readOneScriptExternals(root, generation);
-				if (generation !== this._refreshGeneration) {
-					return;
-				}
-				this.bindIndexDeltaWatcher(root);
-				shouldFire = true;
-				return;
-			}
 
 			try {
-				const scope = await configurationScope(root);
 				const dto = await loadProjectMetadataTree(this._context, root, {
 					forceRevalidate: options?.forceRevalidate,
 				});
 				if (generation !== this._refreshGeneration) {
 					return;
 				}
+				const treeRoot = dto.projectRoot || root;
+				this._workspaceRoot = treeRoot;
+				const scope = await configurationScope(treeRoot);
 				this._contentConfigurationDir = scope.configuration?.dir;
 				this._contentExtensionDirs = extensionDirsOf(scope);
-				this._contentExternalKey = externalSignature(await resolveProjectLayout(root));
+				this._contentExternalKey = externalSignature(await resolveProjectLayout(treeRoot));
 				this._dto = dto;
-				this.rebuildItemCache(root, dto);
-				this.bindIndexDeltaWatcher(root);
+				this.rebuildItemCache(treeRoot, dto);
+				this.bindIndexDeltaWatcher(treeRoot);
 				if (this._sourceItems.length === 0) {
 					this._notice = 'Исходный код не найден';
 				}
@@ -2502,12 +2426,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return undefined;
 	}
 
-	private _osGroups: OneScriptGroupTreeItem[] = [];
-	private _osNotice: string | undefined;
-	private _osCacheRoot: string | undefined;
-	private _osLoaded = false;
-	private _osLoad: Promise<void> | undefined;
-	private _osGeneration = 0;
 	private savedTopLevelExpanded(id: string): boolean | undefined {
 		const saved = this.expandedSources();
 		return saved === undefined ? undefined : saved.has(id);
@@ -2522,49 +2440,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return empty;
 	}
 
-	/** Состав пакета и задачи текущего корня. Повторный вызов отдаёт те же узлы, чтобы «Показать в дереве» раскрыло родителей. */
-	private async ensureOsTree(): Promise<void> {
-		const root = this._workspaceRoot;
-		if (!root) {
-			return;
-		}
-		if (this._osCacheRoot === root && this._osLoaded) {
-			return;
-		}
-		if (!this._osLoad) {
-			const generation = this._osGeneration;
-			this._osLoad = this.loadOsTree(root, generation).finally(() => {
-				this._osLoad = undefined;
-			});
-		}
-		await this._osLoad;
-	}
-
-	private async loadOsTree(root: string, generation: number): Promise<void> {
-		const expanded = (id: string) => this.savedTopLevelExpanded(id);
-		const packageTree = this._contentOneScript ? await oneScriptPackageRoot(root, expanded) : [];
-		if (generation !== this._osGeneration || this._workspaceRoot !== root) {
-			return;
-		}
-		this._osGroups = Array.isArray(packageTree) ? packageTree : [];
-		this._osNotice = typeof packageTree === 'string' ? packageTree : undefined;
-		this._osCacheRoot = root;
-		this._osLoaded = true;
-	}
-
 	private textMatches(value: string): boolean {
 		if (!this._textFilter) {
 			return true;
 		}
 		const haystack = value.toLowerCase();
 		return this._textFilter.terms.every((term) => haystack.includes(term));
-	}
-
-	private matchingMembers(group: OneScriptGroupTreeItem): OneScriptMemberTreeItem[] {
-		if (!this._textFilter) {
-			return [...group.members];
-		}
-		return group.members.filter((member) => this.textMatches(`${member.label ?? ''} ${member.description ?? ''}`));
 	}
 
 	private sourceShown(source: MetadataSourceTreeItem): boolean {
@@ -2583,25 +2464,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 			return [];
 		}
 		if (!element) {
-			if (this._contentOneScript && this._workspaceRoot) {
-				await this.ensureOsTree();
-				const packageItems = this._textFilter
-					? this._osGroups.filter((group) => this.matchingMembers(group).length > 0)
-					: this._osGroups;
-				for (const group of packageItems) {
-					if (this._textFilter) {
-						this.expandWhenSearching(group);
-					}
-				}
-				const sources = this._sourceItems.filter((source) => this.sourceShown(source));
-				const notice = this._osNotice && this._sourceItems.length === 0 && !this._textFilter
-					? [new MetadataNoticeTreeItem(this._osNotice)]
-					: [];
-				if (this._textFilter && packageItems.length === 0 && sources.length === 0) {
-					return [this.searchMiss()];
-				}
-				return [...notice, ...packageItems, ...sources];
-			}
 			if (this._notice) {
 				return [new MetadataNoticeTreeItem(this._notice)];
 			}
@@ -2612,9 +2474,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 				return [this.searchMiss()];
 			}
 			return this._sourceItems.filter((source) => this.sourceShown(source));
-		}
-		if (element instanceof OneScriptGroupTreeItem) {
-			return this.matchingMembers(element);
 		}
 		if (element instanceof MetadataSourceTreeItem) {
 			const note = this._notesBySource.get(element.sourceId);
@@ -2658,6 +2517,12 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		}
 		if (element instanceof MetadataObjectNodeTreeItem && element.nodeKind === 'urlTemplate') {
 			return this._httpMethodsByNode.get(element.key) ?? [];
+		}
+		if (
+			element instanceof MetadataObjectNodeTreeItem &&
+			(element.nodeKind === 'table' || element.nodeKind === 'cube' || element.nodeKind === 'dimensionTable')
+		) {
+			return this._nestedChildrenByNode.get(element.key) ?? [];
 		}
 		return [];
 	}
@@ -2718,9 +2583,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		if (!this._subsystemFilter && !this._textFilter) {
 			return false;
 		}
-		if (item instanceof OneScriptMemberTreeItem) {
-			return !this.textMatches(`${item.label ?? ''} ${item.description ?? ''}`);
-		}
 		const leaf = item instanceof MetadataObjectNodeTreeItem || item instanceof MetadataObjectSectionTreeItem
 			? item.owner
 			: item;
@@ -2764,7 +2626,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	hasMetadataSources(): boolean {
-		return this._sourceItems.length > 0 && !this._contentOneScript && !this._notice && !this._lastError;
+		return this._sourceItems.length > 0 && !this._notice && !this._lastError;
 	}
 
 	hasSubgroups(sourceId: string, groupId: string): boolean {
@@ -3018,7 +2880,7 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	async findNodeForFile(fileAbs: string): Promise<vscode.TreeItem | undefined> {
 		const leaf = this.findLeafForFile(fileAbs);
 		if (!leaf?.resourceUri) {
-			return leaf ?? this.findSourceForFile(fileAbs) ?? this.findOsFile(fileAbs);
+			return leaf ?? this.findSourceForFile(fileAbs);
 		}
 		const child = objectChildFromFilePath(leaf.resourceUri.fsPath, fileAbs);
 		if (!child) {
@@ -3040,21 +2902,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 		return node ?? leaf;
 	}
 
-	/** Класс, модуль, программа или задача по пути файла. */
-	private async findOsFile(fileAbs: string): Promise<vscode.TreeItem | undefined> {
-		await this.ensureOsTree();
-		const file = path.normalize(fileAbs).toLowerCase();
-		const same = (uri: vscode.Uri | undefined) =>
-			uri !== undefined && path.normalize(uri.fsPath).toLowerCase() === file;
-		for (const group of this._osGroups) {
-			const member = group.members.find((item) => same(item.resourceUri));
-			if (member) {
-				return member;
-			}
-		}
-		return undefined;
-	}
-
 	/** Корень выгрузки: `Configuration.xml` объектом метаданных не является, но в дереве у него свой узел. */
 	private findSourceForFile(fileAbs: string): MetadataSourceTreeItem | undefined {
 		const file = path.normalize(fileAbs).toLowerCase();
@@ -3066,9 +2913,6 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 	}
 
 	getParent(element: vscode.TreeItem): vscode.TreeItem | undefined {
-		if (element instanceof OneScriptMemberTreeItem) {
-			return this._osGroups.find((group) => group.members.includes(element));
-		}
 		if (element instanceof MetadataObjectSectionTreeItem) {
 			return element.owner;
 		}
@@ -3274,6 +3118,188 @@ export class MetadataTreeDataProvider implements vscode.TreeDataProvider<vscode.
 					}
 				}
 				this._objectNodesBySection.set(urlSection.key, urlNodes);
+				continue;
+			}
+
+			if (spec.source === 'tables') {
+				const items = objectStructureItemsForSection(dto, spec.source);
+				const section = new MetadataObjectSectionTreeItem(
+					`${leafKey}|${spec.kind}`,
+					spec.kind,
+					`${spec.title} (${items.length})`,
+					items.length > 0,
+					this._context.extensionUri,
+					leaf
+				);
+				sections.push(section);
+				const nodes = items.map((tableName, index) => {
+					const nestedTpls = dto.nestedTemplates?.[`table:${tableName}`] ?? [];
+					const nodeKey = `${section.key}|${tableName}|${index}`;
+					const ownerTarget: EdtTemplateOwnerTarget = { kind: 'table', tableName };
+					const tableNode = new MetadataObjectNodeTreeItem(
+						nodeKey,
+						'table',
+						tableName,
+						tableName,
+						true,
+						this._context.extensionUri,
+						leaf,
+						undefined,
+						childSupport('table', tableName),
+						undefined,
+						ownerTarget
+					);
+					const tplSection = new MetadataObjectSectionTreeItem(
+						`${nodeKey}|templates`,
+						'templates',
+						`Макеты (${nestedTpls.length})`,
+						nestedTpls.length > 0,
+						this._context.extensionUri,
+						leaf,
+						ownerTarget
+					);
+					this._objectNodesBySection.set(
+						tplSection.key,
+						nestedTpls.map(
+							(tpl, tIdx) =>
+								new MetadataObjectNodeTreeItem(
+									`${nodeKey}|tpl|${tpl.name}|${tIdx}`,
+									'template',
+									tpl.name,
+									tpl.name,
+									false,
+									this._context.extensionUri,
+									leaf,
+									undefined,
+									childSupport('template', tpl.name),
+									undefined,
+									ownerTarget
+								)
+						)
+					);
+					this._nestedChildrenByNode.set(nodeKey, [tplSection]);
+					return tableNode;
+				});
+				this._objectNodesBySection.set(section.key, nodes);
+				continue;
+			}
+
+			if (spec.source === 'cubes') {
+				const items = objectStructureItemsForSection(dto, spec.source);
+				const section = new MetadataObjectSectionTreeItem(
+					`${leafKey}|${spec.kind}`,
+					spec.kind,
+					`${spec.title} (${items.length})`,
+					items.length > 0,
+					this._context.extensionUri,
+					leaf
+				);
+				sections.push(section);
+				const nodes = items.map((cubeName, index) => {
+					const cubeTpls = dto.nestedTemplates?.[`cube:${cubeName}`] ?? [];
+					const dimPrefix = `dimensionTable:${cubeName}::`;
+					const dimEntries = Object.entries(dto.nestedTemplates ?? {}).filter(([k]) => k.startsWith(dimPrefix));
+					const nodeKey = `${section.key}|${cubeName}|${index}`;
+					const cubeTarget: EdtTemplateOwnerTarget = { kind: 'cube', cubeName };
+					const cubeTplSection = new MetadataObjectSectionTreeItem(
+						`${nodeKey}|templates`,
+						'templates',
+						`Макеты (${cubeTpls.length})`,
+						cubeTpls.length > 0,
+						this._context.extensionUri,
+						leaf,
+						cubeTarget
+					);
+					this._objectNodesBySection.set(
+						cubeTplSection.key,
+						cubeTpls.map(
+							(tpl, tIdx) =>
+								new MetadataObjectNodeTreeItem(
+									`${nodeKey}|tpl|${tpl.name}|${tIdx}`,
+									'template',
+									tpl.name,
+									tpl.name,
+									false,
+									this._context.extensionUri,
+									leaf,
+									undefined,
+									childSupport('template', tpl.name),
+									undefined,
+									cubeTarget
+								)
+						)
+					);
+					const cubeChildren: Array<MetadataObjectSectionTreeItem | MetadataObjectNodeTreeItem> = [cubeTplSection];
+					for (let dIdx = 0; dIdx < dimEntries.length; dIdx += 1) {
+						const [dimKey, dimTpls] = dimEntries[dIdx];
+						const dimName = dimKey.slice(dimPrefix.length);
+						const dimNodeKey = `${nodeKey}|dim|${dimName}|${dIdx}`;
+						const dimTarget: EdtTemplateOwnerTarget = {
+							kind: 'dimensionTable',
+							cubeName,
+							dimensionTableName: dimName,
+						};
+						const dimNode = new MetadataObjectNodeTreeItem(
+							dimNodeKey,
+							'dimensionTable',
+							dimName,
+							dimName,
+							true,
+							this._context.extensionUri,
+							leaf,
+							undefined,
+							undefined,
+							undefined,
+							dimTarget
+						);
+						const dimTplSection = new MetadataObjectSectionTreeItem(
+							`${dimNodeKey}|templates`,
+							'templates',
+							`Макеты (${dimTpls.length})`,
+							dimTpls.length > 0,
+							this._context.extensionUri,
+							leaf,
+							dimTarget
+						);
+						this._objectNodesBySection.set(
+							dimTplSection.key,
+							dimTpls.map(
+								(tpl, tIdx) =>
+									new MetadataObjectNodeTreeItem(
+										`${dimNodeKey}|tpl|${tpl.name}|${tIdx}`,
+										'template',
+										tpl.name,
+										tpl.name,
+										false,
+										this._context.extensionUri,
+										leaf,
+										undefined,
+										childSupport('template', tpl.name),
+										undefined,
+										dimTarget
+									)
+							)
+						);
+						this._nestedChildrenByNode.set(dimNodeKey, [dimTplSection]);
+						cubeChildren.push(dimNode);
+					}
+					const cubeNode = new MetadataObjectNodeTreeItem(
+						nodeKey,
+						'cube',
+						cubeName,
+						cubeName,
+						true,
+						this._context.extensionUri,
+						leaf,
+						undefined,
+						childSupport('cube', cubeName),
+						undefined,
+						cubeTarget
+					);
+					this._nestedChildrenByNode.set(nodeKey, cubeChildren);
+					return cubeNode;
+				});
+				this._objectNodesBySection.set(section.key, nodes);
 				continue;
 			}
 

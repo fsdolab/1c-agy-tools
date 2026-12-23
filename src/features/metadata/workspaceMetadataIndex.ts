@@ -30,6 +30,8 @@ import type {
 import { METADATA_INDEX_FORMAT_VERSION } from '../../shared/metadataIndexContract';
 import {
 	EDT_COLLECTION_MAPPINGS,
+	discoverEdtExternalFoldersAsync,
+	discoverEdtSourcesAsync,
 	extractObjectStructureSummary,
 	normalizePosixRel,
 	readMdoHeaderAsync,
@@ -37,6 +39,8 @@ import {
 	runWithBoundedConcurrency,
 	scanCommandsIndexAsync,
 	scanEdtProjectCompactAsync,
+	scanExternalArtifactsCompactAsync,
+	type DiscoveredEdtSourceAsync,
 } from './edtFastScanner';
 import type { ProjectMetadataTreeDto } from './edtMetadataTree';
 import {
@@ -78,6 +82,91 @@ export interface DisposableLike {
 function normalizePathKey(p: string): string {
 	const resolved = path.resolve(p);
 	return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+}
+
+function normalizeRelKey(relPath: string): string {
+	const normalized = relPath.replace(/\\/g, '/');
+	return process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+}
+
+function configSourcesMatchManifest(
+	projectRoot: string,
+	manifestSources: readonly MetadataIndexSourceManifestEntry[],
+	discoveredSources: readonly DiscoveredEdtSourceAsync[]
+): boolean {
+	const manifestConfigEntries = manifestSources.filter(
+		(s) => s.kind !== 'external' && s.kind !== 'externalErf' && s.kind !== 'externalEpf'
+	);
+	if (discoveredSources.length !== manifestConfigEntries.length) {
+		return false;
+	}
+	return discoveredSources.every((disc) => {
+		const expectedRel = normalizeRelKey(normalizePosixRel(projectRoot, disc.configMdoPath));
+		return manifestConfigEntries.some(
+			(entry) =>
+				entry.id === disc.id &&
+				entry.kind === disc.kind &&
+				normalizeRelKey(entry.configMdoRelPath) === expectedRel
+		);
+	});
+}
+
+function externalSourcesEqual(
+	a: CompactCatalogSource | undefined,
+	b: CompactCatalogSource | undefined
+): boolean {
+	if (!a && !b) {
+		return true;
+	}
+	if (!a || !b) {
+		return false;
+	}
+	for (const objType of ['ExternalReport', 'ExternalDataProcessor'] as const) {
+		const listA = [...(a.itemsByType[objType] ?? [])].sort((x, y) =>
+			normalizeRelKey(x.relativePath).localeCompare(normalizeRelKey(y.relativePath))
+		);
+		const listB = [...(b.itemsByType[objType] ?? [])].sort((x, y) =>
+			normalizeRelKey(x.relativePath).localeCompare(normalizeRelKey(y.relativePath))
+		);
+		if (listA.length !== listB.length) {
+			return false;
+		}
+		for (let i = 0; i < listA.length; i += 1) {
+			if (!itemsEqual(listA[i], listB[i])) {
+				return false;
+			}
+		}
+	}
+	return true;
+}
+
+function externalCatalogKeysEqual(
+	a: CompactCatalogSource | undefined,
+	b: CompactCatalogSource | undefined
+): boolean {
+	if (!a && !b) {
+		return true;
+	}
+	if (!a || !b) {
+		return false;
+	}
+	for (const objType of ['ExternalReport', 'ExternalDataProcessor'] as const) {
+		const keysA = (a.itemsByType[objType] ?? [])
+			.map((x) => normalizeRelKey(x.relativePath))
+			.sort((x, y) => x.localeCompare(y));
+		const keysB = (b.itemsByType[objType] ?? [])
+			.map((x) => normalizeRelKey(x.relativePath))
+			.sort((x, y) => x.localeCompare(y));
+		if (keysA.length !== keysB.length) {
+			return false;
+		}
+		for (let i = 0; i < keysA.length; i += 1) {
+			if (keysA[i] !== keysB[i]) {
+				return false;
+			}
+		}
+	}
+	return true;
 }
 
 function toPosixRelative(projectRoot: string, targetPath: string): string {
@@ -411,6 +500,13 @@ export class WorkspaceMetadataIndex implements IMetadataIndexReader {
 	}
 
 	/**
+	 * Неблокирующее чтение `CompactCatalogSnapshot` только из L1-памяти (0 дисковых операций).
+	 */
+	tryGetCatalogSnapshot(): CompactCatalogSnapshot | undefined {
+		return this.catalogSnapshot;
+	}
+
+	/**
 	 * Неблокирующее чтение `CommandsIndexSnapshot` только из L1-памяти (0 дисковых операций).
 	 */
 	tryGetCommandsSnapshot(edtSrcRoot?: string): CommandsIndexSnapshot | undefined {
@@ -528,6 +624,28 @@ export class WorkspaceMetadataIndex implements IMetadataIndexReader {
 
 	// ---- Внутренние методы загрузки, SWR и дельт ----
 
+	private mergeExternalFolders(
+		discoveredExtFolders: readonly string[],
+		extraFolders?: readonly string[]
+	): string[] {
+		const mergedExtMap = new Map<string, string>();
+		for (const folder of [
+			...discoveredExtFolders,
+			...(extraFolders ?? this.defaultExternalFolders).map((f) =>
+				path.normalize(path.isAbsolute(f) ? f : path.resolve(this.projectRoot, f))
+			),
+		]) {
+			if (!folder) {
+				continue;
+			}
+			const key = normalizePathKey(folder);
+			if (!mergedExtMap.has(key)) {
+				mergedExtMap.set(key, folder);
+			}
+		}
+		return Array.from(mergedExtMap.values());
+	}
+
 	private async ensureLoadedFromL2OrBuild(
 		externalFolders?: readonly string[]
 	): Promise<{ readonly snapshot: CompactCatalogSnapshot; readonly fromL2: boolean }> {
@@ -537,103 +655,132 @@ export class WorkspaceMetadataIndex implements IMetadataIndexReader {
 
 		const manifest = await this.store.readManifest();
 		if (manifest && normalizePathKey(manifest.projectRoot) === normalizePathKey(this.projectRoot)) {
-			const loadedSources: CompactCatalogSource[] = [];
-			let allCatalogsPresent = true;
-			let mainSchemaVersion = '8.3.24';
-			let mainSchemaVersionFlag = 'Version8_3_24';
-			let supportDirty = false;
-			const updatedEntries: MetadataIndexSourceManifestEntry[] = [];
-
-			for (const entry of manifest.sources) {
-				const cat = await this.store.readCatalog(entry.id);
-				if (!cat) {
-					allCatalogsPresent = false;
-					break;
-				}
-				let nextEntry = entry;
-				let effectiveCat = cat;
-
-				// Проверка актуальности .distr при загрузке из L2 (R3/M2)
-				if (entry.configMdoRelPath) {
-					const distrAbs = path.join(
-						path.dirname(path.join(this.projectRoot, entry.configMdoRelPath)),
-						EDT_SUPPORT_RULES_FILE
-					);
-					const diskStat = await statOrUndefined(distrAbs);
-					const distrChanged =
-						(diskStat === undefined && entry.distrSize !== undefined) ||
-						(diskStat !== undefined &&
-							(diskStat.mtimeMs !== entry.distrMtimeMs || diskStat.size !== entry.distrSize));
-
-					if (distrChanged) {
-						supportDirty = true;
-						if (diskStat) {
-							const bytes = await fs.readFile(distrAbs).catch(() => undefined);
-							if (bytes) {
-								const model = parseEdtSupportRulesXml(bytes);
-								this.supportBySource.set(entry.id, model);
-								await this.store.writeSupportRules(entry.id, model);
-								effectiveCat = this.applySupportModelToCatalogSource(cat, model);
-								await this.store.writeCatalog(entry.id, effectiveCat);
-								nextEntry = {
-									...entry,
-									distrRelPath: normalizePosixRel(this.projectRoot, distrAbs),
-									distrMtimeMs: diskStat.mtimeMs,
-									distrSize: diskStat.size,
-									distrGenerationId: model.generationId,
-								};
-							}
-						} else {
-							this.supportBySource.delete(entry.id);
-							effectiveCat = this.applySupportModelToCatalogSource(cat, undefined);
-							await this.store.writeCatalog(entry.id, effectiveCat);
-							nextEntry = {
-								...entry,
-								distrRelPath: undefined,
-								distrMtimeMs: undefined,
-								distrSize: undefined,
-								distrGenerationId: undefined,
-							};
-						}
-					} else if (diskStat) {
-						// Не декодируем support.v1.bin синхронно при старте: catalog.v1.json.gz уже содержит support,
-						// а полная карта правил подгрузится лениво при первом getSupportRules() или applyDelta().
-					}
-				}
-
-				updatedEntries.push(nextEntry);
-				loadedSources.push(effectiveCat);
-				if (effectiveCat.kind === 'main') {
-					mainSchemaVersion = effectiveCat.schemaVersion || mainSchemaVersion;
-					mainSchemaVersionFlag = effectiveCat.compatMode || mainSchemaVersionFlag;
+			const [discoveredSources, discoveredExtFolders] = await Promise.all([
+				discoverEdtSourcesAsync(this.projectRoot),
+				discoverEdtExternalFoldersAsync(this.projectRoot),
+			]);
+			const sourceSetMatches = configSourcesMatchManifest(this.projectRoot, manifest.sources, discoveredSources);
+			const hasManifestExternal = manifest.sources.some(
+				(s) => s.kind === 'external' || s.kind === 'externalErf' || s.kind === 'externalEpf'
+			);
+			const mergedExtFolders = this.mergeExternalFolders(discoveredExtFolders, externalFolders);
+			let externalPresenceMatches = true;
+			let preloadedExtCat: CompactCatalogSource | undefined;
+			if (sourceSetMatches) {
+				if (mergedExtFolders.length === 0) {
+					externalPresenceMatches = !hasManifestExternal;
+				} else {
+					const [diskExt, l2ExtCat] = await Promise.all([
+						scanExternalArtifactsCompactAsync(this.projectRoot, mergedExtFolders),
+						hasManifestExternal ? this.store.readCatalog('external') : Promise.resolve(undefined),
+					]);
+					preloadedExtCat = l2ExtCat;
+					externalPresenceMatches = externalCatalogKeysEqual(l2ExtCat, diskExt);
 				}
 			}
 
-			if (allCatalogsPresent) {
-				const finalManifest: MetadataIndexManifest = supportDirty
-					? {
-						...manifest,
-						updatedAt: Date.now(),
-						sources: updatedEntries,
+			if (sourceSetMatches && externalPresenceMatches) {
+				const loadedSources: CompactCatalogSource[] = [];
+				let allCatalogsPresent = true;
+				let mainSchemaVersion = '8.3.24';
+				let mainSchemaVersionFlag = 'Version8_3_24';
+				let supportDirty = false;
+				const updatedEntries: MetadataIndexSourceManifestEntry[] = [];
+
+				for (const entry of manifest.sources) {
+					const cat =
+						entry.id === 'external' && preloadedExtCat !== undefined
+							? preloadedExtCat
+							: await this.store.readCatalog(entry.id);
+					if (!cat) {
+						allCatalogsPresent = false;
+						break;
 					}
-					: manifest;
-				if (supportDirty) {
-					await this.runSerializedWrite(async () => {
-						await this.store.writeManifest(finalManifest);
-					});
+					let nextEntry = entry;
+					let effectiveCat = cat;
+
+					// Проверка актуальности .distr при загрузке из L2 (R3/M2)
+					if (entry.configMdoRelPath) {
+						const distrAbs = path.join(
+							path.dirname(path.join(this.projectRoot, entry.configMdoRelPath)),
+							EDT_SUPPORT_RULES_FILE
+						);
+						const diskStat = await statOrUndefined(distrAbs);
+						const distrChanged =
+							(diskStat === undefined && entry.distrSize !== undefined) ||
+							(diskStat !== undefined &&
+								(diskStat.mtimeMs !== entry.distrMtimeMs || diskStat.size !== entry.distrSize));
+
+						if (distrChanged) {
+							supportDirty = true;
+							if (diskStat) {
+								const bytes = await fs.readFile(distrAbs).catch(() => undefined);
+								if (bytes) {
+									const model = parseEdtSupportRulesXml(bytes);
+									this.supportBySource.set(entry.id, model);
+									await this.store.writeSupportRules(entry.id, model);
+									effectiveCat = this.applySupportModelToCatalogSource(cat, model);
+									await this.store.writeCatalog(entry.id, effectiveCat);
+									nextEntry = {
+										...entry,
+										distrRelPath: normalizePosixRel(this.projectRoot, distrAbs),
+										distrMtimeMs: diskStat.mtimeMs,
+										distrSize: diskStat.size,
+										distrGenerationId: model.generationId,
+									};
+								}
+							} else {
+								this.supportBySource.delete(entry.id);
+								effectiveCat = this.applySupportModelToCatalogSource(cat, undefined);
+								await this.store.writeCatalog(entry.id, effectiveCat);
+								nextEntry = {
+									...entry,
+									distrRelPath: undefined,
+									distrMtimeMs: undefined,
+									distrSize: undefined,
+									distrGenerationId: undefined,
+								};
+							}
+						} else if (diskStat) {
+							// Не декодируем support.v1.bin синхронно при старте: catalog.v1.json.gz уже содержит support,
+							// а полная карта правил подгрузится лениво при первом getSupportRules() или applyDelta().
+						}
+					}
+
+					updatedEntries.push(nextEntry);
+					loadedSources.push(effectiveCat);
+					if (effectiveCat.kind === 'main') {
+						mainSchemaVersion = effectiveCat.schemaVersion || mainSchemaVersion;
+						mainSchemaVersionFlag = effectiveCat.compatMode || mainSchemaVersionFlag;
+					}
 				}
-				const snapshot: CompactCatalogSnapshot = {
-					version: METADATA_INDEX_FORMAT_VERSION,
-					projectRoot: this.projectRoot,
-					mainSchemaVersion,
-					mainSchemaVersionFlag,
-					generatedAt: finalManifest.updatedAt,
-					sources: loadedSources,
-				};
-				this.manifest = finalManifest;
-				this.catalogSnapshot = snapshot;
-				this.projectTreeCache = undefined;
-				return { snapshot, fromL2: true };
+
+				if (allCatalogsPresent) {
+					const finalManifest: MetadataIndexManifest = supportDirty
+						? {
+							...manifest,
+							updatedAt: Date.now(),
+							sources: updatedEntries,
+						}
+						: manifest;
+					if (supportDirty) {
+						await this.runSerializedWrite(async () => {
+							await this.store.writeManifest(finalManifest);
+						});
+					}
+					const snapshot: CompactCatalogSnapshot = {
+						version: METADATA_INDEX_FORMAT_VERSION,
+						projectRoot: this.projectRoot,
+						mainSchemaVersion,
+						mainSchemaVersionFlag,
+						generatedAt: finalManifest.updatedAt,
+						sources: loadedSources,
+					};
+					this.manifest = finalManifest;
+					this.catalogSnapshot = snapshot;
+					this.projectTreeCache = undefined;
+					return { snapshot, fromL2: true };
+				}
 			}
 		}
 
@@ -859,6 +1006,19 @@ export class WorkspaceMetadataIndex implements IMetadataIndexReader {
 				return true;
 			}
 
+			// 0. Проверка актуальности набора конфигураций и расширений (добавление, удаление, переклассификация CFE)
+			const discoveredSources = await discoverEdtSourcesAsync(this.projectRoot);
+			if (!configSourcesMatchManifest(this.projectRoot, manifest.sources, discoveredSources)) {
+				await this.rebuildFull();
+				this.emitDelta({
+					projectRoot: this.projectRoot,
+					kind: 'full',
+					changedPaths: discoveredSources.map((s) => normalizePosixRel(this.projectRoot, s.configMdoPath)),
+					timestamp: Date.now(),
+				});
+				return true;
+			}
+
 			// 1. Быстрая проверка Configuration.mdo и Configuration.distr
 			let configMdoChanged = false;
 			const distrChangedPaths: string[] = [];
@@ -892,6 +1052,45 @@ export class WorkspaceMetadataIndex implements IMetadataIndexReader {
 					timestamp: Date.now(),
 				});
 				return true;
+			}
+
+			// 1.5. При явном обновлении (deep === true) проверяем внешние отчёты/обработки (включая вложенные .git-репозитории epf/erf)
+			if (deep) {
+				const discoveredExtFolders = await discoverEdtExternalFoldersAsync(this.projectRoot);
+				const mergedExtMap = new Map<string, string>();
+				for (const folder of [
+					...discoveredExtFolders,
+					...this.defaultExternalFolders.map((f) =>
+						path.normalize(path.isAbsolute(f) ? f : path.resolve(this.projectRoot, f))
+					),
+				]) {
+					if (!folder) {
+						continue;
+					}
+					const key = normalizePathKey(folder);
+					if (!mergedExtMap.has(key)) {
+						mergedExtMap.set(key, folder);
+					}
+				}
+				const freshExt = await scanExternalArtifactsCompactAsync(
+					this.projectRoot,
+					Array.from(mergedExtMap.values())
+				);
+				const currentExt = this.catalogSnapshot.sources.find((s) => s.kind === 'external');
+				if (!externalSourcesEqual(currentExt, freshExt)) {
+					await this.rebuildFull();
+					const changedExtPaths = [
+						...Object.values(freshExt?.itemsByType ?? {}).flat().map((it) => it.relativePath),
+						...Object.values(currentExt?.itemsByType ?? {}).flat().map((it) => it.relativePath),
+					];
+					this.emitDelta({
+						projectRoot: this.projectRoot,
+						kind: 'full',
+						changedPaths: Array.from(new Set(changedExtPaths)),
+						timestamp: Date.now(),
+					});
+					return true;
+				}
 			}
 
 			// 2. Поиск изменённых .mdo / .distr через git (1500 мс timeout) или async stat fallback

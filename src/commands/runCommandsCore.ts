@@ -1,5 +1,5 @@
 /**
- * Чистое построение вызовов `1cv8c` / `1cv8` для прямого запуска 1С без vrunner.
+ * Чистое построение вызовов `1cv8c` / `1cv8` для прямого запуска 1С.
  *
  * @module runCommandsCore
  */
@@ -25,7 +25,7 @@ export interface Native1cRunInput {
 }
 
 /**
- * Формирует прямой вызов `1cv8c` / `1cv8` для запуска Предприятия или Конфигуратора без vrunner.
+ * Формирует прямой вызов `1cv8c` / `1cv8` для запуска Предприятия или Конфигуратора.
  */
 export function buildNative1cRunCall(input: Native1cRunInput): ProgramCall {
 	assertSafeDevIbConnection(

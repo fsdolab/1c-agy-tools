@@ -1,16 +1,14 @@
 /**
- * Реестр служебных файлов проекта 1С.
+ * Реестр служебных файлов проекта 1С:EDT / AGY.
  *
- * Единый источник: какие файлы расширение создаёт из шаблонов и куда. Используется
- * командами создания и деревом (отображение наличия файла).
+ * Единый источник: какие файлы расширение создаёт и открывает в дереве служебных файлов.
  */
 
 import {
-	SettingsSchema,
-	baseSettingsFileName,
-	BASE_AUTUMN_FILE,
-} from '../../shared/envProfiles';
-import { AGT_HOOKS_REL_PATH, AGT_PIPELINES_REL_PATH } from '../../shared/projectStateDir';
+	AGT_HOOKS_REL_PATH,
+	AGT_INFOBASE_LINKS_REL_PATH,
+	AGT_PIPELINES_REL_PATH,
+} from '../../shared/projectStateDir';
 
 /** Описание служебного файла */
 export interface ServiceFileSpec {
@@ -18,7 +16,7 @@ export interface ServiceFileSpec {
 	id: string;
 	/** Путь относительно корня проекта (например '.gitignore', 'tools/VAParams.json') */
 	relPath: string;
-	/** Имя шаблона в resources/templates (может содержать подкаталог, например 'tools/x.json.template'). Отсутствует, если файл генерируется из кода */
+	/** Имя шаблона в resources/templates (может содержать подкаталог). Отсутствует, если файл генерируется из кода */
 	templateName?: string;
 	/** Подпись для UI */
 	label: string;
@@ -35,7 +33,7 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		relPath: '.gitignore',
 		templateName: 'gitignore.template',
 		label: '.gitignore',
-		description: 'исключения для проекта 1С',
+		description: 'исключения для проекта 1С/EDT',
 		recommended: true,
 	},
 	{
@@ -43,14 +41,14 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		relPath: '.gitattributes',
 		templateName: 'gitattributes.template',
 		label: '.gitattributes',
-		description: 'текст/бинарь для файлов 1С',
+		description: 'текст/бинарь для файлов 1С/EDT',
 		recommended: true,
 	},
 	{
-		id: 'launchProfile',
-		relPath: BASE_AUTUMN_FILE,
-		label: 'Осн. профиль запуска',
-		description: 'настройки vanessa-runner: autumn-properties.json (3.x) или env.json (2.x)',
+		id: 'infobaseLinks',
+		relPath: AGT_INFOBASE_LINKS_REL_PATH,
+		label: 'Привязки ИБ',
+		description: '.agt/infobase-links.json — привязки информационных баз и подключения',
 		recommended: true,
 	},
 	{
@@ -58,6 +56,41 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		relPath: '.env',
 		label: 'Осн. настройка окружения',
 		description: 'переменные настроек окружения, файл .env',
+		recommended: true,
+	},
+	{
+		id: 'vscodeLaunch',
+		relPath: '.vscode/launch.json',
+		label: 'Отладка (launch.json)',
+		description: '.vscode/launch.json — конфигурации запуска и отладки RDBG',
+		recommended: false,
+	},
+	{
+		id: 'edtProject',
+		relPath: 'DT-INF/PROJECT.PMF',
+		label: 'Манифест EDT (PROJECT.PMF)',
+		description: 'DT-INF/PROJECT.PMF — метаданные проекта 1C:EDT',
+		recommended: false,
+	},
+	{
+		id: 'defaultVrd',
+		relPath: 'default.vrd',
+		label: 'Публикация HTTP (default.vrd)',
+		description: 'default.vrd — дескриптор публикации веб-сервисов и OData 1С',
+		recommended: false,
+	},
+	{
+		id: 'hooks',
+		relPath: AGT_HOOKS_REL_PATH,
+		label: 'agt: hooks',
+		description: '.agt/hooks.json — хуки pre/post/onError на команды расширения',
+		recommended: false,
+	},
+	{
+		id: 'pipelines',
+		relPath: AGT_PIPELINES_REL_PATH,
+		label: 'agt: pipelines',
+		description: '.agt/pipelines.json — графы шагов: команды, оболочка, паузы',
 		recommended: false,
 	},
 	{
@@ -92,22 +125,6 @@ export const SERVICE_FILES: ServiceFileSpec[] = [
 		description: 'tools/syntax-check-excludes.txt — исключения синтаксического контроля',
 		recommended: false,
 	},
-	{
-		id: 'hooks',
-		relPath: AGT_HOOKS_REL_PATH,
-		label: 'agt: hooks',
-		description: '.agt/hooks.json — хуки pre/post/onError на команды расширения',
-		recommended: false,
-	},
-	{
-		id: 'pipelines',
-		relPath: AGT_PIPELINES_REL_PATH,
-		label: 'agt: pipelines',
-		description: '.agt/pipelines.json — графы шагов: команды, оболочка, паузы',
-		recommended: false,
-	},
-	// tools/README.md создаётся командой «Инициализировать структуру проекта»
-	// (см. PROJECT_STRUCTURE), здесь не дублируется.
 ];
 
 /**
@@ -120,60 +137,14 @@ export function getServiceFileSpec(id: string): ServiceFileSpec | undefined {
 	return SERVICE_FILES.find((spec) => spec.id === id);
 }
 
-/** Служебные файлы проекта OneScript. */
-const ONESCRIPT_SERVICE_IDS = new Set(['gitignore', 'gitattributes', 'launchProfile', 'environment', 'hooks', 'pipelines']);
-
-/** Базовый набор служебных файлов проекта OneScript. */
-const ONESCRIPT_RECOMMENDED_IDS = new Set(['gitignore', 'gitattributes']);
-
-/**
- * Список служебных файлов для вида проекта.
- *
- * @param oneScript - Проект OneScript
- */
-export function serviceFilesFor(oneScript: boolean): ServiceFileSpec[] {
-	if (!oneScript) {
-		return SERVICE_FILES;
-	}
-	return SERVICE_FILES.filter((spec) => ONESCRIPT_SERVICE_IDS.has(spec.id)).map((spec) => ({
-		...spec,
-		recommended: ONESCRIPT_RECOMMENDED_IDS.has(spec.id),
-	}));
-}
-
-/**
- * Спецификация «Профиля запуска» под схему установленного vanessa-runner.
- *
- * Пункт один; файл — по схеме (3.x / 2.x). В реестре по умолчанию 3.x.
- *
- * @param schema - Схема настроек по версии vrunner
- * @returns Спецификация с фактическим файлом
- */
-export function resolveLaunchProfileSpec(schema: SettingsSchema, oneScript = false): ServiceFileSpec {
-	if (oneScript) {
-		return {
-			id: 'launchProfile',
-			relPath: BASE_AUTUMN_FILE,
-			label: 'Осн. профиль запуска',
-			description: 'autumn-properties.json — настройки приложения на Осени',
-			recommended: false,
-		};
-	}
-	const fileName = baseSettingsFileName(schema);
-	return {
-		id: 'launchProfile',
-		relPath: fileName,
-		label: 'Осн. профиль запуска',
-		description: schema === 'v3' ? 'настройки vanessa-runner 3' : 'настройки vanessa-runner 2',
-		recommended: true,
-	};
-}
-
 /** Подпись файла в панели и в строке состояния. */
 export function serviceFileLabel(relPath: string): string {
 	const name = relPath.split('/').pop() ?? relPath;
 	if (name === 'pipelines.json') {
 		return 'agt: пайплайны';
+	}
+	if (name === '.project') {
+		return 'Проект EDT (.project)';
 	}
 	const role = parameterRole(name);
 	if (role === 'run') {
@@ -189,16 +160,16 @@ export function serviceFileLabel(relPath: string): string {
 	if (spec) {
 		return spec.label;
 	}
-	const id = /^(?:vrunner|VAParams|xUnitParams|yaxunit)\.([A-Za-z0-9_.-]+)\.json$/i.exec(name)?.[1];
+	const id = /^(?:VAParams|yaxunit)\.([A-Za-z0-9_.-]+)\.json$/i.exec(name)?.[1];
 	return id ?? name.replace(/\.json$/i, '');
 }
 
 /** Общая роль файла параметров. Своё имя варианта сюда не попадает. */
 function parameterRole(name: string): 'run' | 'init' | undefined {
-	if (/^(?:vrunner|VAParams|xUnitParams|yaxunit)\.init\.json$/i.test(name)) {
+	if (/^(?:VAParams|yaxunit)\.init\.json$/i.test(name)) {
 		return 'init';
 	}
-	if (name.toLowerCase() === 'vrunner.json' || /^(?:VAParams|xUnitParams|yaxunit)(?:\.ci)?\.json$/i.test(name)) {
+	if (/^(?:VAParams|yaxunit)(?:\.ci)?\.json$/i.test(name)) {
 		return 'run';
 	}
 	return undefined;

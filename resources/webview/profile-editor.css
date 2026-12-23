@@ -1,0 +1,629 @@
+/*
+ * 1C-AGY Studio UI: Редактор профилей проекта и привязок ИБ
+ * (`.agt/infobase-links.json` + безопасный построчный редактор `.env`).
+ */
+
+body {
+	margin: 0;
+	padding: 0;
+	background-color: var(--agy-bg, var(--vscode-editor-background));
+	color: var(--agy-text, var(--vscode-foreground));
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	height: 100vh;
+	overflow: hidden;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+.pe-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	padding: 10px 14px;
+	gap: 10px;
+	box-sizing: border-box;
+	min-height: 0;
+}
+
+.pe-header {
+	flex: 0 0 auto;
+}
+
+.pe-title-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.pe-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.pe-subtitle {
+	font-size: 11px;
+	color: var(--agy-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 680px;
+}
+
+.pe-header-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.pe-search {
+	min-width: 220px;
+	max-width: 300px;
+}
+
+input[type='text'],
+input[type='search'],
+select {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	border-radius: var(--agy-radius-xs);
+	padding: 6px 8px;
+	font-family: inherit;
+	font-size: inherit;
+	box-sizing: border-box;
+}
+
+input:focus,
+select:focus {
+	outline: 1px solid var(--agy-accent, var(--vscode-focusBorder));
+	border-color: var(--agy-accent, var(--vscode-focusBorder));
+}
+
+select,
+option {
+	background: var(--vscode-dropdown-background);
+	color: var(--vscode-dropdown-foreground);
+}
+
+.hidden {
+	display: none !important;
+}
+
+/* Вкладки */
+.pe-tabs {
+	display: flex;
+	gap: 6px;
+	border-bottom: 1px solid var(--agy-border);
+	padding-bottom: 6px;
+	flex: 0 0 auto;
+}
+
+.pe-tabs .tab {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	color: var(--agy-text);
+	cursor: pointer;
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 500;
+}
+
+.pe-tabs .tab:hover {
+	border-color: var(--agy-border-strong);
+}
+
+.pe-tab-count {
+	font-size: 11px;
+	padding: 0 6px;
+	border-radius: var(--agy-radius-pill);
+	background: var(--agy-surface-2);
+	color: var(--agy-muted);
+}
+
+/* Главная область */
+.pe-main {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.pe-panel {
+	display: none;
+	flex: 1 1 auto;
+	min-height: 0;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.pe-panel.active {
+	display: flex;
+}
+
+/* Баннеры и уведомления */
+.pe-banner,
+.pe-notice {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	font-size: 12px;
+	flex: 0 0 auto;
+}
+
+.pe-banner.is-warn,
+.pe-notice.is-warn {
+	border-color: var(--agy-warn-border);
+	background: var(--agy-warn-soft);
+	color: var(--agy-text);
+}
+
+.pe-banner.is-ok,
+.pe-notice.is-ok {
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-text);
+}
+
+.pe-banner.is-error,
+.pe-notice.is-error {
+	border-color: var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+}
+
+.pe-banner-text {
+	flex: 1 1 auto;
+}
+
+/* Сетка привязок ИБ */
+.pe-links-grid {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(250px, 320px) minmax(0, 1fr);
+	gap: 12px;
+}
+
+@media (max-width: 780px) {
+	.pe-links-grid {
+		grid-template-columns: 1fr;
+		grid-template-rows: minmax(140px, 220px) 1fr;
+	}
+}
+
+.pe-links-sidebar {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	overflow: hidden;
+}
+
+.pe-sidebar-head {
+	padding: 8px 12px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-2);
+}
+
+.pe-section-label {
+	font-size: 11px;
+	font-weight: 700;
+	text-transform: uppercase;
+	letter-spacing: 0.05em;
+	color: var(--agy-muted);
+}
+
+.pe-links-list {
+	flex: 1 1 auto;
+	overflow: auto;
+	padding: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.pe-link-card {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 9px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-bg);
+	cursor: pointer;
+	text-align: left;
+	transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.pe-link-card:hover {
+	border-color: var(--agy-border-strong);
+	background: var(--vscode-list-hoverBackground);
+}
+
+.pe-link-card.active {
+	border-color: var(--agy-accent);
+	background: var(--agy-accent-soft);
+}
+
+.pe-link-card-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.pe-link-name {
+	font-weight: 600;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pe-link-connect {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 11px;
+	color: var(--agy-muted);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.pe-link-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-top: 2px;
+}
+
+.pe-mini-badge {
+	font-size: 10px;
+	font-weight: 600;
+	padding: 1px 6px;
+	border-radius: var(--agy-radius-pill);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-muted);
+}
+
+.pe-mini-badge.is-default {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+}
+
+.pe-mini-badge.is-ok {
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-ok);
+}
+
+.pe-mini-badge.is-blocked {
+	border-color: var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+}
+
+/* Правая панель формы */
+.pe-links-detail {
+	min-height: 0;
+	overflow: auto;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	padding: 14px 16px;
+}
+
+.pe-empty-card {
+	color: var(--agy-muted);
+	padding: 24px 12px;
+	text-align: center;
+}
+
+.pe-form {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+	max-width: 780px;
+}
+
+.pe-form-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.pe-form-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 600;
+}
+
+.pe-form-head-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.pe-safety-note {
+	font-size: 11px;
+	color: var(--agy-muted);
+	padding: 6px 10px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-2);
+}
+
+.pe-field-grid {
+	display: grid;
+	grid-template-columns: repeat(2, minmax(0, 1fr));
+	gap: 10px;
+}
+
+@media (max-width: 620px) {
+	.pe-field-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+.pe-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+}
+
+.pe-field label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--agy-muted);
+}
+
+.pe-field input,
+.pe-field select {
+	width: 100%;
+}
+
+.pe-checkboxes {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 16px;
+}
+
+.pe-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	cursor: pointer;
+	font-size: 12px;
+}
+
+.pe-secret-card {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	flex-wrap: wrap;
+	padding: 10px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-bg);
+}
+
+.pe-secret-title {
+	font-weight: 600;
+	font-size: 12px;
+}
+
+.pe-secret-status {
+	font-size: 11px;
+	color: var(--agy-muted);
+	margin-top: 2px;
+}
+
+.pe-secret-actions {
+	display: flex;
+	gap: 6px;
+}
+
+.pe-form-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding-top: 4px;
+}
+
+.pe-danger-btn:hover:not(:disabled) {
+	color: var(--agy-danger);
+	border-color: var(--agy-danger-border);
+}
+
+/* Раздел .env */
+.pe-dotenv-toolbar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+	flex: 0 0 auto;
+}
+
+.pe-dotenv-meta {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.pe-muted-hint {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.pe-dotenv-actions {
+	display: flex;
+	gap: 6px;
+}
+
+.pe-add-env-form {
+	display: grid;
+	grid-template-columns: minmax(180px, 260px) minmax(0, 1fr) auto;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	flex: 0 0 auto;
+}
+
+@media (max-width: 680px) {
+	.pe-add-env-form {
+		grid-template-columns: 1fr;
+	}
+}
+
+.pe-dotenv-rows {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	padding: 6px 10px;
+}
+
+.pe-env-row {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 9px 4px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+}
+
+.pe-env-row:last-child {
+	border-bottom: none;
+}
+
+.pe-env-row-main {
+	display: grid;
+	grid-template-columns: minmax(190px, 260px) minmax(0, 1fr) auto;
+	gap: 10px;
+	align-items: center;
+}
+
+@media (max-width: 720px) {
+	.pe-env-row-main {
+		grid-template-columns: 1fr;
+	}
+}
+
+.pe-env-key-wrap {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.pe-env-key {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.pe-env-control {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.pe-env-control input {
+	flex: 1 1 auto;
+	min-width: 0;
+	font-family: var(--vscode-editor-font-family, monospace);
+}
+
+.pe-env-mask {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	padding: 5px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-bg);
+	color: var(--agy-muted);
+	flex: 1 1 auto;
+}
+
+.pe-env-row-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.pe-env-sub {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.pe-env-sub.is-blocked {
+	color: var(--agy-danger);
+}
+
+/* High Contrast support */
+body.vscode-high-contrast .pe-links-sidebar,
+body.vscode-high-contrast .pe-links-detail,
+body.vscode-high-contrast .pe-link-card,
+body.vscode-high-contrast .pe-secret-card,
+body.vscode-high-contrast .pe-dotenv-rows,
+body.vscode-high-contrast .pe-add-env-form,
+body.vscode-high-contrast .pe-banner,
+body.vscode-high-contrast .pe-notice,
+body.vscode-high-contrast .pe-tabs,
+body.vscode-high-contrast .pe-tabs .tab,
+body.vscode-high-contrast input,
+body.vscode-high-contrast select,
+body.vscode-high-contrast-light .pe-links-sidebar,
+body.vscode-high-contrast-light .pe-links-detail,
+body.vscode-high-contrast-light .pe-link-card,
+body.vscode-high-contrast-light .pe-secret-card,
+body.vscode-high-contrast-light .pe-dotenv-rows,
+body.vscode-high-contrast-light .pe-add-env-form,
+body.vscode-high-contrast-light .pe-banner,
+body.vscode-high-contrast-light .pe-notice,
+body.vscode-high-contrast-light .pe-tabs,
+body.vscode-high-contrast-light .pe-tabs .tab,
+body.vscode-high-contrast-light input,
+body.vscode-high-contrast-light select {
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+body.vscode-high-contrast .pe-link-card.active,
+body.vscode-high-contrast-light .pe-link-card.active {
+	border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}

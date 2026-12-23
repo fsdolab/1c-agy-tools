@@ -30,6 +30,21 @@ export interface InfobaseEntry {
 	readonly version?: string;
 }
 
+/** Запись списка баз с указанием файла-источника и признаком «только чтение» (`CommonInfoBases`). */
+export interface InfobaseEntryWithOrigin extends InfobaseEntry {
+	/** Абсолютный путь к `.v8i`-файлу, откуда прочитана запись. */
+	readonly sourceFile: string;
+	/** true, если запись пришла из общего списка `CommonInfoBases` и редактирование запрещено. */
+	readonly readOnly: boolean;
+}
+
+/** Разобранный адрес серверной информационной базы из `Connect`. */
+export interface InfobaseServerAddress {
+	readonly host: string;
+	readonly port?: number;
+	readonly ref: string;
+}
+
 /**
  * Разбирает содержимое `ibases.v8i`.
  *
@@ -214,16 +229,39 @@ export function commonListPaths(text: string): string[] {
  * подключения отбрасываются.
  */
 export function readInfobases(directory = startupDirectory()): InfobaseEntry[] {
-	const files = [path.join(directory, 'ibases.v8i')];
+	return readInfobasesWithOrigin(directory).map(({ sourceFile: _sourceFile, readOnly: _readOnly, ...entry }) => entry);
+}
+
+/**
+ * Путь к личному списку информационных баз (`ibases.v8i`).
+ */
+export function personalInfobaseListPath(directory = startupDirectory()): string {
+	return path.join(directory, 'ibases.v8i');
+}
+
+/**
+ * Абсолютные пути к общим спискам информационных баз (`CommonInfoBases` из `1cestart.cfg`).
+ */
+export function commonInfobaseListPaths(directory = startupDirectory()): string[] {
 	const config = readPlatformText(path.join(directory, '1cestart.cfg'));
-	if (config) {
-		// Общий список задают и абсолютным путём, и относительным - относительный считаем от каталога платформы.
-		files.push(...commonListPaths(config).map((file) => path.resolve(directory, file)));
+	if (!config) {
+		return [];
 	}
+	return commonListPaths(config).map((file) => path.resolve(directory, file));
+}
+
+/**
+ * Все базы пользователя с информацией о файле-источнике и праве редактирования.
+ */
+export function readInfobasesWithOrigin(directory = startupDirectory()): InfobaseEntryWithOrigin[] {
+	const sources: Array<{ file: string; readOnly: boolean }> = [
+		{ file: personalInfobaseListPath(directory), readOnly: false },
+		...commonInfobaseListPaths(directory).map((file) => ({ file, readOnly: true })),
+	];
 	const seen = new Set<string>();
-	const out: InfobaseEntry[] = [];
-	for (const file of files) {
-		const text = readPlatformText(file);
+	const out: InfobaseEntryWithOrigin[] = [];
+	for (const source of sources) {
+		const text = readPlatformText(source.file);
 		if (!text) {
 			continue;
 		}
@@ -231,9 +269,52 @@ export function readInfobases(directory = startupDirectory()): InfobaseEntry[] {
 			const key = `${entry.name}|${entry.connect}`;
 			if (!seen.has(key)) {
 				seen.add(key);
-				out.push(entry);
+				out.push({
+					...entry,
+					sourceFile: source.file,
+					readOnly: source.readOnly,
+				});
 			}
 		}
 	}
 	return out;
+}
+
+/**
+ * Извлекает хост, порт (если указан в `Srvr="host:port"`) и имя базы `Ref` из строки подключения `Connect`.
+ */
+export function parseServerConnectAddress(connect: string): InfobaseServerAddress | undefined {
+	const serverMatch = /Srvr\s*=\s*"([^"]*)"/i.exec(connect);
+	const refMatch = /Ref\s*=\s*"([^"]*)"/i.exec(connect);
+	if (!serverMatch?.[1] || !refMatch?.[1]) {
+		return undefined;
+	}
+	const rawServer = serverMatch[1].trim();
+	const ref = refMatch[1].trim();
+	if (!rawServer || !ref) {
+		return undefined;
+	}
+	const ipv6Match = /^\[([^\]]+)\](?::(\d{1,5}))?$/.exec(rawServer);
+	if (ipv6Match) {
+		const port = ipv6Match[2] ? Number.parseInt(ipv6Match[2], 10) : undefined;
+		return {
+			host: ipv6Match[1],
+			...(port !== undefined && port >= 1 && port <= 65535 ? { port } : {}),
+			ref,
+		};
+	}
+	const hostPortMatch = /^([^:]+?)(?::(\d{1,5}))?$/.exec(rawServer);
+	if (!hostPortMatch) {
+		return { host: rawServer, ref };
+	}
+	const host = hostPortMatch[1].trim();
+	if (!host) {
+		return undefined;
+	}
+	const port = hostPortMatch[2] ? Number.parseInt(hostPortMatch[2], 10) : undefined;
+	return {
+		host,
+		...(port !== undefined && port >= 1 && port <= 65535 ? { port } : {}),
+		ref,
+	};
 }

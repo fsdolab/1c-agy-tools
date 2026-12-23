@@ -11,6 +11,7 @@ import inspect
 import json
 import os
 import sys
+import tempfile
 import types
 import unittest
 from pathlib import Path
@@ -91,6 +92,155 @@ class TestMcpServersSmoke(unittest.TestCase):
         ):
             sig = inspect.signature(fn, eval_str=True)
             self.assertIs(sig.return_annotation, str, f"{fn.__name__} must return str")
+
+    def test_agy_project_env_takes_precedence_over_cwd_dotenv(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            cwd_dir = tmp_path / "wrong_cwd"
+            target_dir = tmp_path / "target_project"
+            cwd_dir.mkdir(parents=True, exist_ok=True)
+            target_dir.mkdir(parents=True, exist_ok=True)
+
+            (cwd_dir / ".env").write_text(
+                "\n".join([
+                    "DATA_IB_URL=http://wrong-cwd/hs/agydata",
+                    "DATA_IB_TIMEOUT=45",
+                    "PGHOST=wrong-host",
+                    "PGPASSWORD=wrong-pass",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            target_env = target_dir / ".env"
+            target_env.write_text(
+                "\n".join([
+                    "DATA_IB_URL=http://target-1c/DEMOAI27/hs/agydata",
+                    "PGHOST=target-pg",
+                    "PGPASSWORD=target-pass",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            resolved_target = target_env.resolve()
+            orig_cwd = Path.cwd()
+
+            try:
+                os.chdir(cwd_dir)
+
+                with patch.dict(os.environ, {"AGY_PROJECT_ENV": str(target_env)}, clear=True):
+                    self.data_srv.load_local_dotenv()
+                    self.assertEqual(os.environ.get("DATA_IB_URL"), "http://target-1c/DEMOAI27/hs/agydata")
+                    self.assertEqual(os.environ.get("DATA_IB_TIMEOUT"), "45")
+                    self.assertEqual(self.data_srv._LOADED_ENV_PATH, resolved_target)
+
+                    with patch.object(self.data_srv, "_call_1c", return_value={"ok": True, "service": "agydata"}):
+                        active_payload = json.loads(self.data_srv.onec_data_status())
+                    self.assertEqual(active_payload.get("status"), "active")
+                    self.assertEqual(active_payload.get("env_path"), str(resolved_target))
+
+                    with patch.dict(os.environ, {"DATA_1C_ENABLED": "false"}, clear=False):
+                        disabled_payload = json.loads(self.data_srv.onec_data_status())
+                    self.assertEqual(disabled_payload.get("status"), "disabled")
+                    self.assertEqual(disabled_payload.get("env_path"), str(resolved_target))
+
+                    with patch.object(self.data_srv, "_call_1c", side_effect=RuntimeError("conn refused")):
+                        unavail_payload = json.loads(self.data_srv.onec_data_status())
+                    self.assertEqual(unavail_payload.get("status"), "unavailable")
+                    self.assertEqual(unavail_payload.get("env_path"), str(resolved_target))
+
+                empty_env = tmp_path / "empty_project" / ".env"
+                empty_env.parent.mkdir(parents=True, exist_ok=True)
+                empty_env.write_text("PGHOST=only-pg\n", encoding="utf-8")
+                with patch.dict(os.environ, {"AGY_PROJECT_ENV": str(empty_env), "DATA_IB_URL": ""}, clear=True):
+                    os.chdir(empty_env.parent)
+                    not_cfg_payload = json.loads(self.data_srv.onec_data_status())
+                self.assertEqual(not_cfg_payload.get("status"), "not_configured")
+                self.assertEqual(not_cfg_payload.get("env_path"), str(empty_env.resolve()))
+
+                os.chdir(cwd_dir)
+                with patch.dict(os.environ, {"AGY_PROJECT_ENV": str(target_env)}, clear=True):
+                    self.rag_srv.load_local_dotenv()
+                    self.assertEqual(self.rag_srv._LOADED_ENV_PATH, resolved_target)
+                    self.assertEqual(os.environ.get("DATA_IB_TIMEOUT"), "45")
+                    cfg = self.rag_srv.get_db_config()
+                    self.assertEqual(cfg.get("host"), "target-pg")
+                    self.assertEqual(cfg.get("password"), "target-pass")
+            finally:
+                os.chdir(orig_cwd)
+
+    def test_workspace_root_isolation_and_active_project_pointer_fallback(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj_a = tmp_path / "proj_a"
+            proj_b = tmp_path / "proj_b"
+            proj_a.mkdir(parents=True, exist_ok=True)
+            proj_b.mkdir(parents=True, exist_ok=True)
+
+            env_a = proj_a / ".env"
+            env_b = proj_b / ".env"
+            env_a.write_text(
+                "\n".join([
+                    "TECHLOG_CH_URL=http://ch-a:8123",
+                    "TECHLOG_CH_PROCESS_NAME=base_a",
+                    "DATA_IB_URL=http://1c-a/hs/agydata",
+                    "PGHOST=pg-a",
+                    "PGPASSWORD=pass-a",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            env_b.write_text(
+                "\n".join([
+                    "TECHLOG_CH_URL=http://ch-b:8123",
+                    "TECHLOG_CH_PROCESS_NAME=base_b",
+                    "DATA_IB_URL=http://1c-b/hs/agydata",
+                    "PGHOST=pg-b",
+                    "PGPASSWORD=pass-b",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            pointer = tmp_path / "active-project-env.json"
+            pointer.write_text(
+                json.dumps({"workspaceRoot": str(proj_a), "envPath": str(env_a)}),
+                encoding="utf-8",
+            )
+
+            plugin_root = SCRIPTS_DIR.parent
+            orig_cwd = Path.cwd()
+            try:
+                os.chdir(plugin_root)
+                with patch.dict(os.environ, {"AGY_ACTIVE_PROJECT_FILE": str(pointer)}, clear=True):
+                    # Без workspace_root из каталога плагина -> fallback на указатель proj_a
+                    scope_ptr = json.loads(self.tl_srv.techlog_get_scope_config())
+                    self.assertEqual(scope_ptr.get("status"), "active")
+                    self.assertEqual(scope_ptr.get("process_name"), "base_a")
+                    self.assertEqual(scope_ptr.get("env_path"), str(env_a.resolve()))
+                    self.assertNotIn("TECHLOG_CH_PROCESS_NAME", os.environ)
+
+                    # Переключение между proj_b и proj_a через workspace_root без утечки в os.environ
+                    scope_b = json.loads(self.tl_srv.techlog_get_scope_config(workspace_root=str(proj_b)))
+                    self.assertEqual(scope_b.get("status"), "active")
+                    self.assertEqual(scope_b.get("process_name"), "base_b")
+                    self.assertEqual(scope_b.get("env_path"), str(env_b.resolve()))
+
+                    scope_a = json.loads(self.tl_srv.techlog_get_scope_config(workspace_root=str(proj_a)))
+                    self.assertEqual(scope_a.get("process_name"), "base_a")
+                    self.assertEqual(scope_a.get("env_path"), str(env_a.resolve()))
+
+                    # data_1c: явное переключение workspace_root
+                    with patch.object(self.data_srv, "_call_1c", return_value={"ok": True}):
+                        data_b = json.loads(self.data_srv.onec_data_status(workspace_root=str(proj_b)))
+                        self.assertEqual(data_b.get("status"), "active")
+                        self.assertEqual(data_b.get("env_path"), str(env_b.resolve()))
+
+                    # rag_1c: явное переключение workspace_root
+                    cfg_b = self.rag_srv.get_db_config(workspace_root=str(proj_b))
+                    cfg_a = self.rag_srv.get_db_config(workspace_root=str(proj_a))
+                    self.assertEqual(cfg_b.get("host"), "pg-b")
+                    self.assertEqual(cfg_a.get("host"), "pg-a")
+
+                    # runtime_1c: resolve_project_root использует pointer при cwd внутри plugin_root
+                    self.assertEqual(self.rt_srv.resolve_project_root(), proj_a.resolve())
+                    self.assertEqual(self.rt_srv.resolve_project_root(str(proj_b)), proj_b.resolve())
+            finally:
+                os.chdir(orig_cwd)
 
 
 if __name__ == "__main__":

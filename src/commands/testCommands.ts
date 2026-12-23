@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import { BaseCommand } from './baseCommand';
 import { buildCommand, buildProcessCommand, joinCommands, detectShellType, PROCESS_HOST_SHELL } from '../utils/commandUtils';
-import { createVRunnerTask } from '../features/tasks/platformTask';
+import { createPlatformTask } from '../features/tasks/platformTask';
 import { findFreePort, isRemoteEnvironment, openLocalUrl } from '../shared/remoteEnv';
 import { showComponentError } from '../shared/githubToken';
 import {
@@ -16,7 +16,7 @@ import { DEFAULT_TESTING } from '../shared/pathDefaults';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
-import { resolveConfigPath, vanessaReportTarget, vanessaResultDirs, vanessaSettingsPathFromEnv, yaxunitSectionFromEnv, YaxunitProfileSection } from '../features/testing/projectTestConfig';
+import { resolveConfigPath, vanessaReportTarget, vanessaResultDirs } from '../features/testing/projectTestConfig';
 import { readRunSummary, formatRunSummary, RunReportFormat } from '../features/testing/runReportSummary';
 import { allureJavaHome, ensureAllure } from '../shared/allureComponent';
 import { formatLaunchPreface } from '../features/testing/launchPreface';
@@ -60,7 +60,7 @@ function stripBom(text: string): string {
 /**
  * Команды для тестирования
  *
- * Предоставляет методы для запуска тестов Vanessa Automation, YAxUnit, OneScript и генерации Allure отчетов
+ * Предоставляет методы для запуска тестов Vanessa Automation, YAxUnit и генерации Allure отчётов
  */
 export class TestCommands extends BaseCommand {
 	/**
@@ -71,62 +71,53 @@ export class TestCommands extends BaseCommand {
 		super();
 	}
 
-	/**
-	 * Настройки vanessa-runner для прогона: явный settingsFile вызова либо
-	 * активный профиль.
-	 */
-	private async readRunSettings(
-		opts?: CommandExecutionOptions
-	): Promise<{ settings: Record<string, unknown>; schema: 'v2' | 'v3' }> {
-		if (opts?.settingsFile) {
-			// Схема определяется по самому файлу: он может быть другого формата, чем активный профиль
-			return this.vrunner.readSettingsLayers(opts.settingsFile);
+	private async readEnvMap(workspaceRoot: string): Promise<Map<string, string>> {
+		const dotEnvPath = path.join(workspaceRoot, '.env');
+		if (!fssync.existsSync(dotEnvPath)) {
+			return new Map();
 		}
-		return this.vrunner.readActiveSettings();
+		try {
+			return parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (n) => process.env[n]);
+		} catch {
+			return new Map();
+		}
 	}
 
-	/**
-	 * Секция YAxUnit активного профиля.
-	 *
-	 * Конфиг берётся из секции профиля. Схемы 2 и 3 читаются одинаково.
-	 *
-	 * @param opts - Опции выполнения (нужны для выбора файла настроек)
-	 * @returns Секция профиля и путь конфига, как он записан в профиле
-	 */
-	private async yaxunitRunConfig(
-		opts: CommandExecutionOptions | undefined
-	): Promise<{ profile: YaxunitProfileSection; configPath?: string }> {
-		const { settings, schema } = await this.readRunSettings(opts);
-		const profile = yaxunitSectionFromEnv(settings, schema);
-		return { profile, configPath: profile.configPath };
+	private resolveConfiguredPath(
+		workspaceRoot: string,
+		explicitSetting: string,
+		envVarValue: string | undefined,
+		defaultRel: string
+	): string | undefined {
+		const explicit = explicitSetting.trim() || envVarValue?.trim() || '';
+		if (explicit) {
+			return explicit;
+		}
+		return fssync.existsSync(path.join(workspaceRoot, defaultRel)) ? defaultRel : undefined;
 	}
 
 	/**
 	 * Путь jUnit-отчёта прогона по конфигурации проекта.
 	 *
-	 * vanessa: файл из vanessasettings, если ключ задан и файл читается;
-	 * xunit: путь генератора jUnit из reportsxunit, если он задан;
-	 * yaxunit: reportPath готового конфига, без конфига report-path секции.
-	 * Названный файл, которого нет, отчёта не даёт.
-	 *
 	 * @returns Абсолютный путь к файлу/каталогу отчёта или undefined
 	 */
 	private async resolveRunReportTarget(
 		framework: 'vanessa' | 'yaxunit',
-		opts?: CommandExecutionOptions
+		_opts?: CommandExecutionOptions
 	): Promise<RunReportTarget | undefined> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return undefined;
 		}
+		const config = projectConfiguration(workspaceRoot);
+		const envMap = await this.readEnvMap(workspaceRoot);
 		if (framework === 'yaxunit') {
-			const config = projectConfiguration(workspaceRoot);
-			const configOverride = config.get<string>('test.path.yaxunitConfig', '').trim();
-			const { profile, configPath: profileConfigPath } = await this.yaxunitRunConfig(opts).catch(() => ({
-				profile: {} as YaxunitProfileSection,
-				configPath: undefined,
-			}));
-			const effectiveConfigPath = configOverride || profileConfigPath;
+			const effectiveConfigPath = this.resolveConfiguredPath(
+				workspaceRoot,
+				config.get<string>('test.path.yaxunitConfig', ''),
+				envMap.get('YAXUNIT_CONFIG_PATH'),
+				'tools/yaxunit.json'
+			);
 			if (effectiveConfigPath) {
 				const parsed = await this.readJsonObject(resolveConfigPath(effectiveConfigPath, workspaceRoot));
 				const reportPath = parsed?.['reportPath'];
@@ -134,16 +125,17 @@ export class TestCommands extends BaseCommand {
 					return { path: resolveConfigPath(reportPath, workspaceRoot), format: 'junit' };
 				}
 			}
-			if (profile.report) {
-				return { path: resolveConfigPath(profile.report, workspaceRoot), format: 'junit' };
-			}
 			return {
-				path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
+				path: path.join(this.runtime.getOutPath(), 'yaxunit', 'junit.xml'),
 				format: 'junit',
 			};
 		}
-		const { settings, schema } = await this.readRunSettings(opts);
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
+		const vaSettingsRel = this.resolveConfiguredPath(
+			workspaceRoot,
+			config.get<string>('test.path.vanessaSettings', ''),
+			envMap.get('VANESSA_SETTINGS_PATH'),
+			'tools/VAParams.json'
+		);
 		if (!vaSettingsRel) {
 			return undefined;
 		}
@@ -157,11 +149,11 @@ export class TestCommands extends BaseCommand {
 
 	/** Первая строка прогона, как у панели тестирования. */
 	private async launchPreface(ids: readonly string[]): Promise<string | undefined> {
-		const root = this.vrunner.getWorkspaceRoot();
+		const root = this.runtime.getWorkspaceRoot();
 		if (!root) {
 			return undefined;
 		}
-		const text = await formatLaunchPreface(this.vrunner, root, ids);
+		const text = await formatLaunchPreface(this.runtime, root, ids);
 		if (text === '') {
 			return undefined;
 		}
@@ -204,7 +196,7 @@ export class TestCommands extends BaseCommand {
 	 * Дополняет структурированный результат прогона фактическим результатом
 	 * тестов из jUnit-отчёта.
 	 *
-	 * Код возврата vrunner не отражает результат тестов, поэтому: упавшие
+	 * Код возврата процесса не всегда отражает результат тестов: упавшие
 	 * тесты, отсутствующий или устаревший отчёт дают success: false. Сводка
 	 * добавляется в stdout и в поле tests.
 	 */
@@ -246,7 +238,7 @@ export class TestCommands extends BaseCommand {
 	}
 
 	/**
-	 * Запускает Vanessa тесты напрямую через платформу 1С или 1С:Элемент (без vrunner).
+	 * Запускает Vanessa тесты напрямую через платформу 1С или 1С:Элемент.
 	 */
 	async runVanessa(
 		mode: 'normal' = 'normal',
@@ -272,7 +264,7 @@ export class TestCommands extends BaseCommand {
 		const runTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-vanessa-'));
 
 		try {
-			const adapter = new VanessaAdapter(this.vrunner, this.context);
+			const adapter = new VanessaAdapter(this.runtime, this.context);
 			const plan = await adapter.buildDirectRunPlan(targetPath, runTmpDir, runner === 'element');
 			const program: ProcessCommand | undefined = plan.tool === 'direct' ? plan.program : plan.args[0];
 			if (!program) {
@@ -413,11 +405,8 @@ export class TestCommands extends BaseCommand {
 	}
 
 	/**
-	 * Запускает тесты YAxUnit
-	 *
-	 * По умолчанию (`test.yaxunit.runner = "direct"`) запускает `1cv8c` / `1cv8` напрямую
-	 * с `/C RunUnitTests=<config>` без `vrunner` и OneScript.
-	 * В режиме `"vrunner"` сохраняется legacy-запуск через `vanessa-runner`.
+	 * Запускает тесты YAxUnit напрямую через `1cv8c` / `1cv8`
+	 * с `/C RunUnitTests=<config>`.
 	 *
 	 * @param opts — опции выполнения; при wait: true — синхронный режим
 	 * @returns void в UI-режиме, StructuredCommandResult при wait: true
@@ -440,23 +429,7 @@ export class TestCommands extends BaseCommand {
 		const yaxCmd = getYAxUnitTestsCommandName();
 		const config = projectConfiguration(workspaceRoot);
 		const startedAtMs = Date.now();
-
-		let envMap = new Map<string, string>();
-		const dotEnvPath = path.join(workspaceRoot, '.env');
-		if (fssync.existsSync(dotEnvPath)) {
-			try {
-				envMap = parseDotEnv(await fs.readFile(dotEnvPath, 'utf8'), (n) => process.env[n]);
-			} catch {
-				envMap = new Map();
-			}
-		}
-
-		let profile: YaxunitProfileSection = {};
-		try {
-			({ profile } = await this.yaxunitRunConfig(opts));
-		} catch {
-			profile = {};
-		}
+		const envMap = await this.readEnvMap(workspaceRoot);
 
 		const envConn =
 			opts?.ibConnection?.trim()
@@ -464,20 +437,22 @@ export class TestCommands extends BaseCommand {
 			|| envMap.get('IB_CONNECTION')
 			|| envMap.get('ONEC_IB_CONNECTION')
 			|| '';
-		const ibConnection = envConn.trim() || (await this.vrunner.getIbConnectionValue?.() ?? '');
-		const fallbackCreds = envConn.trim() ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibConnection = envConn.trim() || (await this.runtime.getIbConnectionValue(workspaceRoot) ?? '');
+		const fallbackCreds = envConn.trim() ? undefined : await this.runtime.getIbCredentials(workspaceRoot);
 		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
 		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
 
-		const configuredPath =
-			config.get<string>('test.path.yaxunitConfig', '').trim()
-			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim()
-			|| profile.configPath;
+		const configuredPath = this.resolveConfiguredPath(
+			workspaceRoot,
+			config.get<string>('test.path.yaxunitConfig', ''),
+			envMap.get('YAXUNIT_CONFIG_PATH'),
+			'tools/yaxunit.json'
+		);
 		const baseConfig = configuredPath
 			? await this.readJsonObject(resolveConfigPath(configuredPath, workspaceRoot))
 			: undefined;
 
-		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false) || Boolean(profile.ordinaryApp);
+		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false);
 		const binName = ordinaryApp ? '1cv8' : '1cv8c';
 		const platformBin = resolveDirectPlatformBinary(
 			projectPlatformRoots(workspaceRoot),
@@ -494,7 +469,7 @@ export class TestCommands extends BaseCommand {
 		}
 
 		const reportTarget = (await this.resolveRunReportTarget('yaxunit', opts)) ?? {
-			path: path.join(this.vrunner.getOutPath(), 'yaxunit', 'junit.xml'),
+			path: path.join(this.runtime.getOutPath(), 'yaxunit', 'junit.xml'),
 			format: 'junit' as const,
 		};
 		await fs.mkdir(path.dirname(reportTarget.path), { recursive: true }).catch(() => undefined);
@@ -502,9 +477,7 @@ export class TestCommands extends BaseCommand {
 		const runTmpDir = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-yaxunit-'));
 		const logFilePath = path.join(runTmpDir, 'yaxunit.log');
 		const outLogPath = path.join(runTmpDir, '1c-out.log');
-		const exitCodePath = profile.exitCodePath
-			? resolveConfigPath(profile.exitCodePath, workspaceRoot)
-			: path.join(runTmpDir, 'yaxunit-exitcode.txt');
+		const exitCodePath = path.join(runTmpDir, 'yaxunit-exitcode.txt');
 		const configPath = path.join(runTmpDir, 'yaxunit-config.json');
 
 		try {
@@ -526,7 +499,6 @@ export class TestCommands extends BaseCommand {
 				configPath,
 				ordinaryApp,
 				outLogPath,
-				additionalArgs: profile.additional,
 				useXvfb: needsXvfbWrapper(),
 				forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
 				protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
@@ -566,9 +538,15 @@ export class TestCommands extends BaseCommand {
 
 	private async declaredResultDirs(workspaceRoot: string): Promise<string[]> {
 		const declared: Array<{ value: string; kind: 'file' | 'dir'; run?: string; junit?: boolean }> = [];
-		const { settings, schema } = await this.vrunner.readActiveSettings();
+		const config = projectConfiguration(workspaceRoot);
+		const envMap = await this.readEnvMap(workspaceRoot);
 
-		const vaSettingsRel = vanessaSettingsPathFromEnv(settings, schema);
+		const vaSettingsRel = this.resolveConfiguredPath(
+			workspaceRoot,
+			config.get<string>('test.path.vanessaSettings', ''),
+			envMap.get('VANESSA_SETTINGS_PATH'),
+			'tools/VAParams.json'
+		);
 		if (vaSettingsRel) {
 			const vaParams = await this.readJsonObject(resolveConfigPath(vaSettingsRel, workspaceRoot));
 			if (vaParams) {
@@ -578,15 +556,25 @@ export class TestCommands extends BaseCommand {
 			}
 		}
 
-		const yaxunit = yaxunitSectionFromEnv(settings, schema);
-		const yaxunitConfig = yaxunit.configPath
-			? await this.readJsonObject(resolveConfigPath(yaxunit.configPath, workspaceRoot))
+		const yaxunitRel = this.resolveConfiguredPath(
+			workspaceRoot,
+			config.get<string>('test.path.yaxunitConfig', ''),
+			envMap.get('YAXUNIT_CONFIG_PATH'),
+			'tools/yaxunit.json'
+		);
+		const yaxunitConfig = yaxunitRel
+			? await this.readJsonObject(resolveConfigPath(yaxunitRel, workspaceRoot))
 			: undefined;
 		const yaxunitReport = typeof yaxunitConfig?.['reportPath'] === 'string' && yaxunitConfig['reportPath'].length > 0
 			? yaxunitConfig['reportPath']
-			: yaxunit.configPath ? undefined : yaxunit.report;
+			: undefined;
 		if (yaxunitReport) {
 			declared.push({ value: yaxunitReport, kind: 'file' });
+		}
+
+		const outPath = this.runtime.getOutPath();
+		for (const standardSubdir of ['vanessa', 'yaxunit', 'allure']) {
+			declared.push({ value: path.join(outPath, standardSubdir), kind: 'dir' });
 		}
 
 		const found: DeclaredResultDir[] = [];
@@ -675,7 +663,7 @@ export class TestCommands extends BaseCommand {
 			return;
 		}
 
-		const outPath = this.vrunner.getOutPath();
+		const outPath = this.runtime.getOutPath();
 		const commandName = getAllureReportCommandName();
 		const allureResultPaths = await this.getAllureResultPaths(workspaceRoot);
 		if (allureResultPaths.length === 0) {
@@ -690,7 +678,7 @@ export class TestCommands extends BaseCommand {
 		try {
 			allurePath = this.context
 				? await ensureAllure(this.context, workspaceRoot)
-				: this.vrunner.getAllurePath();
+				: this.runtime.getAllurePath();
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			void showComponentError(`Не удалось подготовить Allure: ${message}`);
@@ -698,7 +686,7 @@ export class TestCommands extends BaseCommand {
 		}
 		const javaHome = this.context ? await allureJavaHome(this.context, workspaceRoot) : undefined;
 		const env = javaHome ? { JAVA_HOME: javaHome } : undefined;
-		if (this.vrunner.shouldUseTasks()) {
+		if (this.runtime.shouldUseTasks()) {
 			const generateArgs = ['generate', ...allureResultPaths, '-c', '-o', outputPath];
 			// В удалённом окружении браузера рядом с allure нет: фиксируем порт,
 			// чтобы открыть отчёт у пользователя через проброс
@@ -710,7 +698,7 @@ export class TestCommands extends BaseCommand {
 				[buildProcessCommand(allurePath, generateArgs), buildProcessCommand(allurePath, openArgs)],
 				PROCESS_HOST_SHELL
 			);
-			await vscode.tasks.executeTask(createVRunnerTask({
+			await vscode.tasks.executeTask(createPlatformTask({
 				name: commandName.title,
 				command,
 				cwd: workspaceRoot,

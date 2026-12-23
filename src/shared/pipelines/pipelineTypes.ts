@@ -7,9 +7,10 @@
  * файл остаётся источником истины и правится и визуальным редактором, и руками.
  */
 
-import { DEFAULT_PROFILE_ID } from '../envProfiles';
 import type { LaunchSelection } from '../launchSelection';
 import { AGT_PIPELINES_REL_PATH } from '../projectStateDir';
+
+const DEFAULT_PROFILE_ID = 'default';
 
 /** Профиль или окружение шага: как выбрано в редакторе в момент шага */
 export const EDITOR_SELECTION = '@editor';
@@ -31,7 +32,7 @@ export interface PipelineNode {
 	options?: Record<string, unknown>;
 	/** Командная строка (type: shell) */
 	script?: string;
-	/** Профиль запуска шага; нет — как у пайплайна, {@link EDITOR_SELECTION} — как выбрано в редакторе */
+	/** @deprecated Устаревшее поле; не используется при запуске, оставлено для чтения старых файлов */
 	profile?: string;
 	/** Окружение шага; null — по умолчанию, нет — как у пайплайна, {@link EDITOR_SELECTION} — как выбрано в редакторе */
 	environment?: string | null;

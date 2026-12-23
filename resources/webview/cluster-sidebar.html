@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Кластеры</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body {{AGY_UI_ATTRS}}>
+	<div class="clb-shell">
+		<header class="clb-header">
+			<div class="clb-toolbar">
+				<button type="button" id="btnAdd" class="clb-btn clb-btn-primary" title="Добавить подключение к RAS">+ Сервер</button>
+				<button type="button" id="btnOpenConsole" class="clb-btn" title="Открыть полную Консоль кластеров 1С">⚡ Консоль</button>
+				<button type="button" id="btnCreds" class="clb-btn" title="Учётные данные и привязки 2.0">🔑</button>
+			</div>
+			<button type="button" id="btnRefresh" class="clb-btn clb-icon-only" title="Обновить серверы и статусы RAS" aria-label="Обновить">↻</button>
+		</header>
+		<div class="clb-search-bar">
+			<input type="text" id="searchInput" class="clb-search" placeholder="Поиск: сервер, кластер, ИБ…" autocomplete="off" spellcheck="false" />
+		</div>
+		<main id="serversList" class="clb-list" aria-label="Серверы администрирования 1С"></main>
+	</div>
+	<div id="ctxMenu" class="clb-ctx-menu hidden" role="menu"></div>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

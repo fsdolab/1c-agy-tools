@@ -132,6 +132,14 @@ export class ConnectionStore {
 		return this.items.find((item) => item.id === id);
 	}
 
+	/** Подключение по адресу `host:port` (без учёта регистра). */
+	findByAddress(host: string, port: number): ClusterConnection | undefined {
+		const normalizedHost = host.trim().toLowerCase();
+		return this.items.find(
+			(item) => item.host.trim().toLowerCase() === normalizedHost && item.port === port
+		);
+	}
+
 	/** Есть ли хотя бы одно подключение. */
 	isEmpty(): boolean {
 		return this.items.length === 0;

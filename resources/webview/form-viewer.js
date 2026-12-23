@@ -725,21 +725,33 @@
 		return own;
 	}
 
+	const SVG_NS = 'http://www.w3.org/2000/svg';
+
+	function createPathSvg(viewBox, pathD) {
+		const svg = document.createElementNS(SVG_NS, 'svg');
+		svg.setAttribute('viewBox', viewBox);
+		svg.setAttribute('aria-hidden', 'true');
+		const p = document.createElementNS(SVG_NS, 'path');
+		p.setAttribute('d', pathD);
+		svg.appendChild(p);
+		return svg;
+	}
+
 	/** Значки элементов: рисуем сами, цвет наследуется от темы. */
 	const ICON_SHAPES = {
-		group: '<path d="M4 10h14l4 4h22v24H4z"/>',
-		field: '<path d="M4 16h40v16H4zm3 3v10h34V19z"/>',
-		label: '<path d="M6 14h36v4H6zm0 10h26v4H6zm0 10h32v4H6z"/>',
-		button: '<path d="M4 16h40v16H4zm4 4v8h32v-8z"/>',
-		table: '<path d="M4 10h40v28H4zm4 4v6h12v-6zm16 0v6h16v-6zM8 24v10h12V24zm16 0v10h16V24z"/>',
-		bar: '<path d="M4 14h40v8H4zm0 14h24v6H4z"/>',
-		page: '<path d="M10 6h18l10 10v26H10zm16 3v9h9z"/>',
-		checkbox: '<path d="M8 8h32v32H8zm5 5v22h22V13zm4 11 4-4 4 4 7-7 4 4-11 11z"/>',
-		radio: '<path d="M24 8a16 16 0 1 0 0 32 16 16 0 0 0 0-32zm0 4a12 12 0 1 1 0 24 12 12 0 0 1 0-24zm0 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z"/>',
-		search: '<path d="M20 6a14 14 0 1 0 8.5 25.1l9.7 9.7 3-3-9.7-9.7A14 14 0 0 0 20 6zm0 4a10 10 0 1 1 0 20 10 10 0 0 1 0-20z"/>',
-		tooltip: '<path d="M6 8h36v24H24l-8 8v-8H6z"/>',
-		type: '<path d="M6 12h36v6H6zm6 12h24v6H12zm6 12h12v6H18z"/>',
-		calendar: '<path d="M12 4h5v5h14V4h5v5h6v35H6V9h6zm-2 14v22h28V18z"/>',
+		group: 'M4 10h14l4 4h22v24H4z',
+		field: 'M4 16h40v16H4zm3 3v10h34V19z',
+		label: 'M6 14h36v4H6zm0 10h26v4H6zm0 10h32v4H6z',
+		button: 'M4 16h40v16H4zm4 4v8h32v-8z',
+		table: 'M4 10h40v28H4zm4 4v6h12v-6zm16 0v6h16v-6zM8 24v10h12V24zm16 0v10h16V24z',
+		bar: 'M4 14h40v8H4zm0 14h24v6H4z',
+		page: 'M10 6h18l10 10v26H10zm16 3v9h9z',
+		checkbox: 'M8 8h32v32H8zm5 5v22h22V13zm4 11 4-4 4 4 7-7 4 4-11 11z',
+		radio: 'M24 8a16 16 0 1 0 0 32 16 16 0 0 0 0-32zm0 4a12 12 0 1 1 0 24 12 12 0 0 1 0-24zm0 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z',
+		search: 'M20 6a14 14 0 1 0 8.5 25.1l9.7 9.7 3-3-9.7-9.7A14 14 0 0 0 20 6zm0 4a10 10 0 1 1 0 20 10 10 0 0 1 0-20z',
+		tooltip: 'M6 8h36v24H24l-8 8v-8H6z',
+		type: 'M6 12h36v6H6zm6 12h24v6H12zm6 12h12v6H18z',
+		calendar: 'M12 4h5v5h14V4h5v5h6v35H6V9h6zm-2 14v22h28V18z',
 	};
 
 	const ICON_BY_TYPE = {
@@ -768,7 +780,7 @@
 	function icon(shapeKey) {
 		const box = element('span', 'item-icon');
 		const shape = ICON_SHAPES[shapeKey] || ICON_SHAPES.field;
-		box.innerHTML = '<svg viewBox="0 0 48 48" aria-hidden="true">' + shape + '</svg>';
+		box.replaceChildren(createPathSvg('0 0 48 48', shape));
 		return box;
 	}
 
@@ -778,31 +790,31 @@
 
 	/** SVG-значки стандартных команд 1С для кнопок командной панели и формы (16x16). */
 	const COMMAND_ICON_SHAPES = {
-		Add: '<path d="M7.25 2.5h1.5v4.75H13.5v1.5H8.75V13.5h-1.5V8.75H2.5v-1.5h4.75V2.5z"/>',
-		Create: '<path d="M7.25 2.5h1.5v4.75H13.5v1.5H8.75V13.5h-1.5V8.75H2.5v-1.5h4.75V2.5z"/>',
-		Copy: '<path d="M3.5 2h7v2H5v7H3.5V2zm3 3h6.5v9H6.5V5zm1.5 1.5v6h3.5v-6H8z"/>',
-		Change: '<path d="M11.8 2.2l2 2-7.8 7.8H4v-2l7.8-7.8zm-6.3 8.3v.5h.5l6.1-6.1-.5-.5-6.1 6.1z"/>',
-		Delete: '<path d="M4.2 3.2L8 7l3.8-3.8 1 1L9 8l3.8 3.8-1 1L8 9l-3.8 3.8-1-1L7 8 3.2 4.2l1-1z"/>',
-		SetDeletionMark: '<path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm0 1.4a4.6 4.6 0 0 1 2.9 1.04L4.44 10.9A4.6 4.6 0 0 1 8 3.4zm0 9.2a4.6 4.6 0 0 1-2.9-1.04l6.46-6.46A4.6 4.6 0 0 1 8 12.6z"/>',
-		MoveUp: '<path d="M8 3l4.5 4.5-1.1 1.1L8.75 5.95V13h-1.5V5.95L4.6 8.6 3.5 7.5 8 3z"/>',
-		MoveDown: '<path d="M7.25 3h1.5v7.05l2.65-2.65 1.1 1.1L8 13 3.5 8.5l1.1-1.1 2.65 2.65V3z"/>',
-		Refresh: '<path d="M12.5 4.5A5.5 5.5 0 1 0 13.3 9.5h-1.6a4 4 0 1 1-.8-4.1L9 7.3h4.5V2.8l-1 1.7z"/>',
-		Find: '<path d="M6.8 2.5a4.3 4.3 0 1 0 2.6 7.7l3.2 3.2 1.1-1.1-3.2-3.2a4.3 4.3 0 0 0-3.7-6.6zm0 1.5a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z"/>',
-		CancelSearch: '<path d="M2.5 3.5h9l-3.4 4.2v4.3l-2.2-1.2V7.7L2.5 3.5zm8 6.5l1 1-1.3 1.3 1.3 1.3-1 1-1.3-1.3-1.3 1.3-1-1 1.3-1.3-1.3-1.3 1-1 1.3 1.3 1.3-1.3z"/>',
-		Print: '<path d="M4.5 2h7v3h2v6h-2v3h-7v-3h-2V5h2V2zm1.5 1.5V5h4V3.5H6zm0 6.5v2.5h4V10H6zm-2-3.5v3h.5V8.5h7V9.5h.5v-3H4z"/>',
-		Help: '<path d="M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm0 1.4a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2zm-.1 1.8c-1.1 0-1.9.6-2 1.6h1.3c.1-.4.3-.6.7-.6.4 0 .7.2.7.6 0 .3-.2.5-.6.8-.6.4-.9.8-.9 1.5v.3h1.3v-.2c0-.4.2-.7.6-1 .6-.4 1-.9 1-1.6 0-.9-.8-1.4-2.1-1.4zm-.7 5.5v1.3h1.4v-1.3H7.2z"/>',
-		CustomizeForm: '<path d="M3 4.5h10v1.4H3V4.5zm2 3h8v1.4H5V7.5zm-2 3h10v1.4H3v-1.4z"/>',
-		Write: '<path d="M3 2h8.5L14 4.5V14H3V2zm1.5 1.5v9h8V5.1l-1.6-1.6H10v3H5.5v-3h-1zm2 0v1.8h2.2V3.5H6.5zm-.5 5h4v3H6v-3z"/>',
-		WriteAndClose: '<path d="M3 2h8.5L14 4.5V14H3V2zm1.5 1.5v9h8V5.1l-1.6-1.6H4.5zm2.2 5.2l1.3 1.3 2.8-2.8 1 1-3.8 3.8-2.3-2.3 1-1z"/>',
-		Post: '<path d="M3 2h7l3 3v9H3V2zm1.5 1.5v9h7V5.6L9.4 3.5H4.5zm1.3 5l1.4 1.4 2.8-2.8 1 1-3.8 3.8-2.4-2.4 1-1z"/>',
-		PostAndClose: '<path d="M6.4 10.6L3.5 7.7 2.4 8.8l4 4 7.2-7.2-1.1-1.1-6.1 6.1z"/>',
-		OutputList: '<path d="M3 3.5h2v1.5H3V3.5zm3.5 0H13V5H6.5V3.5zM3 7.25h2v1.5H3v-1.5zm3.5 0H13v1.5H6.5v-1.5zM3 11h2v1.5H3V11zm3.5 0H13v1.5H6.5V11z"/>',
-		FindByCurrentValue: '<path d="M2.5 3h11l-4.2 5v4.5l-2.6-1.3V8L2.5 3z"/>',
-		SortListAsc: '<path d="M4 3v8.1L2.4 9.5l-1 1 3.3 3.3 3.3-3.3-1-1L5.5 11.1V3H4zm5 1h5v1.5H9V4zm0 3.5h4V9H9V7.5zM9 11h3v1.5H9V11z"/>',
-		SortListDesc: '<path d="M4 13V4.9L2.4 6.5l-1-1L4.7 2.2 8 5.5l-1 1L5.5 4.9V13H4zm5-9h3v1.5H9V4zm0 3.5h4V9H9V7.5zM9 11h5v1.5H9V11z"/>',
+		Add: 'M7.25 2.5h1.5v4.75H13.5v1.5H8.75V13.5h-1.5V8.75H2.5v-1.5h4.75V2.5z',
+		Create: 'M7.25 2.5h1.5v4.75H13.5v1.5H8.75V13.5h-1.5V8.75H2.5v-1.5h4.75V2.5z',
+		Copy: 'M3.5 2h7v2H5v7H3.5V2zm3 3h6.5v9H6.5V5zm1.5 1.5v6h3.5v-6H8z',
+		Change: 'M11.8 2.2l2 2-7.8 7.8H4v-2l7.8-7.8zm-6.3 8.3v.5h.5l6.1-6.1-.5-.5-6.1 6.1z',
+		Delete: 'M4.2 3.2L8 7l3.8-3.8 1 1L9 8l3.8 3.8-1 1L8 9l-3.8 3.8-1-1L7 8 3.2 4.2l1-1z',
+		SetDeletionMark: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm0 1.4a4.6 4.6 0 0 1 2.9 1.04L4.44 10.9A4.6 4.6 0 0 1 8 3.4zm0 9.2a4.6 4.6 0 0 1-2.9-1.04l6.46-6.46A4.6 4.6 0 0 1 8 12.6z',
+		MoveUp: 'M8 3l4.5 4.5-1.1 1.1L8.75 5.95V13h-1.5V5.95L4.6 8.6 3.5 7.5 8 3z',
+		MoveDown: 'M7.25 3h1.5v7.05l2.65-2.65 1.1 1.1L8 13 3.5 8.5l1.1-1.1 2.65 2.65V3z',
+		Refresh: 'M12.5 4.5A5.5 5.5 0 1 0 13.3 9.5h-1.6a4 4 0 1 1-.8-4.1L9 7.3h4.5V2.8l-1 1.7z',
+		Find: 'M6.8 2.5a4.3 4.3 0 1 0 2.6 7.7l3.2 3.2 1.1-1.1-3.2-3.2a4.3 4.3 0 0 0-3.7-6.6zm0 1.5a2.8 2.8 0 1 1 0 5.6 2.8 2.8 0 0 1 0-5.6z',
+		CancelSearch: 'M2.5 3.5h9l-3.4 4.2v4.3l-2.2-1.2V7.7L2.5 3.5zm8 6.5l1 1-1.3 1.3 1.3 1.3-1 1-1.3-1.3-1.3 1.3-1-1 1.3-1.3-1.3-1.3 1-1 1.3 1.3 1.3-1.3z',
+		Print: 'M4.5 2h7v3h2v6h-2v3h-7v-3h-2V5h2V2zm1.5 1.5V5h4V3.5H6zm0 6.5v2.5h4V10H6zm-2-3.5v3h.5V8.5h7V9.5h.5v-3H4z',
+		Help: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zm0 1.4a4.6 4.6 0 1 1 0 9.2 4.6 4.6 0 0 1 0-9.2zm-.1 1.8c-1.1 0-1.9.6-2 1.6h1.3c.1-.4.3-.6.7-.6.4 0 .7.2.7.6 0 .3-.2.5-.6.8-.6.4-.9.8-.9 1.5v.3h1.3v-.2c0-.4.2-.7.6-1 .6-.4 1-.9 1-1.6 0-.9-.8-1.4-2.1-1.4zm-.7 5.5v1.3h1.4v-1.3H7.2z',
+		CustomizeForm: 'M3 4.5h10v1.4H3V4.5zm2 3h8v1.4H5V7.5zm-2 3h10v1.4H3v-1.4z',
+		Write: 'M3 2h8.5L14 4.5V14H3V2zm1.5 1.5v9h8V5.1l-1.6-1.6H10v3H5.5v-3h-1zm2 0v1.8h2.2V3.5H6.5zm-.5 5h4v3H6v-3z',
+		WriteAndClose: 'M3 2h8.5L14 4.5V14H3V2zm1.5 1.5v9h8V5.1l-1.6-1.6H4.5zm2.2 5.2l1.3 1.3 2.8-2.8 1 1-3.8 3.8-2.3-2.3 1-1z',
+		Post: 'M3 2h7l3 3v9H3V2zm1.5 1.5v9h7V5.6L9.4 3.5H4.5zm1.3 5l1.4 1.4 2.8-2.8 1 1-3.8 3.8-2.4-2.4 1-1z',
+		PostAndClose: 'M6.4 10.6L3.5 7.7 2.4 8.8l4 4 7.2-7.2-1.1-1.1-6.1 6.1z',
+		OutputList: 'M3 3.5h2v1.5H3V3.5zm3.5 0H13V5H6.5V3.5zM3 7.25h2v1.5H3v-1.5zm3.5 0H13v1.5H6.5v-1.5zM3 11h2v1.5H3V11zm3.5 0H13v1.5H6.5V11z',
+		FindByCurrentValue: 'M2.5 3h11l-4.2 5v4.5l-2.6-1.3V8L2.5 3z',
+		SortListAsc: 'M4 3v8.1L2.4 9.5l-1 1 3.3 3.3 3.3-3.3-1-1L5.5 11.1V3H4zm5 1h5v1.5H9V4zm0 3.5h4V9H9V7.5zM9 11h3v1.5H9V11z',
+		SortListDesc: 'M4 13V4.9L2.4 6.5l-1-1L4.7 2.2 8 5.5l-1 1L5.5 4.9V13H4zm5-9h3v1.5H9V4zm0 3.5h4V9H9V7.5zM9 11h5v1.5H9V11z',
 	};
 
-	const DEFAULT_COMMAND_ICON_SHAPE = '<path d="M6 3.5L10.5 8 6 12.5 4.8 11.3 8.1 8 4.8 4.7 6 3.5z"/>';
+	const DEFAULT_COMMAND_ICON_SHAPE = 'M6 3.5L10.5 8 6 12.5 4.8 11.3 8.1 8 4.8 4.7 6 3.5z';
 
 	function extractStandardCommandName(commandName) {
 		const raw = String(commandName || '');
@@ -814,7 +826,7 @@
 	function commandIcon(commandName) {
 		const box = element('span', 'pv-btn-icon');
 		const shape = (commandName && COMMAND_ICON_SHAPES[commandName]) || DEFAULT_COMMAND_ICON_SHAPE;
-		box.innerHTML = '<svg viewBox="0 0 16 16" aria-hidden="true">' + shape + '</svg>';
+		box.replaceChildren(createPathSvg('0 0 16 16', shape));
 		return box;
 	}
 

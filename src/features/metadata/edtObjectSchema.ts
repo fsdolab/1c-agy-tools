@@ -46,6 +46,12 @@ import {
 	type EdtObjectDescriptor,
 	type MetadataObjectSectionSource,
 } from './edtObjectRegistry';
+import { TEMPLATE_TYPE_SPECS } from './edtTemplateScaffold';
+
+const TEMPLATE_TYPE_OPTIONS: MetadataEditOption[] = TEMPLATE_TYPE_SPECS.map((s) => ({
+	value: s.uiValue,
+	label: s.labelRu,
+}));
 
 /** Контекст кандидатов и окружения для построения схемы вкладок. */
 export interface EdtSchemaContext {
@@ -1808,6 +1814,31 @@ function buildSpecializedTabs(desc: EdtObjectDescriptor, dto: MdObjectProperties
 			break;
 		}
 
+		case 'commonTemplate': {
+			const mainFields: MetadataEditField[] = [
+				...buildBasicMdObjectFields(dto.objectBelonging),
+				{
+					path: p('templateType'),
+					label: 'Тип макета',
+					control: 'select',
+					options: TEMPLATE_TYPE_OPTIONS,
+				},
+				{
+					path: 'openTemplate',
+					label: 'Открыть макет',
+					control: 'action',
+				},
+			];
+			tabs.push({
+				id: 'edit_main',
+				title: 'Основные',
+				sectionKey: 'Main',
+				kind: 'scalar',
+				groups: [{ id: 'grp_main', title: 'Основные', fields: mainFields }],
+			});
+			break;
+		}
+
 		default: {
 			// Универсальная композитная сборка для всех остальных 35+ видов МД
 			const mainFields: MetadataEditField[] = buildBasicMdObjectFields(dto.objectBelonging);
@@ -2235,6 +2266,7 @@ export function buildEdtExternalArtifactTabs(
 export function buildEdtChildItemTabs(
 	childKind: string,
 	item: Record<string, unknown> = {},
+	ownerContext?: { ownerKind?: string; ownerName?: string; mainDataCompositionSchema?: string },
 ): MetadataEditTabSpec[] {
 	const desc = EDT_CHILD_DESCRIPTORS[childKind] ?? EDT_CHILD_DESCRIPTORS.attribute;
 	const mainFields: MetadataEditField[] = [
@@ -2274,7 +2306,20 @@ export function buildEdtChildItemTabs(
 			{ path: 'explanation', label: 'Пояснение', control: 'localString' },
 		);
 	} else if (childKind === 'template') {
-		extraFields.push({ path: 'templateType', label: 'Тип макета', control: 'select' });
+		extraFields.push(
+			{ path: 'templateType', label: 'Тип макета', control: 'select', options: TEMPLATE_TYPE_OPTIONS },
+			{ path: 'openTemplate', label: 'Открыть макет', control: 'action' },
+		);
+		const ownerKindNorm = String(ownerContext?.ownerKind ?? '').toLowerCase();
+		const isReportOwner = ownerKindNorm === 'report' || ownerKindNorm === 'externalreport';
+		const tplTypeRaw = String(item.templateType ?? (item.scalars as Record<string, unknown> | undefined)?.templateType ?? '').toUpperCase();
+		const isDcsTemplate = tplTypeRaw === 'DATA_COMPOSITION_SCHEMA' || tplTypeRaw === 'DATACOMPOSITIONSCHEMA';
+		if (isReportOwner || isDcsTemplate || ownerContext?.mainDataCompositionSchema) {
+			extraFields.push(
+				{ path: 'isMainDataCompositionSchema', label: 'Основная СКД отчёта', control: 'check', readonly: true },
+				{ path: 'setMainDataCompositionSchema', label: 'Назначить основной СКД', control: 'action' },
+			);
+		}
 	} else if (childKind === 'command') {
 		extraFields.push(
 			{ path: 'group', label: 'Группа', control: 'text' },

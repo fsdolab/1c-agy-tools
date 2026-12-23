@@ -27,7 +27,8 @@ body {
 	flex-direction: column;
 	gap: 4px;
 	padding: 6px 12px 6px;
-	border-bottom: 1px solid var(--vscode-panel-border);
+	border-bottom: 1px solid var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, transparent);
 }
 
 /* Строка заголовка */
@@ -199,9 +200,10 @@ body {
 }
 
 .er-hops-btn--active {
-	background: var(--vscode-button-background) !important;
-	color: var(--vscode-button-foreground) !important;
-	border-color: var(--vscode-button-background) !important;
+	background: var(--agy-accent-soft, var(--vscode-button-background)) !important;
+	color: var(--agy-accent, var(--vscode-button-foreground)) !important;
+	border-color: var(--agy-accent-border, var(--vscode-button-background)) !important;
+	font-weight: 600;
 }
 
 .er-hops-input {
@@ -254,7 +256,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 .er-btn {
 	background: var(--vscode-button-secondaryBackground, var(--vscode-button-background));
 	color: var(--vscode-button-secondaryForeground, var(--vscode-button-foreground));
-	border: 1px solid var(--vscode-button-border, transparent);
+	border: 1px solid var(--vscode-button-border, var(--agy-border, transparent));
+	border-radius: var(--agy-radius-xs, 4px);
 	padding: 3px 9px;
 	cursor: pointer;
 	font-family: inherit;
@@ -268,9 +271,10 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 }
 
 .er-btn-primary {
-	background: var(--vscode-button-background);
-	color: var(--vscode-button-foreground);
+	background: var(--agy-accent-gradient, var(--vscode-button-background));
+	color: var(--agy-accent-fg, var(--vscode-button-foreground));
 	border-color: transparent;
+	font-weight: 600;
 }
 
 .er-btn-primary:hover {
@@ -416,9 +420,9 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	z-index: 10;
 	display: flex;
 	flex-direction: column;
-	border-right: 1px solid var(--vscode-panel-border);
-	box-shadow: 3px 0 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18));
-	background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+	border-right: 1px solid var(--agy-border, var(--vscode-panel-border));
+	box-shadow: var(--agy-shadow-md, 3px 0 8px var(--vscode-widget-shadow, rgba(0, 0, 0, 0.18)));
+	background: var(--agy-surface-1, var(--vscode-sideBar-background, var(--vscode-editor-background)));
 	font-size: 12px;
 }
 
@@ -577,11 +581,11 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	bottom: 0;
 	width: 300px;
 	z-index: 10;
-	border-left: 1px solid var(--vscode-panel-border);
+	border-left: 1px solid var(--agy-border, var(--vscode-panel-border));
 	display: flex;
 	flex-direction: column;
 	min-height: 0;
-	background: var(--vscode-sideBar-background, var(--vscode-editor-background));
+	background: var(--agy-surface-1, var(--vscode-sideBar-background, var(--vscode-editor-background)));
 }
 
 .er-side[hidden] {
@@ -718,7 +722,8 @@ body.vscode-high-contrast:not(.vscode-high-contrast-light) {
 	justify-content: space-between;
 	gap: 8px;
 	padding: 3px 12px;
-	border-top: 1px solid var(--vscode-panel-border);
+	border-top: 1px solid var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-1, transparent);
 	font-size: 11px;
 	color: var(--vscode-descriptionForeground);
 }

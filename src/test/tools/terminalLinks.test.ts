@@ -9,25 +9,10 @@ import {
 	resolveMetadataInRoots,
 	resolveTerminalLinkTarget,
 } from '../../features/tools/terminalLinks';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
 
 suite('terminalLinks', () => {
-	test('OneScript: путь модуля и номер строки из одного сообщения', () => {
-		// Строка из живого прогона vanessa-runner 3
-		const line = String.raw`ОШИБКА - {Модуль C:\vr3\src\cli\ПодкомандаValidateSyntaxcheck.os / Ошибка в строке: 188 / Обнаружены ошибки}`;
-
-		const matches = findTerminalLinkMatches(line);
-
-		assert.strictEqual(matches.length, 1);
-		assert.deepStrictEqual(matches[0].target, {
-			kind: 'file',
-			file: String.raw`C:\vr3\src\cli\ПодкомандаValidateSyntaxcheck.os`,
-			line: 188,
-		});
-		assert.strictEqual(line.substr(matches[0].startIndex, matches[0].length).endsWith('.os'), true);
-	});
-
 	test('замечание синтаксического контроля: путь по метаданным', () => {
 		// Строка из живого прогона: путь и текст замечания идут через пробел
 		const line = 'ПРЕДУПРЕЖДЕНИЕ -   HTTPСервис.Биллинг.Модуль Возможно ошибочный метод: "УдалитьЗапись"';
@@ -101,14 +86,6 @@ suite('terminalLinks', () => {
 		});
 	});
 
-	test('путь внутри записи OneScript не удваивается', () => {
-		const line = String.raw`{Модуль C:\lib\cmdline.os / Ошибка в строке: 441 / Неизвестный параметр}`;
-
-		const matches = findTerminalLinkMatches(line);
-
-		assert.strictEqual(matches.length, 1, 'общий разбор путей не должен добавить второй фрагмент');
-	});
-
 	test('строка без путей не даёт ссылок', () => {
 		assert.deepStrictEqual(findTerminalLinkMatches('ИНФОРМАЦИЯ - Тестирование поведения завершено'), []);
 	});
@@ -155,7 +132,7 @@ suite('terminalLinks: проект команды', () => {
 	const designer = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout/designer');
 
 	test('ссылка открывает модуль проекта задачи, напечатавшей строку, а не текущего проекта', async () => {
-		const provider = new SourceTerminalLinkProvider(VRunnerManager.getInstance());
+		const provider = new SourceTerminalLinkProvider(ProjectRuntimeContext.getInstance());
 		const terminal = { name: 'Синтаксический контроль проекта' } as vscode.Terminal;
 		rememberTaskProject({ name: terminal.name, source: PLATFORM_TASK_SOURCE }, designer);
 
@@ -172,7 +149,7 @@ suite('terminalLinks: проект команды', () => {
 	});
 
 	test('в терминале без команд расширения ссылка берёт текущий проект', () => {
-		const provider = new SourceTerminalLinkProvider(VRunnerManager.getInstance());
+		const provider = new SourceTerminalLinkProvider(ProjectRuntimeContext.getInstance());
 		const root = path.resolve('/w/текущий');
 
 		const links = runWithProject(root, () =>

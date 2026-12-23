@@ -17,9 +17,22 @@ import {
 	CLUSTER_BINDINGS_STATE_KEY,
 	CONNECTION_BINDINGS_STATE_KEY,
 	CREDENTIAL_SETS_STATE_KEY,
+	DEFAULT_INFOBASE_BINDINGS_STATE_KEY,
 	INFOBASE_BINDINGS_STATE_KEY,
 	SYNCED_STATE_KEYS,
 } from './constants';
+import {
+	applyBatchClusterBindings,
+	applyBatchInfobaseBindings,
+	normalizeStoredDefaultInfobaseBinding,
+	resolveInfobaseSetId,
+	type BatchClusterTarget,
+	type BatchInfobaseTarget,
+	type DefaultInfobaseBinding,
+	type InfobaseBindingSource,
+} from './engine/clusterCredentialsCore';
+
+export type { DefaultInfobaseBinding, InfobaseBindingSource, BatchInfobaseTarget, BatchClusterTarget };
 
 /** Роль набора: она же его вид. */
 export type CredentialRole = 'cluster' | 'agent' | 'infobase';
@@ -205,6 +218,7 @@ export class ClusterCredentialStore {
 	private bindings: InfobaseBinding[] = [];
 	private connectionBindings: ConnectionBinding[] = [];
 	private clusterAdminBindings: ClusterBinding[] = [];
+	private defaultInfobaseBindings: DefaultInfobaseBinding[] = [];
 
 	constructor(
 		private readonly state: SyncedMemento,
@@ -241,6 +255,13 @@ export class ClusterCredentialStore {
 		this.clusterAdminBindings = (Array.isArray(rawClusterBindings) ? rawClusterBindings : [])
 			.map((item) => normalizeStoredClusterBinding(item ?? {}))
 			.filter((item): item is ClusterBinding => item !== undefined);
+		const rawDefaultBindings = this.state.get<Array<Partial<DefaultInfobaseBinding>>>(
+			DEFAULT_INFOBASE_BINDINGS_STATE_KEY,
+			[]
+		);
+		this.defaultInfobaseBindings = (Array.isArray(rawDefaultBindings) ? rawDefaultBindings : [])
+			.map((item) => normalizeStoredDefaultInfobaseBinding(item ?? {}))
+			.filter((item): item is DefaultInfobaseBinding => item !== undefined);
 	}
 
 	/** Наборы в порядке добавления; с ролью — только её наборы. */
@@ -313,11 +334,13 @@ export class ClusterCredentialStore {
 		this.bindings = this.bindings.filter((binding) => binding.setId !== id);
 		this.connectionBindings = this.connectionBindings.filter((binding) => binding.setId !== id);
 		this.clusterAdminBindings = this.clusterAdminBindings.filter((binding) => binding.setId !== id);
+		this.defaultInfobaseBindings = this.defaultInfobaseBindings.filter((binding) => binding.setId !== id);
 		await this.secrets.delete(passwordKey(id));
 		await this.saveSets();
 		await this.saveBindings();
 		await this.saveConnectionBindings();
 		await this.saveClusterBindings();
+		await this.saveDefaultInfobaseBindings();
 	}
 
 	/**
@@ -466,18 +489,100 @@ export class ClusterCredentialStore {
 	}
 
 	/**
-	 * Учётные данные информационной базы: только явная привязка.
-	 *
-	 * @param connectionId - Идентификатор подключения
-	 * @param infobaseId - Идентификатор базы
-	 * @returns Имя и пароль или undefined
+	 * Учётные данные информационной базы по каскаду:
+	 * явная привязка ИБ → набор ИБ по умолчанию для кластера → набор ИБ по умолчанию для подключения.
 	 */
 	async resolveInfobase(
 		connectionId: string,
-		infobaseId: string
+		infobaseId: string,
+		clusterId?: string
 	): Promise<RacCredentials | undefined> {
-		const bound = this.boundSet(connectionId, infobaseId);
-		return bound ? this.toCredentials(bound) : undefined;
+		const resolved = this.resolveInfobaseWithSource(connectionId, clusterId, infobaseId);
+		return resolved ? this.toCredentials(resolved.set) : undefined;
+	}
+
+	/** Разрешает набор администратора ИБ вместе с источником привязки. */
+	resolveInfobaseWithSource(
+		connectionId: string,
+		clusterId: string | undefined,
+		infobaseId: string
+	): { set: CredentialSet; source: InfobaseBindingSource } | undefined {
+		const resolved = resolveInfobaseSetId(connectionId, clusterId, infobaseId, {
+			bindings: this.bindings,
+			defaultBindings: this.defaultInfobaseBindings,
+			sets: this.sets,
+		});
+		if (!resolved) {
+			return undefined;
+		}
+		const set = this.get(resolved.setId);
+		return set ? { set, source: resolved.source } : undefined;
+	}
+
+	/** Список всех дефолтных привязок ИБ (на кластеры и подключения). */
+	listDefaultInfobaseBindings(): DefaultInfobaseBinding[] {
+		return this.defaultInfobaseBindings.map((item) => ({ ...item }));
+	}
+
+	/** Дефолтные привязки ИБ для указанного набора. */
+	defaultInfobaseBindingsForSet(setId: string): DefaultInfobaseBinding[] {
+		return this.defaultInfobaseBindings
+			.filter((item) => item.setId === setId)
+			.map((item) => ({ ...item }));
+	}
+
+	/** Набор ИБ по умолчанию для кластера (или для подключения, если `clusterId` не задан). */
+	boundDefaultInfobaseSet(connectionId: string, clusterId?: string): CredentialSet | undefined {
+		const normalizedCluster = clusterId?.trim() || undefined;
+		const binding = this.defaultInfobaseBindings.find(
+			(item) => item.connectionId === connectionId && (item.clusterId || undefined) === normalizedCluster
+		);
+		return binding ? this.get(binding.setId) : undefined;
+	}
+
+	/** Назначает или снимает набор ИБ по умолчанию для кластера или подключения. */
+	async bindDefaultInfobase(binding: DefaultInfobaseBinding): Promise<void> {
+		const normalizedCluster = binding.clusterId?.trim() || undefined;
+		this.defaultInfobaseBindings = this.defaultInfobaseBindings.filter(
+			(item) => !(item.connectionId === binding.connectionId && (item.clusterId || undefined) === normalizedCluster)
+		);
+		if (binding.setId && this.get(binding.setId)) {
+			this.defaultInfobaseBindings.push({
+				connectionId: binding.connectionId,
+				...(normalizedCluster ? { clusterId: normalizedCluster } : {}),
+				setId: binding.setId,
+				...(binding.connectionName ? { connectionName: binding.connectionName } : {}),
+				...(binding.clusterName ? { clusterName: binding.clusterName } : {}),
+			});
+		}
+		await this.saveDefaultInfobaseBindings();
+	}
+
+	/** Снимает набор ИБ по умолчанию с кластера или подключения. */
+	async unbindDefaultInfobase(connectionId: string, clusterId?: string): Promise<void> {
+		const normalizedCluster = clusterId?.trim() || undefined;
+		this.defaultInfobaseBindings = this.defaultInfobaseBindings.filter(
+			(item) => !(item.connectionId === connectionId && (item.clusterId || undefined) === normalizedCluster)
+		);
+		await this.saveDefaultInfobaseBindings();
+	}
+
+	/** Атомарно обновляет все явные привязки ИБ для набора (Binding Drawer 2.0). */
+	async setInfobaseBindingsForSet(
+		setId: string,
+		targets: readonly BatchInfobaseTarget[]
+	): Promise<void> {
+		this.bindings = applyBatchInfobaseBindings(this.bindings, setId, targets);
+		await this.saveBindings();
+	}
+
+	/** Атомарно обновляет все привязки кластеров для набора (Binding Drawer 2.0). */
+	async setClusterBindingsForSet(
+		setId: string,
+		targets: readonly BatchClusterTarget[]
+	): Promise<void> {
+		this.clusterAdminBindings = applyBatchClusterBindings(this.clusterAdminBindings, setId, targets);
+		await this.saveClusterBindings();
 	}
 
 	/** Привязки всех баз. */
@@ -543,9 +648,13 @@ export class ClusterCredentialStore {
 		this.clusterAdminBindings = this.clusterAdminBindings.filter(
 			(item) => item.connectionId !== connectionId
 		);
+		this.defaultInfobaseBindings = this.defaultInfobaseBindings.filter(
+			(item) => item.connectionId !== connectionId
+		);
 		await this.saveBindings();
 		await this.saveConnectionBindings();
 		await this.saveClusterBindings();
+		await this.saveDefaultInfobaseBindings();
 	}
 
 	private async toCredentials(set: CredentialSet): Promise<RacCredentials> {
@@ -566,6 +675,10 @@ export class ClusterCredentialStore {
 
 	private async saveClusterBindings(): Promise<void> {
 		await this.state.update(CLUSTER_BINDINGS_STATE_KEY, this.clusterAdminBindings);
+	}
+
+	private async saveDefaultInfobaseBindings(): Promise<void> {
+		await this.state.update(DEFAULT_INFOBASE_BINDINGS_STATE_KEY, this.defaultInfobaseBindings);
 	}
 
 	private nextId(): string {

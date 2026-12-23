@@ -1,0 +1,1160 @@
+/*
+ * 1C-AGY Studio UI: Единое многопанельное окно «Сравнение и объединение проектов»
+ * в стиле Araxis Merge + 1C:EDT.
+ * Работает поверх токенов `agy-studio-ui.css` в темах Light / Dark / High Contrast.
+ */
+
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+	--cm-line-conflict: rgba(207, 34, 46, 0.14);
+	--cm-line-main: rgba(9, 105, 218, 0.12);
+	--cm-line-other: rgba(26, 127, 55, 0.13);
+	--cm-line-both: rgba(154, 103, 0, 0.12);
+	--cm-word-added: rgba(26, 127, 55, 0.28);
+	--cm-word-removed: rgba(207, 34, 46, 0.28);
+	--cm-bsl-kw: #0550ae;
+	--cm-bsl-str: #0a3069;
+	--cm-bsl-comment: #57606a;
+	--cm-bsl-preproc: #8250df;
+	--cm-bsl-num: #953800;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+	--cm-line-conflict: rgba(244, 71, 71, 0.17);
+	--cm-line-main: rgba(55, 148, 255, 0.15);
+	--cm-line-other: rgba(63, 185, 80, 0.16);
+	--cm-line-both: rgba(204, 167, 0, 0.15);
+	--cm-word-added: rgba(63, 185, 80, 0.34);
+	--cm-word-removed: rgba(244, 71, 71, 0.34);
+	--cm-bsl-kw: #569cd6;
+	--cm-bsl-str: #ce9178;
+	--cm-bsl-comment: #6a9955;
+	--cm-bsl-preproc: #c586c0;
+	--cm-bsl-num: #b5cea8;
+}
+
+:root {
+	--cm-row-h: 24px;
+	--cm-code-line-h: 20px;
+}
+
+.cm-body {
+	height: 100vh;
+	display: flex;
+	flex-direction: column;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	color: var(--agy-text);
+	background-color: var(--agy-bg, var(--vscode-editor-background));
+}
+
+.cm-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	padding: 8px 10px;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: 0;
+}
+
+.cm-header {
+	flex: 0 0 auto;
+	padding: 6px 10px;
+}
+
+.cm-title-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.cm-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.cm-subtitle {
+	font-size: 11px;
+	color: var(--agy-muted);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 680px;
+}
+
+.cm-header-actions {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.hidden {
+	display: none !important;
+}
+
+/* Панель параметров сравнения */
+.cm-setup-panel {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 10px 12px;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	box-shadow: var(--agy-shadow-sm);
+}
+
+.cm-setup-top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.cm-setup-presets {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+	flex-wrap: wrap;
+}
+
+.cm-hint {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.cm-setup-run {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.cm-sources-grid {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(220px, 1fr));
+	gap: 8px;
+}
+
+@media (max-width: 1040px) {
+	.cm-sources-grid {
+		grid-template-columns: 1fr;
+	}
+}
+
+.cm-source-card {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-2);
+	min-width: 0;
+	overflow: hidden;
+}
+
+.cm-source-card.is-disabled {
+	opacity: 0.52;
+}
+
+.cm-source-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.cm-source-badge {
+	font-size: 11px;
+	font-weight: 700;
+	padding: 2px 7px;
+	border-radius: var(--agy-radius-pill);
+	border: 1px solid var(--agy-border);
+	max-width: 100%;
+	white-space: normal;
+	overflow-wrap: anywhere;
+}
+
+.cm-source-head > .cm-select {
+	flex: 1 1 150px;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.cm-source-preset-row {
+	display: flex;
+	align-items: center;
+	min-width: 0;
+}
+
+.cm-source-preset {
+	width: 100%;
+	min-width: 0;
+	max-width: 100%;
+}
+
+.cm-source-badge.is-main {
+	color: var(--agy-info);
+	border-color: var(--agy-info-border);
+	background: var(--agy-info-soft);
+}
+
+.cm-source-badge.is-other {
+	color: var(--agy-ok);
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+}
+
+.cm-source-badge.is-ancestor {
+	color: var(--agy-warn);
+	border-color: var(--agy-warn-border);
+	background: var(--agy-warn-soft);
+}
+
+.cm-source-row,
+.cm-source-extra {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-width: 0;
+}
+
+.cm-source-row > .cm-input {
+	flex: 1 1 0%;
+	min-width: 0;
+	width: auto;
+}
+
+.cm-source-row > .ghost-btn {
+	flex: 0 0 auto;
+	white-space: nowrap;
+}
+
+.cm-input,
+.cm-select {
+	background: var(--vscode-input-background, var(--agy-surface-1));
+	color: var(--vscode-input-foreground, var(--agy-text));
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	border-radius: var(--agy-radius-xs);
+	padding: 4px 7px;
+	font-family: inherit;
+	font-size: 12px;
+	box-sizing: border-box;
+}
+
+.cm-input {
+	width: 100%;
+	min-width: 0;
+}
+
+.cm-input-sm {
+	padding: 3px 6px;
+	font-size: 11px;
+}
+
+.cm-input:focus,
+.cm-select:focus {
+	outline: 1px solid var(--agy-accent);
+	border-color: var(--agy-accent);
+}
+
+.cm-options-bar {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 10px 14px;
+	padding-top: 4px;
+	border-top: 1px solid var(--agy-border-subtle);
+	font-size: 12px;
+}
+
+.cm-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	cursor: pointer;
+	user-select: none;
+	font-size: 12px;
+}
+
+.cm-check input[type="checkbox"] {
+	accent-color: var(--agy-accent);
+}
+
+.cm-inline-field {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 12px;
+}
+
+.cm-settings-picker {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	margin-left: auto;
+	flex-wrap: wrap;
+}
+
+.cm-settings-field .cm-input {
+	width: 220px;
+}
+
+.cm-validation {
+	padding: 6px 10px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+	font-size: 12px;
+}
+
+.cm-progress-wrap {
+	display: flex;
+	align-items: center;
+	gap: 10px;
+}
+
+.cm-progress-track {
+	flex: 1 1 220px;
+	height: 6px;
+	border-radius: var(--agy-radius-pill);
+	background: var(--agy-surface-2);
+	border: 1px solid var(--agy-border-subtle);
+	overflow: hidden;
+}
+
+.cm-progress-fill {
+	width: 15%;
+	height: 100%;
+	background: var(--agy-accent-gradient);
+	transition: width 0.2s ease;
+}
+
+.cm-progress-text {
+	font-size: 11px;
+	color: var(--agy-muted);
+	white-space: nowrap;
+}
+
+/* Панель фильтров ERP/КА */
+.cm-filter-toolbar {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	padding: 6px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+}
+
+.cm-filter-chips {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.cm-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	padding: 3px 9px;
+	border-radius: var(--agy-radius-pill);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+}
+
+.cm-chip:hover {
+	border-color: var(--agy-border-strong);
+}
+
+.cm-chip.is-active {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+	font-weight: 600;
+}
+
+.cm-chip.is-danger.is-active {
+	border-color: var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+}
+
+.cm-chip.is-ok.is-active {
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-ok);
+}
+
+.cm-chip.is-info.is-active {
+	border-color: var(--agy-info-border);
+	background: var(--agy-info-soft);
+	color: var(--agy-info);
+}
+
+.cm-chip-count {
+	padding: 0 5px;
+	border-radius: var(--agy-radius-pill);
+	background: var(--agy-bg);
+	font-size: 11px;
+	font-weight: 700;
+}
+
+.cm-filter-controls {
+	display: flex;
+	align-items: center;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.cm-search-box {
+	flex: 1 1 180px;
+	max-width: 280px;
+}
+
+/* Главная сплит-панель */
+.cm-split {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-bg);
+	overflow: hidden;
+}
+
+.cm-split.layout-horizontal {
+	flex-direction: column;
+}
+
+.cm-split.layout-vertical {
+	flex-direction: row;
+}
+
+.cm-split.layout-fullscreen .cm-tree-pane,
+.cm-split.layout-fullscreen .cm-split-resizer {
+	display: none;
+}
+
+.cm-tree-pane {
+	flex: 0 0 38%;
+	min-height: 150px;
+	min-width: 280px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+	background: var(--agy-surface-1);
+}
+
+.cm-split.layout-vertical .cm-tree-pane {
+	flex: 0 0 42%;
+}
+
+.cm-split-resizer {
+	flex: 0 0 5px;
+	background: var(--agy-border-subtle);
+	cursor: row-resize;
+}
+
+.cm-split.layout-vertical .cm-split-resizer {
+	cursor: col-resize;
+}
+
+.cm-split-resizer:hover {
+	background: var(--agy-accent);
+}
+
+.cm-viewer-pane {
+	flex: 1 1 auto;
+	min-height: 180px;
+	min-width: 320px;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+/* Виртуализированная таблица дерева (24px строки) */
+.cm-tree-header,
+.cm-tree-row {
+	display: grid;
+	grid-template-columns: 28px minmax(180px, 2.2fr) 92px 135px 78px 78px 78px 170px 76px;
+	align-items: center;
+	gap: 6px;
+	padding: 0 8px;
+	box-sizing: border-box;
+	font-size: 12px;
+}
+
+.cm-tree-header {
+	flex: 0 0 auto;
+	height: 26px;
+	font-weight: 600;
+	font-size: 11px;
+	color: var(--agy-muted);
+	background: var(--agy-surface-2);
+	border-bottom: 1px solid var(--agy-border);
+	user-select: none;
+}
+
+.cm-tree-viewport {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	position: relative;
+}
+
+.cm-tree-spacer {
+	position: relative;
+	width: 100%;
+	min-width: 820px;
+}
+
+.cm-tree-rows {
+	position: absolute;
+	left: 0;
+	right: 0;
+	top: 0;
+}
+
+.cm-tree-row {
+	height: 24px;
+	line-height: 24px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.cm-tree-row:hover {
+	background: var(--vscode-list-hoverBackground, var(--agy-surface-2));
+}
+
+.cm-tree-row.is-selected {
+	background: var(--vscode-list-activeSelectionBackground, var(--agy-accent-soft));
+	color: var(--vscode-list-activeSelectionForeground, var(--agy-text));
+}
+
+.cm-col-obj {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+}
+
+.cm-obj-type {
+	font-size: 10px;
+	color: var(--agy-muted);
+	padding: 0 4px;
+	border-radius: 3px;
+	background: var(--agy-surface-2);
+}
+
+.cm-status-badge {
+	display: inline-block;
+	padding: 1px 6px;
+	border-radius: var(--agy-radius-pill);
+	font-size: 10px;
+	font-weight: 600;
+	border: 1px solid var(--agy-border);
+}
+
+.cm-status-badge.is-conflict {
+	color: var(--agy-danger);
+	border-color: var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+}
+
+.cm-status-badge.is-modified {
+	color: var(--agy-warn);
+	border-color: var(--agy-warn-border);
+	background: var(--agy-warn-soft);
+}
+
+.cm-status-badge.is-added {
+	color: var(--agy-ok);
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+}
+
+.cm-status-badge.is-deleted,
+.cm-status-badge.is-main {
+	color: var(--agy-info);
+	border-color: var(--agy-info-border);
+	background: var(--agy-info-soft);
+}
+
+.cm-rule-select {
+	width: 100%;
+	height: 20px;
+	font-size: 11px;
+	padding: 0 4px;
+}
+
+.cm-empty-state {
+	padding: 28px 16px;
+	text-align: center;
+	color: var(--agy-muted);
+	font-size: 12px;
+}
+
+/* Araxis-style Visual Merge Viewer */
+.cm-viewer-toolbar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding: 6px 10px;
+	background: var(--agy-surface-2);
+	border-bottom: 1px solid var(--agy-border);
+}
+
+.cm-viewer-title-group {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	min-width: 0;
+}
+
+.cm-viewer-subtabs,
+.cm-viewer-controls,
+.cm-layout-switcher {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+}
+
+.cm-subtab,
+.cm-layout-btn {
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	color: var(--agy-text);
+	border-radius: var(--agy-radius-xs);
+	padding: 3px 8px;
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.cm-subtab.is-active,
+.cm-layout-btn.is-active {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+	font-weight: 600;
+}
+
+.cm-viewer-content {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.cm-bsl-container {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+
+.cm-ancestor-drawer {
+	flex: 0 0 130px;
+	display: flex;
+	flex-direction: column;
+	border-bottom: 1px solid var(--agy-border);
+	min-height: 0;
+}
+
+.cm-araxis-grid {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1.15fr) 44px minmax(0, 1fr) 16px;
+	overflow: hidden;
+}
+
+.cm-araxis-grid.is-two-way-collapsed {
+	grid-template-columns: minmax(0, 1fr) 44px minmax(0, 1.15fr) 44px minmax(0, 1fr) 16px;
+}
+
+.cm-pane-col {
+	display: flex;
+	flex-direction: column;
+	min-width: 0;
+	min-height: 0;
+	border-right: 1px solid var(--agy-border-subtle);
+}
+
+.cm-pane-head {
+	flex: 0 0 auto;
+	height: 24px;
+	padding: 0 8px;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	font-size: 11px;
+	font-weight: 600;
+	background: var(--agy-surface-1);
+	border-bottom: 1px solid var(--agy-border);
+}
+
+.cm-pane-head.is-main {
+	border-top: 2px solid var(--agy-info);
+}
+
+.cm-pane-head.is-result {
+	border-top: 2px solid var(--agy-accent);
+}
+
+.cm-pane-head.is-other {
+	border-top: 2px solid var(--agy-ok);
+}
+
+.cm-pane-meta {
+	font-weight: 400;
+	color: var(--agy-muted);
+}
+
+.cm-code-pane {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	font-family: var(--vscode-editor-font-family, Consolas, monospace);
+	font-size: var(--vscode-editor-font-size, 12px);
+	line-height: var(--cm-code-line-h);
+	padding: 4px 0;
+	background: var(--vscode-editor-background);
+}
+
+.cm-code-line {
+	display: flex;
+	align-items: stretch;
+	height: var(--cm-code-line-h);
+	line-height: var(--cm-code-line-h);
+	white-space: pre;
+	padding-right: 8px;
+}
+
+.cm-code-line.is-hunk-conflict {
+	background: var(--cm-line-conflict);
+}
+
+.cm-code-line.is-hunk-mainOnly,
+.cm-code-line.is-hunk-deleted {
+	background: var(--cm-line-main);
+}
+
+.cm-code-line.is-hunk-otherOnly,
+.cm-code-line.is-hunk-added {
+	background: var(--cm-line-other);
+}
+
+.cm-code-line.is-hunk-bothSame,
+.cm-code-line.is-hunk-modified {
+	background: var(--cm-line-both);
+}
+
+.cm-code-line.is-active-hunk {
+	outline: 1px solid var(--agy-accent);
+}
+
+.cm-ln {
+	flex: 0 0 42px;
+	text-align: right;
+	padding-right: 8px;
+	color: var(--vscode-editorLineNumber-foreground, var(--agy-muted));
+	user-select: none;
+	font-size: 11px;
+}
+
+.cm-code-text {
+	flex: 1 1 auto;
+	white-space: pre;
+}
+
+.cm-tok-kw {
+	color: var(--cm-bsl-kw);
+	font-weight: 600;
+}
+
+.cm-tok-str {
+	color: var(--cm-bsl-str);
+}
+
+.cm-tok-comment {
+	color: var(--cm-bsl-comment);
+	font-style: italic;
+}
+
+.cm-tok-preproc {
+	color: var(--cm-bsl-preproc);
+}
+
+.cm-tok-num {
+	color: var(--cm-bsl-num);
+}
+
+.cm-inline-add {
+	background: var(--cm-word-added);
+	border-radius: 2px;
+}
+
+.cm-inline-del {
+	background: var(--cm-word-removed);
+	border-radius: 2px;
+	text-decoration: line-through;
+}
+
+/* Редактируемая панель результата */
+.cm-result-wrap {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+	background: var(--vscode-editor-background);
+}
+
+.cm-result-backdrop {
+	position: absolute;
+	inset: 0;
+	overflow: hidden;
+	pointer-events: none;
+	padding: 4px 0;
+	font-family: var(--vscode-editor-font-family, Consolas, monospace);
+	font-size: var(--vscode-editor-font-size, 12px);
+	line-height: var(--cm-code-line-h);
+}
+
+.cm-result-textarea {
+	position: relative;
+	z-index: 2;
+	width: 100%;
+	height: 100%;
+	border: none;
+	outline: none;
+	resize: none;
+	box-sizing: border-box;
+	padding: 4px 8px 4px 46px;
+	margin: 0;
+	background: transparent;
+	color: var(--vscode-editor-foreground, var(--agy-text));
+	caret-color: var(--vscode-editorCursor-foreground, var(--agy-accent));
+	font-family: var(--vscode-editor-font-family, Consolas, monospace);
+	font-size: var(--vscode-editor-font-size, 12px);
+	line-height: var(--cm-code-line-h);
+	white-space: pre;
+	overflow: auto;
+}
+
+/* SVG-ленты Безье Araxis */
+.cm-ribbon-col {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	background: var(--agy-surface-1);
+	border-right: 1px solid var(--agy-border-subtle);
+}
+
+.cm-ribbon-head {
+	flex: 0 0 auto;
+	height: 24px;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	font-size: 11px;
+	color: var(--agy-muted);
+	border-bottom: 1px solid var(--agy-border);
+}
+
+.cm-ribbon-stage {
+	position: relative;
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: hidden;
+}
+
+.cm-ribbon-svg {
+	width: 100%;
+	height: 100%;
+	display: block;
+}
+
+.cm-ribbon-path {
+	fill-opacity: 0.24;
+	stroke-width: 1.25;
+	stroke-opacity: 0.8;
+}
+
+.cm-ribbon-path.is-conflict {
+	fill: var(--agy-danger);
+	stroke: var(--agy-danger);
+}
+
+.cm-ribbon-path.is-mainOnly,
+.cm-ribbon-path.is-deleted {
+	fill: var(--agy-info);
+	stroke: var(--agy-info);
+}
+
+.cm-ribbon-path.is-otherOnly,
+.cm-ribbon-path.is-added {
+	fill: var(--agy-ok);
+	stroke: var(--agy-ok);
+}
+
+.cm-ribbon-path.is-bothSame,
+.cm-ribbon-path.is-modified {
+	fill: var(--agy-warn);
+	stroke: var(--agy-warn);
+}
+
+.cm-ribbon-actions {
+	position: absolute;
+	inset: 0;
+	pointer-events: none;
+}
+
+.cm-hunk-btn-group {
+	position: absolute;
+	left: 2px;
+	right: 2px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 2px;
+	pointer-events: auto;
+}
+
+.cm-hunk-btn {
+	width: 34px;
+	height: 18px;
+	padding: 0;
+	border-radius: 3px;
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-elevated);
+	color: var(--agy-text);
+	font-size: 11px;
+	line-height: 1;
+	cursor: pointer;
+	box-shadow: var(--agy-shadow-sm);
+}
+
+.cm-hunk-btn:hover {
+	border-color: var(--agy-accent);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+}
+
+/* Вертикальная миникарта */
+.cm-minimap {
+	position: relative;
+	background: var(--agy-surface-1);
+	cursor: pointer;
+	overflow: hidden;
+}
+
+.cm-minimap-mark {
+	position: absolute;
+	left: 2px;
+	right: 2px;
+	min-height: 2px;
+	border-radius: 1px;
+}
+
+.cm-minimap-mark.is-conflict {
+	background: var(--agy-danger);
+}
+
+.cm-minimap-mark.is-mainOnly,
+.cm-minimap-mark.is-deleted {
+	background: var(--agy-info);
+}
+
+.cm-minimap-mark.is-otherOnly,
+.cm-minimap-mark.is-added {
+	background: var(--agy-ok);
+}
+
+.cm-minimap-mark.is-bothSame,
+.cm-minimap-mark.is-modified {
+	background: var(--agy-warn);
+}
+
+/* Табличный diff (.mdo, Rights.rights, Predefined.xml) */
+.cm-table-container {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	padding: 10px 12px;
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.cm-diff-table {
+	width: 100%;
+	border-collapse: collapse;
+	font-size: 12px;
+}
+
+.cm-diff-table th,
+.cm-diff-table td {
+	padding: 5px 8px;
+	border: 1px solid var(--agy-border-subtle);
+	text-align: left;
+	vertical-align: top;
+}
+
+.cm-diff-table th {
+	background: var(--agy-surface-2);
+	position: sticky;
+	top: 0;
+	z-index: 1;
+}
+
+.cm-diff-table tr.is-conflict {
+	background: var(--cm-line-conflict);
+}
+
+.cm-diff-table tr.is-changed {
+	background: var(--cm-line-both);
+}
+
+.cm-row-arrow-btns {
+	display: inline-flex;
+	gap: 4px;
+}
+
+.cm-arrow-btn {
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-1);
+	color: var(--agy-text);
+	border-radius: 3px;
+	padding: 1px 6px;
+	cursor: pointer;
+	font-size: 11px;
+}
+
+.cm-arrow-btn.is-active {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+	font-weight: 700;
+}
+
+/* Модальное окно ручного сопоставления */
+.cm-modal {
+	position: fixed;
+	inset: 0;
+	z-index: 4000;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	background: var(--agy-backdrop);
+}
+
+.cm-modal-card {
+	width: 520px;
+	max-width: 92vw;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-elevated);
+	box-shadow: var(--agy-shadow-md);
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	padding: 12px 14px;
+}
+
+.cm-modal-head,
+.cm-modal-foot {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.cm-modal-body {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+}
+
+.cm-modal-field {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	font-size: 12px;
+}
+
+.cm-status-bar {
+	flex: 0 0 auto;
+	margin-top: 0;
+}
+
+/* High Contrast & Forced Colors */
+@media (forced-colors: active) {
+	.cm-setup-panel,
+	.cm-source-card,
+	.cm-filter-toolbar,
+	.cm-split,
+	.cm-chip,
+	.cm-subtab,
+	.cm-layout-btn,
+	.cm-hunk-btn,
+	.cm-arrow-btn,
+	.cm-modal-card,
+	.cm-input,
+	.cm-select {
+		border: 1px solid var(--vscode-contrastBorder, ButtonText);
+	}
+}
+
+body.vscode-high-contrast .cm-setup-panel,
+body.vscode-high-contrast .cm-source-card,
+body.vscode-high-contrast .cm-filter-toolbar,
+body.vscode-high-contrast .cm-split,
+body.vscode-high-contrast .cm-chip,
+body.vscode-high-contrast .cm-subtab,
+body.vscode-high-contrast .cm-layout-btn,
+body.vscode-high-contrast .cm-hunk-btn,
+body.vscode-high-contrast .cm-arrow-btn,
+body.vscode-high-contrast .cm-modal-card,
+body.vscode-high-contrast .cm-tree-row,
+[data-agy-color-kind*="high-contrast"] .cm-setup-panel,
+[data-agy-color-kind*="high-contrast"] .cm-split {
+	border-color: var(--vscode-contrastBorder, var(--vscode-focusBorder));
+}

@@ -76,7 +76,7 @@ export class ExtensionsCommands extends BaseCommand {
 				.filter((root) => root.format === 'edt')
 				.map((root) => root.dir);
 			baseProjectDir = designerExtensionBase(
-				absolute(path.join(this.vrunner.getOutPath(), CONVERTED_CONFIGURATION_DIR)),
+				absolute(path.join(this.runtime.getOutPath(), CONVERTED_CONFIGURATION_DIR)),
 				edtConfigurations
 			);
 			if (baseProjectDir === undefined) {
@@ -87,7 +87,7 @@ export class ExtensionsCommands extends BaseCommand {
 			}
 		}
 
-		const defaultOut = path.join(this.vrunner.getOutPath(), 'cfe-converted', selected.name);
+		const defaultOut = path.join(this.runtime.getOutPath(), 'cfe-converted', selected.name);
 		const outputPath = opts?.wait === true
 			? defaultOut
 			: await this.pickOutputPath(defaultOut, 'Каталог для конвертированного исходного кода');

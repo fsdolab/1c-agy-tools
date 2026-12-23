@@ -13,7 +13,8 @@ import { runWithHooks } from '../shared/commandHooks';
 import { parseDotEnv } from '../shared/dotEnv';
 import { logger } from '../shared/logger';
 import { notifyQuiet } from '../shared/notify';
-import { projectPlatformRoots } from '../shared/platformSettings';
+import { resolvePlatformBinaryInRoots } from '../shared/platformBinary';
+import { projectPlatformRoots, projectPlatformVersion } from '../shared/platformSettings';
 import { confirmGuiCommandInRemote } from '../shared/remoteEnv';
 import { needsXvfbWrapper } from '../shared/vanessaComponent';
 import { resolveDirectPlatformBinary } from '../shared/yaxunitDirectCore';
@@ -53,15 +54,15 @@ export class RunCommands extends BaseCommand {
 			|| envMap.get('IB_CONNECTION')?.trim()
 			|| envMap.get('ONEC_IB_CONNECTION')?.trim()
 			|| '';
-		const ibConnection = explicitConn || (await this.vrunner.getIbConnectionValue?.() ?? '');
-		const fallbackCreds = explicitConn ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibConnection = explicitConn || (await this.runtime.getIbConnectionValue(workspaceRoot) ?? '');
+		const fallbackCreds = explicitConn ? undefined : await this.runtime.getIbCredentials(workspaceRoot);
 		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
 		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
 		return { ibConnection, ibUser, ibPassword, envMap };
 	}
 
 	/**
-	 * Запускает 1С:Предприятие напрямую через `1cv8c` (без vrunner).
+	 * Запускает 1С:Предприятие напрямую через `1cv8c`.
 	 */
 	async runEnterprise(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const commandName = getRunEnterpriseCommandName();
@@ -75,7 +76,7 @@ export class RunCommands extends BaseCommand {
 	}
 
 	/**
-	 * Запускает Конфигуратор 1С напрямую через `1cv8` (без vrunner).
+	 * Запускает Конфигуратор 1С напрямую через `1cv8`.
 	 */
 	async runDesigner(opts?: CommandExecutionOptions): Promise<StructuredCommandResult | void> {
 		const commandName = getRunDesignerCommandName();
@@ -105,11 +106,13 @@ export class RunCommands extends BaseCommand {
 
 		try {
 			const conn = await this.resolveConnection(cwd, opts);
-			const platformBin = resolveDirectPlatformBinary(
-				projectPlatformRoots(cwd),
-				tool,
-				conn.envMap.get('ONEC_BIN_PATH')
-			);
+			const explicitBinDir = conn.envMap.get('ONEC_BIN_PATH');
+			const requestedVersion = projectPlatformVersion(cwd);
+			const platformRoots = projectPlatformRoots(cwd);
+			const platformBin = explicitBinDir
+				? resolveDirectPlatformBinary(platformRoots, tool, explicitBinDir)
+				: (resolvePlatformBinaryInRoots(platformRoots, tool, { requestedVersion })
+					?? resolveDirectPlatformBinary(platformRoots, tool));
 			if (!platformBin) {
 				return this.reportUnavailable(
 					`Не найден исполняемый файл ${tool}. Задайте ONEC_BIN_PATH в .env или 1c-agy-tools.platform.path.`,

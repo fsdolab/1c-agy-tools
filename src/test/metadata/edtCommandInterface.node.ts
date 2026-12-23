@@ -14,7 +14,15 @@ import {
 } from '../../features/metadata/edtCommandInterface';
 
 async function resolveDemoCfgSrc(): Promise<string | undefined> {
+	const envRoot = process.env.DEMOAI27_ROOT?.trim();
 	const candidates = [
+		...(envRoot
+			? [
+					path.resolve(envRoot, 'DEMOAI27', 'src'),
+					path.resolve(envRoot, 'cfg', 'DEMOAI27', 'src'),
+				]
+			: []),
+		path.resolve('d:/DEV/EDT/DEMOAI27/DEMOAI27/src'),
 		path.resolve(__dirname, '../../../..', 'DEMOAI27', 'cfg', 'DEMOAI27', 'src'),
 		path.resolve(process.cwd(), '..', 'DEMOAI27', 'cfg', 'DEMOAI27', 'src'),
 		path.resolve(process.cwd(), 'DEMOAI27', 'cfg', 'DEMOAI27', 'src'),

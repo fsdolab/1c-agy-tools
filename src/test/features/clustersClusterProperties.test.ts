@@ -6,7 +6,7 @@ import {
 	validateClusterForm,
 } from '../../features/clusters/clusterProperties';
 import { changedValues, toPropertyValues } from '../../features/clusters/propertiesForm';
-import { unappliedFields } from '../../features/clusters/propertiesPanel';
+import { unappliedFields } from '../../features/clusters/propertiesForm';
 
 /** Ответ платформы 8.5 на `cluster info`. */
 const RECORD = {

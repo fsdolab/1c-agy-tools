@@ -10,12 +10,10 @@ import { LaunchProfileViewProvider } from '../launch/launchProfileViewProvider';
 import * as path from 'node:path';
 import { ServiceFilesTreeProvider, openServiceFile } from '../serviceFiles/serviceFilesTree';
 import { currentRoot } from '../../shared/workspaceProjects';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { notifyQuiet } from '../../shared/notify';
 import {
-	formatMissingProfileFile,
 	formatProfileLinks,
-	profileFileMissing,
 	profileLinks,
 } from '../testing/profileLinks';
 import { showTextTask } from '../tasks/platformTask';
@@ -31,7 +29,7 @@ export interface MainTreeViewRegistration {
 export function registerMainTreeView(
 	context: vscode.ExtensionContext
 ): MainTreeViewRegistration {
-	// Дерево создаём всегда: при отсутствии проекта панель скрыта (when), после создания packagedef — показывается
+	// Дерево создаём всегда: при отсутствии проекта панель скрыта (when), после инициализации — показывается
 	const treeDataProvider = new PlatformTreeDataProvider(
 		context.extensionUri,
 		context
@@ -41,8 +39,9 @@ export function registerMainTreeView(
 		showCollapseAll: true,
 	});
 
-	// Плашка «Профиль запуска»: с чем работают команды vrunner
-	const launchProfileProvider = new LaunchProfileViewProvider(VRunnerManager.getInstance());
+	const runtime = ProjectRuntimeContext.getInstance(context);
+	// Плашка «Профиль запуска»: с чем работают команды платформы и EDT
+	const launchProfileProvider = new LaunchProfileViewProvider(runtime);
 	const profileTreeView = vscode.window.createTreeView('1c-agy-tools-tools-profile', {
 		treeDataProvider: launchProfileProvider,
 		showCollapseAll: false,
@@ -54,8 +53,7 @@ export function registerMainTreeView(
 		showCollapseAll: false,
 	});
 
-	const vrunner = VRunnerManager.getInstance();
-	const serviceFilesProvider = new ServiceFilesTreeProvider(vrunner);
+	const serviceFilesProvider = new ServiceFilesTreeProvider(runtime);
 	const serviceFilesView = vscode.window.createTreeView('1c-agy-tools-service-files-tree', {
 		treeDataProvider: serviceFilesProvider,
 		showCollapseAll: true,
@@ -66,14 +64,13 @@ export function registerMainTreeView(
 			showWorkspaceRequired();
 			return;
 		}
-		const file = vrunner.getActiveEnvFile();
-		if (await profileFileMissing(root, file)) {
-			await showTextTask('Проверить связи', formatMissingProfileFile(file), root, 1);
-			return;
-		}
-		const { settings, schema } = await vrunner.readActiveSettings();
-		const links = await profileLinks(root, settings, schema);
-		await showTextTask('Проверить связи', formatProfileLinks(file, links), root, links.every((link) => link.ok) ? 0 : 1);
+		const links = await profileLinks(root);
+		await showTextTask(
+			'Проверить связи',
+			formatProfileLinks('.agt/infobase-links.json', links),
+			root,
+			links.every((link) => link.ok) ? 0 : 1
+		);
 	});
 	const serviceFilesRefresh = vscode.commands.registerCommand('1c-agy-tools.serviceFiles.refresh', () => {
 		serviceFilesProvider.refresh();

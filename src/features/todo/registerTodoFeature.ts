@@ -6,9 +6,15 @@ import {
 } from '../../shared/workspaceProjects';
 import {
 	TodoPanelTreeDataProvider,
-	type FilterScope,
+	type FilterScope as PanelFilterScope,
 } from './todoPanelView';
-import { configuredTodoTags } from './todoScanner';
+import {
+	clearTodoCache,
+	configuredTodoTags,
+	invalidateTodoCacheForUri,
+} from './todoScanner';
+
+type FilterScope = Exclude<PanelFilterScope, 'os'>;
 
 export interface RegisterTodoFeatureParams {
 	todoPanelProvider: TodoPanelTreeDataProvider;
@@ -102,7 +108,6 @@ export function registerTodoFeature(
 		},
 		{ label: '$(markdown)  Markdown', description: 'Файлы .md', scope: 'md' },
 		{ label: '$(code)  BSL', description: 'Модули .bsl', scope: 'bsl' },
-		{ label: '$(file-code)  OScript', description: 'Файлы .os', scope: 'os' },
 		{
 			label: '$(beaker)  Feature',
 			description: 'Сценарии Gherkin .feature',
@@ -164,12 +169,20 @@ export function registerTodoFeature(
 	});
 
 	const onTodoRelevantSave = vscode.workspace.onDidSaveTextDocument((doc) => {
+		if (doc.uri.scheme === 'file') {
+			invalidateTodoCacheForUri(doc.uri);
+		}
 		if (isProjectRef.current && doc.uri.scheme === 'file') {
 			todoPanelProvider.documentSaved(doc);
 		}
 	});
 
 	const pathsChanged = (uris: readonly vscode.Uri[], tree: boolean): void => {
+		for (const uri of uris) {
+			if (uri.scheme === 'file') {
+				invalidateTodoCacheForUri(uri);
+			}
+		}
 		if (isProjectRef.current) {
 			todoPanelProvider.pathsChanged(uris, tree);
 		}
@@ -184,6 +197,15 @@ export function registerTodoFeature(
 	const onTodoFilesRename = vscode.workspace.onDidRenameFiles((event) =>
 		pathsChanged(event.files.flatMap((file) => [file.oldUri, file.newUri]), true)
 	);
+
+	const onTodoConfigChange = vscode.workspace.onDidChangeConfiguration((event) => {
+		if (event.affectsConfiguration('1c-agy-tools.todo')) {
+			clearTodoCache();
+			if (isProjectRef.current) {
+				void todoPanelProvider.refresh();
+			}
+		}
+	});
 
 	const onProjectsChange = onDidChangeProjects(() => todoPanelProvider.projectsChanged());
 	const onCurrentProjectChange = onDidChangeCurrentProject(() => todoPanelProvider.currentProjectChanged());
@@ -208,6 +230,7 @@ export function registerTodoFeature(
 		onTodoFilesCreate,
 		onTodoFilesDelete,
 		onTodoFilesRename,
+		onTodoConfigChange,
 		onProjectsChange,
 		onCurrentProjectChange,
 		todoPanelProvider,

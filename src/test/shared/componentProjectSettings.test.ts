@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ensureOnecDebugAdapter } from '../../features/debug/onecDebugAdapterBootstrap';
+import { ensureAllure } from '../../shared/allureComponent';
 import { edtWorkspaceDir, readEdtSettings } from '../../features/edt/edtRunner';
 import { projectPlatformRoots } from '../../shared/platformSettings';
 import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
@@ -30,8 +30,8 @@ suite('область настроек компонентов и EDT', () => {
 		}
 
 		for (const key of [
-			'1c-agy-tools.components.path.adapter',
-			'1c-agy-tools.components.autoload.adapter',
+			'1c-agy-tools.components.path.allure',
+			'1c-agy-tools.components.autoload.allure',
 			'1c-agy-tools.components.path.java',
 			'1c-agy-tools.platform.path',
 			'1c-agy-tools.edt.version',
@@ -111,17 +111,17 @@ suite('настройки компонентов и EDT читаются для 
 		}
 	}
 
-	test('адаптер отладки берётся из настроек проекта', async () => {
-		const firstDll = touch(first, 'OnecDebugAdapter.dll');
-		const secondDll = touch(second, 'OnecDebugAdapter.dll');
-		values.set(first, { 'components.path.adapter': firstDll });
-		values.set(second, { 'components.path.adapter': secondDll });
+	test('путь к Allure берётся из настроек проекта', async () => {
+		const firstBat = touch(first, 'allure.bat');
+		const secondBat = touch(second, 'allure.bat');
+		values.set(first, { 'components.path.allure': firstBat });
+		values.set(second, { 'components.path.allure': secondBat });
 
-		const runtime = await ensureOnecDebugAdapter(context, first);
-		const current = await runWithProject(second, () => ensureOnecDebugAdapter(context));
+		const resolved = await ensureAllure(context, first);
+		const current = await runWithProject(second, () => ensureAllure(context));
 
-		assert.deepStrictEqual(runtime.args, [firstDll]);
-		assert.deepStrictEqual(current.args, [secondDll]);
+		assert.strictEqual(resolved, firstBat);
+		assert.strictEqual(current, secondBat);
 		assertScopes(first, second);
 	});
 

@@ -4,7 +4,7 @@
  * - `refresh` отменяет предыдущий скан и передаёт {@link vscode.CancellationToken} в сканер;
  *   скрытое дерево сканируется, когда его покажут.
  * - При нескольких проектах разделы группируются по проекту, выбранный проект первым.
- * - У элементов артефактов `resourceUri` — каталог/файл для команд сборки и vrunner; открытие в редакторе
+ * - У элементов артефактов `resourceUri` — каталог/файл для команд сборки; открытие в редакторе
  *   выполняется по корневому файлу (`ArtifactItem.openTargetUri`), `projectRoot` — корень проекта артефакта.
  *
  * @module projectArtifactsView
@@ -220,12 +220,6 @@ export class ProjectArtifactsTreeDataProvider
 				count: result.extensions.length,
 			},
 			{
-				id: 'packages',
-				label: 'Пакеты',
-				icon: 'package',
-				count: result.packages.length,
-			},
-			{
 				id: 'processors',
 				label: 'Внешние обработки',
 				icon: 'tools',
@@ -238,14 +232,7 @@ export class ProjectArtifactsTreeDataProvider
 				count: result.reports.length,
 			},
 		];
-		// У OneScript нет конфигурации и расширений. Пакеты есть, когда есть исходник или собранный файл.
-		// Обработки и отчёты те же разделы, что у проекта 1С, и стоят в конце.
-		const visible = result.oneScript
-			? sections.filter((section) =>
-				(section.id === 'packages' && section.count > 0) ||
-				((section.id === 'processors' || section.id === 'reports') && section.count > 0))
-			: sections.filter((section) => section.id !== 'packages' || section.count > 0);
-		return visible.map(
+		return sections.map(
 			(s) => new SectionItem(s.label, s.count, s.icon, s.id, result)
 		);
 	}
@@ -265,11 +252,6 @@ export class ProjectArtifactsTreeDataProvider
 				return this.buildArtifactItems(result.processors, viewMode, result.root);
 			case 'reports':
 				return this.buildArtifactItems(result.reports, viewMode, result.root);
-			case 'packages':
-				return [
-					...this.buildArtifactItems(result.packages.filter((artifact) => artifact.kind === 'source'), viewMode, result.root),
-					...this.buildArtifactItems(result.packages.filter((artifact) => artifact.kind === 'binary'), viewMode, result.root),
-				];
 			default:
 				return [];
 		}
@@ -425,11 +407,7 @@ export class ProjectArtifactsTreeDataProvider
 		parentDirDescription?: string
 	): ArtifactTreeItem {
 		const label = a.name;
-		const icon = a.type === 'package' && a.kind === 'binary'
-			? 'package'
-			: a.kind === 'source' && a.type !== 'package'
-				? 'folder'
-				: 'file';
+		const icon = a.kind === 'source' ? 'folder' : 'file';
 		const isBinary = a.kind === 'binary';
 		const openTargetUri = a.sourceEntryUri ?? a.uri;
 		return new ArtifactItem(

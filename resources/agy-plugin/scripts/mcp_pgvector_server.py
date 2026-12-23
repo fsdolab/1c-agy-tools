@@ -8,58 +8,211 @@ except ImportError:
     from mcp.server.fastmcp import FastMCP
 
 
-def load_local_dotenv(override: bool = True) -> None:
-    """Загружает переменные из .env / env с поддержкой utf-8-sig, инлайн-комментариев и кроссплатформенного поиска."""
-    candidates = []
-    # Сначала ищем .env / env в текущем открытом проекте (CWD и его родители)
-    cur = Path.cwd().resolve()
-    for p in [cur] + list(cur.parents)[:6]:
-        candidates.append(p / ".env")
-        candidates.append(p / "env")
+_LOADED_ENV_PATH: Path | None = None
 
-    # Запасной вариант через переменную окружения
-    env_file = os.getenv("AGY_PROJECT_ENV") or os.getenv("ENV_FILE") or os.getenv("ENV_PATH")
-    if env_file:
-        candidates.append(Path(env_file))
 
-    # Каталог плагина и шаблон env-agy
+def _parse_dotenv_lines(path: Path) -> list[tuple[str, str]]:
+    """Читает пары key=value из .env / env с поддержкой utf-8-sig, кавычек и inline-#."""
+    entries: list[tuple[str, str]] = []
+    with open(path, "r", encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
+                if "#" in val:
+                    val = val.split("#", 1)[0].strip()
+            else:
+                val = val.strip('"').strip("'")
+            if key:
+                entries.append((key, val))
+    return entries
+
+
+def _sync_kb_root_alias(key: str, val: str, primary_keys: set[str], is_primary: bool, override: bool) -> None:
+    if key == "KB_1C_ROOT":
+        if is_primary:
+            if override or not os.environ.get("1C_KB_ROOT"):
+                os.environ["1C_KB_ROOT"] = val
+            primary_keys.add("1C_KB_ROOT")
+        elif "1C_KB_ROOT" not in primary_keys and not os.environ.get("1C_KB_ROOT"):
+            os.environ["1C_KB_ROOT"] = val
+    elif key == "1C_KB_ROOT":
+        if "KB_1C_ROOT" not in primary_keys and not os.environ.get("KB_1C_ROOT"):
+            os.environ["KB_1C_ROOT"] = val
+
+
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _read_active_project_pointer_candidates() -> list[Path]:
+    raw_ptr = (os.getenv("AGY_ACTIVE_PROJECT_FILE") or "").strip()
+    if raw_ptr:
+        ptr_path = Path(raw_ptr).expanduser()
+    else:
+        try:
+            ptr_path = Path.home() / ".1c-agy-tools" / "active-project-env.json"
+        except (RuntimeError, OSError):
+            return []
+    if not ptr_path.is_file():
+        return []
+    try:
+        payload = json.loads(ptr_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    out: list[Path] = []
+    env_raw = str(payload.get("envPath") or "").strip()
+    ws_raw = str(payload.get("workspaceRoot") or "").strip()
+    if env_raw:
+        out.append(Path(env_raw).expanduser())
+    if ws_raw:
+        out.append(Path(ws_raw).expanduser() / ".env")
+    return out
+
+
+def _collect_env_candidates(workspace_root: str = "") -> tuple[list[Path], list[Path]]:
     plugin_root = Path(__file__).resolve().parent.parent
-    candidates.append(plugin_root / ".env")
-    candidates.append(plugin_root / "env")
-    candidates.append(plugin_root / "env-agy" / ".env")
-    candidates.append(plugin_root / "env-agy" / "env")
-    candidates.append(plugin_root.parent / "env-agy" / ".env")
-    candidates.append(plugin_root.parent / "env-agy" / "env")
+    primary_raw: list[Path] = []
+    fallback_raw: list[Path] = [
+        plugin_root / ".env",
+        plugin_root / "env",
+        plugin_root / "env-agy" / ".env",
+        plugin_root / "env-agy" / "env",
+        plugin_root.parent / "env-agy" / ".env",
+        plugin_root.parent / "env-agy" / "env",
+    ]
+    ws = (workspace_root or "").strip()
+    if ws:
+        ws_path = Path(ws).expanduser()
+        try:
+            ws_res = ws_path.resolve()
+        except OSError:
+            ws_res = ws_path
+        for p in [ws_res] + list(ws_res.parents)[:3]:
+            primary_raw.append(p / ".env")
+            primary_raw.append(p / "env")
+    else:
+        for env_var in ("AGY_PROJECT_ENV", "ENV_FILE", "ENV_PATH"):
+            raw = (os.getenv(env_var) or "").strip()
+            if raw:
+                primary_raw.append(Path(raw).expanduser())
 
-    for candidate in candidates:
-        if candidate.is_file():
+        cur = Path.cwd().resolve()
+        if not _is_within(cur, plugin_root):
+            for p in [cur] + list(cur.parents)[:6]:
+                if _is_within(p, plugin_root):
+                    continue
+                primary_raw.append(p / ".env")
+                primary_raw.append(p / "env")
+        primary_raw.extend(_read_active_project_pointer_candidates())
+
+    def _dedup(paths: list[Path]) -> list[Path]:
+        seen: set[Path] = set()
+        res: list[Path] = []
+        for raw_cand in paths:
+            expanded = raw_cand.expanduser()
             try:
-                with open(candidate, "r", encoding="utf-8-sig") as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line or line.startswith("#") or "=" not in line:
-                            continue
-                        key, val = line.split("=", 1)
-                        key = key.strip()
-                        val = val.strip()
-                        if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
-                            if "#" in val:
-                                val = val.split("#", 1)[0].strip()
-                        else:
-                            val = val.strip('"').strip("'")
+                resolved = expanded.resolve()
+            except OSError:
+                resolved = expanded
+            if resolved not in seen:
+                seen.add(resolved)
+                res.append(resolved)
+        return res
 
-                        if key and (override or key not in os.environ):
-                            os.environ[key] = val
-                            if key == "KB_1C_ROOT":
-                                os.environ["1C_KB_ROOT"] = val
-                            elif key == "1C_KB_ROOT" and "KB_1C_ROOT" not in os.environ:
-                                os.environ["KB_1C_ROOT"] = val
-                break
-            except Exception:
-                pass
+    return _dedup(primary_raw), _dedup(fallback_raw)
 
 
-load_local_dotenv()
+def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]:
+    """Читает `.env` для конкретного вызова без мутации глобального `os.environ`."""
+    primary_cands, fallback_cands = _collect_env_candidates(workspace_root)
+    merged: dict[str, str] = {}
+    primary_keys: set[str] = set()
+    loaded_path: Path | None = None
+
+    for candidate in primary_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+            for key, val in entries:
+                primary_keys.add(key)
+                merged[key] = val
+                if key == "KB_1C_ROOT" and "1C_KB_ROOT" not in merged:
+                    merged["1C_KB_ROOT"] = val
+                    primary_keys.add("1C_KB_ROOT")
+                elif key == "1C_KB_ROOT" and "KB_1C_ROOT" not in merged:
+                    merged["KB_1C_ROOT"] = val
+                    primary_keys.add("KB_1C_ROOT")
+        elif not (workspace_root or "").strip():
+            for key, val in entries:
+                if key not in primary_keys and key not in merged:
+                    merged[key] = val
+
+    for candidate in fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+        for key, val in entries:
+            if key not in primary_keys and key not in merged:
+                merged[key] = val
+
+    for key, val in os.environ.items():
+        merged[key] = val
+
+    return merged, loaded_path
+
+
+def load_local_dotenv(override: bool = True) -> None:
+    """Загружает переменные из .env / env с приоритетом AGY_PROJECT_ENV / ENV_FILE / ENV_PATH над CWD и плагином."""
+    global _LOADED_ENV_PATH
+    _LOADED_ENV_PATH = None
+    primary_cands, fallback_cands = _collect_env_candidates("")
+    primary_loaded = False
+    primary_keys: set[str] = set()
+    for candidate in primary_cands + fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+
+        if not primary_loaded:
+            _LOADED_ENV_PATH = candidate
+            primary_loaded = True
+            for key, val in entries:
+                primary_keys.add(key)
+                if override or key not in os.environ:
+                    os.environ[key] = val
+                    _sync_kb_root_alias(key, val, primary_keys, is_primary=True, override=override)
+        else:
+            for key, val in entries:
+                if key not in primary_keys and key not in os.environ:
+                    os.environ[key] = val
+                    _sync_kb_root_alias(key, val, primary_keys, is_primary=False, override=False)
+
+
+load_local_dotenv(override=False)
 
 mcp = FastMCP("1c-knowledge-rag")
 
@@ -71,8 +224,9 @@ class RagNotConfiguredError(Exception):
         self.message = message
 
 
-def _is_rag_enabled() -> bool:
-    raw = (os.getenv("RAG_1C_ENABLED") or "true").strip().lower()
+def _is_rag_enabled(env: dict[str, str] | None = None) -> bool:
+    src = env if env is not None else os.environ
+    raw = (src.get("RAG_1C_ENABLED") or "true").strip().lower()
     return raw not in {"0", "false", "no", "off", "disabled"}
 
 
@@ -88,25 +242,25 @@ def _import_psycopg2():
         ) from exc
 
 
-def get_db_config() -> dict:
-    load_local_dotenv(override=False)
-    if not _is_rag_enabled():
+def get_db_config(workspace_root: str = "") -> dict:
+    env, _ = _resolve_env(workspace_root)
+    if not _is_rag_enabled(env):
         raise RagNotConfiguredError(
             "disabled",
             "Модуль базы знаний RAG (rag_1c) отключён (RAG_1C_ENABLED=false).",
         )
-    password = (os.getenv("PGPASSWORD") or "").strip()
+    password = (env.get("PGPASSWORD") or "").strip()
     if not password:
         raise RagNotConfiguredError(
             "not_configured",
             "База знаний pgvector не настроена: переменная PGPASSWORD не задана в .env.",
         )
     return {
-        "dbname": os.getenv("PGDATABASE", "rag_1c_db"),
-        "user": os.getenv("PGUSER", "postgres"),
+        "dbname": env.get("PGDATABASE", "rag_1c_db"),
+        "user": env.get("PGUSER", "postgres"),
         "password": password,
-        "host": os.getenv("PGHOST", "localhost"),
-        "port": int(os.getenv("PGPORT", "5433")),
+        "host": env.get("PGHOST", "localhost"),
+        "port": int(env.get("PGPORT", "5433")),
     }
 
 
@@ -127,13 +281,14 @@ def _rag_fallback_response(status: str, message: str) -> str:
 
 
 @mcp.tool()
-def rag_1c_status() -> str:
+def rag_1c_status(workspace_root: str = "") -> str:
     """
     Проверяет состояние опционального модуля базы знаний 1С в PostgreSQL pgvector (rag_1c).
     Безопасно возвращает статус (active / not_configured / disabled / unavailable) без исключений.
     """
     try:
-        cfg = get_db_config()
+        _, env_path = _resolve_env(workspace_root)
+        cfg = get_db_config(workspace_root)
         psycopg2 = _import_psycopg2()
         conn = psycopg2.connect(**cfg, connect_timeout=3)
         try:
@@ -146,6 +301,7 @@ def rag_1c_status() -> str:
             {
                 "ok": True,
                 "status": "active",
+                "env_path": str(env_path) if env_path else None,
                 "host": cfg["host"],
                 "port": cfg["port"],
                 "database": cfg["dbname"],
@@ -217,7 +373,8 @@ def resolve_domains(cur, domains: list[str] | None) -> tuple[list[str], list[str
 def search_1c_knowledge_base(
     query: str,
     domains: list[str] | None = None,
-    top_k: int = 5
+    top_k: int = 5,
+    workspace_root: str = "",
 ) -> str:
     """
     Выполняет гибридный поиск (векторный + полнотекстовый RRF) по локальной базе знаний 1С в pgvector.
@@ -239,7 +396,7 @@ def search_1c_knowledge_base(
     - 'vanessa_automation': Документация Vanessa Automation 1.2.043.1 (BDD-тестирование 1С)
     """
     try:
-        cfg = get_db_config()
+        cfg = get_db_config(workspace_root)
         psycopg2 = _import_psycopg2()
         conn = psycopg2.connect(**cfg, connect_timeout=5)
     except RagNotConfiguredError as exc:

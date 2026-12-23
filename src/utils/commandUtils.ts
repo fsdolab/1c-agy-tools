@@ -273,7 +273,7 @@ export function buildCommand(executablePath: string, args: string[], shellType?:
  *
  * Отличается от {@link buildCommand} тем, что оболочка здесь не профиль
  * интегрированного терминала, а cmd/sh. Префикс кодовой страницы обязателен:
- * без него oscript пишет кириллицу в OEM-кодировке.
+ * без него консольные утилиты на Windows пишут кириллицу в OEM-кодировке.
  *
  * @param executablePath - Путь к исполняемому файлу
  * @param args - Аргументы команды

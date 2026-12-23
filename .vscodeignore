@@ -25,6 +25,8 @@ vsc-extension-quickstart.md
 
 # Source maps
 **/*.map
+**/*.js.map
+out/**/*.map
 
 # Сборка и зависимости
 **/node_modules/**
@@ -32,10 +34,6 @@ vsc-extension-quickstart.md
 build/**
 **/build/**
 scripts/**
-
-# onec-debug-adapter (DAP) качается в рантайме с GitHub Releases, в VSIX не бандлится
-_onec-debug-adapter/**
-bin/onec-debug-adapter/**
 
 # Временные файлы
 *.log
@@ -91,3 +89,5 @@ AGY_COMMANDS_REFERENCE.md
 resources/agy-plugin/**/__pycache__/**
 **/*.pyc
 resources/agy-plugin/**/*.pyc
+**/*.map
+**/*.js.map

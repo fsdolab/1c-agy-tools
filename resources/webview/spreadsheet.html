@@ -3,15 +3,85 @@
 <head>
 <meta charset="UTF-8">
 <title>{{TITLE}}</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
-<style>
-{{CSS}}
-</style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
+<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body>
+<body {{AGY_UI_ATTRS}} data-sheet-state="{{STATE_JSON_ATTR}}">
 <div class="toolbar">
-	<input type="search" placeholder="Найти" aria-label="Найти">
-	<span class="found"></span>
+	<div class="tb-row">
+		<div class="tb-group">
+			<button type="button" class="tb-btn" data-action="undo" title="Отменить (Ctrl+Z)" aria-label="Отменить">↶</button>
+		</div>
+		<span class="tb-sep"></span>
+		<div class="tb-group">
+			<button type="button" class="tb-btn tb-bold" data-fmt="bold" title="Полужирный">B</button>
+			<button type="button" class="tb-btn tb-italic" data-fmt="italic" title="Курсив">I</button>
+			<button type="button" class="tb-btn tb-underline" data-fmt="underline" title="Подчёркнутый">U</button>
+			<select class="tb-select tb-font-size" id="fontSizeSelect" title="Размер шрифта" aria-label="Размер шрифта">
+				<option value="">пт</option>
+				<option value="8">8</option>
+				<option value="9">9</option>
+				<option value="10">10</option>
+				<option value="11">11</option>
+				<option value="12">12</option>
+				<option value="14">14</option>
+				<option value="16">16</option>
+				<option value="18">18</option>
+			</select>
+		</div>
+		<span class="tb-sep"></span>
+		<div class="tb-group">
+			<button type="button" class="tb-btn" data-align="left" title="По левому краю">◧</button>
+			<button type="button" class="tb-btn" data-align="center" title="По центру">◫</button>
+			<button type="button" class="tb-btn" data-align="right" title="По правому краю">◨</button>
+			<button type="button" class="tb-btn" data-fmt="wrap" title="Переносить по словам">↩</button>
+		</div>
+		<span class="tb-sep"></span>
+		<div class="tb-group">
+			<button type="button" class="tb-btn" data-borders="all" title="Все границы">▦</button>
+			<button type="button" class="tb-btn" data-borders="outer" title="Внешние границы">▢</button>
+			<button type="button" class="tb-btn" data-borders="none" title="Снять границы">✕</button>
+			<button type="button" class="tb-btn" data-action="merge" title="Объединить / разъединить ячейки">⊞</button>
+		</div>
+		<span class="tb-sep"></span>
+		<div class="tb-group">
+			<button type="button" class="tb-btn tb-text" data-resize="insertRow" title="Вставить строку выше">+Стр</button>
+			<button type="button" class="tb-btn tb-text" data-resize="deleteRow" title="Удалить текущую строку">−Стр</button>
+			<button type="button" class="tb-btn tb-text" data-resize="insertCol" title="Вставить колонку слева">+Кол</button>
+			<button type="button" class="tb-btn tb-text" data-resize="deleteCol" title="Удалить текущую колонку">−Кол</button>
+		</div>
+		<span class="tb-sep"></span>
+		<div class="tb-group">
+			<button type="button" class="tb-btn tb-text" data-action="toggleAreaForm" title="Создать или обновить именованную область">+Область</button>
+			<button type="button" class="tb-btn tb-text" data-action="openRawXml" title="Открыть исходный XML макета">XML</button>
+		</div>
+		<div class="tb-search">
+			<input type="search" id="searchInput" placeholder="Найти" aria-label="Найти">
+			<span class="found"></span>
+		</div>
+	</div>
+	<div class="tb-row tb-formula">
+		<span class="addr-badge" id="addrBadge">R1C1</span>
+		<select class="tb-select" id="fillTypeSelect" title="Тип заполнения ячейки" aria-label="Тип заполнения">
+			<option value="text">Текст</option>
+			<option value="parameter">Параметр</option>
+			<option value="template">Шаблон</option>
+		</select>
+		<input type="text" class="formula-input" id="formulaInput" placeholder="Значение выбранной ячейки (Enter — применить)" aria-label="Значение ячейки">
+		<button type="button" class="tb-btn tb-text tb-apply" id="formulaApply" title="Применить значение">OK</button>
+	</div>
+	<div class="tb-row area-bar" id="areaBar" hidden>
+		<span class="area-bar-label">Область:</span>
+		<input type="text" class="area-name-input" id="areaNameInput" placeholder="Имя области (например, Шапка)" aria-label="Имя области">
+		<select class="tb-select" id="areaKindSelect" aria-label="Тип области">
+			<option value="Rows">Строки</option>
+			<option value="Columns">Колонки</option>
+			<option value="Rectangle">Прямоугольник</option>
+		</select>
+		<button type="button" class="tb-btn tb-text tb-apply" id="areaSaveBtn">Сохранить</button>
+		<button type="button" class="tb-btn tb-text" id="areaCancelBtn">Отмена</button>
+	</div>
 </div>
 <div class="main">
 <nav class="areas">{{SIDE_AREAS}}</nav>
@@ -22,9 +92,6 @@
 </div>
 </div>
 </div>
-<script nonce="{{NONCE}}">
-const sheetState = {{STATE_JSON}};
-{{JS}}
-</script>
+<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

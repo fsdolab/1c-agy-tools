@@ -48,13 +48,10 @@ suite('дерево команд под формат исходников', () =
 		assert.ok(!commands('run', 'designer').includes('1c-agy-tools.run.edt'));
 	});
 
-	test('в дереве проверка проекта EDT — edt.validate, а не test.validateEdt', () => {
+	test('в дереве проверка проекта EDT — edt.validate', () => {
 		const allTreeCommands = TREE_GROUPS.flatMap((item) => item.commands.map((entry) => entry.command));
 		assert.ok(allTreeCommands.includes('1c-agy-tools.edt.validate'));
-		assert.ok(
-			!allTreeCommands.includes('1c-agy-tools.test.validateEdt'),
-			'в дереве должна стоять edt.validate: test.validateEdt — отдельная проверка через vanessa-runner'
-		);
+		assert.ok(!allTreeCommands.includes('1c-agy-tools.test.validateEdt'));
 		const testing = [
 			'1c-agy-tools.test.vanessa',
 			'1c-agy-tools.test.yaxunit',
@@ -68,7 +65,6 @@ suite('дерево команд под формат исходников', () =
 	});
 
 	test('подписи команд одни на оба формата и не называют раскладку исходников', () => {
-		// Команда, которая есть только у одного формата, вправе его называть: проверяются общие
 		const entries = TREE_GROUPS.flatMap((item) => item.commands).filter((entry) => entry.formats === undefined);
 		for (const entry of entries) {
 			for (const layout of ['src/cf', 'src/cfe', 'tests/cfe', 'проект EDT', 'проекта EDT', 'проектов расширений']) {
@@ -79,44 +75,32 @@ suite('дерево команд под формат исходников', () =
 });
 
 suite('дерево команд под вид проекта', () => {
-	const oneScript = treeTraitsOf('onescript', false);
-	const visibleGroups = (traits: ReturnType<typeof treeTraitsOf>) =>
-		TREE_GROUPS.filter((item) => item.sectionType !== 'helpAndSupport' && groupVisibleFor(item, traits)).map((item) => item.sectionType);
+	const traits = treeTraitsOf('edt');
+	const visibleGroups = (t: ReturnType<typeof treeTraitsOf>) =>
+		TREE_GROUPS.filter((item) => item.sectionType !== 'helpAndSupport' && groupVisibleFor(item, t)).map((item) => item.sectionType);
 
-	test('у проекта OneScript только тесты (Allure) и AGY, групп платформы нет', () => {
-		assert.deepStrictEqual(visibleGroups(oneScript), ['test', 'agy']);
+	test('у проекта 1С (EDT/Конфигуратор/AGY) видны все группы платформы, тестов и AGY', () => {
+		const onec = visibleGroups(traits);
+		assert.ok(onec.includes('configuration') && onec.includes('run') && onec.includes('test') && onec.includes('agy'));
+		assert.deepStrictEqual(visibleGroups(treeTraitsOf('designer')), onec);
+		assert.deepStrictEqual(visibleGroups(treeTraitsOf(undefined)), onec);
 	});
 
-	test('у проекта 1С группы платформы, независимо от флага пакета', () => {
-		const onec = visibleGroups(treeTraitsOf('designer', false));
-		assert.ok(onec.includes('configuration') && onec.includes('run'));
-		assert.ok(!onec.includes('package'));
-		assert.deepStrictEqual(visibleGroups(treeTraitsOf('designer', true)), onec);
+	test('в группах присутствуют команды тестирования и AGY', () => {
+		const cmds = (sectionType: string) => groupCommandsFor(group(sectionType), undefined, traits).map((entry) => entry.command);
+		assert.ok(cmds('test').includes('1c-agy-tools.test.vanessa'));
+		assert.ok(cmds('test').includes('1c-agy-tools.test.yaxunit'));
+		assert.ok(cmds('test').includes('1c-agy-tools.test.allure'));
+		assert.ok(cmds('agy').includes('1c-agy-tools.agy.openControlCenter'));
+		assert.ok(cmds('agy').includes('1c-agy-tools.sppr.syncAll'));
 	});
 
-	test('пока вид не известен, дерево как у проекта 1С', () => {
-		assert.deepStrictEqual(visibleGroups(treeTraitsOf(undefined, false)), visibleGroups(treeTraitsOf('onec', false)));
-	});
-
-	test('в группах проекта OneScript только его команды', () => {
-		const commands = (sectionType: string) => groupCommandsFor(group(sectionType), undefined, oneScript).map((entry) => entry.command);
-		assert.deepStrictEqual(commands('test'), [
-			'1c-agy-tools.test.allure',
-		]);
-		assert.ok(commands('agy').includes('1c-agy-tools.agy.openControlCenter'));
-		assert.ok(commands('agy').includes('1c-agy-tools.agy.installPlugin'));
-		assert.ok(commands('agy').includes('1c-agy-tools.sppr.syncAll'));
-		assert.ok(commands('agy').includes('1c-agy-tools.components.update'));
-		assert.ok(commands('agy').includes('1c-agy-tools.components.setGithubToken'));
-		assert.ok(commands('agy').includes('1c-agy-tools.components.forgetGithubToken'));
-	});
-
-	test('избранное: команды платформы у проекта OneScript не видны, цепочки и задачи видны', () => {
-		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.cf.convert', 'configuration', oneScript), false);
-		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.components.update', 'agy', oneScript), true);
-		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.run.enterprise', 'run', oneScript), false);
-		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.pipelines.run', 'pipelines', oneScript), true);
-		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.tasks.run', 'launch', oneScript), true);
+	test('избранное: видны команды групп, цепочек и задач', () => {
+		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.cf.convert', 'configuration', traits), true);
+		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.components.update', 'agy', traits), true);
+		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.run.enterprise', 'run', traits), true);
+		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.pipelines.run', 'pipelines', traits), true);
+		assert.strictEqual(favoriteVisibleFor('1c-agy-tools.tasks.run', 'launch', traits), true);
 	});
 
 	test('избранное: сохранение не теряет то, чего окно не показывало', () => {
@@ -129,9 +113,8 @@ suite('дерево команд под вид проекта', () => {
 
 		const offered = new Set([update, allure, release].map(favoriteKey));
 		assert.deepStrictEqual(mergeFavorites([load, update, release, nightly], [allure], offered), [load, nightly, allure]);
-		// Цепочку другого проекта дерево показывает, а окно из проекта не строит: её окно показывает отдельно
-		assert.deepStrictEqual(favoritesFromElsewhere([load, update, release, nightly], offered, oneScript), [nightly]);
-		assert.deepStrictEqual(favoritesFromElsewhere([edtRun], new Set(), oneScript), []);
+		assert.deepStrictEqual(favoritesFromElsewhere([load, update, release, nightly], offered, traits), [load, nightly]);
+		assert.deepStrictEqual(favoritesFromElsewhere([edtRun], new Set(), traits), [edtRun]);
 		assert.deepStrictEqual(mergeFavorites([edtRun, allure], [], new Set([favoriteKey(allure)])), [edtRun]);
 	});
 

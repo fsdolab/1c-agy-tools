@@ -16,7 +16,6 @@ import { logger } from '../shared/logger';
 import { commandSupportsWait } from '../shared/mcpCommandPolicy';
 import { commandTitle } from '../shared/commandCatalog';
 import { readPipelines, writePipelines, pipelinesFilePath } from '../shared/pipelines/pipelineFile';
-import { isOneScriptProject } from '../shared/workspaceProjects';
 import {
 	mergePipelineTemplates,
 	mergeSummary,
@@ -33,7 +32,6 @@ import {
 	PIPELINES_FILE_REL_PATH,
 } from '../shared/pipelines/pipelineTypes';
 import { runWithLaunchSelection, type LaunchSelection } from '../shared/launchSelection';
-import { DEFAULT_PROFILE_ID } from '../shared/envProfiles';
 import { BASE_DOTENV_FILE, environmentLabel } from '../shared/environments';
 import {
 	formatRunSummary,
@@ -60,13 +58,13 @@ const SHELL_OUTPUT_LIMIT = 2_000;
  * Сколько вывода шага уходит в панель «Вывод».
  *
  * Прогон конфигуратора выдаёт мегабайты, и целиком они панель забивают, поэтому
- * хвост: интересное у vanessa-runner и платформы в конце.
+ * хвост: интересное у инструментов и платформы в конце.
  */
 const STEP_OUTPUT_LIMIT = 20_000;
 
 /**
  * Префикс кодировки для команд оболочки: exec на Windows запускает cmd, где без
- * chcp вывод oscript и 1С приходит в OEM-кодировке.
+ * chcp вывод консольных утилит и 1С приходит в OEM-кодировке.
  */
 const SHELL_ENCODING_PREFIX = process.platform === 'win32' ? 'chcp 65001 >nul && ' : '';
 
@@ -117,13 +115,13 @@ export class PipelineCommands extends BaseCommand {
 			);
 		}
 
+		const environments = this.runtime.discoverEnvironments().map((environment) => environment.id);
+		const missingEnvironments = missingLaunchReferences(pipeline, [], environments).filter((msg) =>
+			msg.startsWith('окружения')
+		);
 		const problems = [
 			...validatePipeline(pipeline),
-			...missingLaunchReferences(
-				pipeline,
-				this.vrunner.discoverEnvProfiles().map((profile) => profile.id),
-				this.vrunner.discoverEnvironments().map((environment) => environment.id)
-			),
+			...missingEnvironments,
 		];
 		if (problems.length > 0) {
 			const message = `Пайплайн «${pipeline.name}»: ${problems.join('; ')}`;
@@ -135,9 +133,9 @@ export class PipelineCommands extends BaseCommand {
 			return this.rejectIfWait(opts, run.problem) ?? this.showWarning(run.problem);
 		}
 
-		// Профиль проверяет каждый шаг vanessa-runner сам, окружение редактора — до старта шагов, которые его берут
+		// Окружение редактора проверяется до старта шагов, которые его берут
 		const editorEnvironment = editorLaunchUse(pipeline).environment && run.environment === undefined;
-		const environmentProblem = editorEnvironment ? this.vrunner.environmentProblem() : undefined;
+		const environmentProblem = editorEnvironment ? this.runtime.environmentProblem() : undefined;
 		if (environmentProblem) {
 			return this.rejectIfWait(opts, environmentProblem) ?? this.offerLaunchFix(environmentProblem);
 		}
@@ -199,40 +197,25 @@ export class PipelineCommands extends BaseCommand {
 			return;
 		}
 		const use = editorLaunchUse(pipeline);
-		if (!use.profile && !use.environment) {
-			void vscode.window.showInformationMessage(`Профиль и окружение шагов заданы в пайплайне «${pipeline.name}»`);
+		if (!use.environment) {
+			void vscode.window.showInformationMessage(`Окружение шагов задано в пайплайне «${pipeline.name}»`);
 		}
 		const title = `Запустить «${pipeline.name}»`;
-		const profile = use.profile ? await this.pickRunProfile(title) : {};
-		const environment = profile && use.environment ? await this.pickRunEnvironment(title) : {};
-		if (!profile || !environment) {
+		const environment = use.environment ? await this.pickRunEnvironment(title) : {};
+		if (!environment) {
 			return;
 		}
-		await this.run({ pipeline: pipeline.id, profile: profile.value, environment: environment.value });
-	}
-
-	/** Профиль на прогон; undefined — выбор отменён. */
-	private async pickRunProfile(title: string): Promise<{ value?: string } | undefined> {
-		const items: (vscode.QuickPickItem & { choice: { value?: string } })[] = [
-			{ label: 'Как выбрано в редакторе', description: this.vrunner.launchSummary().profile.label, choice: {} },
-			...this.vrunner.discoverEnvProfiles().map((profile) => ({
-				label: profile.label,
-				description: profile.fileName,
-				choice: { value: profile.id },
-			})),
-		];
-		const picked = await vscode.window.showQuickPick(items, { title: `${title}: профиль`, placeHolder: 'Профиль запуска', ignoreFocusOut: true });
-		return picked?.choice;
+		await this.run({ pipeline: pipeline.id, environment: environment.value });
 	}
 
 	/** Окружение на прогон; пустая строка — по умолчанию, undefined — выбор отменён. */
 	private async pickRunEnvironment(title: string): Promise<{ value?: string } | undefined> {
-		const editor = this.vrunner.activeEnvironment();
-		const baseFiles = runWithLaunchSelection({ environment: null }, () => this.vrunner.activeEnvironment().files);
+		const editor = this.runtime.activeEnvironment();
+		const baseFiles = runWithLaunchSelection({ environment: null }, () => this.runtime.activeEnvironment().files);
 		const items: (vscode.QuickPickItem & { choice: { value?: string } })[] = [
 			{ label: 'Как выбрано в редакторе', description: environmentLabel(editor.id, editor.files), choice: {} },
 			{ label: environmentLabel(undefined, baseFiles), description: baseFiles.join(', '), choice: { value: '' } },
-			...this.vrunner.discoverEnvironments().map((environment) => ({
+			...this.runtime.discoverEnvironments().map((environment) => ({
 				label: environment.id,
 				description: environment.files.join(', '),
 				choice: { value: environment.id },
@@ -272,11 +255,7 @@ export class PipelineCommands extends BaseCommand {
 		if (!workspaceRoot) {
 			return;
 		}
-		if (isOneScriptProject(workspaceRoot)) {
-			void vscode.window.showInformationMessage('Эти цепочки для проекта 1С.');
-			return;
-		}
-		const extensionPath = this.vrunner.getExtensionPath();
+		const extensionPath = this.runtime.getExtensionPath();
 		if (!extensionPath) {
 			void vscode.window.showErrorMessage('Не удалось определить каталог расширения');
 			return;
@@ -367,29 +346,16 @@ export class PipelineCommands extends BaseCommand {
 	}
 
 	/**
-	 * Профиль и окружение на этот прогон из параметров вызова.
+	 * Окружение на этот прогон из параметров вызова.
 	 *
-	 * @param opts - Опции выполнения: profile, environment (пустая строка — по умолчанию)
+	 * @param opts - Опции выполнения: environment (пустая строка — по умолчанию)
 	 * @returns Выбор прогона или причина отказа
 	 */
 	private runSelection(opts: CommandExecutionOptions | undefined): LaunchSelection | { problem: string } {
 		const selection: LaunchSelection = {};
-		const profile = opts?.profile?.trim();
-		if (profile) {
-			const query = profile.toLowerCase();
-			const profiles = this.vrunner.discoverEnvProfiles();
-			const found = profiles.find((candidate) =>
-				[candidate.id, candidate.fileName, candidate.label].some((name) => name.toLowerCase() === query)
-			);
-			if (!found && query !== DEFAULT_PROFILE_ID) {
-				const available = profiles.map((candidate) => candidate.id).join(', ') || 'нет ни одного';
-				return { problem: `Профиль запуска «${profile}» не найден. Доступные профили: ${available}.` };
-			}
-			selection.profile = found?.id ?? DEFAULT_PROFILE_ID;
-		}
 		if (opts?.environment !== undefined) {
 			const query = opts.environment.trim().toLowerCase();
-			const environments = this.vrunner.discoverEnvironments();
+			const environments = this.runtime.discoverEnvironments();
 			const found = environments.find((candidate) =>
 				candidate.id.toLowerCase() === query || `${BASE_DOTENV_FILE}.${candidate.id}`.toLowerCase() === query
 			);
@@ -494,7 +460,7 @@ export class PipelineCommands extends BaseCommand {
 	 * Пишет вывод шага в панель «Вывод».
 	 *
 	 * Шаги пайплайна идут захваченными, без терминала, поэтому без этого вывод
-	 * vanessa-runner и команд оболочки не виден нигде: остаются только отметки
+	 * инструментов и команд оболочки не виден нигде: остаются только отметки
 	 * «шаг выполнен» и отчёт по прогону.
 	 *
 	 * @param label - Название шага
@@ -559,14 +525,14 @@ ${result.stderr ?? ''}`
 		if (untrustedWorkspaceBlocks(`шаг цепочки: ${script}`)) {
 			return { success: false, message: WORKSPACE_TRUST_REQUIRED };
 		}
-		// Без префикса кодировки вывод oscript и 1С на Windows приходит в OEM
+		// Без префикса кодировки вывод консольных утилит и 1С на Windows приходит в OEM
 		const command = `${SHELL_ENCODING_PREFIX}${script}`;
 		return new Promise<NodeExecutionResult>((resolve) => {
 			exec(
 				command,
 				{
 					cwd,
-					env: this.vrunner.launchEnv(),
+					env: this.runtime.launchEnv(),
 					windowsHide: true,
 					maxBuffer: 10 * 1024 * 1024,
 					...(node.timeout !== undefined ? { timeout: node.timeout * 1000 } : {}),
@@ -695,7 +661,7 @@ ${result.stderr ?? ''}`
 	}
 
 	private offerLaunchFix(problem: string): undefined {
-		this.vrunner.offerLaunchFix(problem);
+		void this.runtime.offerLaunchFix(problem);
 		return undefined;
 	}
 }

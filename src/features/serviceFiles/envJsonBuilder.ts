@@ -1,66 +1,62 @@
 /**
- * Формирование содержимого файла профиля с выбором секций команд.
- *
- * Используется при создании профиля запуска (env.json / autumn-properties.json)
- * и именованных профилей: базовые настройки берутся из дефолта, остальные
- * секции (vanessa/xunit/syntax-check) добавляются по выбору пользователя. Выбор
- * областей одинаков для обеих схем, отличается лишь формат результата.
+ * Формирование содержимого служебных JSON-файлов проекта 1С:EDT / AGY.
  */
 
 import * as vscode from 'vscode';
-import { ENV_DEFAULTS, AUTUMN_DEFAULTS } from './envDefaults';
-import {
-	ENV_OPTIONAL_SECTIONS,
-	AUTUMN_OPTIONAL_SECTIONS,
-	mergeEnvSections,
-	mergeAutumnSections,
-} from './envSections';
+import { DEFAULT_PATHS } from '../../shared/pathDefaults';
+import { resolveDebugSourceFieldsForFolder } from '../debug/debugConfigurations';
+import { INFOBASE_LINKS_DEFAULTS, VSCODE_LAUNCH_DEFAULTS } from './envDefaults';
+import { LAUNCH_OPTIONAL_CONFIGURATIONS, mergeLaunchConfigurations } from './envSections';
 
-/** Показывает QuickPick секций (все выбраны) и возвращает выбранные id, либо undefined при отмене. */
-async function pickSections(sections: { id: string; description: string }[]): Promise<string[] | undefined> {
+async function pickLaunchConfigurations(): Promise<string[] | undefined> {
 	const picked = await vscode.window.showQuickPick(
-		sections.map((option) => ({ label: option.id, description: option.description, picked: true })),
+		LAUNCH_OPTIONAL_CONFIGURATIONS.map((option) => ({
+			id: option.id,
+			label: option.label,
+			description: option.description,
+			picked: option.id === 'thinClient',
+		})),
 		{
 			canPickMany: true,
-			title: 'Секции команд',
-			placeHolder: 'Снимите ненужные секции (базовые настройки добавляются всегда)',
+			title: 'Конфигурации запуска (.vscode/launch.json)',
+			placeHolder: 'Выберите конфигурации отладки 1С',
 			ignoreFocusOut: true,
 		}
 	);
-	return picked?.map((item) => item.label);
+	return picked?.map((item) => item.id);
 }
 
 /**
- * Спрашивает секции команд и формирует содержимое env.json (2.x): default + выбранные.
- *
- * @returns Текст env-файла (JSON) или undefined при отмене выбора
+ * Формирует содержимое `.agt/infobase-links.json` по умолчанию.
  */
-export async function buildEnvJsonWithSections(nonInteractive = false): Promise<string | undefined> {
-	// агентный вызов: все секции без окна выбора
-	const selected = nonInteractive
-		? ENV_OPTIONAL_SECTIONS.map((option) => option.id)
-		: await pickSections(ENV_OPTIONAL_SECTIONS);
-	if (selected === undefined) {
-		return undefined;
-	}
-	const obj = mergeEnvSections(ENV_DEFAULTS as Record<string, unknown>, selected);
-	return `${JSON.stringify(obj, null, 4)}\n`;
+export function buildInfobaseLinksJson(): string {
+	return `${JSON.stringify(INFOBASE_LINKS_DEFAULTS, null, 2)}\n`;
 }
 
 /**
- * Спрашивает секции команд и формирует содержимое autumn-properties.json (3.0):
- * базовые настройки + выбранные секции в каскаде vrunner.
+ * Формирует содержимое `.vscode/launch.json` с выбором конфигураций отладки 1С.
  *
- * @returns Текст файла (JSON) или undefined при отмене выбора
+ * @param nonInteractive - Без показа QuickPick (все конфигурации по умолчанию)
+ * @param workspaceRoot - Корень проекта для автоподстановки `rootProject` и `extensions` (вкл. Схему Б)
  */
-export async function buildAutumnPropertiesWithSections(nonInteractive = false): Promise<string | undefined> {
-	// агентный вызов: все секции без окна выбора
+export async function buildVscodeLaunchJson(nonInteractive = false, workspaceRoot?: string): Promise<string | undefined> {
 	const selected = nonInteractive
-		? AUTUMN_OPTIONAL_SECTIONS.map((option) => option.id)
-		: await pickSections(AUTUMN_OPTIONAL_SECTIONS);
+		? LAUNCH_OPTIONAL_CONFIGURATIONS.map((option) => option.id)
+		: await pickLaunchConfigurations();
 	if (selected === undefined) {
 		return undefined;
 	}
-	const obj = mergeAutumnSections(AUTUMN_DEFAULTS as Record<string, unknown>, selected);
+	const obj = mergeLaunchConfigurations({ version: VSCODE_LAUNCH_DEFAULTS.version, configurations: [] }, selected);
+	if (workspaceRoot) {
+		try {
+			const { fields } = await resolveDebugSourceFieldsForFolder(workspaceRoot, workspaceRoot, DEFAULT_PATHS.out);
+			obj.configurations = obj.configurations.map((configuration) => ({
+				...configuration,
+				...fields,
+			}));
+		} catch {
+			// При ошибке обхода оставляем базовые пути по умолчанию
+		}
+	}
 	return `${JSON.stringify(obj, null, 4)}\n`;
 }

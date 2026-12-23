@@ -1,281 +1,181 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-<meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
-<style>
-{{CHROME_STYLES}}
-	.page { flex: 1; min-height: 0; overflow: auto; }
-	.page-inner { max-width: 760px; margin: 0 auto; padding: 14px 20px 40px; }
-	.toolbar input { flex: 1; max-width: 320px; }
-	.subtitle { color: var(--vscode-descriptionForeground); font-size: 0.85em; }
-
-	h2 { font-size: 1em; font-weight: 600; margin: 26px 0 4px; text-transform: none; letter-spacing: 0; color: inherit; }
-	h2 .count { color: var(--vscode-descriptionForeground); font-weight: 400; }
-	.group-title { font-size: 0.8em; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--vscode-descriptionForeground); margin: 18px 0 2px; }
-
-	.row { padding: 10px 0 8px; border-bottom: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); }
-	.row-top { display: flex; gap: 12px; align-items: center; }
-	.key { font-family: var(--vscode-editor-font-family); font-size: 0.95em; min-width: 200px; flex-shrink: 0; }
-	.key .badge { font-family: var(--vscode-font-family); font-size: 0.75em; color: var(--vscode-descriptionForeground); border: 1px solid var(--vscode-widget-border, var(--vscode-panel-border)); border-radius: 8px; padding: 0 6px; margin-left: 6px; }
-	.control { flex: 1; min-width: 0; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
-	.control input[type=text], .control select, .control textarea { width: 100%; }
-	.control:has(> .pick) { display: flex; gap: 6px; align-items: center; }
-	.control > .pick { flex: none; }
-	.control label.radio { display: inline-flex; gap: 5px; align-items: center; cursor: pointer; white-space: nowrap; }
-	.remove { background: none; color: var(--vscode-descriptionForeground); padding: 0 4px; font-size: 1.05em; flex-shrink: 0; }
-	.remove:hover { color: var(--vscode-errorForeground); background: none; }
-	.desc { color: var(--vscode-descriptionForeground); font-size: 0.85em; margin-top: 4px; line-height: 1.45; overflow-wrap: break-word; }
-
-	details.other, details.command { margin-top: 18px; }
-	details summary { cursor: pointer; font-weight: 600; padding: 6px 0; user-select: none; }
-	details summary .count { color: var(--vscode-descriptionForeground); font-weight: 400; }
-	.section-add { margin: 10px 0 0; }
-	.error { color: var(--vscode-errorForeground); padding: 24px 0; }
-	.empty { color: var(--vscode-descriptionForeground); padding: 18px 0; }
-	body.vscode-high-contrast .row,
-	body.vscode-high-contrast-light .row,
-	body.vscode-high-contrast .key .badge,
-	body.vscode-high-contrast-light .key .badge {
-		border-color: var(--vscode-contrastBorder, var(--line));
-	}
-</style>
+	<meta charset="UTF-8" />
+	<meta
+		http-equiv="Content-Security-Policy"
+		content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';"
+	/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Профили проекта и привязки ИБ</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
 </head>
-<body>
-<div class="chrome">
-	<div class="toolbar">
-		<span class="title" id="title"></span>
-		<span class="subtitle" id="subtitle"></span>
-		<input type="text" id="filter" placeholder="Поиск параметра…">
-		<button class="primary" id="addMain">{{ADD_LABEL}} Параметр</button>
-		<button id="addSection" title="Задать параметры для конкретной команды vanessa-runner">{{ADD_LABEL}} Команда…</button>
-		<button id="openJson" title="Открыть файл как обычный JSON">{{JSON_LABEL}}</button>
+<body class="agy-page-body pe-body" {{AGY_UI_ATTRS}}>
+	<div class="pe-shell">
+		<header class="agy-workbench-header pe-header">
+			<div class="agy-brand-group pe-brand">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24">
+						<ellipse cx="12" cy="5" rx="8" ry="3" />
+						<path d="M4 5v6c0 1.66 3.58 3 8 3s8-1.34 8-3V5" />
+						<path d="M4 11v6c0 1.66 3.58 3 8 3s8-1.34 8-3v-6" />
+					</svg>
+				</span>
+				<div class="agy-brand-titles">
+					<div class="pe-title-row">
+						<h1 class="pe-title">Профили проекта и привязки ИБ</h1>
+						<span id="linksCountPill" class="agy-pill is-accent">0 ИБ</span>
+						<span id="envStatusPill" class="agy-pill">.env</span>
+						<span id="gitignorePill" class="agy-pill hidden">Git</span>
+					</div>
+					<div id="projectSubtitle" class="pe-subtitle">.agt/infobase-links.json</div>
+				</div>
+			</div>
+
+			<div class="pe-header-actions">
+				<input type="search" id="filterInput" class="pe-search" placeholder="Поиск ИБ или переменной .env…" aria-label="Поиск" />
+				<button type="button" id="addLinkBtn" class="primary-btn agy-btn-primary">＋ Добавить ИБ</button>
+				<button type="button" id="pickV8iBtn" class="ghost-btn agy-btn" title="Добавить информационную базу из ibases.v8i">Из ibases.v8i…</button>
+				<button type="button" id="openJsonBtn" class="ghost-btn agy-btn" title="Открыть .agt/infobase-links.json как текст">{{JSON_LABEL}}</button>
+			</div>
+		</header>
+
+		<nav class="pe-tabs" aria-label="Разделы профиля проекта">
+			<button type="button" class="tab active" data-tab="links" id="tabLinksBtn">
+				Привязки ИБ <span class="pe-tab-count" id="tabLinksCount">0</span>
+			</button>
+			<button type="button" class="tab" data-tab="dotenv" id="tabDotenvBtn">
+				Безопасный .env <span class="pe-tab-count" id="tabDotenvCount">0</span>
+			</button>
+		</nav>
+
+		<div id="parseErrorBanner" class="pe-banner is-error hidden" role="alert"></div>
+
+		<main class="pe-main">
+			<section id="linksPanel" class="pe-panel active" aria-labelledby="tabLinksBtn">
+				<div id="linksNotice" class="pe-notice hidden" role="status"></div>
+				<div class="pe-links-grid">
+					<aside class="pe-links-sidebar">
+						<div class="pe-sidebar-head">
+							<span class="pe-section-label">Информационные базы проекта</span>
+						</div>
+						<div id="linksList" class="pe-links-list"></div>
+					</aside>
+
+					<div class="pe-links-detail" id="linkDetailContainer">
+						<div id="linkEmptyState" class="pe-empty-card">
+							Выберите привязку слева или нажмите «＋ Добавить ИБ» / «Из ibases.v8i…».
+						</div>
+
+						<form id="linkForm" class="pe-form hidden" autocomplete="off">
+							<div class="pe-form-head">
+								<h2 id="linkFormTitle" class="pe-form-title">Параметры привязки ИБ</h2>
+								<div class="pe-form-head-actions">
+									<button type="button" id="formPickV8iBtn" class="ghost-btn agy-btn">Подставить из v8i…</button>
+									<button type="button" id="formDeleteBtn" class="ghost-btn agy-btn pe-danger-btn hidden">Удалить</button>
+								</div>
+							</div>
+
+							<div class="pe-safety-note">
+								Сервисная база Хранилища <code>DEMOAI27-STR</code> (<code>*-STR</code>) и <code>SYNC_IB_*</code> заблокированы политикой безопасности.
+							</div>
+
+							<div class="pe-field-grid">
+								<div class="pe-field">
+									<label for="linkNameInput">Имя ИБ *</label>
+									<input type="text" id="linkNameInput" required placeholder="Например, DEMOAI27" />
+								</div>
+								<div class="pe-field">
+									<label for="linkUserInput">Пользователь ИБ</label>
+									<input type="text" id="linkUserInput" placeholder="Имя пользователя 1С (без пароля)" />
+								</div>
+							</div>
+
+							<div class="pe-field">
+								<label for="linkConnectInput">Строка подключения *</label>
+								<input type="text" id="linkConnectInput" required placeholder='Srvr="127.0.0.1";Ref="DEMOAI27"; или File="C:\Bases\MyDb";' />
+							</div>
+
+							<div class="pe-field-grid">
+								<div class="pe-field">
+									<label for="linkPlatformInput">Версия платформы 1С</label>
+									<input type="text" id="linkPlatformInput" list="platformVersionsList" placeholder="Авто (по умолчанию проекта)" />
+									<datalist id="platformVersionsList"></datalist>
+								</div>
+								<div class="pe-field">
+									<label for="linkClientKindSelect">Режим клиента</label>
+									<select id="linkClientKindSelect">
+										<option value="auto">Авто (1cestart)</option>
+										<option value="thin">Тонкий клиент (1cv8c)</option>
+										<option value="thick">Толстый клиент (1cv8)</option>
+									</select>
+								</div>
+							</div>
+
+							<div class="pe-field">
+								<label for="linkExtraArgsInput">Дополнительные параметры запуска</label>
+								<input type="text" id="linkExtraArgsInput" placeholder="Например, /Debug -http" />
+							</div>
+
+							<div class="pe-checkboxes">
+								<label class="pe-check">
+									<input type="checkbox" id="linkIsDefaultInput" />
+									<span>Основная ИБ проекта (defaultLinkId)</span>
+								</label>
+								<label class="pe-check">
+									<input type="checkbox" id="linkPinnedInput" />
+									<span>Закрепить в панели «Информационные базы»</span>
+								</label>
+							</div>
+
+							<div class="pe-secret-card" id="linkSecretCard">
+								<div class="pe-secret-info">
+									<div class="pe-secret-title">Пароль пользователя ИБ (VS Code SecretStorage)</div>
+									<div id="linkSecretStatus" class="pe-secret-status">Пароль не задан. Никогда не сохраняется в .agt/infobase-links.json.</div>
+								</div>
+								<div class="pe-secret-actions">
+									<button type="button" id="setLinkPwdBtn" class="ghost-btn agy-btn">Задать пароль…</button>
+									<button type="button" id="clearLinkPwdBtn" class="ghost-btn agy-btn hidden">Очистить</button>
+								</div>
+							</div>
+
+							<div class="pe-form-footer">
+								<button type="submit" id="saveLinkBtn" class="primary-btn agy-btn-primary">Сохранить привязку</button>
+							</div>
+						</form>
+					</div>
+				</div>
+			</section>
+
+			<section id="dotenvPanel" class="pe-panel" aria-labelledby="tabDotenvBtn">
+				<div id="dotenvNotice" class="pe-notice hidden" role="status"></div>
+				<div id="gitignoreBanner" class="pe-banner hidden">
+					<span id="gitignoreBannerText" class="pe-banner-text"></span>
+					<button type="button" id="addGitignoreBtn" class="primary-btn agy-btn-primary hidden">Добавить .env в .gitignore</button>
+				</div>
+
+				<div class="pe-dotenv-toolbar">
+					<div class="pe-dotenv-meta">
+						<span class="pe-section-label">Переменные корня проекта (.env)</span>
+						<span class="pe-muted-hint">Комментарии, пустые строки, порядок и кавычки сохраняются. Секреты не передаются в UI и не коммитятся.</span>
+					</div>
+					<div class="pe-dotenv-actions">
+						<button type="button" id="createDotEnvBtn" class="primary-btn agy-btn-primary hidden">Создать .env</button>
+						<button type="button" id="openDotEnvBtn" class="ghost-btn agy-btn">Открыть .env</button>
+					</div>
+				</div>
+
+				<form id="addEnvForm" class="pe-add-env-form hidden" autocomplete="off">
+					<input type="text" id="newEnvKeyInput" placeholder="Имя переменной (например, EDT_PROJECT_SRC или DEV_IB_PASSWORD)" required />
+					<input type="text" id="newEnvValueInput" placeholder="Значение (для секретов используется защищённый ввод)" />
+					<button type="submit" id="addEnvBtn" class="primary-btn agy-btn-primary">＋ Добавить</button>
+				</form>
+
+				<div id="dotenvRows" class="pe-dotenv-rows"></div>
+			</section>
+		</main>
 	</div>
-	<div class="page">
-		<div class="page-inner" id="content"></div>
-	</div>
-	<div class="save-bar" id="saveBar">
-		<span class="status" id="saveStatus">Правки сохраняются сразу: файл меняется точечно, комментарии остаются на месте</span>
-	</div>
-</div>
-<script nonce="{{NONCE}}">
-const vscodeApi = acquireVsCodeApi();
-let model;
-
-window.addEventListener('message', (event) => {
-	if (event.data && event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
-		const uiTheme = event.data.uiTheme;
-		document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
-		document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
-		if (uiTheme.colorThemeKind) {
-			document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
-		} else {
-			delete document.body.dataset.agyColorKind;
-		}
-		return;
-	}
-	if (event.data.type === 'model') { model = event.data.model; render(); }
-});
-document.getElementById('openJson').addEventListener('click', () => post({ type: 'openJson' }));
-document.getElementById('addSection').addEventListener('click', () => post({ type: 'pickSection' }));
-document.getElementById('addMain').addEventListener('click', () => {
-	const main = model && model.sections.find((section) => section.isMain);
-	post({ type: 'pickAdd', sectionId: main ? main.id : 'default' });
-});
-document.getElementById('filter').addEventListener('input', render);
-
-function post(message) { vscodeApi.postMessage(message); }
-
-function matches(filter, entry) {
-	if (!filter) { return true; }
-	const haystack = (entry.key + ' ' + entry.description).toLowerCase();
-	return filter.toLowerCase().split(/\s+/).every((part) => haystack.includes(part));
-}
-
-function control(sectionId, entry) {
-	const wrap = document.createElement('div');
-	wrap.className = 'control';
-	const send = (value) => post({ type: 'set', sectionId, key: entry.key, value });
-
-	if (entry.type === 'boolean') {
-		const box = document.createElement('input');
-		box.type = 'checkbox';
-		box.checked = entry.value === true;
-		box.addEventListener('change', () => send(box.checked));
-		wrap.appendChild(box);
-	} else if (entry.enum && entry.enum.length && entry.enum.length <= 4) {
-		for (const raw of entry.enum) {
-			const value = String(raw);
-			const label = document.createElement('label');
-			label.className = 'radio';
-			const radio = document.createElement('input');
-			radio.type = 'radio';
-			radio.name = sectionId + '/' + entry.key;
-			radio.checked = String(entry.value) === value;
-			radio.addEventListener('change', () => send(typeof raw === 'number' ? raw : value));
-			label.appendChild(radio);
-			label.append((entry.enumLabels && entry.enumLabels[value]) ? entry.enumLabels[value] + ' (' + value + ')' : value);
-			wrap.appendChild(label);
-		}
-	} else if (entry.enum && entry.enum.length) {
-		const select = document.createElement('select');
-		for (const raw of entry.enum) {
-			const value = String(raw);
-			const optionEl = document.createElement('option');
-			optionEl.value = value;
-			optionEl.textContent = (entry.enumLabels && entry.enumLabels[value]) ? entry.enumLabels[value] + ' (' + value + ')' : value;
-			optionEl.selected = String(entry.value) === value;
-			select.appendChild(optionEl);
-		}
-		select.addEventListener('change', () => send(select.value));
-		wrap.appendChild(select);
-	} else if (entry.type === 'array') {
-		const area = document.createElement('textarea');
-		area.rows = Math.min(6, Math.max(2, (Array.isArray(entry.value) ? entry.value.length : 1) + 1));
-		area.value = Array.isArray(entry.value) ? entry.value.join('\n') : String(entry.value ?? '');
-		area.placeholder = 'по одному значению на строку' + (entry.itemsEnum ? ': ' + entry.itemsEnum.join(', ') : '');
-		area.addEventListener('change', () => send(area.value.split('\n').map((line) => line.trim()).filter(Boolean)));
-		wrap.appendChild(area);
-	} else {
-		const input = document.createElement('input');
-		input.type = 'text';
-		input.value = entry.value === undefined || entry.value === null ? '' : String(entry.value);
-		if (entry.default !== undefined && entry.default !== '') {
-			input.placeholder = 'по умолчанию: ' + entry.default;
-		}
-		input.addEventListener('change', () => send(entry.type === 'number' || entry.type === 'integer' ? Number(input.value) : input.value));
-		wrap.appendChild(input);
-		// Подбор только подставляет значение: поле остаётся обычным, вписать своё можно всегда.
-		if (entry.picker) {
-			const pick = document.createElement('button');
-			pick.type = 'button';
-			pick.className = 'pick';
-			pick.textContent = entry.picker;
-			pick.addEventListener('click', () => post({ type: 'pick', sectionId, key: entry.key }));
-			wrap.appendChild(pick);
-		}
-	}
-	return wrap;
-}
-
-function renderRow(sectionId, entry) {
-	const row = document.createElement('div');
-	row.className = 'row';
-	const top = document.createElement('div');
-	top.className = 'row-top';
-	const key = document.createElement('div');
-	key.className = 'key';
-	key.textContent = entry.key;
-	if (!entry.known) {
-		const badge = document.createElement('span');
-		badge.className = 'badge';
-		badge.textContent = 'нестандартный';
-		key.appendChild(badge);
-	}
-	top.appendChild(key);
-	top.appendChild(control(sectionId, entry));
-	const remove = document.createElement('button');
-	remove.className = 'remove';
-	remove.textContent = '✕';
-	remove.title = 'Удалить параметр из файла';
-	remove.addEventListener('click', () => post({ type: 'remove', sectionId, key: entry.key }));
-	top.appendChild(remove);
-	row.appendChild(top);
-	const desc = document.createElement('div');
-	desc.className = 'desc';
-	desc.textContent = entry.description;
-	row.appendChild(desc);
-	return row;
-}
-
-function addButton(sectionId, label) {
-	const holder = document.createElement('div');
-	holder.className = 'section-add';
-	const button = document.createElement('button');
-	button.textContent = label;
-	button.addEventListener('click', () => post({ type: 'pickAdd', sectionId }));
-	holder.appendChild(button);
-	return holder;
-}
-
-function render() {
-	const content = document.getElementById('content');
-	content.textContent = '';
-	if (!model) { return; }
-	document.getElementById('title').textContent = model.fileName;
-	document.getElementById('subtitle').textContent = model.schemaLabel;
-	document.getElementById('addSection').style.display = model.canAddSection ? '' : 'none';
-	if (model.error) {
-		const error = document.createElement('div');
-		error.className = 'error';
-		error.textContent = model.error;
-		content.appendChild(error);
-		return;
-	}
-	const filter = document.getElementById('filter').value.trim();
-	const groupLabel = Object.fromEntries(model.groups.map((group) => [group.id, group.label]));
-
-	for (const section of model.sections) {
-		const visible = section.entries.filter((entry) => matches(filter, entry));
-		if (filter && visible.length === 0) { continue; }
-
-		if (section.isMain) {
-			// главная секция: параметры по смысловым группам, «Прочее» — свёрнуто
-			const order = model.groups.map((group) => group.id);
-			const byGroup = new Map();
-			for (const entry of visible) {
-				const id = order.includes(entry.group) ? entry.group : 'other';
-				if (!byGroup.has(id)) { byGroup.set(id, []); }
-				byGroup.get(id).push(entry);
-			}
-			if (visible.length === 0 && !filter) {
-				const empty = document.createElement('div');
-				empty.className = 'empty';
-				empty.textContent = 'Параметры ещё не заданы — нажмите «＋ Параметр».';
-				content.appendChild(empty);
-			}
-			for (const groupId of order) {
-				const entries = byGroup.get(groupId);
-				if (!entries || entries.length === 0) { continue; }
-				if (groupId === 'other' && !filter) {
-					const details = document.createElement('details');
-					details.className = 'other';
-					details.open = false;
-					const summary = document.createElement('summary');
-					const count = document.createElement('span');
-					count.className = 'count';
-					count.textContent = '· ' + entries.length;
-					summary.append('Прочее ', count);
-					details.appendChild(summary);
-					for (const entry of entries) { details.appendChild(renderRow(section.id, entry)); }
-					content.appendChild(details);
-				} else {
-					const title = document.createElement('div');
-					title.className = 'group-title';
-					title.textContent = groupLabel[groupId] || groupId;
-					content.appendChild(title);
-					for (const entry of entries) { content.appendChild(renderRow(section.id, entry)); }
-				}
-			}
-		} else {
-			const details = document.createElement('details');
-			details.className = 'command';
-			details.open = Boolean(filter) || true;
-			const summary = document.createElement('summary');
-			const count = document.createElement('span');
-			count.className = 'count';
-			count.textContent = '· ' + section.entries.length;
-			summary.append(section.label, ' ', count);
-			details.appendChild(summary);
-			for (const entry of visible) { details.appendChild(renderRow(section.id, entry)); }
-			if (section.canAdd && !filter) {
-				details.appendChild(addButton(section.id, '＋ Параметр команды'));
-			}
-			details.appendChild(document.createElement('div'));
-			content.appendChild(details);
-		}
-	}
-}
-</script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

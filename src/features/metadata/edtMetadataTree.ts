@@ -5,6 +5,7 @@ import {
 	scanEdtProjectCompactAsync,
 } from './edtFastScanner';
 import { compactCatalogToProjectTree } from './localShardedIndexStore';
+import { readEdtProjectMetadataSync } from '../../shared/projectLayout';
 import {
 	pickLocalizedText,
 	parseMdoXml,
@@ -363,7 +364,15 @@ export function discoverEdtSources(projectRoot: string): DiscoveredEdtSource[] {
 		seenConfigMdos.add(normCfg);
 		const srcDir = path.dirname(path.dirname(cfgMdo));
 		const header = readFastMdoHeader(cfgMdo);
-		const isExt = forcedKind === 'extension' || header.objectBelonging === 'Adopted';
+		let isExt = forcedKind === 'extension' || header.objectBelonging === 'Adopted';
+		if (!isExt) {
+			const edtMeta = readEdtProjectMetadataSync(candidateDir);
+			if (edtMeta?.baseProject) {
+				isExt = true;
+			} else if (edtMeta && edtMeta.natures.includes('extension') && !edtMeta.natures.includes('configuration')) {
+				isExt = true;
+			}
+		}
 		sources.push({
 			kind: isExt ? 'extension' : 'main',
 			id: isExt ? `ext:${header.name || path.basename(candidateDir)}` : 'main',

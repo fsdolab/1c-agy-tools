@@ -2,10 +2,10 @@ import { DiscoveredCase, DiscoveredFile } from './parserTypes';
 import { METHOD_DECLARATION } from '../../../shared/bslDeclaration';
 
 /**
- * Парсер тестовых модулей BSL/OneScript
+ * Парсер тестовых модулей BSL
  *
  * Поддерживает два режима:
- * - 'xunit' — модули xUnitFor1C/Vanessa-ADD и OneScript (1testrunner):
+ * - 'xunit' — модули xUnit для 1С:
  *   тестовый файл содержит ИсполняемыеСценарии()/ЗаполнитьНаборТестов(),
  *   кейсы — экспортные процедуры/функции, кроме служебных;
  * - 'yaxunit' — общие модули тестового расширения YAxUnit:
@@ -419,7 +419,7 @@ function collectAnnotatedTests(lines: string[]): DiscoveredCase[] {
 }
 
 /**
- * Разбирает тестовый модуль BSL/OneScript
+ * Разбирает тестовый модуль BSL
  *
  * @param content - Содержимое модуля (BOM допустим)
  * @param mode - Режим разбора ('xunit' или 'yaxunit')

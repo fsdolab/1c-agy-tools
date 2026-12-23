@@ -30,7 +30,6 @@
 	--nav-ico-tabular: #2dd4bf;
 	--nav-ico-error: var(--vscode-errorForeground, #f44747);
 	--nav-ico-info: #38bdf8;
-	--nav-ico-oscript: #22c55e;
 }
 
 body.vscode-light,
@@ -62,7 +61,6 @@ body.vscode-high-contrast-light {
 	--nav-ico-tabular: #0d9488;
 	--nav-ico-error: var(--vscode-errorForeground, #dc2626);
 	--nav-ico-info: #0284c7;
-	--nav-ico-oscript: #15803d;
 }
 
 body.vscode-dark,
@@ -98,7 +96,6 @@ body.vscode-high-contrast-light {
 	--nav-ico-tabular: currentColor;
 	--nav-ico-error: var(--vscode-errorForeground, currentColor);
 	--nav-ico-info: currentColor;
-	--nav-ico-oscript: currentColor;
 }
 
 html,

@@ -34,7 +34,7 @@ const STATE_KEYS = {
 } as const;
 
 /** Область фильтра: весь проект, текущий файл или по расширению. */
-export type FilterScope = 'all' | 'currentFile' | 'md' | 'bsl' | 'os' | 'feature';
+export type FilterScope = 'all' | 'currentFile' | 'md' | 'bsl' | 'feature';
 
 /** Максимальная длина текста строки в колонке (обрезается с «…»). */
 const MAX_LINE_PREVIEW_LEN = 80;
@@ -43,7 +43,6 @@ const MAX_LINE_PREVIEW_LEN = 80;
 const SCOPE_EXTENSION: Record<Exclude<FilterScope, 'all' | 'currentFile'>, string> = {
 	md: '.md',
 	bsl: '.bsl',
-	os: '.os',
 	feature: '.feature',
 };
 

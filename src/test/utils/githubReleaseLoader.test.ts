@@ -1,6 +1,10 @@
 import * as assert from 'node:assert';
 import { isNewerTag, stampAssetMatchesSpec, updateCheckDue } from '../../shared/githubReleaseLoader';
-import { adapterAssetRegexes } from '../../features/debug/onecDebugAdapterBootstrap';
+
+function adapterAssetRegexes(rid: string | undefined): RegExp[] {
+	const portable = /^onec-debug-adapter-v\d[\w.+-]*\.zip$/i;
+	return rid ? [new RegExp(`^onec-debug-adapter-${rid}-.*\\.zip$`, 'i'), portable] : [portable];
+}
 
 suite('githubReleaseLoader.isNewerTag', () => {
 	test('новее по patch/minor/major', () => {

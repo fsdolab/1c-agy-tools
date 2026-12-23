@@ -164,7 +164,7 @@ function refreshFilters(): void {
 	refreshHopsButtons();
 	const formatSelect = document.querySelector<HTMLSelectElement>('#er-format');
 	if (formatSelect) {
-		formatSelect.innerHTML = '';
+		formatSelect.replaceChildren();
 		for (const format of state.availableFormats) {
 			const opt = document.createElement('option');
 			opt.value = format;
@@ -304,7 +304,7 @@ function refreshChips(): void {
 	}
 	const visible = state.scope.kind === 'selection' && state.scope.seeds.length > 0;
 	row.hidden = !visible;
-	chips.innerHTML = '';
+	chips.replaceChildren();
 	if (!visible) {
 		return;
 	}
@@ -650,10 +650,10 @@ function showEdgePanel(edge: EdgeSingular): void {
 	const outEl = document.querySelector<HTMLUListElement>('#er-side-out');
 	const inEl = document.querySelector<HTMLUListElement>('#er-side-in');
 	if (outEl) {
-		outEl.innerHTML = '';
+		outEl.replaceChildren();
 	}
 	if (inEl) {
-		inEl.innerHTML = '';
+		inEl.replaceChildren();
 	}
 	const openBtn = document.querySelector<HTMLButtonElement>('#er-side-open');
 	if (openBtn) {
@@ -681,7 +681,7 @@ function renderEdgeList(
 	if (!list) {
 		return;
 	}
-	list.innerHTML = '';
+	list.replaceChildren();
 	if (edges.length === 0) {
 		const empty = document.createElement('li');
 		empty.textContent = '—';
@@ -1025,7 +1025,7 @@ function renderComboMatches(rawQuery: string): void {
 	const matches = findCatalogMatches(rawQuery);
 	comboMatches = matches;
 	comboActiveIndex = matches.length > 0 ? 0 : -1;
-	dropdown.innerHTML = '';
+	dropdown.replaceChildren();
 	if (matches.length === 0) {
 		const empty = document.createElement('div');
 		empty.className = 'er-combo-empty';
@@ -1157,10 +1157,22 @@ function bindMessageHandlers(): void {
 		if (typeof event.origin === 'string' && !event.origin.startsWith('vscode-webview://')) {
 			return;
 		}
-		const message = event.data as HostToWebviewMessage | undefined;
-		if (!message || typeof message !== 'object' || typeof message.type !== 'string') {
+		const raw = event.data as { type?: unknown; uiTheme?: { visualStyle?: string; accentTheme?: string; colorThemeKind?: string } } | undefined;
+		if (!raw || typeof raw !== 'object' || typeof raw.type !== 'string') {
 			return;
 		}
+		if (raw.type === 'agyThemeChanged' && raw.uiTheme) {
+			document.body.dataset.agyStyle = raw.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
+			document.body.dataset.agyAccent = raw.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
+			if (raw.uiTheme.colorThemeKind) {
+				document.body.dataset.agyColorKind = raw.uiTheme.colorThemeKind;
+			} else {
+				delete document.body.dataset.agyColorKind;
+			}
+			state.cy?.style().fromJson(buildCytoscapeStyle(readErTheme())).update();
+			return;
+		}
+		const message = raw as HostToWebviewMessage;
 		switch (message.type) {
 			case 'init':
 				handleInit(message.payload);

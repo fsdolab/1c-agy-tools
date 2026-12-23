@@ -25,15 +25,21 @@ import {
 import {
 	addEdtMdChildNode,
 	addEdtObjectForm,
+	addEdtObjectTemplate as addEdtObjectTemplateCore,
 	deleteEdtMdChildNode,
+	deleteEdtObjectTemplate,
 	duplicateEdtMdChildNode,
 	renameEdtMdChildNode,
+	renameEdtObjectTemplate,
 	reorderEdtMdChildNodes,
+	setEdtMainDataCompositionSchema,
 	writeEdtConfigurationProperties,
 	writeEdtExchangePlanContent,
 	writeEdtExternalArtifactProperties,
 	writeEdtObjectProperties,
+	type EdtTemplateOwnerTarget,
 } from './edtMdoMutator';
+import { normalizeTemplateTypeToUi, normalizeTemplateTypeToXml } from './edtTemplateScaffold';
 import {
 	EDT_SUPPORT_RULES_FILE,
 	parseEdtSupportRulesXml,
@@ -211,7 +217,7 @@ const PASSTHROUGH_TEXT_KEYS = new Set([
 	'vendor', 'version', 'updateCatalogAddress', 'namePrefix', 'defaultLanguage',
 	'defaultStyle', 'defaultReportAppearanceTemplate', 'briefInformation',
 	'detailedInformation', 'copyright', 'vendorInformationAddress', 'configurationInformationAddress',
-	'caption', 'shortCaption',
+	'caption', 'shortCaption', 'mainDataCompositionSchema',
 ]);
 
 function findEdtSourceRootSync(anyPath: string): string | undefined {
@@ -297,6 +303,9 @@ function adaptScalarForUi(key: string, val: unknown): unknown {
 	if (trimmed === 'true' || trimmed === 'false') {
 		return trimmed === 'true';
 	}
+	if (key === 'templateType') {
+		return normalizeTemplateTypeToUi(trimmed);
+	}
 	if (PASSTHROUGH_TEXT_KEYS.has(key) || trimmed.includes('.') && !/^Version\d/.test(trimmed)) {
 		return trimmed;
 	}
@@ -328,6 +337,9 @@ function adaptScalarForEdt(key: string, val: unknown, existingRaw?: unknown): un
 	const trimmed = val.trim();
 	if (!trimmed) {
 		return '';
+	}
+	if (key === 'templateType') {
+		return normalizeTemplateTypeToXml(trimmed);
 	}
 	if (PASSTHROUGH_TEXT_KEYS.has(key) || (trimmed.includes('.') && !/^VERSION_\d/.test(trimmed))) {
 		return trimmed;
@@ -399,6 +411,10 @@ function adaptChildItem(
 			k === 'propertyStates' || k === 'extendable' || k === 'attributes' ||
 			CHILD_PASSTHROUGH_KEYS.has(k)
 		) {
+			continue;
+		}
+		if ((k === 'parameters' || k === 'methods' || k === 'fields' || k === 'dimensionTables' || k === 'templates') && Array.isArray(v)) {
+			out[k] = adaptChildCollection(v, toUi, rawItem?.[k]);
 			continue;
 		}
 		if (typeof v === 'string') {
@@ -1444,6 +1460,11 @@ function mergeChildItemPatch(
 	for (const [k, v] of Object.entries(patch)) {
 		if (k === 'scalars' && isPlainRecord(v)) {
 			Object.assign(scalars, v);
+			for (const [sk, sv] of Object.entries(v)) {
+				if (sk !== 'name') {
+					next[sk] = sv;
+				}
+			}
 			continue;
 		}
 		if (k === 'type' && isPlainRecord(v)) {
@@ -1472,19 +1493,26 @@ export function addEdtObjectFormItem(
 	return addEdtObjectForm(mdoPath, formName, options);
 }
 
-/** Создаёт макет объекта в `.mdo` и заготовку каталога `Templates/<Name>`. */
+/** Создаёт макет объекта в `.mdo` и заготовку каталога/файла макета. */
 export function addEdtObjectTemplate(
 	mdoPath: string,
 	templateName: string,
-	options?: { synonym?: string; templateType?: string },
-): { templateDir: string } {
-	addEdtMdChildNode(mdoPath, 'template', templateName, {
-		synonym: options?.synonym ?? templateName,
-		templateType: options?.templateType ?? 'SpreadsheetDocument',
-	});
-	const templateDir = path.join(path.dirname(mdoPath), 'Templates', templateName);
-	fs.mkdirSync(templateDir, { recursive: true });
-	return { templateDir };
+	options?: {
+		synonym?: string;
+		templateType?: string;
+		sourceFilePath?: string;
+		ownerTarget?: EdtTemplateOwnerTarget;
+	},
+): { templateDir: string; primaryFile: string; createdFiles: string[] } {
+	return addEdtObjectTemplateCore(mdoPath, templateName, options);
+}
+
+export { deleteEdtObjectTemplate, renameEdtObjectTemplate, setEdtMainDataCompositionSchema };
+export type { EdtTemplateOwnerTarget };
+
+/** Назначает или сбрасывает основной макет СКД у отчёта / внешнего отчёта. */
+export function setReportMainDataCompositionSchema(mdoPath: string, templateName?: string): void {
+	setEdtMainDataCompositionSchema(mdoPath, templateName);
 }
 
 /** Обновляет матрицу состава плана обмена (`content` в `.mdo`) или общего реквизита. */

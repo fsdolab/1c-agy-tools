@@ -23,8 +23,8 @@ export function configurationWriteTarget(root: string): vscode.ConfigurationTarg
 /**
  * Просит открыть папку, если окно пустое.
  *
- * Папки уже открыты, а `packagedef` нет: панели проекта не активны, отдельное
- * сообщение про отсутствие проекта не показываем.
+ * Папки уже открыты, а проект 1С не распознан: панели проекта не активны,
+ * отдельное сообщение про отсутствие проекта не показываем.
  */
 export function showWorkspaceRequired(): void {
 	if ((vscode.workspace.workspaceFolders?.length ?? 0) > 0) {

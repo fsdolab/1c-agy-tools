@@ -2,7 +2,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fssync from 'node:fs';
-import { VRunnerManager } from '../../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../../shared/projectRuntimeContext';
 import { TestFrameworkAdapter, AdapterRunPlan, RunUnit } from '../frameworkAdapter';
 import { DiscoveredFile } from '../parsers/parserTypes';
 import { parseFeatureFile } from '../parsers/featureParser';
@@ -39,25 +39,22 @@ import { normalizeDebugConnectionString } from '../../debug/debugConfigurations'
 export class VanessaAdapter implements TestFrameworkAdapter {
 	public readonly id = 'vanessa' as const;
 	public readonly label = 'Vanessa Automation';
-	public readonly usesVanessaRunner = false;
 
 	constructor(
-		private readonly vrunner: VRunnerManager,
+		private readonly runtime: ProjectRuntimeContext,
 		private readonly context?: vscode.ExtensionContext
 	) {}
 
 	public async isEnabled(): Promise<boolean> {
-		const config = projectConfiguration(this.vrunner.getWorkspaceRoot());
+		const config = projectConfiguration(this.runtime.getWorkspaceRoot());
 		if (!config.get<boolean>('test.frameworks.vanessa', true)) {
 			return false;
 		}
-		// VA выполняет сценарии в информационной базе — без конфигурации
-		// (чистая OneScript-библиотека) каталог фич принадлежит 1bdd
-		return hasConfigurationSources(this.vrunner);
+		return hasConfigurationSources(this.runtime);
 	}
 
 	public getIncludeGlobs(): string[] {
-		const config = projectConfiguration(this.vrunner.getWorkspaceRoot());
+		const config = projectConfiguration(this.runtime.getWorkspaceRoot());
 		const base = normalizeGlobBase(config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath));
 		return [`${base}/**/*.feature`];
 	}
@@ -76,7 +73,7 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		if (!this.context) {
 			throw new Error('Для прямого запуска Vanessa Automation требуется контекст расширения.');
 		}
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		const runner = projectConfiguration(workspaceRoot).get<'direct' | 'element'>('test.vanessa.runner', 'direct');
 		return this.buildDirectRunPlan(unit.fileUri.fsPath, reportDir, runner === 'element');
 	}
@@ -115,7 +112,7 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 			throw new Error('Для прямого запуска Vanessa Automation требуется контекст расширения.');
 		}
 
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		const config = projectConfiguration(workspaceRoot);
 		const runner = config.get<'direct' | 'element'>('test.vanessa.runner', 'direct');
 		const baseFeatures = config.get<string>('test.path.features', DEFAULT_TESTING.featuresPath);
@@ -135,7 +132,7 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 		preferElement: boolean
 	): Promise<AdapterRunPlan> {
 		const context = this.context!;
-		const workspaceRoot = this.vrunner.getWorkspaceRoot() ?? process.cwd();
+		const workspaceRoot = this.runtime.getWorkspaceRoot() ?? process.cwd();
 		const config = projectConfiguration(workspaceRoot);
 
 		await fs.mkdir(reportDir, { recursive: true });
@@ -167,8 +164,11 @@ export class VanessaAdapter implements TestFrameworkAdapter {
 			?? envMap.get('ONEC_IB_CONNECTION')
 			?? '';
 		const envNormConn = envRawConn ? normalizeDebugConnectionString(envRawConn) : undefined;
-		const ibConnection = envNormConn ?? await this.vrunner.getIbConnectionValue();
-		const fallbackCreds = envNormConn ? undefined : await this.vrunner.getIbCredentials();
+		const ibConnection = envNormConn ?? (await this.runtime.getIbConnectionValue(workspaceRoot)) ?? '';
+		if (!ibConnection) {
+			throw new Error('Не задана строка подключения к ИБ (DEV_IB_CONNECTION в .env или привязка ИБ в .agt/infobase-links.json).');
+		}
+		const fallbackCreds = envNormConn ? undefined : await this.runtime.getIbCredentials(workspaceRoot);
 		const user = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
 		const password = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
 

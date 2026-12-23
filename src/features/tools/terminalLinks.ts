@@ -1,8 +1,7 @@
 /**
  * Ссылки в терминале на исходники по выводу команд.
  *
- * Разбираются три записи, встречающиеся в выводе:
- *   - OneScript: `{Модуль <путь>.os / Ошибка в строке: 188 / …}`;
+ * Разбираются два вида записей, встречающихся в выводе:
  *   - путь к файлу с необязательным номером строки: `…/Module.bsl:12`, `…(12)`;
  *   - путь по метаданным 1С: `HTTPСервис.Биллинг.Модуль`, в конце может стоять `(12)`.
  *
@@ -21,14 +20,14 @@ import * as vscode from 'vscode';
 import { METADATA_TYPE_NAMES, resolveBslPathFromMetadata } from '../diagnostics/metadataPathResolver';
 import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
 import { sourcePath } from '../../shared/objectPaths';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { logger } from '../../shared/logger';
 import { terminalProjectRoot } from '../tasks/terminalProjects';
 
 const log = logger.scope('tools');
 
 /** Расширения файлов, на которые ставится ссылка. */
-const LINKED_EXTENSIONS = ['bsl', 'os', 'feature', 'xml', 'mdo', 'json', 'md', 'txt'];
+const LINKED_EXTENSIONS = ['bsl', 'feature', 'xml', 'mdo', 'json', 'md', 'txt'];
 
 /** Цель ссылки: файл на диске либо путь по метаданным. */
 export type TerminalLinkTarget =
@@ -45,12 +44,6 @@ export interface TerminalLinkMatch {
 }
 
 const EXTENSIONS_GROUP = LINKED_EXTENSIONS.join('|');
-
-/** OneScript: путь модуля и номер строки в одном сообщении. */
-const ONESCRIPT_RE = new RegExp(
-	String.raw`Модуль\s+(?<file>[^\r\n]+?\.os)\s*/\s*Ошибка в строке:\s*(?<line>\d+)`,
-	'g'
-);
 
 /**
  * Путь к файлу с необязательным номером строки.
@@ -93,28 +86,14 @@ function overlaps(found: TerminalLinkMatch[], start: number, length: number): bo
 /**
  * Находит в строке вывода фрагменты, из которых делается ссылка.
  *
- * Записи разбираются по очереди: сначала OneScript (там путь и строка идут
- * вместе), затем обычные пути, затем пути по метаданным. Пересекающиеся
- * фрагменты отбрасываются, поэтому путь внутри записи OneScript не удваивается.
+ * Записи разбираются по очереди: сначала обычные пути, затем пути по метаданным.
+ * Пересекающиеся фрагменты отбрасываются.
  *
  * @param line - Одна строка вывода терминала
  * @returns Фрагменты со ссылками в порядке появления
  */
 export function findTerminalLinkMatches(line: string): TerminalLinkMatch[] {
 	const found: TerminalLinkMatch[] = [];
-
-	for (const match of line.matchAll(ONESCRIPT_RE)) {
-		const file = match.groups?.file;
-		if (!file || match.index === undefined) {
-			continue;
-		}
-		const startIndex = match.index + match[0].indexOf(file);
-		found.push({
-			startIndex,
-			length: file.length,
-			target: { kind: 'file', file, line: toLine(match.groups?.line) },
-		});
-	}
 
 	for (const match of line.matchAll(FILE_RE)) {
 		const file = match.groups?.file;
@@ -160,10 +139,10 @@ interface ResolvedTerminalLink extends vscode.TerminalLink {
  * без команд расширения в текущем проекте.
  */
 export class SourceTerminalLinkProvider implements vscode.TerminalLinkProvider<ResolvedTerminalLink> {
-	constructor(private readonly vrunner: VRunnerManager) {}
+	constructor(private readonly runtime: ProjectRuntimeContext = ProjectRuntimeContext.getInstance()) {}
 
 	provideTerminalLinks(context: vscode.TerminalLinkContext): ResolvedTerminalLink[] {
-		const root = terminalProjectRoot(context.terminal) ?? this.vrunner.getWorkspaceRoot();
+		const root = terminalProjectRoot(context.terminal) ?? this.runtime.getWorkspaceRoot();
 		return findTerminalLinkMatches(context.line).map((match) => ({
 			startIndex: match.startIndex,
 			length: match.length,

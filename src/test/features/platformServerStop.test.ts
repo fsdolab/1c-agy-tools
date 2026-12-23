@@ -13,7 +13,7 @@ import {
 import { processAlive } from '../../shared/cacheDir';
 import { DATA_LOCK_FILE, findDataDirHolder } from '../../shared/ibsrvDataLock';
 import { waitProcessGone } from '../../shared/processTermination';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 /** Переменная окружения, которой тест задаёт поведение поддельного ibsrv. */
@@ -126,7 +126,7 @@ suite('остановка автономного сервера', () => {
 
 		platformPathBefore = config().inspect<string>('platform.path')?.workspaceValue;
 		await config().update('platform.path', path.join(root, 'platform'), vscode.ConfigurationTarget.Workspace);
-		manager = new PlatformServerManager(VRunnerManager.getInstance(), createMockExtensionContext(root));
+		manager = new PlatformServerManager(ProjectRuntimeContext.getInstance(), createMockExtensionContext(root));
 	});
 
 	teardown(async () => {
@@ -190,7 +190,7 @@ suite('остановка автономного сервера', () => {
 
 	test('при закрытии окна ibsrv получает сигнал остановки', async function () {
 		this.timeout(30_000);
-		const closing = new PlatformServerManager(VRunnerManager.getInstance(), createMockExtensionContext(root));
+		const closing = new PlatformServerManager(ProjectRuntimeContext.getInstance(), createMockExtensionContext(root));
 		await closing.start(root);
 		assert.strictEqual(closing.state, 'running');
 		const pid = lockPid();

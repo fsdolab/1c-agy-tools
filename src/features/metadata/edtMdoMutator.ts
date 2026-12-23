@@ -8,6 +8,7 @@ import {
 	ExchangePlanContentItemDto,
 	readEdtConfigurationLanguageCode,
 } from './edtMdoParser';
+import { normalizeTemplateTypeToXml, writeEdtTemplatePayload } from './edtTemplateScaffold';
 
 /**
  * Clean-room native 1C:EDT `.mdo` & project scaffold mutator.
@@ -581,9 +582,15 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 		const typeBlock = serializeTypeDescriptionBlock(patch.type as EdtTypeDescriptionDto, childIndent, eol);
 		updated = replaceOrInsertAllBlocks(updated, 'type', typeBlock, childIndent, eol);
 	}
+	const scalarsRec = patch.scalars && typeof patch.scalars === 'object'
+		? patch.scalars as Record<string, unknown>
+		: undefined;
 	const mergedScalars: Record<string, unknown> = {
-		...(patch.scalars && typeof patch.scalars === 'object' ? patch.scalars as Record<string, unknown> : {}),
+		...(scalarsRec ?? {}),
 		...patch,
+		...(scalarsRec && Object.prototype.hasOwnProperty.call(scalarsRec, 'templateType')
+			? { templateType: scalarsRec.templateType }
+			: {}),
 	};
 	for (const [k, v] of Object.entries(mergedScalars)) {
 		if (
@@ -607,6 +614,7 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 			k === 'methods' ||
 			k === 'fields' ||
 			k === 'dimensionTables' ||
+			k === 'templates' ||
 			!VALID_XML_TAG_RE.test(k)
 		) {
 			continue;
@@ -614,7 +622,13 @@ function patchChildBlockXml(blockXml: string, patch: Record<string, unknown>, la
 		if (k === 'formType' && v === 'Managed' && !/<formType\b/i.test(updated)) {
 			continue;
 		}
-		if (k === 'templateType' && v === 'SpreadsheetDocument' && !/<templateType\b/i.test(updated)) {
+		if (k === 'templateType') {
+			const normalized = normalizeTemplateTypeToXml(String(v ?? ''));
+			if (normalized === 'SpreadsheetDocument') {
+				updated = replaceOrInsertAllBlocks(updated, 'templateType', '', childIndent, eol);
+			} else {
+				updated = setScalarTagInSection(updated, 'templateType', normalized, childIndent, eol);
+			}
 			continue;
 		}
 		if (k === 'usePurposes') {
@@ -669,10 +683,22 @@ function patchTopLevelBlocks(
 				patched = patchTopLevelBlocks(patched, 'parameters', p.parameters, languageCode, `${indent}  `, eol);
 			} else if (tag === 'urlTemplates' && Array.isArray(p.methods)) {
 				patched = patchTopLevelBlocks(patched, 'methods', p.methods, languageCode, `${indent}  `, eol);
-			} else if (tag === 'tables' && Array.isArray(p.fields)) {
-				patched = patchTopLevelBlocks(patched, 'fields', p.fields, languageCode, `${indent}  `, eol);
-			} else if (tag === 'cubes' && Array.isArray(p.dimensionTables)) {
-				patched = patchTopLevelBlocks(patched, 'dimensionTables', p.dimensionTables, languageCode, `${indent}  `, eol);
+			} else if (tag === 'tables') {
+				if (Array.isArray(p.fields)) {
+					patched = patchTopLevelBlocks(patched, 'fields', p.fields, languageCode, `${indent}  `, eol);
+				}
+				if (Array.isArray(p.templates)) {
+					patched = patchTopLevelBlocks(patched, 'templates', p.templates, languageCode, `${indent}  `, eol);
+				}
+			} else if (tag === 'cubes') {
+				if (Array.isArray(p.dimensionTables)) {
+					patched = patchTopLevelBlocks(patched, 'dimensionTables', p.dimensionTables, languageCode, `${indent}  `, eol);
+				}
+				if (Array.isArray(p.templates)) {
+					patched = patchTopLevelBlocks(patched, 'templates', p.templates, languageCode, `${indent}  `, eol);
+				}
+			} else if (tag === 'dimensionTables' && Array.isArray(p.templates)) {
+				patched = patchTopLevelBlocks(patched, 'templates', p.templates, languageCode, `${indent}  `, eol);
 			}
 			out += patched;
 		} else {
@@ -942,6 +968,15 @@ export function writeEdtObjectProperties(mdoPath: string, patch: Record<string, 
 				continue;
 			}
 			appliedScalars.add(k);
+			if (k === 'templateType') {
+				const normalized = normalizeTemplateTypeToXml(String(v ?? ''));
+				if (normalized === 'SpreadsheetDocument') {
+					xmlText = replaceOrInsertAllBlocks(xmlText, 'templateType', '', rootIndent, eol);
+				} else {
+					xmlText = setScalarTagInSection(xmlText, 'templateType', normalized, rootIndent, eol);
+				}
+				continue;
+			}
 			xmlText = setScalarTagInSection(xmlText, k, v, rootIndent, eol);
 		}
 	}
@@ -1335,7 +1370,10 @@ function buildChildNodeXml(
 		lines.push(`${indent}  <formType>${escapeXml(options?.formType || 'Managed')}</formType>`);
 	}
 	if (childKind === 'template') {
-		lines.push(`${indent}  <templateType>${escapeXml(options?.templateType || 'SpreadsheetDocument')}</templateType>`);
+		const xmlType = normalizeTemplateTypeToXml(options?.templateType);
+		if (xmlType !== 'SpreadsheetDocument') {
+			lines.push(`${indent}  <templateType>${escapeXml(xmlType)}</templateType>`);
+		}
 	}
 	lines.push(`${indent}</${xmlTag}>`);
 	return lines.join(eol);
@@ -1566,6 +1604,237 @@ export function deleteEdtObjectForm(mdoPath: string, formName: string): void {
 	if (fs.existsSync(formDir)) {
 		fs.rmSync(formDir, { recursive: true, force: true });
 	}
+}
+
+export type EdtTemplateOwnerTarget =
+	| { kind: 'object' }
+	| { kind: 'table'; tableName: string }
+	| { kind: 'cube'; cubeName: string }
+	| { kind: 'dimensionTable'; cubeName: string; dimensionTableName: string };
+
+export function resolveEdtTemplateDir(
+	mdoPath: string,
+	templateName: string,
+	ownerTarget?: EdtTemplateOwnerTarget,
+): string {
+	const objDir = path.dirname(mdoPath);
+	if (ownerTarget?.kind === 'table') {
+		return path.join(objDir, 'Tables', ownerTarget.tableName, 'Templates', templateName);
+	}
+	if (ownerTarget?.kind === 'cube') {
+		return path.join(objDir, 'Cubes', ownerTarget.cubeName, 'Templates', templateName);
+	}
+	if (ownerTarget?.kind === 'dimensionTable') {
+		return path.join(
+			objDir,
+			'Cubes',
+			ownerTarget.cubeName,
+			'DimensionTables',
+			ownerTarget.dimensionTableName,
+			'Templates',
+			templateName,
+		);
+	}
+	return path.join(objDir, 'Templates', templateName);
+}
+
+function mutateTemplateContainer(
+	mdoPath: string,
+	ownerTarget: EdtTemplateOwnerTarget | undefined,
+	mutator: (containerXml: string, tag: string, indent: string, eol: string, lang: string) => string,
+): void {
+	if (!ownerTarget || ownerTarget.kind === 'object') {
+		mutateChildContainer(mdoPath, 'template', undefined, mutator);
+		return;
+	}
+	const xmlText = fs.readFileSync(mdoPath, 'utf8');
+	const eol = detectEol(xmlText);
+	const lang = readEdtConfigurationLanguageCode(mdoPath);
+	if (ownerTarget.kind === 'table') {
+		const tables = findDirectChildBlocks(xmlText, 'tables');
+		const target = tables.find((b) => b.name === ownerTarget.tableName);
+		if (!target) {
+			throw new Error(`External data source table not found: ${ownerTarget.tableName}`);
+		}
+		const updated = mutator(target.text, 'templates', '    ', eol, lang);
+		fs.writeFileSync(mdoPath, xmlText.slice(0, target.start) + updated + xmlText.slice(target.end), 'utf8');
+		return;
+	}
+	if (ownerTarget.kind === 'cube') {
+		const cubes = findDirectChildBlocks(xmlText, 'cubes');
+		const target = cubes.find((b) => b.name === ownerTarget.cubeName);
+		if (!target) {
+			throw new Error(`Cube not found: ${ownerTarget.cubeName}`);
+		}
+		const updated = mutator(target.text, 'templates', '    ', eol, lang);
+		fs.writeFileSync(mdoPath, xmlText.slice(0, target.start) + updated + xmlText.slice(target.end), 'utf8');
+		return;
+	}
+	const cubes = findDirectChildBlocks(xmlText, 'cubes');
+	const cube = cubes.find((b) => b.name === ownerTarget.cubeName);
+	if (!cube) {
+		throw new Error(`Cube not found: ${ownerTarget.cubeName}`);
+	}
+	const dims = findDirectChildBlocks(cube.text, 'dimensionTables');
+	const dim = dims.find((b) => b.name === ownerTarget.dimensionTableName);
+	if (!dim) {
+		throw new Error(`Dimension table not found: ${ownerTarget.dimensionTableName}`);
+	}
+	const updatedDim = mutator(dim.text, 'templates', '      ', eol, lang);
+	const updatedCube = cube.text.slice(0, dim.start) + updatedDim + cube.text.slice(dim.end);
+	fs.writeFileSync(mdoPath, xmlText.slice(0, cube.start) + updatedCube + xmlText.slice(cube.end), 'utf8');
+}
+
+function appendOrInsertChildXml(
+	container: string,
+	tag: string,
+	newBlock: string,
+	eol: string,
+): string {
+	const existing = findDirectChildBlocks(container, tag);
+	if (existing.length > 0) {
+		const last = existing[existing.length - 1];
+		return `${container.slice(0, last.end)}${eol}${newBlock}${container.slice(last.end)}`;
+	}
+	const closeIdx = container.lastIndexOf('</');
+	if (closeIdx < 0) {
+		return container;
+	}
+	const before = container.slice(0, closeIdx).replace(/[ \t]+$/, '');
+	const sep = before.endsWith(eol) ? '' : eol;
+	return `${before}${sep}${newBlock}${eol}${container.slice(closeIdx).replace(/^[ \t]+/, '')}`;
+}
+
+export function addEdtObjectTemplate(
+	mdoPath: string,
+	templateName: string,
+	options?: {
+		synonym?: string;
+		templateType?: string;
+		sourceFilePath?: string;
+		ownerTarget?: EdtTemplateOwnerTarget;
+	},
+): { templateDir: string; primaryFile: string; createdFiles: string[] } {
+	const normalizedType = normalizeTemplateTypeToXml(options?.templateType);
+	mutateTemplateContainer(mdoPath, options?.ownerTarget, (container, tag, indent, eol, lang) => {
+		const existing = findDirectChildBlocks(container, tag);
+		if (existing.some((b) => b.name === templateName)) {
+			throw new Error(`Child template '${templateName}' already exists in ${mdoPath}`);
+		}
+		const newBlock = buildChildNodeXml('template', templateName, options?.synonym ?? templateName, lang, indent, eol, {
+			templateType: normalizedType,
+		});
+		return appendOrInsertChildXml(container, tag, newBlock, eol);
+	});
+	const templateDir = resolveEdtTemplateDir(mdoPath, templateName, options?.ownerTarget);
+	const written = writeEdtTemplatePayload(templateDir, {
+		templateType: normalizedType,
+		sourceFilePath: options?.sourceFilePath,
+	});
+	return {
+		templateDir,
+		primaryFile: written.primaryFile,
+		createdFiles: written.createdFiles,
+	};
+}
+
+function syncMainDataCompositionSchemaOnTemplateChange(
+	mdoPath: string,
+	oldTemplateName: string,
+	newTemplateName?: string,
+): void {
+	const xmlText = fs.readFileSync(mdoPath, 'utf8');
+	const eol = detectEol(xmlText);
+	const match = xmlText.match(/<mainDataCompositionSchema>([^<]*)<\/mainDataCompositionSchema>/);
+	if (!match) {
+		return;
+	}
+	const currentRef = match[1].trim();
+	const suffix = `.Template.${oldTemplateName}`;
+	if (!currentRef.endsWith(suffix)) {
+		return;
+	}
+	let updated: string;
+	if (newTemplateName) {
+		const nextRef = `${currentRef.slice(0, -suffix.length)}.Template.${newTemplateName}`;
+		updated = setScalarTagInSection(xmlText, 'mainDataCompositionSchema', nextRef, '  ', eol);
+	} else {
+		updated = replaceOrInsertAllBlocks(xmlText, 'mainDataCompositionSchema', '', '  ', eol);
+	}
+	fs.writeFileSync(mdoPath, updated, 'utf8');
+}
+
+export function renameEdtObjectTemplate(
+	mdoPath: string,
+	oldName: string,
+	newName: string,
+	options?: { ownerTarget?: EdtTemplateOwnerTarget },
+): void {
+	mutateTemplateContainer(mdoPath, options?.ownerTarget, (container, tag) => {
+		const blocks = findDirectChildBlocks(container, tag);
+		const target = blocks.find((b) => b.name === oldName);
+		if (!target) {
+			throw new Error(`Child template '${oldName}' not found in ${mdoPath}`);
+		}
+		if (blocks.some((b) => b.name === newName)) {
+			throw new Error(`Target child template '${newName}' already exists in ${mdoPath}`);
+		}
+		const renamed = target.text.replace(/<name>[^<]*<\/name>/, `<name>${escapeXml(newName)}</name>`);
+		return container.slice(0, target.start) + renamed + container.slice(target.end);
+	});
+	const oldDir = resolveEdtTemplateDir(mdoPath, oldName, options?.ownerTarget);
+	const newDir = resolveEdtTemplateDir(mdoPath, newName, options?.ownerTarget);
+	if (fs.existsSync(oldDir) && !fs.existsSync(newDir)) {
+		fs.mkdirSync(path.dirname(newDir), { recursive: true });
+		fs.renameSync(oldDir, newDir);
+	}
+	if (!options?.ownerTarget || options.ownerTarget.kind === 'object') {
+		syncMainDataCompositionSchemaOnTemplateChange(mdoPath, oldName, newName);
+	}
+}
+
+export function deleteEdtObjectTemplate(
+	mdoPath: string,
+	templateName: string,
+	options?: { ownerTarget?: EdtTemplateOwnerTarget },
+): void {
+	mutateTemplateContainer(mdoPath, options?.ownerTarget, (container, tag, _indent, eol) => {
+		const blocks = findDirectChildBlocks(container, tag);
+		const target = blocks.find((b) => b.name === templateName);
+		if (!target) {
+			return container;
+		}
+		let afterEnd = target.end;
+		if (container.slice(afterEnd).startsWith(eol)) {
+			afterEnd += eol.length;
+		}
+		return container.slice(0, target.start) + container.slice(afterEnd);
+	});
+	const tplDir = resolveEdtTemplateDir(mdoPath, templateName, options?.ownerTarget);
+	if (fs.existsSync(tplDir)) {
+		fs.rmSync(tplDir, { recursive: true, force: true });
+	}
+	if (!options?.ownerTarget || options.ownerTarget.kind === 'object') {
+		syncMainDataCompositionSchemaOnTemplateChange(mdoPath, templateName, undefined);
+	}
+}
+
+export function setEdtMainDataCompositionSchema(mdoPath: string, templateName?: string): void {
+	let xmlText = fs.readFileSync(mdoPath, 'utf8');
+	const eol = detectEol(xmlText);
+	const clean = templateName?.trim() ?? '';
+	if (!clean) {
+		xmlText = replaceOrInsertAllBlocks(xmlText, 'mainDataCompositionSchema', '', '  ', eol);
+		fs.writeFileSync(mdoPath, xmlText, 'utf8');
+		return;
+	}
+	const rootMatch = xmlText.match(/<mdclass:([A-Za-z0-9_]+)\b/);
+	const rootKind = rootMatch?.[1] ?? 'Report';
+	const nameMatch = xmlText.match(/<name>([^<]+)<\/name>/);
+	const objName = nameMatch?.[1]?.trim() || path.basename(mdoPath, '.mdo');
+	const refValue = clean.includes('.') ? clean : `${rootKind}.${objName}.Template.${clean}`;
+	xmlText = setScalarTagInSection(xmlText, 'mainDataCompositionSchema', refValue, '  ', eol);
+	fs.writeFileSync(mdoPath, xmlText, 'utf8');
 }
 
 export function initEmptyEdtCfe(

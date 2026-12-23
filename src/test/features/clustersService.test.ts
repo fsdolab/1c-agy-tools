@@ -5,7 +5,7 @@ import type { MissingCredentialsEvent } from '../../features/clusters/credential
 import type { ClusterConnection } from '../../features/clusters/model';
 import type { RacClient, RacResult } from '../../features/clusters/racClient';
 import { describeRacFailure } from '../../features/clusters/racOutput';
-import { grantInfobaseCredentials } from '../../features/clusters/infobaseCredentialsPick';
+import { grantInfobaseCredentials } from '../../features/clusters/engine/clusterCredentialsCore';
 
 /** Память вместо глобального состояния VS Code. */
 class FakeMemento {

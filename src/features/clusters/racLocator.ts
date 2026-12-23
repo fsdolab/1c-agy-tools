@@ -9,11 +9,10 @@
  */
 
 import {
-	listPlatformVersionsInRoots,
 	PLATFORM_PATH_SETTING_TITLE,
 	platformBinaryFileName,
-	resolvePlatformBinaryInRoots,
 } from '../../shared/platformBinary';
+import { defaultRacRuntimeCache } from './engine/racRuntimeCache';
 
 /** Итог поиска rac. */
 export interface RacLookup {
@@ -37,7 +36,21 @@ export function findRac(
 	platform: NodeJS.Platform = process.platform
 ): RacLookup {
 	return {
-		binary: resolvePlatformBinaryInRoots(roots, 'rac', { requestedVersion: requestedVersion || undefined, platform }),
+		binary: defaultRacRuntimeCache.findBinary(roots, 'rac', requestedVersion || undefined, platform),
+		bases: [...roots],
+	};
+}
+
+/**
+ * Находит утилиту ras (сервер администрирования) в каталогах установки платформы.
+ */
+export function findRas(
+	roots: readonly string[],
+	requestedVersion?: string,
+	platform: NodeJS.Platform = process.platform
+): RacLookup {
+	return {
+		binary: defaultRacRuntimeCache.findBinary(roots, 'ras', requestedVersion || undefined, platform),
 		bases: [...roots],
 	};
 }
@@ -54,7 +67,7 @@ export function findRac(
  * @returns Версии от новых к старым, без повторов
  */
 export function listRacVersions(roots: readonly string[], platform: NodeJS.Platform = process.platform): string[] {
-	return listPlatformVersionsInRoots(roots, 'rac', platform);
+	return defaultRacRuntimeCache.listVersions(roots, 'rac', platform);
 }
 
 /**

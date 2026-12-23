@@ -108,7 +108,7 @@ description: Эксперт по технологическим вопросам
 #### Регламент ежедневного мультибазового отчёта (Daily Digest / `/schedule`)
 
 При регулярном аудите за сутки придерживайтесь следующего порядка:
-1. Вызвать `techlog_get_scope_config()` и `techlog_summary(hours=24, group_by="host_base", include_previous=True)`.
+1. Вызвать `techlog_get_scope_config(workspace_root="<корень открытого проекта>")` и `techlog_summary(hours=24, group_by="host_base", include_previous=True, workspace_root="<корень открытого проекта>")` (передача `workspace_root` гарантирует выбор `.env` нужного проекта в multi-root окнах).
 2. Разделить результат на **Боевые базы (`category='prod'`)** и отдельный блок **Служебные / тестовые (`category='service'`)**.
 3. Для каждой проблемной боевой базы и сервера последовательно разобрать:
    - Критичные блокировки: `techlog_deadlocks` и `techlog_ttimeout_culprits`.

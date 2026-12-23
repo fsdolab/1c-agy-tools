@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { logger } from '../shared/logger';
+import { disposeClustersResources } from '../features/clusters/registerClustersFeature';
 import { disposeWorkspaceMetadataIndexHost } from '../features/metadata/workspaceMetadataIndexHost';
 import { bootstrapApp } from './bootstrapApp';
 import type { AgyToolsApi } from './extensionApi';
@@ -22,6 +23,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<AgyToo
 }
 
 export async function deactivate() {
+	disposeClustersResources();
 	disposeWorkspaceMetadataIndexHost();
 	logger.dispose();
 }

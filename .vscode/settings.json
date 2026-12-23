@@ -14,6 +14,7 @@
 		"workspaceProjects",
 		"workspace-templates",
 		"workspaceScan",
-		"depos"
+		"depos",
+		"fixtures"
 	]
 }

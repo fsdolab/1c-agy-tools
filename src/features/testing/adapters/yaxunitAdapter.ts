@@ -5,12 +5,12 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
-import { VRunnerManager } from '../../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../../shared/projectRuntimeContext';
 import { TestFrameworkAdapter, AdapterRunPlan, RunUnit } from '../frameworkAdapter';
 import { DiscoveredFile } from '../parsers/parserTypes';
 import { parseBslTestModule } from '../parsers/bslTestParser';
 import type { JUnitCase } from '../parsers/junitParser';
-import { resolveConfigPath, yaxunitSectionFromEnv, type YaxunitProfileSection } from '../projectTestConfig';
+import { resolveConfigPath } from '../projectTestConfig';
 import { projectConfiguration } from '../../../shared/projectConfiguration';
 import { parseDotEnv } from '../../../shared/dotEnv';
 import { projectPlatformRoots } from '../../../shared/platformSettings';
@@ -36,29 +36,26 @@ const NO_REPORT_HINT =
  * тестовых (tests/cfe) - расширение с тестами держат отдельно от поставки,
  * но и внутри решения оно встречается.
  *
- * Запуск: готовый конфиг из секции yaxunit активного профиля. Панель копирует
- * его в каталог прогона и меняет фильтр на выбранные тесты: с --yaxunit-config
- * раннер берёт файл как есть. Отчёт берётся из reportPath. Без конфига фильтр
- * уходит опциями команды, отчёт из report-path секции. Схемы 2 и 3 одинаковы.
+ * Запуск: прямой запуск `1cv8c` / `1cv8` с временным конфигом фильтра и путей отчётов.
+ * Опционально читается базовый конфиг из `test.path.yaxunitConfig`, `YAXUNIT_CONFIG_PATH`
+ * в `.env` или `tools/yaxunit.json` (если существует).
  */
 export class YaxunitAdapter implements TestFrameworkAdapter {
 	public readonly id = 'yaxunit' as const;
 	public readonly label = 'YAxUnit';
 
-	public readonly usesVanessaRunner = false;
-
-	constructor(private readonly vrunner: VRunnerManager) {}
+	constructor(private readonly runtime: ProjectRuntimeContext) {}
 
 	/** Корни, по которым идёт поиск; читаются вместе с масками, по ним файл получает место в дереве. */
 	private roots: SourceRoot[] = [];
 
 	public async isEnabled(): Promise<boolean> {
-		const root = this.vrunner.getWorkspaceRoot();
+		const root = this.runtime.getWorkspaceRoot();
 		return projectConfiguration(root).get<boolean>('test.frameworks.yaxunit', true);
 	}
 
 	public async getIncludeGlobs(): Promise<string[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return [];
 		}
@@ -137,7 +134,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	public async buildBatchRunPlan(units: RunUnit[], reportDir: string): Promise<AdapterRunPlan | undefined> {
 		const modules = [...new Set(units.map((unit) => extractModuleName(unit.fileUri.fsPath)))];
 		const extensions = await this.extensionNames(units);
-		return this.buildDirectRunPlan({ extensions, modules }, reportDir, this.vrunner.getWorkspaceRoot());
+		return this.buildDirectRunPlan({ extensions, modules }, reportDir, this.runtime.getWorkspaceRoot());
 	}
 
 	public async buildRunPlan(unit: RunUnit, reportDir: string): Promise<AdapterRunPlan> {
@@ -148,7 +145,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			unit.caseNames && unit.caseNames.length > 0
 				? { extensions, tests: unit.caseNames.map((name) => `${moduleName}.${name}`) }
 				: { extensions, modules: [moduleName] };
-		return this.buildDirectRunPlan(filter, reportDir, this.vrunner.getWorkspaceRoot());
+		return this.buildDirectRunPlan(filter, reportDir, this.runtime.getWorkspaceRoot());
 	}
 
 	private async buildDirectRunPlan(
@@ -171,33 +168,28 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			}
 		}
 
-		let profile: YaxunitProfileSection = {};
-		try {
-			const { settings, schema } = await this.vrunner.readActiveSettings();
-			profile = yaxunitSectionFromEnv(settings, schema);
-		} catch {
-			profile = {};
-		}
-
 		const envConn =
 			envMap.get('DEV_IB_CONNECTION')
 			?? envMap.get('IB_CONNECTION')
 			?? envMap.get('ONEC_IB_CONNECTION')
 			?? '';
-		const ibConnection = envConn.trim() || (await this.vrunner.getIbConnectionValue?.() ?? '');
-		const fallbackCreds = envConn.trim() ? undefined : await this.vrunner.getIbCredentials?.();
+		const ibConnection = envConn.trim() || (await this.runtime.getIbConnectionValue(workspaceRoot) ?? '');
+		const fallbackCreds = envConn.trim() ? undefined : await this.runtime.getIbCredentials(workspaceRoot);
 		const ibUser = envMap.get('DEV_IB_USER') ?? envMap.get('IB_USER') ?? fallbackCreds?.user ?? '';
 		const ibPassword = envMap.get('DEV_IB_PASSWORD') ?? envMap.get('IB_PASSWORD') ?? fallbackCreds?.password ?? '';
 
-		const configuredPath =
+		const explicitConfigPath =
 			config.get<string>('test.path.yaxunitConfig', '').trim()
-			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim()
-			|| profile.configPath;
+			|| envMap.get('YAXUNIT_CONFIG_PATH')?.trim();
+		const defaultConfigPath = workspaceRoot && fssync.existsSync(path.join(workspaceRoot, 'tools', 'yaxunit.json'))
+			? 'tools/yaxunit.json'
+			: undefined;
+		const configuredPath = explicitConfigPath || defaultConfigPath;
 		const baseConfig = configuredPath && workspaceRoot
-			? await this.readBaseConfig({ configPath: configuredPath }, workspaceRoot)
+			? await this.readBaseConfig(configuredPath, workspaceRoot)
 			: undefined;
 
-		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false) || Boolean(profile.ordinaryApp);
+		const ordinaryApp = config.get<boolean>('test.yaxunit.ordinaryApp', false);
 		const binName = ordinaryApp ? '1cv8' : '1cv8c';
 		const platformBin = resolveDirectPlatformBinary(
 			projectPlatformRoots(workspaceRoot),
@@ -214,7 +206,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 		const baseReportPath =
 			typeof baseConfig?.['reportPath'] === 'string' && baseConfig['reportPath'].trim().length > 0
 				? baseConfig['reportPath'].trim()
-				: profile.report;
+				: undefined;
 		const reportPath = baseReportPath
 			? resolveConfigPath(baseReportPath, workspaceRoot ?? reportDir)
 			: path.join(reportDir, 'yaxunit-junit.xml');
@@ -222,9 +214,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 
 		const logFilePath = path.join(reportDir, 'yaxunit.log');
 		const outLogPath = path.join(reportDir, '1c-out.log');
-		const exitCodePath = profile.exitCodePath
-			? resolveConfigPath(profile.exitCodePath, workspaceRoot ?? reportDir)
-			: path.join(reportDir, 'yaxunit-exitcode.txt');
+		const exitCodePath = path.join(reportDir, 'yaxunit-exitcode.txt');
 
 		const directConfig = buildYaxunitDirectConfig({
 			baseConfig,
@@ -245,7 +235,6 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 			configPath,
 			ordinaryApp,
 			outLogPath,
-			additionalArgs: profile.additional,
 			useXvfb: needsXvfbWrapper(),
 			forbiddenSyncConnection: envMap.get('SYNC_IB_CONNECTION'),
 			protectedPatterns: parseProtectedIbPatterns(envMap.get('PROTECTED_IB_PATTERNS')),
@@ -277,7 +266,7 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	 * @returns Имена расширений без повторов
 	 */
 	private async extensionNames(units: RunUnit[]): Promise<string[]> {
-		const workspaceRoot = this.vrunner.getWorkspaceRoot();
+		const workspaceRoot = this.runtime.getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return [];
 		}
@@ -288,27 +277,20 @@ export class YaxunitAdapter implements TestFrameworkAdapter {
 	}
 
 	/**
-	 * Готовый конфиг прогона из секции профиля.
-	 *
-	 * Путь берётся из профиля, одинаково для схем 2 и 3. Ключа нет: конфига нет.
-	 * Файл назван, но не читается: ошибка.
-	 *
-	 * @param profile - Секция yaxunit активного профиля
-	 * @param workspaceRoot - Корень проекта
-	 * @returns Содержимое конфига или undefined, когда профиль его не называет
+	 * Базовый конфиг прогона YAxUnit, если задан и существует на диске.
 	 */
 	private async readBaseConfig(
-		profile: YaxunitProfileSection,
+		configuredPath: string,
 		workspaceRoot: string | undefined
 	): Promise<Record<string, unknown> | undefined> {
-		if (!profile.configPath || !workspaceRoot) {
+		if (!configuredPath || !workspaceRoot) {
 			return undefined;
 		}
-		const configPath = resolveConfigPath(profile.configPath, workspaceRoot);
+		const configPath = resolveConfigPath(configuredPath, workspaceRoot);
 		try {
 			return JSON.parse(stripBom(await fs.readFile(configPath, 'utf8'))) as Record<string, unknown>;
 		} catch (error) {
-			throw new Error(`Конфиг YAxUnit из профиля не прочитан: ${configPath}. ${(error as Error).message}`);
+			throw new Error(`Конфиг YAxUnit не прочитан: ${configPath}. ${(error as Error).message}`);
 		}
 	}
 }

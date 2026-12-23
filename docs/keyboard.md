@@ -13,9 +13,7 @@
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>3</kbd> | 1С: Инструменты |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>4</kbd> | 1С: Служебные файлы |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>5</kbd> | 1С: Метаданные |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>6</kbd> | 1С: Свойства |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>7</kbd> | 1С: Артефакты |
-| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>8</kbd> | 1С: Пакеты |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>9</kbd> | 1С: Список дел |
 
 На macOS вместо <kbd>Ctrl</kbd> — <kbd>Cmd</kbd>.
@@ -31,8 +29,10 @@
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Shift</kbd>+<kbd>F5</kbd> | Перезапустить автономный сервер | — |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>P</kbd> | Открыть список проектов | — |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>T</kbd> | Показать в дереве | — |
+| <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>E</kbd> | Рассчитать значение (при отладке) | — |
+| <kbd>Alt</kbd>+<kbd>F2</kbd> / <kbd>F2</kbd> / <kbd>Shift</kbd>+<kbd>F2</kbd> | Закладки BSL (переключить / следующая / предыдущая) | — |
 | <kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>Q</kbd> | Конструктор запроса... (в `.bsl`) | — |
-| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Сохранить изменения формы, палитры свойств или редактора | то же сочетание |
+| <kbd>Ctrl</kbd>+<kbd>S</kbd> | Сохранить изменения формы или Studio-редактора | то же сочетание |
 
 Отладка идёт штатными сочетаниями VS Code, и они совпадают с конфигуратором: <kbd>F5</kbd> начинает отладку, <kbd>Ctrl</kbd>+<kbd>F5</kbd> запускает без отладки.
 
@@ -49,7 +49,7 @@
 ```jsonc
 {
   "key": "f7",
-  "command": "1c-agy-tools.infobase.updateDb",
+  "command": "1c-agy-tools.repoSync.updateDevIbFromEdt",
   "when": "1c-agy-tools.is1CProject && !inDiffEditor"
 }
 ```

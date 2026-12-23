@@ -19,6 +19,7 @@ import { bundledSbslScriptPath, resolveProjectElementExecutor, runElementScript 
 import { logger } from '../../shared/logger';
 import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { notifyQuiet } from '../../shared/notify';
+import { configurationWriteTarget } from '../../shared/configurationWriteTarget';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { resolveAgyVenvDir, resolveConfiguredFileOrDir } from '../../shared/sharedStorageCore';
 import {
@@ -30,7 +31,7 @@ import {
 	PINNED_VANESSA_TAG,
 } from '../../shared/vanessaComponent';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot, projectOf } from '../../shared/workspaceProjects';
+import { currentRoot, onDidChangeCurrentProject, openFolderInCurrentWindowClean, projectOf } from '../../shared/workspaceProjects';
 import { readSpprSettings } from '../sppr/spprFeature';
 import { RepoSyncService, type RepoSyncSettings } from '../repoSync/repoSyncFeature';
 import {
@@ -41,6 +42,7 @@ import {
 	parseAndMergeDotEnv,
 	resolveAntigravityPluginDir,
 	resolvePythonVenvPackages,
+	writeActiveProjectEnvPointer,
 } from './agyCore';
 import {
 	evaluateOptionalModules,
@@ -48,6 +50,25 @@ import {
 	type OptionalModuleMode,
 	type OptionalModulesStateMap,
 } from './moduleAvailability';
+import {
+	executeFlatToGroupedMigration,
+	inspectProjectStructure,
+	planFlatToGroupedMigration,
+	type DetectedProjectExtension,
+	type ProjectDeploymentLayout,
+	type ProjectStructureSnapshot,
+} from './projectExtensionsCore';
+import { GitlabProvisionService, type LocalRunnerStatus } from '../gitlab/gitlabProvisionService';
+import { normalizeGitlabGroupPath, type GitlabPipelineSummary } from '../gitlab/gitlabApiCore';
+import {
+	buildGitlabRepoPlan,
+	DEFAULT_GITLAB_RUNNER_DIR,
+	DEFAULT_GITLAB_RUNNER_TAG,
+	DEFAULT_GITLAB_RUNNER_URL,
+	type GitlabClonePlanItem,
+	type GitlabRemoteProtocol,
+	type GitlabRepoSpec,
+} from '../gitlab/gitlabProjectCore';
 
 const log = logger.scope('agy');
 
@@ -88,9 +109,60 @@ interface ControlCenterState {
 	};
 	modules: OptionalModulesStateMap;
 	repoSync: RepoSyncSettings;
+	structure: ProjectStructureSnapshot;
+	gitlab: {
+		url: string;
+		groupPath: string;
+		protocol: GitlabRemoteProtocol;
+		hasToken: boolean;
+		repoPlan: GitlabRepoSpec[];
+		latestPipeline?: GitlabPipelineSummary;
+		runnerStatus: LocalRunnerStatus;
+	};
 }
 
 type WebviewIncomingMessage =
+	| { type: 'ready' }
+	| { type: 'openCreateFromIb' }
+	| { type: 'copyText'; text: string; label?: string }
+	| { type: 'selectPrimaryExtension'; ext: DetectedProjectExtension | null }
+	| { type: 'migrateLayoutToGrouped' }
+	| { type: 'gitlabRefreshPlan'; env?: Record<string, string> }
+	| { type: 'gitlabSave'; env?: Record<string, string>; token?: string }
+	| { type: 'gitlabCheck'; gitlabUrl: string; groupPath: string; protocol: GitlabRemoteProtocol; token?: string }
+	| { type: 'gitlabTriggerPipeline' }
+	| {
+			type: 'gitlabProvision';
+			gitlabUrl: string;
+			groupPath: string;
+			protocol: GitlabRemoteProtocol;
+			layout: ProjectDeploymentLayout;
+			token?: string;
+			repos: GitlabRepoSpec[];
+			pushVariables: boolean;
+			initialCommitAndPush: boolean;
+			createSchedule: boolean;
+			createRunnerToken: boolean;
+			runnerTag?: string;
+			targetBranch?: string;
+	  }
+	| { type: 'gitlabDiscoverImport'; gitlabUrl: string; groupPath: string; protocol: GitlabRemoteProtocol; token?: string }
+	| {
+			type: 'gitlabImport';
+			gitlabUrl: string;
+			groupPath: string;
+			protocol: GitlabRemoteProtocol;
+			layout: ProjectDeploymentLayout;
+			targetDir: string;
+			projectPrefix?: string;
+			items: GitlabClonePlanItem[];
+			token?: string;
+	  }
+	| { type: 'gitlabCreateRunnerToken'; gitlabUrl: string; groupPath: string; runnerTag: string; token?: string }
+	| { type: 'runnerCheck'; runnerDir: string }
+	| { type: 'runnerDownload'; runnerDir: string; downloadUrl: string }
+	| { type: 'runnerWriteScript'; runnerDir: string; downloadUrl: string; gitlabUrl: string; runnerToken: string; runnerTag: string }
+	| { type: 'runnerLaunchElevated'; runnerDir: string; downloadUrl: string; gitlabUrl: string; runnerToken: string; runnerTag: string; scriptPath?: string }
 	| { type: 'ready' }
 	| { type: 'pickFolder'; targetField: string }
 	| { type: 'pickFile'; targetField: string; filters?: Record<string, string[]> }
@@ -215,8 +287,17 @@ function detectDefaultEdtSrc(root: string): string {
 		cwd: root,
 		ignore: ['**/node_modules/**', '**/.git/**', '**/build/**', '**/docs/**'],
 	});
-	if (hits.length > 0) {
-		const relDir = path.dirname(path.dirname(hits[0])).replace(/\\/g, '/');
+	const mainHit = hits.find((rel) => {
+		try {
+			const head = fssync.readFileSync(path.join(root, rel), 'utf8').slice(0, 4096);
+			return !head.includes('<configurationExtensionPurpose>') && !head.includes('<objectBelonging>Adopted</objectBelonging>');
+		} catch {
+			return false;
+		}
+	});
+	const chosen = mainHit ?? hits[0];
+	if (chosen) {
+		const relDir = path.dirname(path.dirname(chosen)).replace(/\\/g, '/');
 		return relDir === '.' ? '.' : `./${relDir}`;
 	}
 	return './src';
@@ -225,15 +306,21 @@ function detectDefaultEdtSrc(root: string): string {
 export class AgyControlCenterProvider {
 	private panel: vscode.WebviewPanel | undefined;
 	private themeSubscription: vscode.Disposable | undefined;
+	private projectChangeSubscription: vscode.Disposable | undefined;
+	private pendingTabActivation: { tab: string; scrollToId?: string } | undefined;
 
 	constructor(private readonly context: vscode.ExtensionContext) {}
 
-	public async openPanel(): Promise<void> {
+	public async openPanel(initialTab?: string, scrollToId?: string): Promise<void> {
 		if (this.panel) {
 			this.panel.reveal(vscode.ViewColumn.One);
 			await this.postState();
+			if (initialTab) {
+				void this.panel.webview.postMessage({ type: 'activateTab', tab: initialTab, scrollToId });
+			}
 			return;
 		}
+		this.pendingTabActivation = initialTab ? { tab: initialTab, scrollToId } : undefined;
 
 		this.panel = vscode.window.createWebviewPanel(
 			'1cAgyTools.agyControlCenter',
@@ -251,9 +338,16 @@ export class AgyControlCenterProvider {
 			void this.panel?.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 		});
 
+		this.projectChangeSubscription?.dispose();
+		this.projectChangeSubscription = onDidChangeCurrentProject(() => {
+			void this.postState();
+		});
+
 		this.panel.onDidDispose(() => {
 			this.themeSubscription?.dispose();
 			this.themeSubscription = undefined;
+			this.projectChangeSubscription?.dispose();
+			this.projectChangeSubscription = undefined;
 			this.panel = undefined;
 		});
 
@@ -263,11 +357,19 @@ export class AgyControlCenterProvider {
 
 		const nonce = crypto.randomBytes(16).toString('hex');
 		const uiTheme = readAgyUiThemeConfig();
+		const cssUri = this.panel.webview.asWebviewUri(
+			vscode.Uri.joinPath(this.context.extensionUri, 'resources', 'webview', 'agy-control-center.css')
+		).toString();
+		const jsUri = this.panel.webview.asWebviewUri(
+			vscode.Uri.joinPath(this.context.extensionUri, 'resources', 'webview', 'agy-control-center.js')
+		).toString();
 		const template = await loadWebviewTemplate(this.context.extensionUri, 'agy-control-center.html');
 		this.panel.webview.html = fillWebviewTemplate(template, {
 			NONCE: nonce,
 			CSP_SOURCE: this.panel.webview.cspSource,
 			AGY_UI_CSS_URI: agyUiCssUri(this.panel.webview, this.context.extensionUri),
+			CSS_URI: cssUri,
+			JS_URI: jsUri,
 			AGY_UI_ATTRS: agyUiThemeHtmlAttrs(uiTheme),
 			PINNED_VANESSA_TAG,
 		});
@@ -372,6 +474,13 @@ export class AgyControlCenterProvider {
 				RUNTIME_1C_ALLOWED_DBS: raw.get('RUNTIME_1C_ALLOWED_DBS') ?? '',
 				RUNTIME_1C_EDT_PERSISTENT: raw.get('RUNTIME_1C_EDT_PERSISTENT') ?? 'true',
 				YAXUNIT_CONFIG_PATH: raw.get('YAXUNIT_CONFIG_PATH') ?? '',
+				PROJECT_LAYOUT: raw.get('PROJECT_LAYOUT') ?? 'grouped',
+				GITLAB_URL: raw.get('GITLAB_URL') ?? '',
+				GITLAB_GROUP_PATH: raw.get('GITLAB_GROUP_PATH') ?? '',
+				GITLAB_REMOTE_PROTOCOL: raw.get('GITLAB_REMOTE_PROTOCOL') ?? 'ssh',
+				GITLAB_RUNNER_DIR: raw.get('GITLAB_RUNNER_DIR') ?? DEFAULT_GITLAB_RUNNER_DIR,
+				GITLAB_RUNNER_TAG: raw.get('GITLAB_RUNNER_TAG') ?? DEFAULT_GITLAB_RUNNER_TAG,
+				GITLAB_RUNNER_DOWNLOAD_URL: raw.get('GITLAB_RUNNER_DOWNLOAD_URL') ?? DEFAULT_GITLAB_RUNNER_URL,
 			},
 		};
 	}
@@ -385,9 +494,11 @@ export class AgyControlCenterProvider {
 		const mergedUpdates: Record<string, string> = {
 			...updates,
 			...(updates.KB_1C_ROOT !== undefined ? { '1C_KB_ROOT': updates.KB_1C_ROOT } : {}),
+			...(updates.GITLAB_GROUP_PATH !== undefined ? { GITLAB_GROUP_PATH: normalizeGitlabGroupPath(updates.GITLAB_GROUP_PATH) } : {}),
 		};
 		const nextText = parseAndMergeDotEnv(existingText, mergedUpdates);
 		await fs.writeFile(envPath, nextText, 'utf8');
+		await writeActiveProjectEnvPointer(root).catch(() => false);
 	}
 
 	private async saveExtensionSettings(root: string | undefined, settings?: Partial<ControlCenterState['settings']>): Promise<void> {
@@ -395,9 +506,7 @@ export class AgyControlCenterProvider {
 			return;
 		}
 		const config = projectConfiguration(root);
-		const target = vscode.workspace.workspaceFolders?.length
-			? vscode.ConfigurationTarget.Workspace
-			: vscode.ConfigurationTarget.Global;
+		const target = root ? configurationWriteTarget(root) : vscode.ConfigurationTarget.Global;
 
 		if (settings.vanessaRunner !== undefined) {
 			await config.update('test.vanessa.runner', settings.vanessaRunner, target);
@@ -499,6 +608,47 @@ export class AgyControlCenterProvider {
 			}
 		}
 
+		const envForInspection: Record<string, string> = {
+			...envData.values,
+			SYNC_IB_CONNECTION: repoSync.ibConnection,
+			SYNC_CFG_EDT_DIR: repoSync.cfgEdtDir,
+			SYNC_EXT_EDT_DIR: repoSync.extEdtDir,
+		};
+		const structure = inspectProjectStructure(root, envForInspection, {
+			elementPath: config.get<string>('element.path', ''),
+		});
+		const effectiveLayout: ProjectDeploymentLayout =
+			envData.values.PROJECT_LAYOUT === 'flat'
+				? 'flat'
+				: envData.values.PROJECT_LAYOUT === 'grouped'
+					? 'grouped'
+					: (structure.detectedLayout === 'flat' ? 'flat' : 'grouped');
+		const glProtocol: GitlabRemoteProtocol = envData.values.GITLAB_REMOTE_PROTOCOL === 'http' ? 'http' : 'ssh';
+		const glService = new GitlabProvisionService(this.context);
+		const glUrl = envData.values.GITLAB_URL || '';
+		const glGroup = envData.values.GITLAB_GROUP_PATH || '';
+		const glHasToken = await glService.hasSavedToken(root, glUrl);
+		let glRepoPlan: GitlabRepoSpec[] = [];
+		if (glUrl.trim()) {
+			try {
+				glRepoPlan = buildGitlabRepoPlan({
+					baseUrl: glUrl,
+					groupPath: glGroup || path.basename(root).toLowerCase(),
+					protocol: glProtocol,
+					layout: effectiveLayout,
+					projectSlug: (structure.configName || path.basename(root)).toLowerCase(),
+					configProjectDirRel: structure.configProjectDirRel,
+					extensions: structure.extensions,
+				});
+			} catch {
+				glRepoPlan = [];
+			}
+		}
+		const runnerStatus = await glService.inspectLocalRunner(envData.values.GITLAB_RUNNER_DIR || DEFAULT_GITLAB_RUNNER_DIR);
+		const latestPipeline = glHasToken && glUrl && glGroup
+			? await glService.getLatestPipelineStatus(root, glUrl, glGroup)
+			: undefined;
+
 		return {
 			projectRoot: root,
 			envExists: envData.exists,
@@ -530,6 +680,16 @@ export class AgyControlCenterProvider {
 			},
 			modules,
 			repoSync,
+			structure,
+			gitlab: {
+				url: glUrl,
+				groupPath: glGroup,
+				protocol: glProtocol,
+				hasToken: glHasToken,
+				repoPlan: glRepoPlan,
+				...(latestPipeline ? { latestPipeline } : {}),
+				runnerStatus,
+			},
 		};
 	}
 
@@ -538,6 +698,9 @@ export class AgyControlCenterProvider {
 			return;
 		}
 		const state = await this.collectState();
+		if (state.projectRoot && state.envExists) {
+			void writeActiveProjectEnvPointer(state.projectRoot).catch(() => false);
+		}
 		void this.panel.webview.postMessage({ type: 'state', state });
 	}
 
@@ -546,7 +709,273 @@ export class AgyControlCenterProvider {
 		switch (msg.type) {
 			case 'ready':
 				await this.postState();
+				if (this.pendingTabActivation) {
+					const act = this.pendingTabActivation;
+					this.pendingTabActivation = undefined;
+					void this.panel?.webview.postMessage({ type: 'activateTab', tab: act.tab, scrollToId: act.scrollToId });
+				}
 				break;
+
+			case 'openCreateFromIb':
+				await vscode.commands.executeCommand('1c-agy-tools.infobaseList.createProject');
+				break;
+
+			case 'copyText':
+				await vscode.env.clipboard.writeText(msg.text || '');
+				notifyQuiet(msg.label || 'Скопировано в буфер обмена');
+				break;
+
+			case 'selectPrimaryExtension': {
+				if (!root) {
+					return;
+				}
+				if (msg.ext) {
+					await this.saveProjectEnv(root, {
+						EDT_EXT_SRC: msg.ext.srcDirRel,
+						SYNC_REPO_EXT_NAME: msg.ext.name,
+						SYNC_EXT_EDT_DIR: msg.ext.projectDirRel,
+						SYNC_EXT_GIT_DIR: msg.ext.gitDirRel,
+					});
+					this.postLog(`Основное расширение CFE: ${msg.ext.name} (${msg.ext.srcDirRel})`);
+				} else {
+					await this.saveProjectEnv(root, {
+						EDT_EXT_SRC: '',
+						SYNC_REPO_EXT_NAME: '',
+					});
+					this.postLog('Основное расширение CFE сброшено.');
+				}
+				await this.postState();
+				break;
+			}
+
+			case 'migrateLayoutToGrouped': {
+				if (!root) {
+					return;
+				}
+				const envData = await this.readProjectEnv(root);
+				const snap = inspectProjectStructure(root, envData.values);
+				const plan = planFlatToGroupedMigration(root, snap);
+				if (plan.conflicts.length > 0) {
+					this.postLog(`Конфликты миграции: ${plan.conflicts.join('; ')}`, 'error');
+					void vscode.window.showErrorMessage(`Невозможно перенести структуру: ${plan.conflicts.join('; ')}`);
+					return;
+				}
+				if (plan.steps.length === 0) {
+					this.postLog('Проект уже соответствует Схеме Б (cfg/ + cfe/).');
+					return;
+				}
+				const preview = plan.steps.map((st) => `${st.fromRel} → ${st.toRel}`).join('\n');
+				const confirm = await vscode.window.showWarningMessage(
+					`Перенести ${plan.steps.length} каталог(ов) в Схему Б (cfg/ + cfe/) и обновить .env?\n${preview}`,
+					{ modal: true },
+					'Перенести'
+				);
+				if (confirm !== 'Перенести') {
+					return;
+				}
+				const res = await executeFlatToGroupedMigration(root, plan);
+				if (res.ok) {
+					const ignoreContent = generateIgnoreFileContent(
+						envData.values.PROJECT_PREFIX ?? '',
+						plan.envUpdates.EDT_PROJECT_SRC ?? envData.values.EDT_PROJECT_SRC ?? './src',
+						envData.values.EDT_OUTPUT_DIR ?? './docs/metadata'
+					);
+					await fs.writeFile(path.join(root, '.antigravityignore'), ignoreContent, 'utf8');
+					await fs.writeFile(path.join(root, '.geminiignore'), ignoreContent, 'utf8');
+					this.postLog(`Структура переведена в Схему Б (перенесено: ${res.moved}). Обновлены .env и ignore-файлы.`);
+					notifyQuiet('Проект переведён в Схему Б');
+				} else {
+					this.postLog(res.error || 'Ошибка миграции', 'error');
+					void vscode.window.showErrorMessage(res.error || 'Ошибка миграции');
+				}
+				await this.postState();
+				break;
+			}
+
+			case 'gitlabRefreshPlan': {
+				if (root && msg.env) {
+					await this.saveProjectEnv(root, msg.env);
+				}
+				await this.postState();
+				break;
+			}
+
+			case 'gitlabSave': {
+				if (root && msg.env) {
+					await this.saveProjectEnv(root, msg.env);
+				}
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				if (msg.token?.trim()) {
+					await glSvc.saveToken(root, msg.env?.GITLAB_URL, msg.token.trim());
+				}
+				this.postLog('Настройки GitLab сохранены (токен — в SecretStorage).');
+				notifyQuiet('Настройки GitLab сохранены');
+				await this.postState();
+				break;
+			}
+
+			case 'gitlabCheck': {
+				const cleanGroupPath = normalizeGitlabGroupPath(msg.groupPath);
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.testConnection(root, msg.gitlabUrl, cleanGroupPath, msg.token);
+				if (res.ok) {
+					this.postLog(`[GitLab] Подключено как ${res.userLabel}. Группа «${cleanGroupPath}»: ${res.groupExists ? `найдена (проектов: ${res.projects.length})` : 'будет создана при авторазвороте'}.`);
+				} else {
+					this.postLog(`[GitLab] Ошибка подключения: ${res.error}`, 'error');
+				}
+				void this.panel?.webview.postMessage({ type: 'gitlabCheckResult', result: res });
+				await this.postState();
+				break;
+			}
+
+			case 'gitlabTriggerPipeline':
+				await vscode.commands.executeCommand('1c-agy-tools.repoSync.triggerGitlabCi');
+				await this.postState();
+				break;
+
+			case 'gitlabProvision': {
+				if (!root) {
+					void vscode.window.showWarningMessage('Откройте папку проекта для авторазворота на GitLab.');
+					return;
+				}
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.provisionProjectToGitlab(root, {
+					gitlabUrl: msg.gitlabUrl,
+					groupPath: normalizeGitlabGroupPath(msg.groupPath),
+					protocol: msg.protocol,
+					layout: msg.layout,
+					repos: msg.repos,
+					tokenOverride: msg.token,
+					pushVariables: msg.pushVariables,
+					initialCommitAndPush: msg.initialCommitAndPush,
+					createSchedule: msg.createSchedule,
+					createRunnerToken: msg.createRunnerToken,
+					runnerTag: msg.runnerTag,
+					targetBranch: msg.targetBranch,
+				});
+				if (res.runnerToken) {
+					void this.panel?.webview.postMessage({ type: 'gitlabRunnerToken', token: res.runnerToken });
+				}
+				if (res.ok) {
+					notifyQuiet(res.summary);
+				} else {
+					void vscode.window.showErrorMessage(`Ошибка авторазворота GitLab: ${res.summary}`);
+				}
+				await this.postState();
+				break;
+			}
+
+			case 'gitlabDiscoverImport': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.discoverGroupForImport(root, msg.gitlabUrl, msg.groupPath, msg.protocol, msg.token);
+				if (res.ok && res.discovery) {
+					this.postLog(`[GitLab Import] Найдено репозиториев: ${res.discovery.items.length} (схема: ${res.discovery.detectedLayout === 'grouped' ? 'Схема Б' : 'Схема А'}).`);
+					void this.panel?.webview.postMessage({ type: 'gitlabDiscoveryResult', discovery: res.discovery });
+				} else {
+					this.postLog(`[GitLab Import] ${res.error}`, 'error');
+					void vscode.window.showErrorMessage(res.error || 'Не удалось найти проекты в группе GitLab.');
+				}
+				break;
+			}
+
+			case 'gitlabImport': {
+				const targetDir = msg.targetDir?.trim();
+				if (!targetDir) {
+					void vscode.window.showWarningMessage('Укажите целевой каталог на диске для импорта проекта.');
+					return;
+				}
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.importFromGitlab(targetDir, msg.items, {
+					gitlabUrl: msg.gitlabUrl,
+					groupPath: msg.groupPath,
+					protocol: msg.protocol,
+					tokenOverride: msg.token,
+					layout: msg.layout,
+					projectPrefix: msg.projectPrefix,
+				});
+				if (res.ok) {
+					const pick = await vscode.window.showInformationMessage(
+						`Импорт из GitLab завершён (${res.cloned} реп.). Открыть ${targetDir}?`,
+						'Открыть в текущем окне',
+						'Открыть в новом окне'
+					);
+					if (pick === 'Открыть в текущем окне') {
+						await openFolderInCurrentWindowClean(targetDir);
+					} else if (pick === 'Открыть в новом окне') {
+						await vscode.commands.executeCommand('vscode.openFolder', vscode.Uri.file(targetDir), true);
+					}
+				} else {
+					void vscode.window.showErrorMessage(res.error || 'Ошибка импорта из GitLab.');
+				}
+				break;
+			}
+
+			case 'gitlabCreateRunnerToken': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.createRunnerTokenOnly(root, msg.gitlabUrl, normalizeGitlabGroupPath(msg.groupPath), msg.runnerTag, msg.token);
+				if (res.ok && res.token) {
+					this.postLog(`[Runner] Токен регистрации создан (тег: ${msg.runnerTag}).`);
+					void this.panel?.webview.postMessage({ type: 'gitlabRunnerToken', token: res.token });
+					notifyQuiet('Токен GitLab Runner создан');
+				} else {
+					this.postLog(`[Runner] ${res.error}`, 'warn');
+					void vscode.window.showWarningMessage(res.error || 'Не удалось создать токен раннера.');
+				}
+				break;
+			}
+
+			case 'runnerCheck': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const status = await glSvc.inspectLocalRunner(msg.runnerDir);
+				this.postLog(`[Runner] ${status.runnerDir}: EXE=${status.exeExists ? 'OK' : 'нет'}, config=${status.configExists ? 'OK' : 'нет'}, служба=${status.serviceStatus}`);
+				void this.panel?.webview.postMessage({ type: 'runnerStatus', status });
+				break;
+			}
+
+			case 'runnerDownload': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.downloadGitlabRunner(msg.runnerDir, msg.downloadUrl);
+				if (res.ok) {
+					notifyQuiet('gitlab-runner.exe загружен');
+					const status = await glSvc.inspectLocalRunner(msg.runnerDir);
+					void this.panel?.webview.postMessage({ type: 'runnerStatus', status });
+				} else {
+					void vscode.window.showErrorMessage(`Ошибка загрузки GitLab Runner: ${res.error}`);
+				}
+				break;
+			}
+
+			case 'runnerWriteScript': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				const res = await glSvc.writeRunnerInstallScript({
+					runnerDir: msg.runnerDir,
+					downloadUrl: msg.downloadUrl,
+					gitlabUrl: msg.gitlabUrl,
+					runnerToken: msg.runnerToken,
+					runnerTag: msg.runnerTag,
+				});
+				void this.panel?.webview.postMessage({ type: 'runnerScriptCreated', scriptPath: res.scriptPath });
+				notifyQuiet('Создан install-runner.ps1');
+				break;
+			}
+
+			case 'runnerLaunchElevated': {
+				const glSvc = new GitlabProvisionService(this.context, (m, lvl) => this.postLog(m, lvl));
+				let scriptPath = msg.scriptPath?.trim();
+				if (!scriptPath || !fssync.existsSync(scriptPath)) {
+					const written = await glSvc.writeRunnerInstallScript({
+						runnerDir: msg.runnerDir,
+						downloadUrl: msg.downloadUrl,
+						gitlabUrl: msg.gitlabUrl,
+						runnerToken: msg.runnerToken,
+						runnerTag: msg.runnerTag,
+					});
+					scriptPath = written.scriptPath;
+					void this.panel?.webview.postMessage({ type: 'runnerScriptCreated', scriptPath });
+				}
+				await glSvc.launchRunnerInstallElevated(scriptPath);
+				break;
+			}
 
 			case 'pickFolder': {
 				const uris = await vscode.window.showOpenDialog({
@@ -1136,10 +1565,10 @@ export class AgyControlCenterProvider {
 			}
 		}
 
-		const envPath = this.getProjectEnvPath(root);
+		// НЕ записываем AGY_PROJECT_ENV в глобальный mcp_config.json, чтобы разные проекты
+		// не перетирали окружение друг друга; каждый MCP-сервер сам читает .env из своего CWD.
 		const result = await installBundledAgyPlugin(bundledDir, targetDir, {
 			venvPythonPath: fssync.existsSync(venvPy) ? venvPy : undefined,
-			projectEnvFile: envPath && fssync.existsSync(envPath) ? envPath : undefined,
 			enabledMcpServers: {
 				rag_1c: modulesState.rag.registerMcp,
 				data_1c: modulesState.dataConnector.registerMcp,
@@ -1147,6 +1576,9 @@ export class AgyControlCenterProvider {
 				runtime_1c: modulesState.runtime.registerMcp,
 			},
 		});
+		if (root) {
+			await writeActiveProjectEnvPointer(root).catch(() => false);
+		}
 
 		const regText = result.registeredMcpServers.length > 0
 			? `активные MCP: ${result.registeredMcpServers.join(', ')}`
@@ -1708,6 +2140,7 @@ export function registerAgyFeature(context: vscode.ExtensionContext): vscode.Dis
 	return [
 		vscode.window.registerTreeDataProvider('1c-agy-tools-quick-actions', treeProvider),
 		vscode.commands.registerCommand('1c-agy-tools.agy.openControlCenter', () => provider.openPanel()),
+		vscode.commands.registerCommand('1c-agy-tools.gitlab.importProject', () => provider.openPanel('gitlab', 'gl-import-card')),
 		vscode.commands.registerCommand('1c-agy-tools.agy.openGuide', async () => {
 			const guideUri = vscode.Uri.file(path.join(context.extensionPath, 'README.md'));
 			await vscode.commands.executeCommand('markdown.showPreview', guideUri);

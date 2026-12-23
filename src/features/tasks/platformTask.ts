@@ -8,7 +8,7 @@ import { rememberTaskProject } from './terminalProjects';
 
 const log = logger.scope('platform-task');
 
-/** Внутренний тип задачи расширения (без привязки к tasks.json/vrunner). */
+/** Внутренний тип задачи расширения (без привязки к tasks.json). */
 export const PLATFORM_TASK_TYPE = '1c-platform';
 
 /** Источник задач, отображаемый в списке Tasks: Run Task. */
@@ -242,11 +242,6 @@ export function createPlatformTask(params: PlatformTaskParams): vscode.Task {
 
 	return task;
 }
-
-/** @deprecated Используйте {@link createPlatformTask}. */
-export const createVRunnerTask = createPlatformTask;
-/** @deprecated Используйте {@link createPlatformTaskTerminal}. */
-export const createVRunnerTaskTerminal = createPlatformTaskTerminal;
 
 /**
  * Задача, которая пишет готовый текст в терминал.

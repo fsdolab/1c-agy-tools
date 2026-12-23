@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Информационные базы</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body {{AGY_UI_ATTRS}}>
+	<div class="ibs-shell">
+		<header class="ibs-header">
+			<div class="ibs-toolbar">
+				<button type="button" id="btnAddIb" class="ibs-btn ibs-btn-primary" title="Добавить информационную базу">+ База</button>
+				<button type="button" id="btnStart1c" class="ibs-btn" title="Открыть окно запуска 1С">1С</button>
+				<button type="button" id="btnStartEdt" class="ibs-btn" title="Открыть 1C:EDT Start">EDT</button>
+			</div>
+			<button type="button" id="btnRefresh" class="ibs-btn ibs-icon-only" title="Обновить список баз" aria-label="Обновить">↻</button>
+		</header>
+		<div class="ibs-search-bar">
+			<input type="text" id="searchInput" class="ibs-search" placeholder="Поиск: имя, сервер, путь, папка…" autocomplete="off" spellcheck="false" />
+		</div>
+		<div id="chipsBar" class="ibs-chips" role="group" aria-label="Фильтры баз"></div>
+		<main id="ibasesList" class="ibs-list" aria-label="Список информационных баз"></main>
+	</div>
+	<div id="ctxMenu" class="ibs-ctx-menu hidden" role="menu"></div>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

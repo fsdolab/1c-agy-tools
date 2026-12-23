@@ -52,6 +52,7 @@ import {
 	addEdtObjectFormItem,
 	addEdtObjectTemplate,
 	deleteEdtChildItem,
+	deleteEdtObjectTemplate,
 	duplicateEdtChildItem,
 	readEdtConfigurationViewModel,
 	readEdtExternalArtifactViewModel,
@@ -59,10 +60,12 @@ import {
 	readEdtRefTypesDictionary,
 	readEdtSourceProperties,
 	renameEdtChildItem,
+	renameEdtObjectTemplate,
 	reorderEdtChildItems,
 	saveEdtConfigurationEdits,
 	saveEdtExternalArtifactEdits,
 	saveEdtObjectEdits,
+	setReportMainDataCompositionSchema,
 	updateEdtChildScalars,
 	type EdtSourceProperties,
 } from './edtObjectAdapter';
@@ -167,6 +170,7 @@ interface BufferedChildOp {
 	readonly sourceName?: string;
 	readonly tabularName?: string;
 	readonly synonym?: string;
+	readonly templateType?: string;
 	readonly orderedNames?: string[];
 	readonly patch?: Record<string, unknown>;
 }
@@ -737,7 +741,10 @@ function applyBufferedChildOps(mdoPath: string, ops: readonly BufferedChildOp[])
 				if (op.childKind === 'form') {
 					addEdtObjectFormItem(mdoPath, op.name, { synonym: op.synonym });
 				} else if (op.childKind === 'template') {
-					addEdtObjectTemplate(mdoPath, op.name, { synonym: op.synonym });
+					addEdtObjectTemplate(mdoPath, op.name, {
+						synonym: op.synonym,
+						templateType: op.templateType,
+					});
 				} else {
 					addEdtChildItem(mdoPath, op.childKind, op.name, {
 						synonym: op.synonym,
@@ -748,13 +755,21 @@ function applyBufferedChildOps(mdoPath: string, ops: readonly BufferedChildOp[])
 			}
 			case 'rename': {
 				if (op.oldName && op.newName && op.oldName !== op.newName) {
-					renameEdtChildItem(mdoPath, op.childKind, op.oldName, op.newName, op.tabularName);
+					if (op.childKind === 'template') {
+						renameEdtObjectTemplate(mdoPath, op.oldName, op.newName);
+					} else {
+						renameEdtChildItem(mdoPath, op.childKind, op.oldName, op.newName, op.tabularName);
+					}
 				}
 				break;
 			}
 			case 'delete': {
 				if (op.name) {
-					deleteEdtChildItem(mdoPath, op.childKind, op.name, op.tabularName);
+					if (op.childKind === 'template') {
+						deleteEdtObjectTemplate(mdoPath, op.name);
+					} else {
+						deleteEdtChildItem(mdoPath, op.childKind, op.name, op.tabularName);
+					}
 				}
 				break;
 			}
@@ -1011,17 +1026,23 @@ async function openStudioEditorHost(
 			return;
 		}
 
-		if (msg.type === 'openTemplate' && msg.name) {
-			const tplFile = await findTemplateContent(targetPath, msg.name);
+		if (msg.type === 'openTemplate' || (msg.type === 'fieldAction' && msg.key === 'openTemplate')) {
+			const isCommonTemplate = session.objectType === 'CommonTemplate';
+			const templateName = isCommonTemplate && !msg.name ? undefined : msg.name;
+			if (!isCommonTemplate && !templateName) {
+				return;
+			}
+			const displayTitle = templateName ? `${session.internalName}.${templateName}` : session.internalName;
+			const tplFile = await findTemplateContent(targetPath, templateName);
 			if (!tplFile) {
-				void vscode.window.showInformationMessage(`Содержимое макета «${msg.name}» ещё не создано на диске.`);
+				void vscode.window.showInformationMessage(`Содержимое макета «${displayTitle}» ещё не создано на диске.`);
 				return;
 			}
 			const kind = await classifyTemplateContent(tplFile);
 			if (kind === 'dcs') {
 				await openDcsEditorPanel(context, {
 					templateXmlFsPath: tplFile,
-					title: `${session.internalName}.${msg.name}`,
+					title: displayTitle,
 					cwd: session.edtSrcRoot ?? path.dirname(targetPath),
 					edtSrcRoot: session.edtSrcRoot,
 				});
@@ -1030,7 +1051,7 @@ async function openStudioEditorHost(
 			if (kind === 'spreadsheet') {
 				await openSpreadsheetPanel(context, {
 					templateXmlFsPath: tplFile,
-					title: `${session.internalName}.${msg.name}`,
+					title: displayTitle,
 					cwd: session.edtSrcRoot ?? path.dirname(targetPath),
 					schemaFlag: '',
 				});
@@ -1038,11 +1059,22 @@ async function openStudioEditorHost(
 			}
 			if (kind === 'binary' || path.extname(tplFile).toLowerCase() === '.mxl') {
 				void vscode.window.showInformationMessage(
-					`Двоичный макет «${msg.name}» (${path.basename(tplFile)}) не может быть отредактирован напрямую без 1С.`
+					`Двоичный макет «${displayTitle}» (${path.basename(tplFile)}) не может быть отредактирован напрямую без 1С.`
 				);
 				return;
 			}
 			await openTextFileInEditor(tplFile);
+			return;
+		}
+
+		if (msg.type === 'setMainDataCompositionSchema' && msg.name) {
+			await watcher.run(async () => {
+				setReportMainDataCompositionSchema(targetPath, msg.name);
+				await watcher.remember();
+			});
+			notifyMetadataFilesChanged([targetPath]);
+			session = await loadSessionState(mode, targetPath, uiTheme);
+			void panel.webview.postMessage({ type: 'saved', ok: true, payload: session.payload });
 			return;
 		}
 

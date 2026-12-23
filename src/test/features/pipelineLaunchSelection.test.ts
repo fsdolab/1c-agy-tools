@@ -4,7 +4,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { PipelineCommands } from '../../commands/pipelineCommands';
 import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { buildProcessCommand } from '../../utils/commandUtils';
 
@@ -12,8 +12,8 @@ import { buildProcessCommand } from '../../utils/commandUtils';
  * Пайплайн запускается здесь, а не командой: у расширения в хосте тестов свой
  * экземпляр модулей, и корень вызова теста до него не доходит.
  */
-suite('пайплайн: профиль и окружение шагов', () => {
-	const vrunner = VRunnerManager.getInstance();
+suite('пайплайн: окружение шагов', () => {
+	const runtime = ProjectRuntimeContext.getInstance();
 	let root: string;
 
 	setup(() => {
@@ -39,7 +39,7 @@ suite('пайплайн: профиль и окружение шагов', () =>
 		fs.writeFileSync(path.join(root, '.agt', 'pipelines.json'), JSON.stringify({ version: 2, pipelines: [pipeline] }), 'utf8');
 	}
 
-	async function run(launch: { profile?: string; environment?: string } = {}): Promise<StructuredCommandResult | undefined> {
+	async function run(launch: { environment?: string } = {}): Promise<StructuredCommandResult | undefined> {
 		const result = await runWithProject(root, () => new PipelineCommands().run({ projectPath: root, pipeline: 'p', wait: true, ...launch }));
 		return result ?? undefined;
 	}
@@ -62,7 +62,7 @@ suite('пайплайн: профиль и окружение шагов', () =>
 				{ from: 'none', to: 'editor' },
 			],
 		});
-		await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvironmentId('ci'));
+		await runtime.runWithProjectRoot(root, () => runtime.setActiveEnvironmentId('ci'));
 
 		const result = await run();
 
@@ -72,7 +72,7 @@ suite('пайплайн: профиль и окружение шагов', () =>
 			['inherit', 'own', 'none', 'editor'].map(value),
 			['dev', 'test', 'нет', 'ci']
 		);
-		assert.strictEqual(await vrunner.runWithProjectRoot(root, async () => vrunner.getActiveEnvironmentId()), 'ci');
+		assert.strictEqual(await runtime.runWithProjectRoot(root, async () => runtime.getActiveEnvironmentId()), 'ci');
 	});
 
 	test('окружение на прогон заменяет выбор редактора, своё окружение шага остаётся', async function () {
@@ -84,28 +84,28 @@ suite('пайплайн: профиль и окружение шагов', () =>
 			nodes: [writeDb('editor'), writeDb('own', { environment: 'test' })],
 			edges: [{ from: 'editor', to: 'own' }],
 		});
-		await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvironmentId('ci'));
+		await runtime.runWithProjectRoot(root, () => runtime.setActiveEnvironmentId('ci'));
 
 		const result = await run({ environment: 'dev' });
 
 		assert.ok(result?.success, result?.stderr ?? 'нет результата');
 		const value = (id: string) => fs.readFileSync(path.join(root, `${id}.txt`), 'utf8');
 		assert.deepStrictEqual(['editor', 'own'].map(value), ['dev', 'test']);
-		assert.strictEqual(await vrunner.runWithProjectRoot(root, async () => vrunner.getActiveEnvironmentId()), 'ci');
+		assert.strictEqual(await runtime.runWithProjectRoot(root, async () => runtime.getActiveEnvironmentId()), 'ci');
 
 		const unknown = await run({ environment: 'stage' });
 		assert.strictEqual(unknown?.success, false);
 		assert.match(unknown?.stderr ?? '', /Окружение «stage» не найдено/);
 	});
 
-	test('профиля или окружения нет в проекте: пайплайн не стартует', async function () {
+	test('отсутствующего окружения нет в проекте: пайплайн не стартует, устаревший profile игнорируется', async function () {
 		this.timeout(60_000);
 		writePipeline({ id: 'p', name: 'P', profile: 'nightly', nodes: [writeDb('step', { environment: 'missing' })], edges: [] });
 
 		const result = await run();
 
 		assert.strictEqual(result?.success, false);
-		assert.match(result?.stderr ?? '', /профиля «nightly» нет в проекте; окружения «missing» нет в проекте/);
+		assert.match(result?.stderr ?? '', /окружения «missing» нет в проекте/);
 		assert.strictEqual(fs.existsSync(path.join(root, 'step.txt')), false);
 	});
 });

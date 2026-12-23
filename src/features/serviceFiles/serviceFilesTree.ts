@@ -1,53 +1,50 @@
 /**
  * Дерево панели «1С: Служебные файлы».
  *
- * Щелчок по отсутствующей строке только создаёт файл. Щелчок по профилю запуска,
- * файлу Vanessa Runner и окружению выбирает их, по остальным строкам открывает файл:
- * профиль, хуки и пайплайны своим редактором, остальные текстом. VS Code присылает
- * команду строки на каждый щелчок, поэтому выбранная строка второй щелчок пропускает.
+ * Щелчок по отсутствующей строке только создаёт файл. Щелчок по окружению
+ * выбирает активное `.env`-окружение, по `.agt/infobase-links.json`, хукам и
+ * пайплайнам открывает профильный редактор, по остальным строкам — текстовый файл.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { currentRoot, isOneScriptProject, onDidChangeCurrentProject, projectByRoot } from '../../shared/workspaceProjects';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { currentRoot, onDidChangeCurrentProject, projectByRoot } from '../../shared/workspaceProjects';
 import { projectStructureDirectories } from '../../shared/projectStructure';
 import { PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
-import { parseEnvFileName, type SettingsSchema } from '../../shared/envProfiles';
 import { parseEnvironmentFileName, BASE_DOTENV_FILE } from '../../shared/environments';
-import { getServiceFileSpec, resolveLaunchProfileSpec, serviceFileLabel, serviceFilesFor } from './registry';
+import { getServiceFileSpec, SERVICE_FILES, serviceFileLabel } from './registry';
 import { canRecreateServiceFile } from './recreate';
-import { referencedSettingFiles } from '../testing/projectTestConfig';
 import { readPipelines } from '../../shared/pipelines/pipelineFile';
 import { PIPELINE_TEMPLATE_ID_PREFIX } from '../../shared/pipelines/pipelineTemplates';
 import {
-	BUILD_KINDS,
 	pathIsNotable,
 	classifyServiceFile,
 	environmentFileRows,
 	LOCAL_DOTENV_FILE,
-	profileFileRows,
 	rowsOf,
 	sortServiceRows,
-	scanServiceFiles,
 	variantPath,
+	scanServiceFiles,
 	type DiscoveredServiceFile,
 	type ServiceFileKind,
 	type ServiceFileRow,
 } from './catalog';
 
+export type ServiceGroupId = 'launch' | 'environment' | 'repo' | 'automation' | 'vanessa' | 'yaxunit' | 'syntax';
+
 /** Группа или файл в дереве. */
 class ServiceNode extends vscode.TreeItem {
-	readonly group: ServiceFileKind | 'repo' | 'automation' | undefined;
+	readonly group: ServiceGroupId | undefined;
 	readonly row: ServiceFileRow | undefined;
 	/** Строка «agt: типовые пайплайны». */
 	pipelineTemplates = false;
 
 	constructor(
 		label: string,
-		group: ServiceFileKind | 'repo' | 'automation' | undefined,
+		group: ServiceGroupId | undefined,
 		row: ServiceFileRow | undefined,
 		collapsible: vscode.TreeItemCollapsibleState
 	) {
@@ -57,10 +54,10 @@ class ServiceNode extends vscode.TreeItem {
 	}
 }
 
-const GROUPS: { id: ServiceFileKind | 'repo' | 'automation'; label: string; icon: string }[] = [
-	{ id: 'profile', label: 'Профиль запуска', icon: 'rocket' },
+const GROUPS: { id: ServiceGroupId; label: string; icon: string }[] = [
+	{ id: 'launch', label: 'Запуск и ИБ', icon: 'rocket' },
 	{ id: 'environment', label: 'Окружение', icon: 'variable-group' },
-	{ id: 'repo', label: 'Репозиторий', icon: 'source-control' },
+	{ id: 'repo', label: 'Репозиторий и проект', icon: 'source-control' },
 	{ id: 'automation', label: 'Автоматизация', icon: 'run-all' },
 	{ id: 'vanessa', label: 'Vanessa Automation', icon: 'beaker' },
 	{ id: 'yaxunit', label: 'YAxUnit', icon: 'beaker' },
@@ -78,16 +75,14 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 	private watchTimer: ReturnType<typeof setTimeout> | undefined;
 	private discovered: DiscoveredServiceFile[] = [];
 	private missingStructure: readonly string[] = [];
-	private linkedFiles = new Set<string>();
-	private profileLabel = '';
 	private rootNodes: ServiceNode[] | undefined;
 	private readonly files = new Map<string, ServiceNode>();
 	private readonly groupChildren = new Map<string, ServiceNode[]>();
 
-	constructor(private readonly vrunner: VRunnerManager) {
+	constructor(private readonly runtime: ProjectRuntimeContext = ProjectRuntimeContext.getInstance()) {
 		this.disposables.push(
-			this.vrunner.onDidChangeActiveEnvProfile(() => this.refresh()),
-			this.vrunner.onDidChangeActiveEnvironment(() => this.refresh()),
+			this.runtime.onDidChangeActiveEnvironment(() => this.refresh()),
+			this.runtime.onDidChangeRuntimeState(() => this.refresh()),
 			onDidChangeCurrentProject(() => {
 				this.watch(currentRoot());
 				this.refresh();
@@ -181,7 +176,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			}
 			await this.load(root);
 			this.files.clear();
-			this.rootNodes = this.roots(isOneScriptProject(root));
+			this.rootNodes = this.roots();
 			return this.rootNodes;
 		}
 		if (element.row) {
@@ -200,7 +195,13 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		return children;
 	}
 
-	private async groupNodes(group: ServiceFileKind | 'repo' | 'automation', root: string): Promise<ServiceNode[]> {
+	private async groupNodes(group: ServiceGroupId, root: string): Promise<ServiceNode[]> {
+		if (group === 'launch') {
+			return [
+				...this.fileNodes('infobaseLinks', 'launch'),
+				...this.fileNodes('vscodeLaunch', 'launch'),
+			];
+		}
 		if (group === 'repo') {
 			const structure = new ServiceNode('Структура проекта', undefined, undefined, vscode.TreeItemCollapsibleState.None);
 			structure.iconPath = new vscode.ThemeIcon(this.missingStructure.length === 0 ? 'check' : 'add');
@@ -209,7 +210,8 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return [
 				...this.fileNodes('gitignore', 'repo'),
 				...this.fileNodes('gitattributes', 'repo'),
-				...this.fileNodes('packagedef', 'repo'),
+				...this.fileNodes('edtProject', 'repo'),
+				...this.fileNodes('defaultVrd', 'repo'),
 				structure,
 			];
 		}
@@ -225,64 +227,51 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 				: { command: '1c-agy-tools.pipelines.addTemplates', title: 'Типовые пайплайны' };
 			return [...this.fileNodes('hooks', 'automation'), ...this.fileNodes('pipelines', 'automation'), templates];
 		}
-		if (group === 'profile' || group === 'environment' || variantPath(group, 'ci')) {
+		if (group === 'environment' || variantPath(group, 'ci')) {
 			return [...this.fileNodes(group, group), addNode(group)];
 		}
 		return this.fileNodes(group, group);
 	}
 
-	private roots(oneScript: boolean): ServiceNode[] {
+	private roots(): ServiceNode[] {
 		const open = expandedGroups(currentRoot());
-		return GROUPS
-			.filter((group) => !(oneScript && BUILD_KINDS.has(group.id as ServiceFileKind)))
-			.map((group) => {
-				const node = new ServiceNode(
-					group.label,
-					group.id,
-					undefined,
-					open.has(group.id)
-						? vscode.TreeItemCollapsibleState.Expanded
-						: vscode.TreeItemCollapsibleState.Collapsed
-				);
-				node.iconPath = new vscode.ThemeIcon(group.icon);
-				return node;
-			});
+		return GROUPS.map((group) => {
+			const node = new ServiceNode(
+				group.label,
+				group.id,
+				undefined,
+				open.has(group.id)
+					? vscode.TreeItemCollapsibleState.Expanded
+					: vscode.TreeItemCollapsibleState.Collapsed
+			);
+			node.iconPath = new vscode.ThemeIcon(group.icon);
+			return node;
+		});
 	}
 
-	private fileNodes(kind: ServiceFileKind, parent: ServiceFileKind | 'repo' | 'automation'): ServiceNode[] {
-		const schema = this.vrunner.getActiveSettingsSchema();
-		const rows = kind === 'profile'
-			? profileFileRows(this.discovered, schema)
-			: kind === 'environment'
-				? environmentFileRows(this.discovered)
-				: rowsOf(kind, this.discovered);
-		return sortServiceRows(rows).map((row) => this.fileNode(row, schema, parent));
+	private fileNodes(kind: ServiceFileKind, parent: ServiceGroupId): ServiceNode[] {
+		const rows = kind === 'environment'
+			? environmentFileRows(this.discovered)
+			: rowsOf(kind, this.discovered);
+		return sortServiceRows(rows).map((row) => this.fileNode(row, parent));
 	}
 
-	private fileNode(row: ServiceFileRow, schema: SettingsSchema, parent: ServiceFileKind | 'repo' | 'automation'): ServiceNode {
-		const node = new ServiceNode(fileLabel(row, schema), parent, row, vscode.TreeItemCollapsibleState.None);
+	private fileNode(row: ServiceFileRow, parent: ServiceGroupId): ServiceNode {
+		const node = new ServiceNode(fileLabel(row), parent, row, vscode.TreeItemCollapsibleState.None);
 		this.files.set(row.relPath, node);
-		const marks = marksOf(row, selectionOf(this.vrunner), this.linkedFiles, this.profileLabel);
+		const marks = marksOf(row, selectionOf(this.runtime), this.runtime.launchSummary().infobaseName);
 		node.description = [marks, pathIsNotable(row.kind, row.relPath) ? row.relPath : ''].filter((part) => part.length > 0).join(' · ');
 		node.iconPath = new vscode.ThemeIcon(row.exists ? 'check' : 'add');
-		node.tooltip = databaseTooltip(currentRoot(), row);
-		node.contextValue = rowContext(row, schema);
-		node.command = rowClickCommand(row, schema);
+		node.tooltip = row.relPath;
+		node.contextValue = rowContext(row);
+		node.command = rowClickCommand(row);
 		return node;
 	}
 
 	private async load(root: string): Promise<void> {
 		this.discovered = await scanServiceFiles(root);
 		this.missingStructure = await missingDirectories(root, projectStructureDirectories(projectByRoot(root)?.kind));
-		await this.rememberProfileCalls();
-		void vscode.commands.executeCommand('setContext', BASE_SET_READY, baseSetReady(root, this.vrunner.getActiveSettingsSchema()));
-	}
-
-	private async rememberProfileCalls(): Promise<void> {
-		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const files = referencedSettingFiles(settings, schema);
-		this.linkedFiles = new Set(files.filter((file): file is string => file !== undefined).map(servicePathKey));
-		this.profileLabel = this.linkedFiles.size > 0 ? this.vrunner.launchSummary().profile.label : '';
+		void vscode.commands.executeCommand('setContext', BASE_SET_READY, await baseSetReady(root));
 	}
 
 	private affectsTree(uri: vscode.Uri): boolean {
@@ -291,7 +280,13 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 			return false;
 		}
 		const rel = path.relative(root, uri.fsPath).replace(/\\/g, '/');
-		return rel === PROJECT_STATE_DIR || rel.startsWith(`${PROJECT_STATE_DIR}/`) || STRUCTURE_DIRECTORIES.has(rel) || classifyServiceFile(rel) !== undefined;
+		return (
+			rel === PROJECT_STATE_DIR ||
+			rel.startsWith(`${PROJECT_STATE_DIR}/`) ||
+			rel === '.vscode/launch.json' ||
+			STRUCTURE_DIRECTORIES.has(rel) ||
+			classifyServiceFile(rel) !== undefined
+		);
 	}
 
 	private watch(root: string | undefined): void {
@@ -302,7 +297,7 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 		}
 		const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(
 			root,
-			`{**/vrunner*.json,**/VAParams*.json,**/xUnitParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,**/env*.json,**/autumn-properties*.json,.gitignore,.gitattributes,packagedef,${PROJECT_STATE_DIR},**/${PROJECT_STATE_DIR}/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
+			`{**/VAParams*.json,**/yaxunit*.json,**/vanessaConf.json,**/syntax-check*.txt,**/.env*,.vscode/launch.json,DT-INF/PROJECT.PMF,**/DT-INF/PROJECT.PMF,.project,**/.project,default.vrd,.gitignore,.gitattributes,${PROJECT_STATE_DIR},**/${PROJECT_STATE_DIR}/**,${[...STRUCTURE_DIRECTORIES].join(',')}}`
 		));
 		const refresh = (): void => this.scheduleRefresh();
 		this.watcher = vscode.Disposable.from(
@@ -327,8 +322,8 @@ export class ServiceFilesTreeProvider implements vscode.TreeDataProvider<Service
 
 const BASE_SET_READY = '1c-agy-tools.serviceFiles.baseSetReady';
 
-/** Каталоги шаблона у проектов всех видов: их появление и удаление меняет отметку структуры. */
-const STRUCTURE_DIRECTORIES = new Set([...projectStructureDirectories('designer'), ...projectStructureDirectories('onescript')]);
+/** Каталоги шаблона структуры проекта. */
+const STRUCTURE_DIRECTORIES = new Set([...projectStructureDirectories('designer'), ...projectStructureDirectories('edt')]);
 
 async function missingDirectories(root: string, dirs: readonly string[]): Promise<string[]> {
 	const present = await Promise.all(dirs.map((dir) => fs.promises.stat(path.join(root, dir)).then((stat) => stat.isDirectory(), () => false)));
@@ -344,22 +339,23 @@ function expandedGroups(root: string | undefined): Set<string> {
 	return new Set(saved.filter((id): id is string => typeof id === 'string'));
 }
 
-function baseSetReady(root: string, schema: SettingsSchema): boolean {
-	const oneScript = isOneScriptProject(root);
-	return serviceFilesFor(oneScript)
-		.filter((spec) => spec.recommended)
-		.every((spec) => {
-			const relPath = spec.id === 'launchProfile' ? resolveLaunchProfileSpec(schema, oneScript).relPath : spec.relPath;
-			return fs.existsSync(path.join(root, relPath));
-		});
+async function baseSetReady(root: string): Promise<boolean> {
+	const recommended = SERVICE_FILES.filter((spec) => spec.recommended);
+	const checks = await Promise.all(
+		recommended.map((spec) => fs.promises.access(path.join(root, spec.relPath)).then(() => true, () => false))
+	);
+	return checks.every(Boolean);
 }
 
-function parentGroupOf(relPath: string): ServiceFileKind | 'repo' | 'automation' | undefined {
+function parentGroupOf(relPath: string): ServiceGroupId | undefined {
 	const kind = classifyServiceFile(relPath);
 	if (!kind) {
 		return undefined;
 	}
-	if (kind === 'gitignore' || kind === 'gitattributes' || kind === 'packagedef') {
+	if (kind === 'infobaseLinks' || kind === 'vscodeLaunch') {
+		return 'launch';
+	}
+	if (kind === 'gitignore' || kind === 'gitattributes' || kind === 'edtProject' || kind === 'defaultVrd') {
 		return 'repo';
 	}
 	if (kind === 'hooks' || kind === 'pipelines') {
@@ -368,112 +364,60 @@ function parentGroupOf(relPath: string): ServiceFileKind | 'repo' | 'automation'
 	return kind;
 }
 
-function addNode(kind: ServiceFileKind): ServiceNode {
+function addNode(kind: ServiceGroupId): ServiceNode {
 	const node = new ServiceNode(addLabel(kind), undefined, undefined, vscode.TreeItemCollapsibleState.None);
 	node.iconPath = new vscode.ThemeIcon('add');
 	node.command = addCommand(kind);
 	return node;
 }
 
-function addLabel(kind: ServiceFileKind): string {
-	switch (kind) {
-		case 'profile':
-			return 'Создать профиль…';
-		case 'environment':
-			return 'Создать окружение…';
-		default:
-			return 'Другое имя…';
-	}
+function addLabel(kind: ServiceGroupId): string {
+	return kind === 'environment' ? 'Создать окружение…' : 'Другое имя…';
 }
 
-function addCommand(kind: ServiceFileKind): vscode.Command {
+function addCommand(kind: ServiceGroupId): vscode.Command {
 	switch (kind) {
-		case 'profile':
-			return { command: '1c-agy-tools.env.createProfile', title: 'Создать профиль' };
 		case 'environment':
 			return { command: '1c-agy-tools.env.createEnvironment', title: 'Создать окружение' };
 		case 'vanessa':
 			return { command: '1c-agy-tools.serviceFiles.addVanessa', title: addLabel(kind) };
 		case 'yaxunit':
 			return { command: '1c-agy-tools.serviceFiles.addYaxunit', title: addLabel(kind) };
-		case 'gitignore':
-		case 'gitattributes':
-		case 'packagedef':
-		case 'hooks':
-		case 'pipelines':
-		case 'syntax':
+		default:
 			return { command: '1c-agy-tools.serviceFiles.addVariant', title: addLabel(kind) };
-		default: {
-			const unknown: never = kind;
-			return unknown;
-		}
 	}
 }
 
-function fileLabel(row: ServiceFileRow, schema: SettingsSchema): string {
+function fileLabel(row: ServiceFileRow): string {
 	const name = row.relPath.split('/').pop() ?? row.relPath;
-	switch (row.kind) {
-		case 'profile': {
-			const parsed = parseEnvFileName(name, schema);
-			if (!parsed) {
-				return name;
-			}
-			return parsed.isBase ? launchProfileLabel() : parsed.label;
+	if (row.kind === 'environment') {
+		if (name === BASE_DOTENV_FILE) {
+			return getServiceFileSpec('environment')?.label ?? 'Осн. настройка окружения';
 		}
-		case 'environment':
-			if (name === BASE_DOTENV_FILE) {
-				return getServiceFileSpec('environment')?.label ?? 'Осн. настройка окружения';
-			}
-			if (name === LOCAL_DOTENV_FILE) {
-				return 'Локально';
-			}
-			return parseEnvironmentFileName(name) ?? name;
-		case 'gitignore':
-		case 'gitattributes':
-		case 'packagedef':
-		case 'hooks':
-		case 'pipelines':
-		case 'vanessa':
-		case 'yaxunit':
-		case 'syntax':
-			return serviceFileLabel(name);
-		default: {
-			const neverKind: never = row.kind;
-			return neverKind;
+		if (name === LOCAL_DOTENV_FILE) {
+			return 'Локально';
 		}
+		return parseEnvironmentFileName(name) ?? name;
 	}
+	return serviceFileLabel(name);
 }
 
-function databaseTooltip(_root: string | undefined, row: ServiceFileRow): string {
-	return row.relPath;
-}
-
-function launchProfileLabel(): string {
-	return getServiceFileSpec('launchProfile')?.label ?? 'Осн. профиль запуска';
-}
-
-/** Выбранные файлы: профиль запуска и окружение. */
+/** Выбранные параметры окружения. */
 export interface ServiceSelection {
-	profile: string;
 	environmentFile: string;
 }
 
-function selectionOf(vrunner: VRunnerManager): ServiceSelection {
-	const id = vrunner.activeEnvironment().id;
+function selectionOf(runtime: ProjectRuntimeContext): ServiceSelection {
+	const id = runtime.activeEnvironment().id;
 	return {
-		profile: vrunner.getActiveEnvFile().replace(/\\/g, '/'),
 		environmentFile: id ? `.env.${id}` : BASE_DOTENV_FILE,
 	};
 }
 
-/** Выбор профиля, файла Vanessa Runner или окружения; undefined, если выбирать в строке нечего. */
-function selectCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Command | undefined {
+/** Выбор окружения; undefined, если выбирать в строке нечего. */
+function selectCommand(row: ServiceFileRow): vscode.Command | undefined {
 	if (!row.exists) {
 		return undefined;
-	}
-	if (row.kind === 'profile') {
-		const parsed = parseEnvFileName(path.posix.basename(row.relPath), schema);
-		return parsed ? { command: '1c-agy-tools.env.selectProfile', title: 'Выбрать', arguments: [parsed.id] } : undefined;
 	}
 	if (row.kind === 'environment' && row.relPath !== LOCAL_DOTENV_FILE) {
 		const id = row.relPath === BASE_DOTENV_FILE ? '' : parseEnvironmentFileName(path.posix.basename(row.relPath));
@@ -483,37 +427,36 @@ function selectCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Comm
 }
 
 function isSelected(row: ServiceFileRow, selection: ServiceSelection): boolean {
-	return row.kind === 'environment' ? row.relPath === selection.environmentFile : row.relPath === selection.profile;
+	return row.kind === 'environment' && row.relPath === selection.environmentFile;
 }
 
 /**
  * Что делает щелчок по строке.
  *
  * @param row - Строка с наличием файла на диске
- * @param schema - Схема настроек установленного vanessa-runner
- * @param selection - Выбранные профиль и окружение
+ * @param selection - Выбранное окружение
  * @returns Команда; undefined, если строка уже выбрана
  */
-export function clickCommand(row: ServiceFileRow, schema: SettingsSchema, selection: ServiceSelection): vscode.Command | undefined {
+export function clickCommand(row: ServiceFileRow, selection: ServiceSelection): vscode.Command | undefined {
 	if (!row.exists) {
 		return createCommand(row);
 	}
-	const select = selectCommand(row, schema);
+	const select = selectCommand(row);
 	if (select) {
 		return isSelected(row, selection) ? undefined : select;
 	}
-	return openCommand(row, schema);
+	return openCommand(row);
 }
 
 /** Признаки строки для меню: файл лежит, щелчок выбирает, есть шаблон для пересоздания. */
-function rowContext(row: ServiceFileRow, schema: SettingsSchema): string | undefined {
+function rowContext(row: ServiceFileRow): string | undefined {
 	if (!row.exists) {
 		return undefined;
 	}
 	return [
 		'serviceFile',
-		selectCommand(row, schema) ? 'serviceFileSelectable' : '',
-		canRecreateServiceFile(row.relPath, isOneScriptProject(currentRoot())) ? 'serviceFileRecreatable' : '',
+		selectCommand(row) ? 'serviceFileSelectable' : '',
+		canRecreateServiceFile(row.relPath) ? 'serviceFileRecreatable' : '',
 	].filter((part) => part.length > 0).join(' ');
 }
 
@@ -528,40 +471,37 @@ export function isPipelineTemplatesNode(element: unknown): boolean {
 }
 
 /**
- * «Открыть» в строке и в меню: профиль, хуки и пайплайны своим редактором, остальные файлы текстом.
+ * «Открыть» в строке и в меню: привязки ИБ, хуки и пайплайны своим редактором, остальные файлы текстом.
  *
  * @param element - Строка панели
  */
 export async function openServiceFile(element: unknown): Promise<void> {
 	const row = serviceRowOf(element);
 	const root = currentRoot();
-	if (!row || !root || !fs.existsSync(path.join(root, row.relPath))) {
+	if (!row || !root) {
 		return;
 	}
-	const action = openCommand(row, VRunnerManager.getInstance().getActiveSettingsSchema());
+	try {
+		await fs.promises.access(path.join(root, row.relPath));
+	} catch {
+		return;
+	}
+	const action = openCommand(row);
 	await vscode.commands.executeCommand(action.command, ...(action.arguments ?? []));
 }
 
 function marksOf(
 	row: ServiceFileRow,
 	selection: ServiceSelection,
-	linkedFiles: ReadonlySet<string>,
-	profileLabel: string,
+	infobaseName: string | undefined,
 ): string {
-	if (row.exists && row.kind === 'profile' && row.relPath === selection.profile) {
-		return 'выбран';
-	}
 	if (row.exists && row.kind === 'environment' && row.relPath === selection.environmentFile) {
 		return 'выбрано';
 	}
-	if (profileLabel.length > 0 && linkedFiles.has(servicePathKey(row.relPath))) {
-		return profileLabel;
+	if (row.exists && row.kind === 'infobaseLinks' && infobaseName) {
+		return infobaseName;
 	}
 	return '';
-}
-
-function servicePathKey(file: string): string {
-	return file.replace(/\\/g, '/').replace(/^\.\//, '');
 }
 
 const CREATE_ONLY = { createOnly: true };
@@ -573,9 +513,8 @@ const rowCommands = new Set<string>();
  * Щелчок по строке. Путь записан в имени команды, без аргументов.
  *
  * @param row - Строка, по которой щёлкают
- * @param schema - Схема настроек установленного vanessa-runner
  */
-function rowClickCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Command {
+function rowClickCommand(row: ServiceFileRow): vscode.Command {
 	const id = `1c-agy-tools.serviceFiles.row.${Buffer.from(row.relPath, 'utf8').toString('base64url')}`;
 	if (!rowCommands.has(id)) {
 		rowCommands.add(id);
@@ -583,7 +522,7 @@ function rowClickCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Co
 		const kind = row.kind;
 		vscode.commands.registerCommand(id, () => clickServiceRow(relPath, kind));
 	}
-	const title = !row.exists ? 'Создать' : selectCommand(row, schema) ? 'Выбрать' : 'Открыть';
+	const title = !row.exists ? 'Создать' : selectCommand(row) ? 'Выбрать' : 'Открыть';
 	return { command: id, title };
 }
 
@@ -593,10 +532,11 @@ async function clickServiceRow(relPath: string, kind: ServiceFileKind): Promise<
 	if (!root) {
 		return;
 	}
-	const vrunner = VRunnerManager.getInstance();
+	const runtime = ProjectRuntimeContext.getInstance();
 	const normalized = relPath.replace(/\\/g, '/');
-	const row: ServiceFileRow = { kind, relPath: normalized, exists: fs.existsSync(path.join(root, normalized)) };
-	const action = clickCommand(row, vrunner.getActiveSettingsSchema(), selectionOf(vrunner));
+	const exists = await fs.promises.access(path.join(root, normalized)).then(() => true, () => false);
+	const row: ServiceFileRow = { kind, relPath: normalized, exists };
+	const action = clickCommand(row, selectionOf(runtime));
 	if (action) {
 		await vscode.commands.executeCommand(action.command, ...(action.arguments ?? []));
 	}
@@ -611,16 +551,22 @@ function createCommand(row: ServiceFileRow): vscode.Command {
 			arguments: [local ? 'environmentLocal' : 'environment', CREATE_ONLY],
 		};
 	}
-	if (row.kind === 'profile') {
-		return { command: '1c-agy-tools.serviceFiles.ensure', title: 'Профиль', arguments: ['launchProfile', CREATE_ONLY] };
+	if (row.kind === 'infobaseLinks') {
+		return { command: '1c-agy-tools.serviceFiles.ensure', title: 'Привязки ИБ', arguments: ['infobaseLinks', CREATE_ONLY] };
 	}
-	if (row.kind === 'packagedef') {
-		return { command: '1c-agy-tools.dependencies.initializePackagedef', title: 'packagedef', arguments: [currentRoot()] };
+	if (row.kind === 'vscodeLaunch') {
+		return { command: '1c-agy-tools.serviceFiles.ensure', title: 'Отладка', arguments: ['vscodeLaunch', CREATE_ONLY] };
+	}
+	if (row.kind === 'defaultVrd') {
+		return { command: '1c-agy-tools.serviceFiles.ensure', title: 'Публикация HTTP', arguments: ['defaultVrd', CREATE_ONLY] };
+	}
+	if (row.kind === 'edtProject') {
+		return { command: '1c-agy-tools.edt.import', title: 'Создать проект EDT' };
 	}
 	return { command: '1c-agy-tools.serviceFiles.createBuildFile', title: 'Создать', arguments: [row.relPath, CREATE_ONLY] };
 }
 
-function openCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Command {
+function openCommand(row: ServiceFileRow): vscode.Command {
 	const uri = vscode.Uri.file(path.join(currentRoot() ?? '', row.relPath));
 	if (row.kind === 'hooks') {
 		return { command: '1c-agy-tools.hooks.openEditor', title: 'Хуки' };
@@ -628,7 +574,7 @@ function openCommand(row: ServiceFileRow, schema: SettingsSchema): vscode.Comman
 	if (row.kind === 'pipelines') {
 		return { command: '1c-agy-tools.pipelines.openEditor', title: 'Пайплайны' };
 	}
-	if (row.kind === 'profile' && parseEnvFileName(path.posix.basename(row.relPath), schema)) {
+	if (row.kind === 'infobaseLinks') {
 		return { command: 'vscode.openWith', title: 'Редактор', arguments: [uri, '1c-agy-tools.profileEditor'] };
 	}
 	if (row.kind === 'environment' && (row.relPath === BASE_DOTENV_FILE || row.relPath === LOCAL_DOTENV_FILE)) {

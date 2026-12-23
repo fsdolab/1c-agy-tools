@@ -85,9 +85,38 @@ async function writeFileAtomic(targetPath: string, content: string): Promise<voi
 	}
 }
 
+export interface NativeSnapshotProvider {
+	captureCachedSnapshot(
+		threadId: number | undefined,
+		maxFrames?: number,
+		maxVariables?: number
+	): Promise<
+		| {
+			readonly threadId: number;
+			readonly frames: ReadonlyArray<{
+				id: number;
+				name: string;
+				line?: number;
+				column?: number;
+				source?: { name?: string; path?: string };
+			}>;
+			readonly variables: ReadonlyArray<{
+				name: string;
+				value: string;
+				type?: string;
+				variablesReference?: number;
+			}>;
+		}
+		| undefined
+	>;
+}
+
+export type NativeSnapshotLookup = (sessionId: string) => NativeSnapshotProvider | undefined;
+
 async function captureSessionSnapshot(
 	session: vscode.DebugSession,
-	stoppedBody?: unknown
+	stoppedBody?: unknown,
+	nativeLookup?: NativeSnapshotLookup
 ): Promise<DebugSnapshotDto | undefined> {
 	const bodyObj = (stoppedBody && typeof stoppedBody === 'object' ? stoppedBody : {}) as {
 		reason?: unknown;
@@ -102,6 +131,46 @@ async function captureSessionSnapshot(
 		const activeStack = (vscode.debug as { activeStackItem?: { threadId?: number; frameId?: number } }).activeStackItem;
 		if (typeof activeStack?.threadId === 'number') {
 			threadId = activeStack.threadId;
+		}
+	}
+
+	// Zero-HTTP fast-path: reuse cached frames & top-frame locals directly from the inline native session.
+	const nativeSession = nativeLookup?.(session.id);
+	if (nativeSession) {
+		try {
+			const cached = await nativeSession.captureCachedSnapshot(threadId, MAX_FRAMES, MAX_VARIABLES);
+			if (cached) {
+				return {
+					timestamp: new Date().toISOString(),
+					sessionId: session.id,
+					sessionName: session.name,
+					sessionType: session.type,
+					reason,
+					...(description ? { description } : {}),
+					threadId: cached.threadId,
+					frames: cached.frames.map((frame) => {
+						const source = frame.source?.path || frame.source?.name;
+						return {
+							id: frame.id,
+							name: frame.name ?? '<без имени>',
+							...(source ? { source } : {}),
+							...(typeof frame.line === 'number' ? { line: frame.line } : {}),
+							...(typeof frame.column === 'number' ? { column: frame.column } : {}),
+						};
+					}),
+					variables: cached.variables.map((item) => ({
+						name: item.name ?? '',
+						value: truncateSnapshotValue(String(item.value ?? ''), DEFAULT_SNAPSHOT_VALUE_MAX_LEN),
+						...(typeof item.type === 'string' && item.type ? { type: item.type } : {}),
+						scope: 'Локальные',
+						...(typeof item.variablesReference === 'number' && item.variablesReference > 0
+							? { variablesReference: item.variablesReference }
+							: {}),
+					})),
+				};
+			}
+		} catch (err) {
+			log.debug(`Не удалось получить кэшированный снимок нативной сессии: ${String(err)}`);
 		}
 	}
 
@@ -213,7 +282,10 @@ async function persistSnapshotFiles(snapshot: DebugSnapshotDto): Promise<void> {
 /**
  * Создаёт менеджер снимков состояния отладки 1С без использования MCP.
  */
-export function createDebugSnapshotManager(_context: vscode.ExtensionContext): DebugSnapshotManager {
+export function createDebugSnapshotManager(
+	_context: vscode.ExtensionContext,
+	nativeLookup?: NativeSnapshotLookup
+): DebugSnapshotManager {
 	let latestSnapshot: DebugSnapshotDto | undefined;
 	let disposed = false;
 
@@ -223,7 +295,7 @@ export function createDebugSnapshotManager(_context: vscode.ExtensionContext): D
 				return;
 			}
 			try {
-				const snapshot = await captureSessionSnapshot(session, body);
+				const snapshot = await captureSessionSnapshot(session, body, nativeLookup);
 				if (!snapshot || disposed) {
 					return;
 				}
@@ -242,7 +314,7 @@ export function createDebugSnapshotManager(_context: vscode.ExtensionContext): D
 			const session = vscode.debug.activeDebugSession;
 			if (session && session.type === DEBUG_TYPE) {
 				try {
-					const fresh = await captureSessionSnapshot(session, { reason: 'manual' });
+					const fresh = await captureSessionSnapshot(session, { reason: 'manual' }, nativeLookup);
 					if (fresh && fresh.frames.length > 0) {
 						snapshot = fresh;
 						latestSnapshot = fresh;

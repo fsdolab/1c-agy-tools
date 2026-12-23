@@ -6,9 +6,8 @@ import * as vscode from 'vscode';
 import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter, TestFrameworkId } from '../../features/testing/frameworkAdapter';
 import { findProjectFiles } from '../../features/artifacts/projectScan';
 import { TestingController } from '../../features/testing/testController';
-import { DEFAULT_PROFILE_ID } from '../../shared/envProfiles';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { testingVRunner } from '../fixtures/helpers/testingVRunner';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { testingRuntime } from '../fixtures/helpers/testingRuntime';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { currentRoot, sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
 
@@ -20,7 +19,6 @@ const SUB_PROJECT = path.join(PROJECT, 'подпроект');
 class RecordingAdapter implements TestFrameworkAdapter {
 	public readonly id: TestFrameworkId = 'vanessa';
 	public readonly label: string = 'Vanessa Automation';
-	public readonly usesVanessaRunner: boolean = false;
 	public readonly usesReportDir = false;
 	public readonly discoveryRoots: (string | undefined)[] = [];
 	public readonly runRoots: (string | undefined)[] = [];
@@ -59,11 +57,10 @@ class ShellAdapter extends RecordingAdapter {
 	}
 }
 
-/** Адаптер тестов 1С: прогон идёт через vanessa-runner, файлы — в каталоге features. */
-class VRunnerShellAdapter extends ShellAdapter {
+/** Дополнительный адаптер YAxUnit с файлами в каталоге features. */
+class FeatureShellAdapter extends ShellAdapter {
 	public override readonly id: TestFrameworkId = 'yaxunit';
 	public override readonly label: string = 'YAxUnit';
-	public override readonly usesVanessaRunner: boolean = true;
 
 	public override getIncludeGlobs(): string[] {
 		return ['features/**/*.os'];
@@ -110,7 +107,7 @@ suite('тестирование: дерево текущего проекта', 
 	test('смена проекта пересобирает дерево, адаптеры видят корень проекта', async function () {
 		this.timeout(60_000);
 		const adapter = new RecordingAdapter();
-		const testing = new TestingController([adapter], testingVRunner(), { current: true }, {
+		const testing = new TestingController([adapter], testingRuntime(), { current: true }, {
 			id: '1c-agy-tools-tests-project-switch',
 			scanRootOf,
 		});
@@ -133,7 +130,7 @@ suite('тестирование: дерево текущего проекта', 
 	test('прогон идёт в проекте, чьи файлы в дереве', async function () {
 		this.timeout(60_000);
 		const adapter = new RecordingAdapter();
-		const testing = new TestingController([adapter], testingVRunner(), { current: true }, {
+		const testing = new TestingController([adapter], testingRuntime(), { current: true }, {
 			id: '1c-agy-tools-tests-run-root',
 			scanRootOf,
 		});
@@ -160,7 +157,7 @@ suite('тестирование: дерево текущего проекта', 
 		this.timeout(60_000);
 		const output = path.join(os.tmpdir(), `agt-launch-env-${process.pid}.txt`);
 		const envRoots: (string | undefined)[] = [];
-		const vrunner = testingVRunner({
+		const runtime = testingRuntime({
 			launchEnv: (extra?: NodeJS.ProcessEnv) => {
 				envRoots.push(currentRoot());
 				return { ...process.env, ...extra, LAUNCH_ENGINE: 'выбранный' };
@@ -170,7 +167,7 @@ suite('тестирование: дерево текущего проекта', 
 			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(output)}, process.env.LAUNCH_ENGINE ?? '')`]),
 			`${output}.xml`
 		);
-		const testing = new TestingController([adapter], vrunner, { current: true }, {
+		const testing = new TestingController([adapter], runtime, { current: true }, {
 			id: '1c-agy-tools-tests-engine-env',
 			scanRootOf,
 		});
@@ -195,7 +192,7 @@ suite('тестирование: дерево текущего проекта', 
 });
 
 suite('тестирование: окружение запуска', () => {
-	const vrunner = VRunnerManager.getInstance();
+	const runtime = ProjectRuntimeContext.getInstance();
 	let root: string;
 	let output: string;
 	let adapter: ShellAdapter;
@@ -214,7 +211,7 @@ suite('тестирование: окружение запуска', () => {
 			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(output)}, process.env.RUN_INTEGRATION ?? 'нет')`]),
 			path.join(root, 'junit.xml')
 		);
-		testing = new TestingController([adapter], vrunner, { current: true }, {
+		testing = new TestingController([adapter], runtime, { current: true }, {
 			id: '1c-agy-tools-tests-environment',
 			scanRootOf: async (scanned: string): Promise<ProjectScanRoot> => ({ root: scanned, excludeDirs: [] }),
 		});
@@ -231,7 +228,7 @@ suite('тестирование: окружение запуска', () => {
 	});
 
 	async function run(environmentId: string | undefined): Promise<void> {
-		await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvironmentId(environmentId));
+		await runtime.runWithProjectRoot(root, () => runtime.setActiveEnvironmentId(environmentId));
 		const [item] = fileItems(internals.controller);
 		assert.ok(item, 'дерево должно найти тестовый файл');
 		await internals.runHandler(new vscode.TestRunRequest([item]), cancellation.token);
@@ -251,33 +248,33 @@ suite('тестирование: окружение запуска', () => {
 		assert.strictEqual(fs.existsSync(output), false);
 	});
 
-	test('выбранного профиля нет: адаптер без vanessa-runner идёт, адаптер с vanessa-runner не начинается', async function () {
+	test('при смене окружения оба адаптера получают выбранное окружение', async function () {
 		this.timeout(60_000);
 		const oneCOutput = path.join(root, 'тест-1с.txt');
 		fs.mkdirSync(path.join(root, 'features'));
 		fs.writeFileSync(path.join(root, 'features', 'Сценарий.os'), '', 'utf8');
-		const oneC = new VRunnerShellAdapter(
-			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(oneCOutput)}, 'запущен')`]),
+		const oneC = new FeatureShellAdapter(
+			buildProcessCommand('node', ['-e', `require('fs').writeFileSync(${JSON.stringify(oneCOutput)}, process.env.RUN_INTEGRATION ?? 'нет')`]),
 			path.join(root, 'junit-1c.xml')
 		);
-		const mixed = new TestingController([adapter, oneC], vrunner, { current: true }, {
-			id: '1c-agy-tools-tests-missing-profile',
+		const mixed = new TestingController([adapter, oneC], runtime, { current: true }, {
+			id: '1c-agy-tools-tests-mixed-env',
 			scanRootOf: async (scanned: string): Promise<ProjectScanRoot> => ({ root: scanned, excludeDirs: [] }),
 		});
 		const mixedInternals = mixed as unknown as ControllerInternals;
 		try {
 			mixed.setProject(root);
 			await mixed.enqueueRebuild();
-			await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvProfileId('dev'));
+			await runtime.runWithProjectRoot(root, () => runtime.setActiveEnvironmentId('dev'));
 			const items = fileItems(mixedInternals.controller);
 			assert.strictEqual(items.length, 2, 'дерево должно найти оба тестовых файла');
 
 			await mixedInternals.runHandler(new vscode.TestRunRequest(items), cancellation.token);
 
-			assert.strictEqual(fs.readFileSync(output, 'utf8'), 'нет', 'адаптер без vanessa-runner прошёл без профиля');
-			assert.strictEqual(fs.existsSync(oneCOutput), false, 'тест через vanessa-runner не начался');
+			assert.strictEqual(fs.readFileSync(output, 'utf8'), 'true');
+			assert.strictEqual(fs.readFileSync(oneCOutput, 'utf8'), 'true');
 		} finally {
-			await vrunner.runWithProjectRoot(root, () => vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID));
+			await runtime.runWithProjectRoot(root, () => runtime.setActiveEnvironmentId(undefined));
 			mixed.dispose();
 		}
 	});

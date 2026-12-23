@@ -1,17 +1,17 @@
 import * as vscode from 'vscode';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { SyntaxCheckDiagnostics } from './syntaxCheckDiagnostics';
 import { BslEdtDiagnostics } from './bslEdtDiagnostics';
 
 /**
- * Регистрирует диагностику синтаксического контроля (ошибки vrunner syntax-check
- * в панели Problems) и команды ручного обновления/очистки.
+ * Регистрирует диагностику синтаксического контроля (ошибки в панели Problems)
+ * и команды ручного обновления/очистки.
  *
  * @returns Disposable'ы фичи (коллекция диагностик, watcher'ы, команды)
  */
 export function registerDiagnosticsFeature(): vscode.Disposable[] {
-	const vrunner = VRunnerManager.getInstance();
-	const diagnostics = new SyntaxCheckDiagnostics(vrunner);
+	const runtime = ProjectRuntimeContext.getInstance();
+	const diagnostics = new SyntaxCheckDiagnostics(runtime);
 	const bslEdtDiagnostics = new BslEdtDiagnostics();
 
 	return [

@@ -363,13 +363,20 @@ export function configurationModuleFile(sourceDir: string, format: SourceFormat,
  * @param objectFile - Полный путь к описанию объекта
  * @param templateName - Имя макета объекта
  */
-export function templateContentFileOf(objectFile: string, templateName?: string): string {
+export function templateContentFileOf(
+	objectFile: string,
+	templateName?: string,
+	edtFileName = 'Template.dcs',
+): string {
+	const baseDir = objectDirectoryOf(objectFile);
 	const directory =
 		templateName === undefined
-			? objectDirectoryOf(objectFile)
-			: path.join(objectDirectoryOf(objectFile), 'Templates', templateName);
+			? baseDir
+			: templateName.includes('/') || templateName.includes('\\')
+				? path.join(baseDir, templateName)
+				: path.join(baseDir, 'Templates', templateName);
 	return formatOfFile(objectFile) === 'edt'
-		? path.join(directory, 'Template.dcs')
+		? path.join(directory, edtFileName)
 		: path.join(directory, 'Ext', 'Template.xml');
 }
 

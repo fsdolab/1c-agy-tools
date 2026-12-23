@@ -15,12 +15,7 @@ import { currentProjectStatus } from '../../features/projects/statusBar';
 import { ProjectStorage } from '../../features/projects/storage';
 import { workspaceProjectItems } from '../../features/projects/workspaceProjectPicker';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
-import { at, detectedProjects, NOT_PROJECT, PROJECT, resetLayout, TWO_CONFIGURATIONS, type ProjectsFixture } from './workspaceProjectsFixture';
-
-const RETAIL = at('розница');
-const PACKAGE_MANAGER = at('розница', 'src', 'cfe', 'менеджер-пакетов');
-const METRICS = at('розница', 'src', 'cfe', 'метрики');
-const EXPORT = at('розница', 'src', 'cfe', 'метрики', 'src', 'cfe', 'экспорт');
+import { copyFixtures, detectedProjects, NOT_PROJECT, PROJECT, resetLayout, type ProjectsFixture } from './workspaceProjectsFixture';
 
 const stack = (): ProjectsStack => new ProjectsStack(() => undefined, async () => undefined);
 
@@ -47,14 +42,26 @@ async function recordingCommands(run: (calls: unknown[][]) => Promise<void>): Pr
 
 suite('проекты: строка состояния и список проектов', () => {
 	let fixture: ProjectsFixture;
+	let copied: { roots: string[]; dispose: () => void };
+	let RETAIL: string;
+	let TWO_CONFIGURATIONS: string;
+	let PACKAGE_MANAGER: string;
+	let METRICS: string;
+	let EXPORT: string;
 
 	setup(async () => {
 		resetLayout();
+		copied = copyFixtures('розница', 'две-конфигурации');
+		[RETAIL, TWO_CONFIGURATIONS] = copied.roots;
+		PACKAGE_MANAGER = path.join(RETAIL, 'src', 'cfe', 'менеджер-пакетов');
+		METRICS = path.join(RETAIL, 'src', 'cfe', 'метрики');
+		EXPORT = path.join(RETAIL, 'src', 'cfe', 'метрики', 'src', 'cfe', 'экспорт');
 		fixture = await detectedProjects([RETAIL, TWO_CONFIGURATIONS]);
 	});
 
 	teardown(() => {
 		fixture.instance.dispose();
+		copied.dispose();
 	});
 
 	const list = (): ProjectListItem[] =>
@@ -66,7 +73,7 @@ suite('проекты: строка состояния и список прое�
 			],
 			[
 				{ label: 'две-конфигурации', description: TWO_CONFIGURATIONS },
-				{ label: 'без-packagedef', description: NOT_PROJECT },
+				{ label: 'без-проекта', description: NOT_PROJECT },
 			]
 		);
 
@@ -107,7 +114,7 @@ suite('проекты: строка состояния и список прое�
 				['Избранное', undefined, undefined, vscode.QuickPickItemKind.Separator, undefined, ''],
 				['основной', PROJECT, undefined, undefined, undefined, PROJECT],
 				['Все проекты', undefined, undefined, vscode.QuickPickItemKind.Separator, undefined, ''],
-				['без-packagedef', NOT_PROJECT, undefined, undefined, undefined, NOT_PROJECT],
+				['без-проекта', NOT_PROJECT, undefined, undefined, undefined, NOT_PROJECT],
 			]
 		);
 	});

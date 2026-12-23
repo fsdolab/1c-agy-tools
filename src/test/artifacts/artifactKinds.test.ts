@@ -7,11 +7,11 @@ suite('artifactKinds: вид бинарного файла 1С', () => {
 		assert.strictEqual(binaryArtifactKind('build/out/Ext.cfe')?.icon, 'extension.svg');
 		assert.strictEqual(binaryArtifactKind('build/epf/Обработка.epf')?.icon, 'dataProcessor.svg');
 		assert.strictEqual(binaryArtifactKind('build/erf/Отчёт.erf')?.label, 'Внешний отчёт');
-		assert.strictEqual(binaryArtifactKind('build/out/ospx/пакет-0.1.0.ospx')?.icon, 'package.svg');
 	});
 
 	test('чужие файлы не считаются файлами 1С', () => {
 		assert.strictEqual(binaryArtifactKind('build/1Cv8.dt'), undefined);
 		assert.strictEqual(binaryArtifactKind('src/cf'), undefined);
+		assert.strictEqual(binaryArtifactKind('build/out/ospx/пакет-0.1.0.ospx'), undefined);
 	});
 });

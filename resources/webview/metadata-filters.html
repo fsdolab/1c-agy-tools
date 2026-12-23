@@ -177,13 +177,22 @@
 		const parentsBox = document.getElementById('includeParents');
 		const ICON_LIGHT = '{{ICON_LIGHT}}';
 		const ICON_DARK = '{{ICON_DARK}}';
-		// Те же шевроны, что рисует VS Code в деревьях.
-		const CHEVRON_RIGHT = '<svg viewBox="0 0 16 16"><path d="M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z"/></svg>';
-		const CHEVRON_DOWN = '<svg viewBox="0 0 16 16"><path d="M7.976 10.072l4.357-4.357.62.618L8.284 11h-.618L3 6.333l.619-.618 4.357 4.357z"/></svg>';
+		const SVG_NS = 'http://www.w3.org/2000/svg';
+		const CHEVRON_RIGHT_D = 'M5.7 13.7L5 13l5-5-5-5 .7-.7L11.4 8z';
+		const CHEVRON_DOWN_D = 'M7.976 10.072l4.357-4.357.62.618L8.284 11h-.618L3 6.333l.619-.618 4.357 4.357z';
 		let nodes = [];
 		let checked = new Set();
 		let collapsed = new Set();
 		let query = '';
+
+		function createChevronSvg(d) {
+			const svg = document.createElementNS(SVG_NS, 'svg');
+			svg.setAttribute('viewBox', '0 0 16 16');
+			const p = document.createElementNS(SVG_NS, 'path');
+			p.setAttribute('d', d);
+			svg.appendChild(p);
+			return svg;
+		}
 
 		function applyAgyUiTheme(uiTheme) {
 			if (!uiTheme) {
@@ -211,66 +220,88 @@
 			return matches(node) || node.children.some(subtreeMatches);
 		}
 
-		function rowHtml(node, depth) {
+		function appendSubsystemRows(frag, node, depth) {
 			const visibleChildren = node.children.filter(subtreeMatches);
 			const hasChildren = visibleChildren.length > 0;
-			// При поиске ветки с совпадениями раскрыты, иначе результат пришлось бы разворачивать руками.
 			const isCollapsed = query ? false : collapsed.has(node.key);
-			const twisty = hasChildren
-				? '<button class="twisty" data-twisty="' + escapeHtml(node.key) + '" title="Развернуть или свернуть">' +
-					(isCollapsed ? CHEVRON_RIGHT : CHEVRON_DOWN) +
-					'</button>'
-				: '<span class="twisty empty"></span>';
-			const icon =
-				'<img class="node-icon icon-light" src="' + ICON_LIGHT + '" alt="" />' +
-				'<img class="node-icon icon-dark" src="' + ICON_DARK + '" alt="" />';
-			const box =
-				'<input type="checkbox" data-key="' + escapeHtml(node.key) + '"' + (checked.has(node.key) ? ' checked' : '') + ' />';
-			const row =
-				'<div class="row" style="padding-left:' + (4 + depth * 8) + 'px">' +
-				twisty +
-				box +
-				'<label class="name" title="' + escapeHtml(node.name) + '">' + icon + '<span>' + escapeHtml(node.name) + '</span></label>' +
-				'</div>';
-			const children = hasChildren && !isCollapsed
-				? visibleChildren.map((child) => rowHtml(child, depth + 1)).join('')
-				: '';
-			return row + children;
+
+			const row = document.createElement('div');
+			row.className = 'row';
+			row.style.paddingLeft = (4 + depth * 8) + 'px';
+
+			if (hasChildren) {
+				const twisty = document.createElement('button');
+				twisty.className = 'twisty';
+				twisty.setAttribute('data-twisty', node.key);
+				twisty.title = 'Развернуть или свернуть';
+				twisty.appendChild(createChevronSvg(isCollapsed ? CHEVRON_RIGHT_D : CHEVRON_DOWN_D));
+				twisty.addEventListener('click', function () {
+					if (collapsed.has(node.key)) {
+						collapsed.delete(node.key);
+					} else {
+						collapsed.add(node.key);
+					}
+					render();
+				});
+				row.appendChild(twisty);
+			} else {
+				const emptyTwisty = document.createElement('span');
+				emptyTwisty.className = 'twisty empty';
+				row.appendChild(emptyTwisty);
+			}
+
+			const box = document.createElement('input');
+			box.type = 'checkbox';
+			box.setAttribute('data-key', node.key);
+			box.checked = checked.has(node.key);
+			box.addEventListener('change', function () {
+				if (box.checked) {
+					checked.add(node.key);
+				} else {
+					checked.delete(node.key);
+				}
+				vscodeApi.postMessage({ type: 'toggle', key: node.key, checked: box.checked });
+			});
+			row.appendChild(box);
+
+			const label = document.createElement('label');
+			label.className = 'name';
+			label.title = node.name;
+			const iconLight = document.createElement('img');
+			iconLight.className = 'node-icon icon-light';
+			iconLight.src = ICON_LIGHT;
+			iconLight.alt = '';
+			const iconDark = document.createElement('img');
+			iconDark.className = 'node-icon icon-dark';
+			iconDark.src = ICON_DARK;
+			iconDark.alt = '';
+			const span = document.createElement('span');
+			span.textContent = node.name;
+			label.append(iconLight, iconDark, span);
+			row.appendChild(label);
+
+			frag.appendChild(row);
+			if (hasChildren && !isCollapsed) {
+				for (const child of visibleChildren) {
+					appendSubsystemRows(frag, child, depth + 1);
+				}
+			}
 		}
 
 		function render() {
 			const visible = nodes.filter(subtreeMatches);
-			treeRoot.innerHTML = visible.length
-				? visible.map((node) => rowHtml(node, 0)).join('')
-				: '<div class="empty-note">' + (query ? 'Подсистемы не найдены' : 'Подсистем нет') + '</div>';
-			for (const box of treeRoot.querySelectorAll('input[type=checkbox]')) {
-				box.addEventListener('change', function () {
-					const key = box.getAttribute('data-key');
-					if (box.checked) {
-						checked.add(key);
-					} else {
-						checked.delete(key);
-					}
-					vscodeApi.postMessage({ type: 'toggle', key: key, checked: box.checked });
-				});
+			if (visible.length === 0) {
+				const msgEl = document.createElement('div');
+				msgEl.className = 'empty-note';
+				msgEl.textContent = query ? 'Подсистемы не найдены' : 'Подсистем нет';
+				treeRoot.replaceChildren(msgEl);
+				return;
 			}
-			for (const btn of treeRoot.querySelectorAll('[data-twisty]')) {
-				btn.addEventListener('click', function () {
-					const key = btn.getAttribute('data-twisty');
-					if (collapsed.has(key)) {
-						collapsed.delete(key);
-					} else {
-						collapsed.add(key);
-					}
-					render();
-				});
+			const frag = document.createDocumentFragment();
+			for (const node of visible) {
+				appendSubsystemRows(frag, node, 0);
 			}
-		}
-
-		function escapeHtml(text) {
-			return String(text).replace(/[&<>"']/g, function (ch) {
-				return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[ch];
-			});
+			treeRoot.replaceChildren(frag);
 		}
 
 		function collectKeys(list, out) {

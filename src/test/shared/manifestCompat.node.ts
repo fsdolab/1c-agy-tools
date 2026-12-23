@@ -13,6 +13,9 @@ interface PackageManifest {
 		vscode?: string;
 	};
 	devDependencies?: Record<string, string>;
+	contributes?: {
+		configurationDefaults?: Record<string, Record<string, unknown>>;
+	};
 }
 
 function parseSemverTuple(raw: string): [number, number, number] {
@@ -56,5 +59,18 @@ describe('manifestCompat', () => {
 			valid,
 			`@types/vscode "${typesSpec}" новее engines.vscode "${engineSpec}" — vsce отклонит упаковку VSIX`
 		);
+	});
+
+	test('configurationDefaults отключает ложную Unicode-подсветку кириллицы в [bsl] и [sdbl]', () => {
+		const manifest = readPackageManifest();
+		const defaults = manifest.contributes?.configurationDefaults;
+		assert.ok(defaults, 'В package.json отсутствует contributes.configurationDefaults');
+		for (const lang of ['[bsl]', '[sdbl]'] as const) {
+			const langCfg = defaults[lang] as Record<string, unknown> | undefined;
+			assert.ok(langCfg, `Отсутствует блок configurationDefaults.${lang}`);
+			assert.equal(langCfg['editor.unicodeHighlight.ambiguousCharacters'], false);
+			const allowedLocales = langCfg['editor.unicodeHighlight.allowedLocales'] as Record<string, unknown> | undefined;
+			assert.equal(allowedLocales?.ru, true);
+		}
 	});
 });

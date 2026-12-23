@@ -5,10 +5,9 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { runCancellableCommand } from '../../shared/cancellableProcess';
 import { runHookPhaseDry } from '../../shared/commandHooks';
-import { handleExecuteCommand } from '../../shared/channelServer';
 import { runCommandFromFile } from '../../shared/runCommandFromFileWatcher';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { testingVRunner } from '../fixtures/helpers/testingVRunner';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { testingRuntime } from '../fixtures/helpers/testingRuntime';
 import { setWorkspaceTrustProbe, withWorkspaceTrust, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
 import { RacClient } from '../../features/clusters/racClient';
 import { launchInfobase, launchStartWindow } from '../../features/ibases/cestart';
@@ -82,7 +81,6 @@ suite('недоверенная папка: панель тестировани�
 	class RecordingAdapter implements TestFrameworkAdapter {
 		public readonly id = 'vanessa' as const;
 		public readonly label = 'Vanessa Automation';
-		public readonly usesVanessaRunner = false;
 		public readonly usesReportDir = false;
 		public runPlansRequested = 0;
 
@@ -120,7 +118,7 @@ suite('недоверенная папка: панель тестировани�
 	test('прогон из дерева тестов не начинается', async function () {
 		this.timeout(60_000);
 		const adapter = new RecordingAdapter();
-		const testing = new TestingController([adapter], testingVRunner(), { current: true }, {
+		const testing = new TestingController([adapter], testingRuntime(), { current: true }, {
 			id: '1c-agy-tools-tests-trust',
 			scanRootOf,
 		});
@@ -154,7 +152,7 @@ suite('недоверенная папка: автономный сервер', 
 
 	test('сервер не поднимается и остаётся остановленным', async () => {
 		const dir = tempDir('trust-server-');
-		const manager = new PlatformServerManager(VRunnerManager.getInstance(), createMockExtensionContext(dir));
+		const manager = new PlatformServerManager(ProjectRuntimeContext.getInstance(), createMockExtensionContext(dir));
 		try {
 			distrustWorkspace();
 			await manager.start(dir);
@@ -292,19 +290,8 @@ suite('недоверенная папка: хуки команд', () => {
 	});
 });
 
-suite('недоверенная папка: канал и файл-триггер', () => {
+suite('недоверенная папка: файл-триггер', () => {
 	teardown(() => setWorkspaceTrustProbe());
-
-	test('команда агента по каналу отклоняется с понятной причиной', async () => {
-		distrustWorkspace();
-		const response = await handleExecuteCommand(
-			{ id: '1', method: 'executeCommand' },
-			{ commandId: '1c-agy-tools.cf.load', args: [{ wait: true }] }
-		);
-
-		assert.strictEqual(response.error?.code, 'WORKSPACE_NOT_TRUSTED');
-		assert.strictEqual(response.error?.message, WORKSPACE_TRUST_REQUIRED);
-	});
 
 	test('файл-триггер не выполняет команду и остаётся на месте', async () => {
 		const dir = tempDir('trust-trigger-');
@@ -327,7 +314,7 @@ suite('недоверенная папка: команды с проверкой
 
 	/** Помощники регистрации, которые не пускают команду в недоверенной папке. */
 	const GATED_HELPERS = [
-		'registerVRunnerCommand',
+		'registerRuntimeCommand',
 		'registerRunningCommand',
 	];
 
@@ -410,7 +397,6 @@ suite('настройки, которые задают программу или
 		'metadata.er.path.export': 'каталог выгрузки диаграммы',
 		'metadata.er.defaultExportFormat': 'формат выгрузки диаграммы',
 		'metadata.supportEnabled': 'показ замка поддержки в дереве',
-		'components.autoload.adapter': 'загрузка компонента, а не его путь',
 		'components.autoload.allure': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaAutomation': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaExt': 'загрузка компонента, а не его путь',

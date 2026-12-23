@@ -21,7 +21,7 @@ export interface ExternalArtifactTarget {
 /**
  * Цель создания внешнего объекта.
  *
- * @param workspaceRoot - Корень проекта с `packagedef`
+ * @param workspaceRoot - Корень проекта 1С
  * @param containerRelative - `src/epf` или `src/erf` для выгрузки конфигуратора
  * @param format - Формат нового объекта
  * @param configuration - Главная конфигурация из раскладки, если она есть

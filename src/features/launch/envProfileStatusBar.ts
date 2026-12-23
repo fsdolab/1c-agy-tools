@@ -1,16 +1,15 @@
 /**
- * Status Bar — активный профиль запуска.
+ * Status Bar — активная привязка ИБ / профиль проекта.
  *
- * Показывает выбранный профиль и признак временных параметров; клик открывает
- * выбор профиля.
+ * Показывает информационную базу по умолчанию из `.agt/infobase-links.json`
+ * или `.env`; клик открывает нативный Studio-редактор профилей.
  */
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { parseDotEnv } from '../../shared/dotEnv';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { LOCAL_OVERRIDES_FILE } from '../../shared/envProfiles';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 
 function readDevIbStatusLabel(workspaceRoot: string): string | undefined {
 	const envPath = path.join(workspaceRoot, '.env');
@@ -33,7 +32,7 @@ function readDevIbStatusLabel(workspaceRoot: string): string | undefined {
 let statusItem: vscode.StatusBarItem | undefined;
 
 /**
- * Создаёт (однократно) элемент статусной строки для профиля запуска
+ * Создаёт (однократно) элемент статусной строки для профиля / ИБ проекта.
  *
  * @returns Элемент статусной строки
  */
@@ -45,81 +44,46 @@ export function ensureEnvProfileStatusBar(): vscode.StatusBarItem {
 			vscode.StatusBarAlignment.Left,
 			2
 		);
-		statusItem.name = '1С: Профиль запуска';
-		statusItem.command = '1c-agy-tools.env.selectProfile';
+		statusItem.name = '1С: Профиль и ИБ';
+		statusItem.command = '1c-agy-tools.env.openProfileEditor';
 	}
 	return statusItem;
 }
 
 /**
- * Обновляет содержимое статусной строки по текущему состоянию профиля
+ * Обновляет содержимое статусной строки по привязке ИБ и `.env`.
  *
  * @param visible - Показывать ли элемент: выбранный проект и открытый файл в проекте
  */
 export function refreshEnvProfileStatusBar(visible: boolean): void {
 	const item = ensureEnvProfileStatusBar();
-	const vrunner = VRunnerManager.getInstance();
+	const runtime = ProjectRuntimeContext.getInstance();
+	const root = runtime.getWorkspaceRoot();
 
-	if (!visible || !vrunner.getWorkspaceRoot()) {
+	if (!visible || !root) {
 		item.hide();
 		return;
 	}
 
-	const { profile } = vrunner.launchSummary();
-	const label = profile.label;
-	// У проекта OneScript нет команд vanessa-runner: отсутствие файла настроек ничего не блокирует
-	if (!vrunner.usesVanessaRunner()) {
-		item.text = `$(rocket) ${label}`;
-		item.backgroundColor = undefined;
-		item.tooltip = new vscode.MarkdownString(
-			[`**1С: Профиль запуска:** ${label}`, ...profile.settingsFiles.map((file) => `Файл настроек: ${file}`)].join('\n\n')
-		);
-		item.show();
-		return;
-	}
+	const summary = runtime.launchSummary();
+	const problem = runtime.launchProblem();
+	const ibLabel = summary.infobaseName ?? readDevIbStatusLabel(root) ?? summary.connect;
 
-	const settings = vrunner.describeSettingsState();
-	const profileProblem = vrunner.profileProblem();
-
-	if (!settings.exists) {
-		const root = vrunner.getWorkspaceRoot();
-		const devDb = root ? readDevIbStatusLabel(root) : undefined;
-		item.text = devDb ? `$(database) DEV: ${devDb}` : `$(database) .env / launch.json`;
-		item.backgroundColor = undefined;
-		item.tooltip = new vscode.MarkdownString(
-			devDb
-				? `**1С: База разработки (DEV_IB):** ${devDb}\n\nНастройки берутся из \`.env\` и \`launch.json\`.`
-				: `**1С: Профиль запуска**\n\nПараметры отладки и запуска берутся из \`.env\` и \`launch.json\`.`
-		);
-		item.show();
-		return;
-	}
-
-	const overrides = vrunner.getActiveEnvOverrides();
-	const hasLocalOverrides = vrunner.hasLocalEnvOverrides();
-	item.text = `$(rocket) ${label}${overrides || hasLocalOverrides ? ' *' : ''}`;
-	// Предупреждаем, когда команды блокирует профиль; отказ из-за окружения показывает элемент окружения
-	const blocked = !settings.fileReady || profileProblem !== undefined;
-	item.backgroundColor = blocked ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
+	item.text = ibLabel ? `$(database) ${ibLabel}` : '$(database) Настроить ИБ';
+	item.backgroundColor = problem ? new vscode.ThemeColor('statusBarItem.warningBackground') : undefined;
 	item.tooltip = new vscode.MarkdownString(
 		[
-			`**1С: Профиль запуска:** ${label}`,
-			profileProblem
-				? `⚠ Команды заблокированы. ${profileProblem}`
-				: settings.fileReady
-					? `Файл настроек: ${settings.fileName}`
-					: settings.exists
-						? `⚠ Команды заблокированы. ${vrunner.settingsFileProblemMessage(settings)}`
-						: '⚠ Профиль запуска не создан, команды заблокированы',
-			overrides ? 'Заданы временные параметры' : '',
-			hasLocalOverrides ? `Действуют локальные перекрытия (${LOCAL_OVERRIDES_FILE})` : '',
+			ibLabel ? `**1С: База разработки:** ${ibLabel}` : '**1С: Профиль и ИБ проекта**',
+			summary.connect ? `Подключение: \`${summary.connect}\`` : '',
+			summary.platformVersion ? `Платформа: \`${summary.platformVersion}\`` : '',
+			problem ? `⚠ ${problem}` : 'Нажмите, чтобы открыть редактор `.agt/infobase-links.json` и `.env`.',
 		].filter(Boolean).join('\n\n')
 	);
 	item.show();
 }
 
 /**
- * Освобождает элемент статусной строки
+ * Освобождает элемент статусной строки.
  */
 export function disposeEnvProfileStatusBar(): void {
 	statusItem?.dispose();

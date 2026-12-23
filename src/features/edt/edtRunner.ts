@@ -2,9 +2,9 @@
  * Запуск команд 1С:EDT через `1cedtcli`.
  *
  * Команды EDT идут долго - импорт большой конфигурации занимает десятки минут, -
- * поэтому выполняются задачей VS Code: с выводом в терминал, отменой и повтором,
- * как команды vanessa-runner. Когда команду ждёт вызывающий (цепочка, агент),
- * 1cedtcli, как и vanessa-runner, идёт в фоне: без терминала, с выводом в журнал.
+ * поэтому выполняются задачей VS Code: с выводом в терминал, отменой и повтором.
+ * Когда команду ждёт вызывающий (цепочка, агент), `1cedtcli` идёт в фоне:
+ * без терминала, с выводом в журнал.
  *
  * Рабочую область `1cedtcli` занимает монопольно: пока идёт одна команда, вторая
  * в том же каталоге падает с сообщением о занятой рабочей области. Поэтому у
@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { buildProcessCommand } from '../../utils/commandUtils';
-import { createVRunnerTask, type TaskOutputChain } from '../tasks/platformTask';
+import { createPlatformTask, type TaskOutputChain } from '../tasks/platformTask';
 import { runCancellableCommand } from '../../shared/cancellableProcess';
 import { logger } from '../../shared/logger';
 import { edtStartDataDirectory, findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
@@ -28,7 +28,7 @@ import { edtTemporaryDir } from '../../shared/edtStaging';
 import { projectConfiguration } from '../../shared/projectConfiguration';
 import { currentRoot } from '../../shared/workspaceProjects';
 import { ensureWorkspaceTrusted, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 
 const log = logger.scope('edt');
 
@@ -569,11 +569,11 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 		return { exitCode: 1, error: WORKSPACE_TRUST_REQUIRED };
 	}
 
-	const vrunner = VRunnerManager.getInstance();
-	const environmentProblem = vrunner.environmentProblem();
+	const runtime = ProjectRuntimeContext.getInstance();
+	const environmentProblem = runtime.environmentProblem();
 	if (environmentProblem) {
 		if (!background) {
-			vrunner.offerLaunchFix(environmentProblem);
+			void runtime.offerLaunchFix(environmentProblem);
 		}
 		log.warn(environmentProblem);
 		return { exitCode: 1, error: environmentProblem };
@@ -608,12 +608,12 @@ export async function runEdtCommand(request: EdtCommand): Promise<EdtRunResult> 
 	const onOutput = (chunk: string): void => {
 		output = outputTail(output + chunk);
 	};
-	const env = vrunner.launchEnv();
+	const env = runtime.launchEnv();
 	if (background) {
 		running = runInBackground(command, request.cwd, env, onOutput);
 	} else {
 		running = new Promise<number>((resolve) => {
-			const task = createVRunnerTask({
+			const task = createPlatformTask({
 				name: request.title,
 				command: () => ({
 					command,

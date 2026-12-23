@@ -3,7 +3,7 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter } from '../../features/testing/frameworkAdapter';
 import { registerTestExplorer } from '../../features/testing/registerTestingFeature';
-import { testingVRunner } from '../fixtures/helpers/testingVRunner';
+import { testingRuntime } from '../fixtures/helpers/testingRuntime';
 import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
 
 /** Проект с подпроектом и зависимостями. */
@@ -84,7 +84,7 @@ suite('тестирование: панель тестов', () => {
 		const explorer = registerTestExplorer({
 			isProjectRef: { current: true },
 			adapters: [new SampleFilesAdapter()],
-			vrunner: testingVRunner(),
+			runtime: testingRuntime(),
 			controllerOptions: { id: '1c-agy-tools-tests-panel-enabled', scanRootOf },
 		});
 		const tree = (explorer.controller as unknown as ControllerInternals).controller;
@@ -109,7 +109,7 @@ suite('тестирование: панель тестов', () => {
 		const explorer = registerTestExplorer({
 			isProjectRef: { current: true },
 			adapters: [new NestedSampleAdapter()],
-			vrunner: testingVRunner(),
+			runtime: testingRuntime(),
 			controllerOptions: { id: '1c-agy-tools-tests-framework-tag', scanRootOf },
 		});
 		const tree = (explorer.controller as unknown as ControllerInternals).controller;

@@ -24,13 +24,13 @@ import { envValue, subdirectoryNames, uniquePaths } from './installPaths';
  */
 
 /** Инструмент платформы, который ищем. */
-export type PlatformTool = 'ibsrv' | 'ibcmd' | 'rac' | '1cv8' | '1cv8c';
+export type PlatformTool = 'ibsrv' | 'ibcmd' | 'rac' | 'ras' | '1cv8' | '1cv8c';
 
 /** Настройка `platform.path` в сообщениях: с этих слов начинается её описание в package.json. */
 export const PLATFORM_PATH_SETTING_TITLE = '«Каталог установки платформы 1С»';
 
 /** Исполняемые файлы, по которым каталог версии считается установленной платформой. */
-const INSTALLATION_MARKERS: readonly PlatformTool[] = ['1cv8', '1cv8c', 'ibcmd', 'ibsrv', 'rac'];
+const INSTALLATION_MARKERS: readonly PlatformTool[] = ['1cv8', '1cv8c', 'ibcmd', 'ibsrv', 'rac', 'ras'];
 
 /** Каталог версии платформы: ровно четыре числовых сегмента (8.3.27.1936). */
 const VERSION_DIR_RE = /^\d+\.\d+\.\d+\.\d+$/;
@@ -475,4 +475,92 @@ export function resolvePlatformBinary(
 	options: ResolvePlatformBinaryOptions = {}
 ): string | undefined {
 	return resolvePlatformBinaryInRoots([baseDir], tool, options);
+}
+
+/** Входные данные для детерминированного выбора версии платформы 1С. */
+export interface EffectivePlatformVersionInput {
+	/** Персональная версия запуска из настроек ИБ (`.agt/infobase-links.json`). */
+	readonly ibLaunchVersion?: string;
+	/** Поле `Version=` из записи `ibases.v8i`. */
+	readonly v8iVersion?: string;
+	/** Настройка `1c-agy-tools.platform.version`. */
+	readonly settingVersion?: string;
+	/** `Runtime-Version` из `DT-INF/PROJECT.PMF` связанного/текущего проекта EDT. */
+	readonly projectPmfVersion?: string;
+	/** `DefaultVersion` из `1cestart.cfg`. */
+	readonly cestartDefaultVersion?: string;
+}
+
+/**
+ * Возвращает эффективную версию платформы 1С по строгому приоритету:
+ * `ibLaunchVersion` → `v8iVersion` → `settingVersion` → `projectPmfVersion` → `cestartDefaultVersion` → `undefined`.
+ */
+export function resolveEffectivePlatformVersion(
+	input: EffectivePlatformVersionInput
+): string | undefined {
+	const candidates = [
+		input.ibLaunchVersion,
+		input.v8iVersion,
+		input.settingVersion,
+		input.projectPmfVersion,
+		input.cestartDefaultVersion,
+	];
+	for (const candidate of candidates) {
+		const trimmed = candidate?.trim();
+		if (trimmed) {
+			return trimmed;
+		}
+	}
+	return undefined;
+}
+
+/**
+ * Извлекает `DefaultVersion=` из файлов `1cestart.cfg` (пользовательский и общий).
+ */
+export function readCestartDefaultVersion(
+	platform: NodeJS.Platform = process.platform,
+	env: NodeJS.ProcessEnv = process.env,
+	home: string = os.homedir()
+): string | undefined {
+	const files = cestartConfigFiles(platform, env, home);
+	for (const file of [...files].reverse()) {
+		const text = readPlatformText(file);
+		if (!text) {
+			continue;
+		}
+		const values = cestartConfigValues(text, 'DefaultVersion');
+		const picked = values.find((v) => v.trim().length > 0)?.trim();
+		if (picked) {
+			return picked;
+		}
+	}
+	return undefined;
+}
+
+/** Результат разбора ошибки несоответствия версий клиента и сервера 1С. */
+export interface ServerVersionMismatch {
+	readonly clientVersion: string;
+	readonly serverVersion: string;
+}
+
+const SERVER_VERSION_MISMATCH_RU_RE =
+	/Различаются версии клиента и сервера\s*\(\s*(\d+\.\d+\.\d+\.\d+)\s*[-–—]\s*(\d+\.\d+\.\d+\.\d+)\s*\)/i;
+const SERVER_VERSION_MISMATCH_EN_RE =
+	/Client and server versions differ\s*\(\s*(\d+\.\d+\.\d+\.\d+)\s*[-–—]\s*(\d+\.\d+\.\d+\.\d+)\s*\)/i;
+
+/**
+ * Разбирает сообщение 1С о несоответствии версий клиента и сервера (RU/EN).
+ */
+export function parseServerVersionMismatch(output: string): ServerVersionMismatch | undefined {
+	if (!output) {
+		return undefined;
+	}
+	const match = SERVER_VERSION_MISMATCH_RU_RE.exec(output) ?? SERVER_VERSION_MISMATCH_EN_RE.exec(output);
+	if (!match) {
+		return undefined;
+	}
+	return {
+		clientVersion: match[1],
+		serverVersion: match[2],
+	};
 }

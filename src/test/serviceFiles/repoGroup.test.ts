@@ -3,11 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { isPipelineTemplatesNode, ServiceFilesTreeProvider } from '../../features/serviceFiles/serviceFilesTree';
+import { isPipelineTemplatesNode, ServiceFilesTreeProvider, type ServiceGroupId } from '../../features/serviceFiles/serviceFilesTree';
 import { writePipelines } from '../../shared/pipelines/pipelineFile';
 import { PIPELINE_TEMPLATE_ID_PREFIX } from '../../shared/pipelines/pipelineTemplates';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { projectStructureDirectories } from '../../shared/projectStructure';
-import { VRunnerManager } from '../../shared/vrunnerManager';
 import { runWithProject } from '../../shared/workspaceProjects';
 
 function emptyRoot(name: string): string {
@@ -17,7 +17,7 @@ function emptyRoot(name: string): string {
 	return root;
 }
 
-async function groupRows(provider: ServiceFilesTreeProvider, group: 'repo' | 'automation'): Promise<vscode.TreeItem[]> {
+async function groupRows(provider: ServiceFilesTreeProvider, group: ServiceGroupId): Promise<vscode.TreeItem[]> {
 	provider.refresh();
 	const node = (await provider.getChildren()).find((item) => item.group === group && !item.row);
 	assert.ok(node);
@@ -32,48 +32,51 @@ function iconOf(item: vscode.TreeItem): string | undefined {
 	return item.iconPath instanceof vscode.ThemeIcon ? item.iconPath.id : undefined;
 }
 
-suite('служебные файлы: группа «Репозиторий»', () => {
-	test('packagedef и структура проекта идут после файлов Git', async function () {
+suite('служебные файлы: группа «Репозиторий и проект»', () => {
+	test('манифест EDT, default.vrd и структура проекта идут после файлов Git', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('порядок');
-		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		const provider = new ServiceFilesTreeProvider(ProjectRuntimeContext.getInstance());
 		try {
 			const rows = await runWithProject(root, () => repoRows(provider));
-			assert.deepStrictEqual(rows.map((row) => String(row.label)), ['.gitignore', '.gitattributes', 'packagedef', 'Структура проекта']);
-			const structure = rows[3];
+			assert.deepStrictEqual(
+				rows.map((row) => String(row.label)),
+				['.gitignore', '.gitattributes', 'Манифест EDT (PROJECT.PMF)', 'Публикация HTTP (default.vrd)', 'Структура проекта']
+			);
+			const structure = rows[4];
 			assert.strictEqual(structure.command?.command, '1c-agy-tools.dependencies.initializeProjectStructure');
 		} finally {
 			provider.dispose();
 		}
 	});
 
-	test('лежащий packagedef отмечен и открывается, а не создаётся заново', async function () {
+	test('лежащий default.vrd отмечен и открывается, а не создаётся заново', async function () {
 		this.timeout(60_000);
-		const root = emptyRoot('packagedef');
-		fs.writeFileSync(path.join(root, 'packagedef'), '');
-		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		const root = emptyRoot('default-vrd');
+		fs.writeFileSync(path.join(root, 'default.vrd'), '<point/>');
+		const provider = new ServiceFilesTreeProvider(ProjectRuntimeContext.getInstance());
 		try {
 			const rows = await runWithProject(root, () => repoRows(provider));
-			const packagedef = rows.find((row) => row.label === 'packagedef');
-			assert.ok(packagedef);
-			assert.strictEqual(iconOf(packagedef), 'check');
-			assert.strictEqual(packagedef.command?.title, 'Открыть');
+			const vrd = rows.find((row) => row.label === 'Публикация HTTP (default.vrd)');
+			assert.ok(vrd);
+			assert.strictEqual(iconOf(vrd), 'check');
+			assert.strictEqual(vrd.command?.title, 'Открыть');
 		} finally {
 			provider.dispose();
 		}
 	});
 
-	test('меню есть у лежащего файла: открыть и пересоздать', async function () {
+	test('меню есть у лежащего файла: открыть и пересоздать для поддерживаемых файлов', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('меню');
 		fs.writeFileSync(path.join(root, '.gitignore'), '');
-		fs.writeFileSync(path.join(root, 'packagedef'), '');
-		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		fs.writeFileSync(path.join(root, '.project'), '<projectDescription/>');
+		const provider = new ServiceFilesTreeProvider(ProjectRuntimeContext.getInstance());
 		try {
 			const rows = await runWithProject(root, () => repoRows(provider));
 			const contextOf = (label: string): string | undefined => rows.find((row) => row.label === label)?.contextValue;
 			assert.strictEqual(contextOf('.gitignore'), 'serviceFile serviceFileRecreatable');
-			assert.strictEqual(contextOf('packagedef'), 'serviceFile serviceFileRecreatable');
+			assert.strictEqual(contextOf('Проект EDT (.project)'), 'serviceFile');
 			assert.strictEqual(contextOf('.gitattributes'), undefined);
 			assert.strictEqual(contextOf('Структура проекта'), undefined);
 		} finally {
@@ -84,7 +87,7 @@ suite('служебные файлы: группа «Репозиторий»', 
 	test('структура отмечена, когда на месте все каталоги шаблона', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('структура');
-		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		const provider = new ServiceFilesTreeProvider(ProjectRuntimeContext.getInstance());
 		try {
 			const before = (await runWithProject(root, () => repoRows(provider))).find((row) => row.label === 'Структура проекта');
 			assert.ok(before);
@@ -107,7 +110,7 @@ suite('служебные файлы: группа «Автоматизация�
 	test('хуки и пайплайны пересоздаются, типовые пайплайны только когда уже стоят', async function () {
 		this.timeout(60_000);
 		const root = emptyRoot('типовые');
-		const provider = new ServiceFilesTreeProvider(VRunnerManager.getInstance());
+		const provider = new ServiceFilesTreeProvider(ProjectRuntimeContext.getInstance());
 		const templatesRow = async (): Promise<vscode.TreeItem | undefined> =>
 			(await runWithProject(root, () => groupRows(provider, 'automation'))).find(isPipelineTemplatesNode);
 		try {

@@ -9,7 +9,7 @@ import * as vscode from 'vscode';
 import { BaseCommand } from './baseCommand';
 
 /**
- * Команды управления артефактами (без vrunner-сборки/разборки).
+ * Команды управления артефактами.
  */
 export class ArtifactCommands extends BaseCommand {
 	/**

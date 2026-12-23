@@ -7,7 +7,6 @@
 export type ComponentSourceKind = 'gitlab' | 'github';
 
 export type ComponentId =
-	| 'adapter'
 	| 'allure'
 	| 'vanessaAutomation'
 	| 'vanessaExt'
@@ -16,7 +15,6 @@ export type ComponentId =
 export const DEFAULT_GITLAB_BASE_URL = '';
 
 export const DEFAULT_GITLAB_PROJECTS: Record<ComponentId, string> = {
-	adapter: 'ai/agy/onec-debug-adapter',
 	vanessaAutomation: 'ai/agy/vanessa-automation',
 	vanessaExt: 'ai/agy/vanessa-ext',
 	allure: 'ai/agy/allure',
@@ -52,7 +50,7 @@ export function gitlabApiBase(baseUrl: string): string {
  * URL GitLab Releases API v4 для проекта.
  *
  * @param baseUrl - Базовый URL GitLab
- * @param projectPath - Путь проекта (например `ai/agy/onec-debug-adapter`)
+ * @param projectPath - Путь проекта (например `ai/agy/vanessa-automation`)
  * @param tag - Конкретный тег (если не задан — список последних релизов)
  */
 export function gitlabReleasesUrl(baseUrl: string, projectPath: string, tag?: string): string {

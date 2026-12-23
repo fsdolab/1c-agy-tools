@@ -13,7 +13,9 @@
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
-import { agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { projectMemento } from '../../shared/projectState';
+import { currentRoot } from '../../shared/workspaceProjects';
 import { DEBUG_TYPE } from './debugConstants';
 import {
 	buildIndexedTable,
@@ -289,8 +291,12 @@ class DebugEvaluateController implements vscode.Disposable {
 		}
 	}
 
+	private stateMemento(): vscode.Memento {
+		return projectMemento(currentRoot(), this.context.workspaceState);
+	}
+
 	private getHistory(): string[] {
-		const raw = this.context.workspaceState.get<unknown>(HISTORY_STATE_KEY);
+		const raw = this.stateMemento().get<unknown>(HISTORY_STATE_KEY);
 		if (!Array.isArray(raw)) {
 			return [];
 		}
@@ -304,7 +310,7 @@ class DebugEvaluateController implements vscode.Disposable {
 		}
 		const prev = this.getHistory();
 		const next = [trimmed, ...prev.filter((item) => item !== trimmed)].slice(0, MAX_HISTORY_ITEMS);
-		await this.context.workspaceState.update(HISTORY_STATE_KEY, next);
+		await this.stateMemento().update(HISTORY_STATE_KEY, next);
 	}
 
 	async refreshFramesAndPush(): Promise<void> {
@@ -1094,6 +1100,7 @@ async function renderEvaluateHtml(webview: vscode.Webview, extensionUri: vscode.
 	return template
 		.replaceAll('{{CSP_SOURCE}}', () => webview.cspSource)
 		.replaceAll('{{NONCE}}', () => nonce)
+		.replaceAll('{{AGY_UI_CSS_URI}}', () => agyUiCssUri(webview, extensionUri))
 		.replaceAll('{{CSS_URI}}', () => cssUri.toString())
 		.replaceAll('{{JS_URI}}', () => jsUri.toString())
 		.replaceAll('{{AGY_UI_ATTRS}}', () => agyUiThemeHtmlAttrs(readAgyUiThemeConfig()));

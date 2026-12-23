@@ -8,7 +8,7 @@ import {
 	type PublicationSelection,
 } from '../../features/launch/platformServerManager';
 import { parseServerConfigParams } from '../../shared/ibsrvPublication';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { projectMemento, SERVER_PUBLICATION_STATE } from '../../shared/projectState';
 import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
@@ -21,7 +21,7 @@ suite('автономный сервер в проектах', () => {
 	let manager: PlatformServerManager;
 
 	suiteSetup(() => {
-		manager = new PlatformServerManager(VRunnerManager.getInstance(), createMockExtensionContext(FIRST));
+		manager = new PlatformServerManager(ProjectRuntimeContext.getInstance(), createMockExtensionContext(FIRST));
 	});
 
 	suiteTeardown(async () => {

@@ -1,24 +1,27 @@
 import * as assert from 'node:assert';
-import { BASE_AUTUMN_FILE } from '../../shared/envProfiles';
 import { SERVICE_FILES, serviceFileLabel } from '../../features/serviceFiles/registry';
+import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 suite('serviceFiles/registry', () => {
-	test('launchProfile по умолчанию — схема 3.x', () => {
-		const launch = SERVICE_FILES.find((spec) => spec.id === 'launchProfile');
-		assert.ok(launch);
-		assert.strictEqual(launch.relPath, BASE_AUTUMN_FILE);
+	test('рекомендованный набор содержит базовые файлы EDT/AGY и Git', () => {
+		const recommended = SERVICE_FILES.filter((spec) => spec.recommended).map((spec) => spec.relPath);
+		assert.deepStrictEqual(recommended, [
+			'.gitignore',
+			'.gitattributes',
+			AGT_INFOBASE_LINKS_REL_PATH,
+			'.env',
+		]);
 	});
 
-	test('файлы параметров называются ролью, своё имя остаётся именем', () => {
-		assert.strictEqual(serviceFileLabel('tools/vrunner.json'), 'Прогон тестов');
-		assert.strictEqual(serviceFileLabel('tools/vrunner.init.json'), 'Инициализация данных');
-		assert.strictEqual(serviceFileLabel('tools/vrunner.local.json'), 'local');
-		assert.strictEqual(serviceFileLabel('tools/vrunner.ci.json'), 'ci');
-		assert.strictEqual(serviceFileLabel('tools/vrunner_ssl.json'), 'vrunner_ssl');
+	test('файлы называются ролью или именем, своё имя варианта остаётся идентификатором', () => {
+		assert.strictEqual(serviceFileLabel('.agt/infobase-links.json'), 'Привязки ИБ');
+		assert.strictEqual(serviceFileLabel('.vscode/launch.json'), 'Отладка (launch.json)');
+		assert.strictEqual(serviceFileLabel('DT-INF/PROJECT.PMF'), 'Манифест EDT (PROJECT.PMF)');
+		assert.strictEqual(serviceFileLabel('.project'), 'Проект EDT (.project)');
+		assert.strictEqual(serviceFileLabel('default.vrd'), 'Публикация HTTP (default.vrd)');
+		assert.strictEqual(serviceFileLabel('.agt/pipelines.json'), 'agt: пайплайны');
 		assert.strictEqual(serviceFileLabel('tools/VAParams.ci.json'), 'Прогон тестов');
 		assert.strictEqual(serviceFileLabel('tools/VAParams.init.json'), 'Инициализация данных');
-		assert.strictEqual(serviceFileLabel('tools/xUnitParams.ci.json'), 'Прогон тестов');
-		assert.strictEqual(serviceFileLabel('tools/xUnitParams.init.json'), 'Инициализация данных');
 		assert.strictEqual(serviceFileLabel('tools/yaxunit.ci.json'), 'Прогон тестов');
 		assert.strictEqual(serviceFileLabel('tools/yaxunit.init.json'), 'Инициализация данных');
 		assert.strictEqual(serviceFileLabel('tools/syntax-check-excludes.txt'), 'Исключения');

@@ -38,6 +38,9 @@ export const CONNECTION_BINDINGS_STATE_KEY = '1c-agy-tools.clusters.connectionBi
 /** Ключ привязок наборов к кластерам. */
 export const CLUSTER_BINDINGS_STATE_KEY = '1c-agy-tools.clusters.clusterAdminBindings';
 
+/** Ключ наборов ИБ по умолчанию (для кластера или всего подключения). */
+export const DEFAULT_INFOBASE_BINDINGS_STATE_KEY = '1c-agy-tools.clusters.defaultInfobaseBindings';
+
 /**
  * Ключи состояния, которые едут между машинами синхронизацией параметров.
  *
@@ -50,4 +53,5 @@ export const SYNCED_STATE_KEYS: readonly string[] = [
 	INFOBASE_BINDINGS_STATE_KEY,
 	CONNECTION_BINDINGS_STATE_KEY,
 	CLUSTER_BINDINGS_STATE_KEY,
+	DEFAULT_INFOBASE_BINDINGS_STATE_KEY,
 ];

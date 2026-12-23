@@ -1,0 +1,749 @@
+/*
+ * 1C-AGY Studio UI: OData Studio Console.
+ * Поверх токенов agy-studio-ui.css с поддержкой Light / Dark / High Contrast.
+ */
+
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	margin: 0;
+	padding: 0;
+	overflow: hidden;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+.odata-body {
+	height: 100vh;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	color: var(--agy-text);
+	background-color: var(--agy-bg, var(--vscode-editor-background));
+}
+
+.odata-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	padding: 8px 10px;
+	gap: 8px;
+	box-sizing: border-box;
+	min-height: 0;
+}
+
+.odata-header {
+	flex: 0 0 auto;
+}
+
+.odata-title-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.odata-title {
+	margin: 0;
+	font-size: 16px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.odata-subtitle {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.odata-header-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.hidden {
+	display: none !important;
+}
+
+/* Панель подключения */
+.odata-connection-bar {
+	flex: 0 0 auto;
+	display: grid;
+	grid-template-columns: minmax(190px, 1.2fr) minmax(240px, 2fr) minmax(130px, 0.9fr) auto auto;
+	gap: 8px;
+	align-items: end;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-md);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-1);
+}
+
+.odata-conn-field {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	min-width: 0;
+}
+
+.odata-pwd-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 26px;
+}
+
+.odata-conn-run {
+	display: flex;
+	align-items: center;
+}
+
+.odata-label {
+	font-size: 11px;
+	font-weight: 600;
+	color: var(--agy-muted);
+}
+
+.odata-input,
+.odata-select,
+.odata-textarea {
+	width: 100%;
+	box-sizing: border-box;
+	padding: 4px 8px;
+	border-radius: var(--agy-radius-xs);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground, var(--agy-text));
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.odata-select {
+	background: var(--vscode-dropdown-background, var(--vscode-input-background));
+	color: var(--vscode-dropdown-foreground, var(--agy-text));
+}
+
+.odata-input-sm {
+	max-width: 180px;
+	padding: 2px 6px;
+	font-size: 11px;
+}
+
+.odata-textarea {
+	font-family: var(--vscode-editor-font-family, monospace);
+	resize: vertical;
+}
+
+.ghost-btn,
+.primary-btn {
+	padding: 5px 10px;
+	border-radius: var(--agy-radius-sm);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.ghost-btn {
+	border: 1px solid var(--agy-border);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+}
+
+.ghost-btn:hover:not(:disabled) {
+	border-color: var(--agy-border-strong);
+}
+
+.ghost-btn:disabled,
+.primary-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.odata-banner {
+	flex: 0 0 auto;
+	padding: 6px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+	font-size: 12px;
+}
+
+.odata-banner.is-ok {
+	border-color: var(--agy-ok-border);
+	background: var(--agy-ok-soft);
+	color: var(--agy-ok);
+}
+
+/* Основная рабочая область */
+.odata-workspace {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: 300px minmax(0, 1fr);
+	gap: 8px;
+}
+
+.odata-sidebar {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border: 1px solid var(--agy-border-subtle);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	overflow: hidden;
+}
+
+.odata-sidebar-head {
+	flex: 0 0 auto;
+	padding: 8px;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	border-bottom: 1px solid var(--agy-border-subtle);
+}
+
+.odata-sidebar-title-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+}
+
+.odata-section-title {
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.odata-tree {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	padding: 4px;
+}
+
+.odata-cat-group {
+	margin-bottom: 4px;
+}
+
+.odata-cat-header {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 5px 6px;
+	border: none;
+	border-radius: var(--agy-radius-xs);
+	background: var(--agy-surface-2);
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	text-align: left;
+}
+
+.odata-cat-header:hover {
+	background: var(--agy-accent-soft);
+}
+
+.odata-cat-items {
+	display: flex;
+	flex-direction: column;
+	padding: 2px 0 2px 6px;
+}
+
+.odata-entity-btn {
+	width: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 6px;
+	border: none;
+	border-radius: var(--agy-radius-xs);
+	background: transparent;
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 12px;
+	cursor: pointer;
+	text-align: left;
+}
+
+.odata-entity-btn:hover {
+	background: var(--vscode-list-hoverBackground, var(--agy-accent-soft));
+}
+
+.odata-entity-btn.is-active {
+	background: var(--vscode-list-activeSelectionBackground, var(--agy-accent-soft));
+	color: var(--vscode-list-activeSelectionForeground, var(--agy-text));
+}
+
+.odata-entity-name {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.odata-entity-count {
+	font-size: 10px;
+	color: var(--agy-muted);
+	flex-shrink: 0;
+}
+
+.odata-show-more-btn {
+	margin: 4px 0;
+	padding: 4px 8px;
+	border: 1px dashed var(--agy-border);
+	border-radius: var(--agy-radius-xs);
+	background: transparent;
+	color: var(--agy-accent);
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+	text-align: center;
+}
+
+/* Правая часть */
+.odata-main {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border: 1px solid var(--agy-border-subtle);
+	border-radius: var(--agy-radius-md);
+	background: var(--agy-surface-1);
+	overflow: hidden;
+}
+
+.odata-tabs {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 4px 8px 0;
+	border-bottom: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-2);
+}
+
+.tab {
+	padding: 6px 12px;
+	border: 1px solid transparent;
+	border-bottom: none;
+	border-radius: var(--agy-radius-xs) var(--agy-radius-xs) 0 0;
+	background: transparent;
+	color: var(--agy-muted);
+	font-family: inherit;
+	font-size: 12px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.tab.active {
+	background: var(--agy-bg, var(--vscode-editor-background));
+	color: var(--agy-text);
+	border-color: var(--agy-border-subtle);
+}
+
+.odata-tab-panel {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+	padding: 8px 10px;
+	overflow: hidden;
+}
+
+.odata-query-bar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+.odata-method-select {
+	width: 105px;
+	flex-shrink: 0;
+	font-weight: 700;
+}
+
+.odata-resource-input {
+	flex: 1 1 auto;
+}
+
+.odata-options-grid {
+	flex: 0 0 auto;
+	display: grid;
+	grid-template-columns: repeat(4, minmax(120px, 1fr)) 80px 80px auto;
+	gap: 6px;
+	align-items: end;
+}
+
+.odata-opt-field {
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	min-width: 0;
+}
+
+.odata-check-wrap {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding-bottom: 4px;
+	font-size: 12px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.odata-inspector {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	padding: 6px 8px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-surface-2);
+	max-height: 112px;
+	overflow: auto;
+}
+
+.odata-inspector-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+}
+
+.odata-inspector-title {
+	font-size: 12px;
+	font-weight: 700;
+}
+
+.odata-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+}
+
+.odata-chip {
+	padding: 2px 7px;
+	border-radius: var(--agy-radius-pill);
+	border: 1px solid var(--agy-border);
+	background: var(--agy-bg);
+	color: var(--agy-text);
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+}
+
+.odata-chip:hover {
+	border-color: var(--agy-accent-border);
+	background: var(--agy-accent-soft);
+}
+
+.odata-chip.is-key {
+	border-color: var(--agy-accent-border);
+}
+
+.odata-chip.is-nav {
+	border-style: dashed;
+}
+
+.odata-body-wrap {
+	flex: 0 0 auto;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.odata-url-preview {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 4px 8px;
+	border-radius: var(--agy-radius-xs);
+	background: var(--agy-surface-2);
+	border: 1px solid var(--agy-border-subtle);
+	overflow: hidden;
+}
+
+.odata-url-code {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 11px;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+}
+
+/* Ответ */
+.odata-response-section {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.odata-response-toolbar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.odata-response-meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.odata-response-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.odata-table-filter {
+	width: 170px;
+}
+
+.odata-seg-group {
+	display: inline-flex;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-xs);
+	overflow: hidden;
+}
+
+.odata-seg-btn {
+	padding: 4px 9px;
+	border: none;
+	background: var(--agy-surface-2);
+	color: var(--agy-muted);
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+}
+
+.odata-seg-btn.is-active {
+	background: var(--agy-accent-soft);
+	color: var(--agy-accent);
+}
+
+.odata-error-box {
+	flex: 0 0 auto;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger);
+	font-size: 12px;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.odata-table-wrap,
+.odata-json-wrap {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	border: 1px solid var(--agy-border-subtle);
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-bg, var(--vscode-editor-background));
+}
+
+.odata-json-pre {
+	border: none;
+	min-height: 100%;
+	box-sizing: border-box;
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+}
+
+.odata-empty {
+	padding: 20px;
+	text-align: center;
+	color: var(--agy-muted);
+}
+
+.odata-muted {
+	color: var(--agy-muted);
+	font-size: 11px;
+}
+
+.odata-th-btn {
+	border: none;
+	background: transparent;
+	color: inherit;
+	font: inherit;
+	font-weight: 600;
+	padding: 0;
+	cursor: pointer;
+}
+
+/* История и состав */
+.odata-panel-toolbar {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.odata-history-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+.odata-history-item {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 10px;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-sm);
+	border: 1px solid var(--agy-border-subtle);
+	background: var(--agy-bg);
+}
+
+.odata-history-main {
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.odata-history-title {
+	font-family: var(--vscode-editor-font-family, monospace);
+	font-size: 12px;
+	font-weight: 600;
+	overflow-wrap: anywhere;
+}
+
+.odata-comp-actions,
+.odata-comp-manual {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	flex-wrap: wrap;
+}
+
+.odata-comp-manual .odata-input {
+	flex: 1 1 260px;
+}
+
+.odata-comp-columns {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: grid;
+	grid-template-columns: 1fr 1fr;
+	gap: 8px;
+}
+
+.odata-comp-col {
+	display: flex;
+	flex-direction: column;
+	min-height: 0;
+	border: 1px solid var(--agy-border-subtle);
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-bg);
+	overflow: hidden;
+}
+
+.odata-comp-col-head {
+	flex: 0 0 auto;
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 6px 8px;
+	background: var(--agy-surface-2);
+	border-bottom: 1px solid var(--agy-border-subtle);
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.odata-comp-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	padding: 4px;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+}
+
+.odata-comp-row {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 6px;
+	border-radius: var(--agy-radius-xs);
+	font-size: 12px;
+}
+
+.odata-comp-row:hover {
+	background: var(--vscode-list-hoverBackground, var(--agy-accent-soft));
+}
+
+/* High Contrast */
+body.vscode-high-contrast .odata-connection-bar,
+body.vscode-high-contrast .odata-sidebar,
+body.vscode-high-contrast .odata-main,
+body.vscode-high-contrast .odata-input,
+body.vscode-high-contrast .odata-select,
+body.vscode-high-contrast .odata-textarea,
+body.vscode-high-contrast .odata-table-wrap,
+body.vscode-high-contrast .odata-json-wrap,
+body.vscode-high-contrast .odata-comp-col,
+body.vscode-high-contrast-light .odata-connection-bar,
+body.vscode-high-contrast-light .odata-sidebar,
+body.vscode-high-contrast-light .odata-main,
+body.vscode-high-contrast-light .odata-input,
+body.vscode-high-contrast-light .odata-select,
+body.vscode-high-contrast-light .odata-textarea,
+body.vscode-high-contrast-light .odata-table-wrap,
+body.vscode-high-contrast-light .odata-json-wrap,
+body.vscode-high-contrast-light .odata-comp-col {
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+}
+
+@media (max-width: 980px) {
+	.odata-connection-bar {
+		grid-template-columns: 1fr 1fr;
+	}
+	.odata-workspace {
+		grid-template-columns: 1fr;
+	}
+	.odata-sidebar {
+		max-height: 220px;
+	}
+	.odata-options-grid {
+		grid-template-columns: 1fr 1fr;
+	}
+	.odata-comp-columns {
+		grid-template-columns: 1fr;
+	}
+}

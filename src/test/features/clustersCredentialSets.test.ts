@@ -10,7 +10,7 @@ import {
 	type CredentialSet,
 } from '../../features/clusters/credentials';
 import { missingCredentialsMessage } from '../../features/clusters/credentialsNotify';
-import { toCredentialSetDraft } from '../../features/clusters/connectionsEditor';
+import { toCredentialSetDraft } from '../../features/clusters/engine/clusterValidationCore';
 
 /** Набор для проверок с заполненными полями. */
 function set(overrides: Partial<CredentialSet> = {}): CredentialSet {

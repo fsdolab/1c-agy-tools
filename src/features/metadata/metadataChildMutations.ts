@@ -17,7 +17,8 @@ export type MutatableChildKind =
 	| 'dimension'
 	| 'resource'
 	| 'value'
-	| 'command';
+	| 'command'
+	| 'template';
 
 interface ChildMutationSpec {
 	/** Базовый идентификатор вида операции и ключа поддержки элемента. */
@@ -41,6 +42,7 @@ const SPEC_BY_KIND: Readonly<Record<MutatableChildKind, ChildMutationSpec>> = {
 	resource: { op: 'cf-md-resource', duplicate: true, typed: true },
 	value: { op: 'cf-md-enum-value', duplicate: true, typed: false },
 	command: { op: 'cf-md-command', duplicate: false, typed: false },
+	template: { op: 'cf-md-template', duplicate: false, typed: false },
 	accountingFlag: { op: 'cf-md-accounting-flag', duplicate: false, typed: true },
 	extDimensionAccountingFlag: { op: 'cf-md-ext-dimension-accounting-flag', duplicate: false, typed: true },
 };
@@ -53,6 +55,7 @@ const CHILD_KIND_BY_SECTION: Readonly<Record<string, MutatableChildKind>> = {
 	resources: 'resource',
 	values: 'value',
 	commands: 'command',
+	templates: 'template',
 	accountingFlags: 'accountingFlag',
 	extDimensionAccountingFlags: 'extDimensionAccountingFlag',
 };
@@ -88,6 +91,7 @@ export function childKindTitle(kind: MutatableChildKind): string {
 		resource: 'Новый ресурс',
 		value: 'Новое значение перечисления',
 		command: 'Новая команда',
+		template: 'Новый макет',
 		accountingFlag: 'Новый признак учёта',
 		extDimensionAccountingFlag: 'Новый признак учёта субконто',
 	};
@@ -104,6 +108,7 @@ export function childKindAddedMessage(kind: MutatableChildKind, name: string): s
 		resource: `Ресурс «${name}» добавлен.`,
 		value: `Значение «${name}» добавлено.`,
 		command: `Команда «${name}» добавлена.`,
+		template: `Макет «${name}» добавлен.`,
 		accountingFlag: `Признак учёта «${name}» добавлен`,
 		extDimensionAccountingFlag: `Признак учёта субконто «${name}» добавлен`,
 	};
@@ -134,7 +139,7 @@ export function childSupportElementKey(
 	name: string,
 	tabularSection?: string
 ): string | undefined {
-	if (!childKindIsMutatable(kind)) {
+	if (!childKindIsMutatable(kind) || kind === 'template') {
 		return undefined;
 	}
 	const spec = SPEC_BY_KIND[kind];

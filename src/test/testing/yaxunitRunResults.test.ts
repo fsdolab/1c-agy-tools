@@ -7,8 +7,8 @@ import type { AdapterRunPlan } from '../../features/testing/frameworkAdapter';
 import { YaxunitAdapter } from '../../features/testing/adapters/yaxunitAdapter';
 import { TestingController } from '../../features/testing/testController';
 import { invalidateProjectLayout } from '../../shared/projectLayout';
-import type { VRunnerManager } from '../../shared/vrunnerManager';
-import { testingVRunner } from '../fixtures/helpers/testingVRunner';
+import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { testingRuntime } from '../fixtures/helpers/testingRuntime';
 import type { ProjectScanRoot } from '../../shared/workspaceProjects';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
@@ -21,8 +21,8 @@ class ReplayedYaxunitAdapter extends YaxunitAdapter {
 	public readonly usesReportDir = false;
 	public report = '';
 
-	constructor(vrunner: VRunnerManager, private readonly target: string) {
-		super(vrunner);
+	constructor(runtime: ProjectRuntimeContext, private readonly target: string) {
+		super(runtime);
 	}
 
 	public override async buildRunPlan(): Promise<AdapterRunPlan> {
@@ -100,12 +100,12 @@ suite('YAxUnit: результаты прогона в дереве', () => {
 		this.timeout(60_000);
 		target = fs.mkdtempSync(path.join(os.tmpdir(), 'agt-yaxunit-run-'));
 		invalidateProjectLayout();
-		const vrunner = testingVRunner({
+		const runtime = testingRuntime({
 			getWorkspaceRoot: () => PROJECT,
 			launchEnv: (extra?: NodeJS.ProcessEnv) => ({ ...process.env, ...extra }),
 		});
-		adapter = new ReplayedYaxunitAdapter(vrunner, path.join(target, 'junit.xml'));
-		testing = new TestingController([adapter], vrunner, { current: true }, {
+		adapter = new ReplayedYaxunitAdapter(runtime, path.join(target, 'junit.xml'));
+		testing = new TestingController([adapter], runtime, { current: true }, {
 			id: '1c-agy-tools-tests-yaxunit-results',
 			scanRootOf: async (root: string): Promise<ProjectScanRoot> => ({ root, excludeDirs: [] }),
 		});

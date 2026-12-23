@@ -1,7 +1,7 @@
 /**
  * Раскладка проекта: где конфигурация, расширения, внешние обработки и отчёты.
  *
- * Правила распознавания взяты из mdclasses, которым пользуется вся экосистема:
+ * Правила распознавания:
  * исходный код в формате конфигуратора опознаётся по `Configuration.xml`, формат EDT по
  * `src/Configuration/Configuration.mdo`, расширение отличается от конфигурации
  * признаком принадлежности объектов, внешняя обработка и отчёт по корневому
@@ -11,14 +11,10 @@
  * Тестовое отличается от поставляемого местом: корень, у которого в пути есть
  * каталог тестов, тестовый. Имя каталога задаёт настройка, по умолчанию `tests`.
  *
- * Каталог с `packagedef` и своей конфигурацией ниже корня проекта это подпроект: у
- * него своя раскладка, а его расширения, кроме тестовых, входят и в расширения
- * проекта. Найденное в каталоге с `packagedef` без своей конфигурации, например в
- * репозитории расширения или обработки, принадлежит проекту. Решение о каталоге
- * запоминается и меняется, только когда `packagedef` в нём появился или удалён либо
- * удалён сам каталог: выгрузка, на время очищающая каталог, его не меняет. У корня
- * без `packagedef` подпроект любой каталог с `packagedef`. Обход не заходит и за
- * границы: вложенные папки рабочей области, их задаёт {@link setLayoutBoundaries}.
+ * Каталог с маркером AGY-проекта (`.agt/infobase-links.json` или `.env`) и своей
+ * конфигурацией ниже корня проекта это подпроект: у него своя раскладка, а его
+ * расширения, кроме тестовых, входят и в расширения проекта. Обход не заходит
+ * за границы: вложенные папки рабочей области, их задаёт {@link setLayoutBoundaries}.
  *
  * Раскладка единственный источник путей: настроек каталогов исходного кода нет.
  * Результат кэшируется на корень: потребителей много, а обход дерева один и тот
@@ -31,14 +27,16 @@
 import * as fs from 'node:fs/promises';
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
+import { parseDotEnv } from './dotEnv';
 import { DEFAULT_TESTING } from './pathDefaults';
+import { AGT_INFOBASE_LINKS_REL_PATH, PROJECT_STATE_DIR } from './projectStateDir';
 
 /** Формат исходного кода. */
 export type SourceFormat = 'designer' | 'edt';
 
 /** Корень конфигурации или расширения. */
 export interface SourceRoot {
-	/** Каталог, который передаётся инструментам (rootProject, аргументы vrunner). */
+	/** Каталог, который передаётся инструментам (rootProject, сборка, EDT). */
 	dir: string;
 	format: SourceFormat;
 	/** Имя из метаданных; у конфигурации может быть пустым. */
@@ -88,9 +86,6 @@ export interface ProjectLayout {
 	subProjects: string[];
 }
 
-/** Файл, по которому каталог считается проектом. */
-export const PROJECT_FILE = 'packagedef';
-
 /** Файл-маркер формата конфигуратора. */
 const DESIGNER_MARKER = 'Configuration.xml';
 
@@ -107,7 +102,220 @@ export const EDT_EXTERNAL_DIRECTORIES: Readonly<Record<ExternalKind, string>> = 
 const SKIP_DIRECTORIES = new Set(['node_modules', 'oscript_modules', 'Ext', 'out', 'dist', 'target', 'coverage']);
 
 /** Размер читаемого заголовка файла метаданных. */
-const HEAD_SIZE = 4096;
+const HEAD_SIZE = 16384;
+
+/** Официальные природы проектов 1C:EDT из `.project`. */
+export const EDT_V8_NATURES = [
+	'com._1c.g5.v8.dt.core.V8ConfigurationNature',
+	'com._1c.g5.v8.dt.core.V8ExtensionNature',
+	'com._1c.g5.v8.dt.core.V8ExternalObjectsNature',
+] as const;
+
+export type EdtProjectNature = 'configuration' | 'extension' | 'externalObjects';
+
+/** Сведения о проекте 1C:EDT из `.project` и `DT-INF/PROJECT.PMF`. */
+export interface EdtProjectMetadata {
+	readonly projectName?: string;
+	readonly natures: readonly EdtProjectNature[];
+	readonly runtimeVersion?: string;
+	readonly baseProject?: string;
+	readonly hasEdtNature: boolean;
+	readonly hasManifest: boolean;
+}
+
+const PMF_REL_PATH = path.join('DT-INF', 'PROJECT.PMF');
+
+function mapEdtNature(raw: string): EdtProjectNature | undefined {
+	const trimmed = raw.trim();
+	if (trimmed === 'com._1c.g5.v8.dt.core.V8ConfigurationNature' || trimmed === 'V8ConfigurationNature') {
+		return 'configuration';
+	}
+	if (trimmed === 'com._1c.g5.v8.dt.core.V8ExtensionNature' || trimmed === 'V8ExtensionNature') {
+		return 'extension';
+	}
+	if (trimmed === 'com._1c.g5.v8.dt.core.V8ExternalObjectsNature' || trimmed === 'V8ExternalObjectsNature') {
+		return 'externalObjects';
+	}
+	return undefined;
+}
+
+/** Разбирает `.project` (Eclipse / 1C:EDT) и извлекает имя проекта и природы V8. */
+export function parseDotProjectXml(xml: string): {
+	readonly projectName?: string;
+	readonly natures: readonly EdtProjectNature[];
+	readonly hasEdtNature: boolean;
+} {
+	const nameMatch = xml.match(/<projectDescription\b[^>]*>[\s\S]*?<name>([^<]+)<\/name>/i)
+		?? xml.match(/<name>([^<]+)<\/name>/i);
+	const projectName = nameMatch?.[1]?.trim() || undefined;
+	const natures: EdtProjectNature[] = [];
+	const seen = new Set<EdtProjectNature>();
+	for (const match of xml.matchAll(/<nature>([^<]+)<\/nature>/gi)) {
+		const mapped = mapEdtNature(match[1] ?? '');
+		if (mapped && !seen.has(mapped)) {
+			seen.add(mapped);
+			natures.push(mapped);
+		}
+	}
+	return { projectName, natures, hasEdtNature: natures.length > 0 };
+}
+
+/** Разбирает `DT-INF/PROJECT.PMF` и извлекает `Runtime-Version` и `Base-Project`. */
+export function parseProjectPmf(pmf: string): {
+	readonly runtimeVersion?: string;
+	readonly baseProject?: string;
+} {
+	let runtimeVersion: string | undefined;
+	let baseProject: string | undefined;
+	for (const rawLine of pmf.split(/\r?\n/)) {
+		const line = rawLine.trim();
+		if (!line) {
+			continue;
+		}
+		const colon = line.indexOf(':');
+		if (colon <= 0) {
+			continue;
+		}
+		const key = line.slice(0, colon).trim().toLowerCase();
+		const value = line.slice(colon + 1).trim();
+		if (!value) {
+			continue;
+		}
+		if (key === 'runtime-version') {
+			runtimeVersion = value;
+		} else if (key === 'base-project') {
+			baseProject = value;
+		}
+	}
+	return { runtimeVersion, baseProject };
+}
+
+/** Синхронно читает `.project` и `DT-INF/PROJECT.PMF` каталога проекта 1C:EDT. */
+export function readEdtProjectMetadataSync(directory: string): EdtProjectMetadata | undefined {
+	let dotProjectRaw: string | undefined;
+	let pmfRaw: string | undefined;
+	try {
+		dotProjectRaw = fssync.readFileSync(path.join(directory, '.project'), 'utf8');
+	} catch {
+		dotProjectRaw = undefined;
+	}
+	try {
+		pmfRaw = fssync.readFileSync(path.join(directory, PMF_REL_PATH), 'utf8');
+	} catch {
+		pmfRaw = undefined;
+	}
+	if (dotProjectRaw === undefined && pmfRaw === undefined) {
+		return undefined;
+	}
+	const dot = dotProjectRaw !== undefined ? parseDotProjectXml(dotProjectRaw) : { natures: [], hasEdtNature: false };
+	const pmf = pmfRaw !== undefined ? parseProjectPmf(pmfRaw) : {};
+	return {
+		...(dot.projectName ? { projectName: dot.projectName } : {}),
+		natures: dot.natures,
+		...(pmf.runtimeVersion ? { runtimeVersion: pmf.runtimeVersion } : {}),
+		...(pmf.baseProject ? { baseProject: pmf.baseProject } : {}),
+		hasEdtNature: dot.hasEdtNature,
+		hasManifest: pmfRaw !== undefined,
+	};
+}
+
+/** Асинхронно читает `.project` и `DT-INF/PROJECT.PMF` каталога проекта 1C:EDT. */
+export async function readEdtProjectMetadata(directory: string): Promise<EdtProjectMetadata | undefined> {
+	const [dotProjectRaw, pmfRaw] = await Promise.all([
+		fs.readFile(path.join(directory, '.project'), 'utf8').catch(() => undefined),
+		fs.readFile(path.join(directory, PMF_REL_PATH), 'utf8').catch(() => undefined),
+	]);
+	if (dotProjectRaw === undefined && pmfRaw === undefined) {
+		return undefined;
+	}
+	const dot = dotProjectRaw !== undefined ? parseDotProjectXml(dotProjectRaw) : { natures: [], hasEdtNature: false };
+	const pmf = pmfRaw !== undefined ? parseProjectPmf(pmfRaw) : {};
+	return {
+		...(dot.projectName ? { projectName: dot.projectName } : {}),
+		natures: dot.natures,
+		...(pmf.runtimeVersion ? { runtimeVersion: pmf.runtimeVersion } : {}),
+		...(pmf.baseProject ? { baseProject: pmf.baseProject } : {}),
+		hasEdtNature: dot.hasEdtNature,
+		hasManifest: pmfRaw !== undefined,
+	};
+}
+
+/** Есть ли в каталоге явные проектные файлы EDT (`DT-INF/PROJECT.PMF` или `.project` с V8-природой). */
+export function hasEdtProjectFilesSync(directory: string): boolean {
+	if (fssync.existsSync(path.join(directory, PMF_REL_PATH))) {
+		return true;
+	}
+	try {
+		const raw = fssync.readFileSync(path.join(directory, '.project'), 'utf8');
+		return parseDotProjectXml(raw).hasEdtNature;
+	} catch {
+		return false;
+	}
+}
+
+/** Асинхронно проверяет наличие проектных файлов EDT (`DT-INF/PROJECT.PMF` или `.project` с V8-природой). */
+export async function hasEdtProjectFiles(directory: string): Promise<boolean> {
+	try {
+		await fs.access(path.join(directory, PMF_REL_PATH));
+		return true;
+	} catch {
+		// Проверяем .project
+	}
+	try {
+		const raw = await fs.readFile(path.join(directory, '.project'), 'utf8');
+		return parseDotProjectXml(raw).hasEdtNature;
+	} catch {
+		return false;
+	}
+}
+
+/** Есть ли в каталоге исходники 1C:EDT (`src/Configuration/Configuration.mdo` или `src/ExternalDataProcessors|ExternalReports`). */
+export function hasEdtSourceMarkersSync(directory: string): boolean {
+	if (fssync.existsSync(path.join(directory, EDT_MARKER))) {
+		return true;
+	}
+	return Object.values(EDT_EXTERNAL_DIRECTORIES).some((kindDirectory) => {
+		const objects = path.join(directory, 'src', kindDirectory);
+		try {
+			return fssync
+				.readdirSync(objects, { withFileTypes: true })
+				.some((entry) => entry.isDirectory() && fssync.existsSync(path.join(objects, entry.name, `${entry.name}.mdo`)));
+		} catch {
+			return false;
+		}
+	});
+}
+
+/** Асинхронно проверяет наличие исходников 1C:EDT (`src/Configuration/Configuration.mdo` или `src/ExternalDataProcessors|ExternalReports`). */
+export async function hasEdtSourceMarkers(directory: string): Promise<boolean> {
+	try {
+		await fs.access(path.join(directory, EDT_MARKER));
+		return true;
+	} catch {
+		// Проверяем внешние объекты EDT
+	}
+	for (const kindDirectory of Object.values(EDT_EXTERNAL_DIRECTORIES)) {
+		const objects = path.join(directory, 'src', kindDirectory);
+		let entries: fssync.Dirent[];
+		try {
+			entries = await fs.readdir(objects, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (!entry.isDirectory()) {
+				continue;
+			}
+			try {
+				await fs.access(path.join(objects, entry.name, `${entry.name}.mdo`));
+				return true;
+			} catch {
+				// Продолжаем поиск
+			}
+		}
+	}
+	return false;
+}
 
 /** Имя каталога тестов из настроек. */
 let testsDirectory: (root?: string) => string = () => DEFAULT_TESTING.directoryName;
@@ -192,9 +400,59 @@ function hasSkippedSegment(relative: string, skip: ReadonlySet<string>): boolean
 	return relative.split(/[\\/]/).some((segment) => segment.startsWith('.') || SKIP_DIRECTORIES.has(segment) || skip.has(segment));
 }
 
-/** Лежит ли в каталоге `packagedef`. */
-export function hasProjectFile(directory: string): boolean {
-	return fssync.existsSync(path.join(directory, PROJECT_FILE));
+const AGY_ENV_PROJECT_KEYS = ['EDT_PROJECT_SRC', 'DEV_IB_CONNECTION', 'SYNC_CFG_EDT_DIR', 'SYNC_EXT_EDT_DIR'] as const;
+
+function dotEnvHasProjectKey(raw: string): boolean {
+	const parsed = parseDotEnv(raw);
+	return AGY_ENV_PROJECT_KEYS.some((key) => {
+		const value = parsed.get(key);
+		return value !== undefined && value.trim().length > 0;
+	});
+}
+
+/** Есть ли в каталоге нативные маркеры AGY/1C (`.agt/infobase-links.json` или `.env` с `EDT_PROJECT_SRC`/`DEV_IB_CONNECTION`). */
+export function hasAgyProjectMarkersSync(directory: string): boolean {
+	if (fssync.existsSync(path.join(directory, AGT_INFOBASE_LINKS_REL_PATH))) {
+		return true;
+	}
+	try {
+		const raw = fssync.readFileSync(path.join(directory, '.env'), 'utf8');
+		return dotEnvHasProjectKey(raw);
+	} catch {
+		return false;
+	}
+}
+
+/** Асинхронно проверяет наличие маркеров AGY/1C (`.agt/infobase-links.json` или `.env` с `EDT_PROJECT_SRC`/`DEV_IB_CONNECTION`). */
+export async function hasAgyProjectMarkers(directory: string): Promise<boolean> {
+	try {
+		await fs.access(path.join(directory, AGT_INFOBASE_LINKS_REL_PATH));
+		return true;
+	} catch {
+		// Проверяем .env
+	}
+	try {
+		const raw = await fs.readFile(path.join(directory, '.env'), 'utf8');
+		return dotEnvHasProjectKey(raw);
+	} catch {
+		return false;
+	}
+}
+
+/** Есть ли в каталоге исходники выгрузки Конфигуратора (`Configuration.xml` или `src/cf/Configuration.xml`). */
+export function hasDesignerSourceMarkersSync(directory: string): boolean {
+	return (
+		fssync.existsSync(path.join(directory, DESIGNER_MARKER)) ||
+		fssync.existsSync(path.join(directory, 'src', 'cf', DESIGNER_MARKER))
+	);
+}
+
+/** Асинхронно проверяет наличие исходников выгрузки Конфигуратора (`Configuration.xml` или `src/cf/Configuration.xml`). */
+export async function hasDesignerSourceMarkers(directory: string): Promise<boolean> {
+	if (await fileExistsAsync(path.join(directory, DESIGNER_MARKER))) {
+		return true;
+	}
+	return fileExistsAsync(path.join(directory, 'src', 'cf', DESIGNER_MARKER));
 }
 
 /** Первые байты файла без ожидания. */
@@ -331,6 +589,8 @@ export function rootOfDirectory(layout: ProjectLayout, directory: string): Sourc
 export function isEdtProject(directory: string): boolean {
 	return (
 		markerIn(directory)?.format === 'edt' ||
+		hasEdtProjectFilesSync(directory) ||
+		hasEdtSourceMarkersSync(directory) ||
 		(fssync.existsSync(path.join(directory, '.project')) &&
 			fssync.existsSync(path.join(directory, 'DT-INF', 'PROJECT.PMF')))
 	);
@@ -400,7 +660,14 @@ async function readRoot(directory: string): Promise<SourceRoot | undefined> {
 		return undefined;
 	}
 	const { name, version, isExtension } = describeMarker(head, marker.format);
-	return { dir: directory, format: marker.format, name, version, isExtension };
+	const normalizedVersion = version.trim() || undefined;
+	return {
+		dir: directory,
+		format: marker.format,
+		name,
+		...(normalizedVersion !== undefined ? { version: normalizedVersion } : {}),
+		isExtension,
+	};
 }
 
 /**
@@ -465,7 +732,7 @@ async function readExternals(directory: string, entries: readonly fssync.Dirent[
 	return found;
 }
 
-/** Подпроект и его раскладка; у подпроектов корня без `packagedef` раскладки нет. */
+/** Подпроект и его раскладка; у подпроектов без своей конфигурации раскладки нет. */
 interface FoundSubProject {
 	dir: string;
 	layout?: ProjectLayout;
@@ -473,7 +740,7 @@ interface FoundSubProject {
 
 /** Найденное обходом. */
 interface Found {
-	/** Корень обхода проект: каталоги с `packagedef` в нём подпроекты, только если так решено. */
+	/** Корень обхода является проектом: каталоги с маркером подпроекта внутри него обходятся отдельно. */
 	project: boolean;
 	/** Корни в порядке обхода, расширения подпроектов на месте подпроекта. */
 	roots: SourceRoot[];
@@ -489,22 +756,26 @@ function subProjectContaining(layout: ProjectLayout, directory: string): Require
 	return subProjectLayouts.get(layout)?.find((item) => sameOrUnder(directory, item.dir));
 }
 
-/** Решения о каталогах с `packagedef` ниже корня проекта: ключ {@link directoryKey}, true подпроект. */
+/** Решения о каталогах с маркером проекта ниже корня проекта: ключ {@link directoryKey}, true подпроект. */
 const subProjectDecisions = new Map<string, boolean>();
 
 /**
- * Забывает решение о каталоге с `packagedef`: `packagedef` в нём появился или удалён.
+ * Забывает решение о каталоге с маркером проекта: маркер в нём появился или удалён.
  * Следующий обход решает по тому, что найдёт в каталоге.
  *
- * @param directory - Каталог `packagedef`
+ * @param directory - Каталог маркера проекта
  */
 export function forgetSubProjectDecision(directory: string): void {
 	subProjectDecisions.delete(directoryKey(directory));
 }
 
-/** Забывает решения о каталогах в удалённом пути и о каталоге удалённого `packagedef`. */
+/** Забывает решения о каталогах в удалённом пути и о каталоге удалённого маркера проекта. */
 function forgetSubProjectDecisionsForRemoval(removed: string): void {
-	if (path.basename(removed) === PROJECT_FILE) {
+	const normalized = removed.replace(/\\/g, '/');
+	const agyLinksSuffix = `/${AGT_INFOBASE_LINKS_REL_PATH.replace(/\\/g, '/')}`;
+	if (normalized.endsWith(agyLinksSuffix)) {
+		forgetSubProjectDecision(path.dirname(path.dirname(removed)));
+	} else if (path.basename(removed) === '.env' || path.basename(removed) === PROJECT_STATE_DIR) {
 		forgetSubProjectDecision(path.dirname(removed));
 	}
 	const key = directoryKey(removed);
@@ -516,8 +787,10 @@ function forgetSubProjectDecisionsForRemoval(removed: string): void {
 }
 
 /**
- * Каталог с `packagedef` ниже корня проекта: подпроект, и родителю достаются его
- * расширения, или часть родителя, и родителю достаётся всё найденное в нём.
+ * Каталог с маркером AGY-проекта ниже корня проекта: подпроект, если содержит конфигурацию
+ * (и родителю достаются его расширения), либо часть родителя. Решение о каталоге
+ * запоминается и меняется, только когда маркер в нём появился или удалён либо
+ * удалён сам каталог: выгрузка, на время очищающая каталог, его не меняет.
  */
 async function walkProjectDirectory(root: string, skip: ReadonlySet<string>, stops: ReadonlySet<string>, found: Found): Promise<void> {
 	if (!found.project) {
@@ -527,13 +800,16 @@ async function walkProjectDirectory(root: string, skip: ReadonlySet<string>, sto
 	const inner: Found = { project: true, roots: [], externals: [], subProjects: [] };
 	await walk(root, skip, stops, inner);
 	const key = directoryKey(root);
-	// Подпроектом каталог остаётся, пока есть packagedef; прозрачный становится подпроектом, когда в нём появилась конфигурация
-	let subProject = subProjectDecisions.get(key);
-	if (subProject !== true) {
-		subProject = inner.roots.some((item) => !item.isExtension);
-		subProjectDecisions.set(key, subProject);
+	// Подпроектом каталог остаётся, пока есть маркер проекта; прозрачный становится подпроектом, когда в нём появилась конфигурация
+	let isSubProject = subProjectDecisions.get(key);
+	if (isSubProject !== true) {
+		const hasConfiguration = inner.roots.some((item) => !item.isExtension);
+		const isDirectExtension = !hasConfiguration && inner.roots.some((item) => item.isExtension && directoryKey(item.dir) === key);
+		const isDirectExternal = !hasConfiguration && inner.externals.some((item) => directoryKey(item.dir) === key);
+		isSubProject = hasConfiguration || (!isDirectExtension && !isDirectExternal);
+		subProjectDecisions.set(key, isSubProject);
 	}
-	if (subProject) {
+	if (isSubProject) {
 		const layout = layoutOfFound(root, inner);
 		found.subProjects.push({ dir: root, layout });
 		found.roots.push(...layout.extensions);
@@ -546,7 +822,7 @@ async function walkProjectDirectory(root: string, skip: ReadonlySet<string>, sto
 
 /**
  * Каталог тестов внутри конфигурации: обход заходит в него, когда конфигурация
- * лежит в самом корне обхода, например проект EDT с `packagedef`. Каталог лежит
+ * лежит в самом корне обхода (например проект EDT в корне). Каталог лежит
  * вне `src` и метаданными конфигурации не считается.
  *
  * @returns Каталог либо undefined у расширения
@@ -564,7 +840,7 @@ async function walk(root: string, skip: ReadonlySet<string>, stops: ReadonlySet<
 	if (!top && stops.size > 0 && stops.has(directoryKey(root))) {
 		return;
 	}
-	if (!top && hasProjectFile(root)) {
+	if (!top && hasAgyProjectMarkersSync(root)) {
 		await walkProjectDirectory(root, skip, stops, found);
 		return;
 	}
@@ -803,7 +1079,7 @@ function walkChangeAffects(layout: ProjectLayout, change: WalkChange): boolean {
 
 /**
  * Забывает раскладки корней, обход которых видит файл описания: файл в
- * пропускаемом каталоге (`oscript_modules`, `.git`, каталог сборки) или внутри
+ * пропускаемом каталоге (`node_modules`, `.git`, каталог сборки) или внутри
  * найденной конфигурации, кроме её описания, раскладку не меняет; файл подпроекта
  * меняет, если его видит обход подпроекта.
  * Идущий обход не забывается: изменение запоминается, и обход повторяется, если
@@ -845,7 +1121,7 @@ export interface LayoutInvalidation {
  * лежит в нём, или законченный обход корня нашёл в нём конфигурацию, расширение,
  * внешний объект или подпроект. Идущий обход не забывается: удаление
  * запоминается, и обход повторяется, если в удалённом оказалось найденное.
- * Решения о подпроектах в удалённом пути и о каталоге удалённого `packagedef` забываются.
+ * Решения о подпроектах в удалённом пути и о каталоге удалённого маркера забываются.
  *
  * @param target - Удалённый или переименованный файл или каталог
  */
@@ -936,7 +1212,11 @@ export function resolveProjectLayout(workspaceRoot: string): Promise<ProjectLayo
 }
 
 async function readLayout(workspaceRoot: string, skip: ReadonlySet<string>, stops: ReadonlySet<string>): Promise<ProjectLayout> {
-	const found: Found = { project: hasProjectFile(workspaceRoot), roots: [], externals: [], subProjects: [] };
+	const project =
+		hasEdtProjectFilesSync(workspaceRoot) ||
+		hasEdtSourceMarkersSync(workspaceRoot) ||
+		hasAgyProjectMarkersSync(workspaceRoot);
+	const found: Found = { project, roots: [], externals: [], subProjects: [] };
 	await walk(workspaceRoot, skip, stops, found);
 	return layoutOfFound(workspaceRoot, found);
 }
@@ -964,4 +1244,204 @@ function layoutOfFound(workspaceRoot: string, found: Found): ProjectLayout {
 		found.subProjects.filter((item): item is Required<FoundSubProject> => item.layout !== undefined)
 	);
 	return layout;
+}
+
+const METADATA_COLLECTION_DIRS = new Set([
+	'AccountingFlags',
+	'AccountingRegisters',
+	'AccumulationRegisters',
+	'Bots',
+	'BusinessProcesses',
+	'CalculationRegisters',
+	'Catalogs',
+	'ChartsOfAccounts',
+	'ChartsOfCalculationTypes',
+	'ChartsOfCharacteristicTypes',
+	'CommandGroups',
+	'CommonAttributes',
+	'CommonCommands',
+	'CommonForms',
+	'CommonModules',
+	'CommonPictures',
+	'CommonTemplates',
+	'Configuration',
+	'Constants',
+	'DataProcessors',
+	'DefinedTypes',
+	'DocumentJournals',
+	'DocumentNumerators',
+	'Documents',
+	'DT-INF',
+	'Enums',
+	'EventSubscriptions',
+	'ExchangePlans',
+	'Ext',
+	'ExtDimensionAccountingFlags',
+	'ExternalDataProcessors',
+	'ExternalDataSources',
+	'ExternalReports',
+	'FilterCriteria',
+	'Forms',
+	'FunctionalOptions',
+	'FunctionalOptionsParameters',
+	'HTTPServices',
+	'InformationRegisters',
+	'IntegrationServices',
+	'Interfaces',
+	'Languages',
+	'Reports',
+	'Roles',
+	'ScheduledJobs',
+	'Sequences',
+	'SessionParameters',
+	'SettingsStorages',
+	'StyleItems',
+	'Styles',
+	'Subsystems',
+	'Tasks',
+	'Templates',
+	'WebServices',
+	'WSReferences',
+	'XDTOPackages',
+]);
+
+async function fileExistsAsync(filePath: string): Promise<boolean> {
+	try {
+		await fs.access(filePath);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
+function pathSegmentDepth(p: string): number {
+	const normalized = path.normalize(p);
+	const parts = normalized.split(path.sep).filter((part) => part.length > 0);
+	return parts.length;
+}
+
+export interface ScanOneCProjectsOptions {
+	readonly maxDepth?: number;
+	readonly isIgnored?: (folderName: string) => boolean;
+}
+
+/**
+ * Асинхронный сканер проектов 1С (без синхронных обращений к ФС).
+ * Находит проекты по `.project` (`V8ConfigurationNature`,
+ * `V8ExtensionNature`, `V8ExternalObjectsNature`), `DT-INF/PROJECT.PMF`,
+ * `Configuration.mdo`, `Configuration.xml`, `.agt/infobase-links.json` и `.env`.
+ */
+export async function scanOneCProjectsAsync(
+	baseDirs: readonly string[],
+	options: ScanOneCProjectsOptions = {}
+): Promise<string[]> {
+	const maxDepth = options.maxDepth ?? 0;
+	const isIgnored = options.isIgnored ?? (() => false);
+	const results: string[] = [];
+	const seen = new Set<string>();
+
+	const record = (dir: string): void => {
+		const normalized = path.normalize(dir);
+		const key = directoryKey(normalized);
+		if (!seen.has(key)) {
+			seen.add(key);
+			results.push(normalized);
+		}
+	};
+
+	const scanDir = async (dir: string, initialDepth: number, inConfigSourceRoot: boolean): Promise<void> => {
+		let entries: fssync.Dirent[];
+		try {
+			entries = await fs.readdir(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+
+		const hasDesignerRootXml = entries.some((e) => !e.isDirectory() && e.name === DESIGNER_MARKER);
+		const hasDotProject = entries.some((e) => !e.isDirectory() && e.name === '.project');
+		const hasDotEnv = entries.some((e) => !e.isDirectory() && e.name === '.env');
+		const hasAgtDir = entries.some((e) => e.isDirectory() && e.name === '.agt');
+		const hasDtInf = entries.some((e) => e.isDirectory() && e.name === 'DT-INF');
+		const hasSrcDir = entries.some((e) => e.isDirectory() && e.name === 'src');
+
+		let detectedHere = hasDesignerRootXml;
+		let hasSrcMarker = false;
+
+		if (!detectedHere && (hasAgtDir || hasDotEnv)) {
+			detectedHere = await hasAgyProjectMarkers(dir);
+		}
+		if (!detectedHere && hasDtInf) {
+			detectedHere = await fileExistsAsync(path.join(dir, PMF_REL_PATH));
+		}
+		if (!detectedHere && hasDotProject) {
+			const xml = await fs.readFile(path.join(dir, '.project'), 'utf8').catch(() => '');
+			detectedHere = parseDotProjectXml(xml).hasEdtNature;
+		}
+		if (hasSrcDir) {
+			const [hasEdtCfg, hasDesignerSrcCf, hasEdtExt] = await Promise.all([
+				fileExistsAsync(path.join(dir, EDT_MARKER)),
+				fileExistsAsync(path.join(dir, 'src', 'cf', DESIGNER_MARKER)),
+				hasEdtSourceMarkers(dir),
+			]);
+			if (hasEdtCfg || hasDesignerSrcCf || hasEdtExt) {
+				detectedHere = true;
+				hasSrcMarker = true;
+			}
+		}
+
+		if (detectedHere) {
+			record(dir);
+		}
+
+		const childSourceRoot = inConfigSourceRoot || hasDesignerRootXml;
+		for (const entry of entries) {
+			if (!entry.isDirectory()) {
+				continue;
+			}
+			if (entry.name.startsWith('.') || SKIP_DIRECTORIES.has(entry.name) || isIgnored(entry.name)) {
+				continue;
+			}
+			if (METADATA_COLLECTION_DIRS.has(entry.name)) {
+				continue;
+			}
+			if (childSourceRoot && entry.name !== 'cfe') {
+				continue;
+			}
+			// Не заходим повторно в `src/cf` или `src/Configuration`, если корень `dir` уже содержит исходники конфигурации
+			if (hasSrcMarker && entry.name === 'src') {
+				const cfeDir = path.join(dir, 'src', 'cfe');
+				if (await fileExistsAsync(cfeDir)) {
+					const cfeDepth = pathSegmentDepth(cfeDir);
+					if (maxDepth <= 0 || cfeDepth - initialDepth <= maxDepth) {
+						await scanDir(cfeDir, initialDepth, false);
+					}
+				}
+				continue;
+			}
+			const childPath = path.join(dir, entry.name);
+			if (maxDepth > 0 && pathSegmentDepth(childPath) - initialDepth > maxDepth) {
+				continue;
+			}
+			await scanDir(childPath, initialDepth, childSourceRoot && entry.name !== 'cfe');
+		}
+	};
+
+	for (const rawBase of baseDirs) {
+		if (!rawBase) {
+			continue;
+		}
+		try {
+			const stat = await fs.stat(rawBase);
+			if (!stat.isDirectory()) {
+				continue;
+			}
+		} catch {
+			continue;
+		}
+		const initialDepth = pathSegmentDepth(rawBase);
+		await scanDir(rawBase, initialDepth, false);
+	}
+
+	results.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
+	return results;
 }

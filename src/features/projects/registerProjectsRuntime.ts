@@ -3,16 +3,23 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
-import { registerProjectsDecoration } from './decoration';
 import { registerProjectsCommands } from './commands';
+import { registerProjectsDecoration } from './decoration';
+import { registerFlatEdtMigrationCommand } from './flatEdtMigrationCommand';
 import { HelpAndSupportProvider } from './helpAndSupportProvider';
-import type { OneCLocator } from './oneCLocator';
 import {
 	type ProjectStorage,
-	type ProjectsProviders,
 	type ProjectsStack,
 	showStatusBar,
 } from './index';
+import type { OneCLocator } from './oneCLocator';
+import type { ProjectKinds } from './projectKinds';
+import {
+	createProjectsViewRefreshTarget,
+	PROJECTS_STUDIO_VIEW_ID,
+	ProjectsStudioViewProvider,
+} from './projectsStudioView';
+import { workspaceProjectsSource } from './workspaceProjectsSource';
 
 const log = logger.scope('projects');
 
@@ -20,10 +27,11 @@ export interface RegisterProjectsRuntimeParams {
 	context: vscode.ExtensionContext;
 	projectStorage: ProjectStorage;
 	oneCLocator: OneCLocator;
-	providers: ProjectsProviders;
+	kinds: ProjectKinds;
 	stack: ProjectsStack;
 	projectFilePath: string;
 	onArtifactsExcludeChanged?: () => void;
+	onBindRefreshView?: (refresh: () => void) => void;
 }
 
 export interface RegisterProjectsRuntimeResult {
@@ -32,7 +40,7 @@ export interface RegisterProjectsRuntimeResult {
 }
 
 /**
- * Регистрирует runtime-часть фичи «1С: Проекты» (view, команды, реакция на изменения).
+ * Регистрирует runtime-часть фичи «1С: Проекты» (Studio-панель, help-деревья, команды, реакция на изменения).
  */
 export async function registerProjectsRuntime(
 	params: RegisterProjectsRuntimeParams
@@ -41,11 +49,26 @@ export async function registerProjectsRuntime(
 		context,
 		projectStorage,
 		oneCLocator,
-		providers,
+		kinds,
 		stack,
 		projectFilePath,
 		onArtifactsExcludeChanged,
+		onBindRefreshView,
 	} = params;
+
+	const studioView = new ProjectsStudioViewProvider(
+		context,
+		workspaceProjectsSource(),
+		projectStorage,
+		oneCLocator,
+		stack
+	);
+	const studioRegistration = vscode.window.registerWebviewViewProvider(PROJECTS_STUDIO_VIEW_ID, studioView, {
+		webviewOptions: { retainContextWhenHidden: true },
+	});
+	onBindRefreshView?.(() => {
+		void studioView.refresh();
+	});
 
 	const helpAndSupportProvider = new HelpAndSupportProvider();
 	const helpAndSupportTreeView = vscode.window.createTreeView('1c-agy-tools-projects-help', {
@@ -56,44 +79,57 @@ export async function registerProjectsRuntime(
 		treeDataProvider: helpAndSupportProvider,
 		showCollapseAll: false,
 	});
-	context.subscriptions.push(helpAndSupportTreeView, metadataHelpTreeView);
+	context.subscriptions.push(studioView, studioRegistration, helpAndSupportTreeView, metadataHelpTreeView);
+
+	const refreshTarget = createProjectsViewRefreshTarget(studioView, kinds);
 
 	registerProjectsDecoration(context);
 	showStatusBar(projectStorage, oneCLocator);
 	const onProjectsChanged = (): void => {
 		showStatusBar(projectStorage, oneCLocator);
-		providers.refreshAll();
+		void studioView.refresh();
 	};
 	context.subscriptions.push(
 		vscode.workspace.onDidChangeWorkspaceFolders(() => {
 			showStatusBar(projectStorage, oneCLocator);
+			void studioView.refresh();
 		}),
 		onDidChangeProjects(onProjectsChanged),
-		onDidChangeCurrentProject(onProjectsChanged)
+		onDidChangeCurrentProject(onProjectsChanged),
+		kinds.onDidChange(() => {
+			void studioView.refresh();
+		})
 	);
 
 	const projectsCommandDisposables = registerProjectsCommands(
 		context,
 		projectStorage,
 		oneCLocator,
-		providers,
+		refreshTarget,
 		stack
 	);
+	registerFlatEdtMigrationCommand(context, () => studioView.refresh());
+
+	// Неблокирующий прогрев OneCLocator на старте (нужен для statusBar, QuickPick и CompareMergePanel)
+	void oneCLocator
+		.locateProjects()
+		.then(() => {
+			showStatusBar(projectStorage, oneCLocator);
+			void studioView.refresh();
+		})
+		.catch((err) => {
+			log.error(`Ошибка при загрузке списка проектов 1С: ${String(err)}`);
+		});
 
 	try {
-		await providers.showTreeViews();
-	} catch (err) {
-		log.error(`Ошибка при загрузке списка проектов 1С: ${String(err)}`);
-	}
-
-	try {
-		fs.watch(path.dirname(projectFilePath), (_, filename) => {
+		const watcher = fs.watch(path.dirname(projectFilePath), (_, filename) => {
 			if (filename === 'projects.json') {
 				projectStorage.load();
-				providers.refreshStorage();
+				void studioView.refresh();
 				showStatusBar(projectStorage, oneCLocator);
 			}
 		});
+		context.subscriptions.push({ dispose: () => watcher.close() });
 	} catch {
 		/* Папка может не существовать */
 	}
@@ -101,9 +137,8 @@ export async function registerProjectsRuntime(
 	const onProjectsConfigChange = vscode.workspace.onDidChangeConfiguration((e) => {
 		if (e.affectsConfiguration('1c-agy-tools.projects')) {
 			void oneCLocator.refreshProjects(true).then(() => {
-				providers.refreshAll();
-				providers.updateStorageTitle();
-				providers.updateAutodetectTitle();
+				showStatusBar(projectStorage, oneCLocator);
+				void studioView.refresh();
 			});
 		}
 		if (

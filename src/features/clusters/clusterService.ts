@@ -56,6 +56,18 @@ import type { ClusterCredentialStore, ConnectionRole } from './credentials';
 import type { MissingCredentialsEvent, MissingCredentialsKind } from './credentialsNotify';
 import type { RacClient, RacResult } from './racClient';
 import {
+	clusterEntryCacheKey,
+	clustersCacheKey,
+	ClusterSnapshotCache,
+	connectionEntryCacheKey,
+	infobaseRecordCacheKey,
+	infobasesCacheKey,
+	OPERATIONAL_CACHE_TTL_MS,
+	TOPOLOGY_CACHE_TTL_MS,
+	type CachedTopologySnapshot,
+} from './engine/clusterSnapshotCache';
+import { mapParallel, DEFAULT_RAC_CONCURRENCY } from './engine/clusterTransport';
+import {
 	toAdminInfo,
 	toClusterInfo,
 	toConnectionInfo,
@@ -90,7 +102,25 @@ export interface ConnectionCheck {
 export type ServiceResult<T> = { ok: true; value: T } | { ok: false; failure: RacFailure };
 
 /** Сколько информационных баз читается одновременно. */
-const INFOBASE_BATCH = 4;
+const INFOBASE_BATCH = 6;
+
+/** Опции чтения сведений по списку ИБ (устранение N+1 шторма). */
+export interface InfobaseRecordsOptions {
+	/** По умолчанию читаем только ИБ, для которых уже есть учётные данные (исключает auth-шторм). */
+	onlyWithCredentials?: boolean;
+	/** Принудительно обновить, минуя кэш. */
+	force?: boolean;
+	/** Ограничение параллелизма. */
+	concurrency?: number;
+	/** Прогрессивный callback по мере готовности каждой ИБ. */
+	onProgress?: (infobaseId: string, record: RacRecord) => void;
+}
+
+/** Результат пакетной операции завершения/разрыва. */
+export interface BatchActionResult {
+	readonly succeeded: number;
+	readonly failures: readonly string[];
+}
 
 /**
  * Превращает итог вызова в список типизированных объектов.
@@ -107,11 +137,43 @@ function toList<T>(result: RacResult, map: (record: RacRecord) => T): ServiceRes
 
 /** Операции администрирования кластера. */
 export class ClusterService {
+	private readonly snapshotCache: ClusterSnapshotCache;
+
 	constructor(
 		private readonly client: RacClient,
 		private readonly credentials: ClusterCredentialStore,
-		private readonly notifyMissing: (event: MissingCredentialsEvent) => void = () => undefined
-	) {}
+		private readonly notifyMissing: (event: MissingCredentialsEvent) => void = () => undefined,
+		snapshotCache?: ClusterSnapshotCache
+	) {
+		this.snapshotCache = snapshotCache ?? new ClusterSnapshotCache();
+	}
+
+	/** Возвращает кэшированную топологию (`connection → clusters → infobases`) без сетевых запросов. */
+	getCachedTopology(connectionIds?: readonly string[]): CachedTopologySnapshot {
+		return this.snapshotCache.listCachedTopology(connectionIds);
+	}
+
+	/** Инвалидирует кэш подключения (и negative health cache транспорта). */
+	invalidateConnection(connection: Pick<ClusterConnection, 'id' | 'host' | 'port'>): void {
+		this.snapshotCache.invalidateConnection(connection.id);
+		this.client.invalidateHostHealth?.(connection.host, connection.port);
+	}
+
+	/** Инвалидирует кэш одного кластера. */
+	invalidateCluster(connectionId: string, clusterId: string): void {
+		this.snapshotCache.invalidateCluster(connectionId, clusterId);
+	}
+
+	/** Инвалидирует кэш одной информационной базы. */
+	invalidateInfobase(connectionId: string, clusterId: string, infobaseId: string): void {
+		this.snapshotCache.invalidateInfobase(connectionId, clusterId, infobaseId);
+	}
+
+	/** Полностью очищает кэш снимков кластеров. */
+	clearCache(): void {
+		this.snapshotCache.clear();
+		this.client.invalidateHostHealth?.();
+	}
 
 	/**
 	 * Собирает общую часть вызова: адрес и администраторов из наборов.
@@ -128,8 +190,15 @@ export class ClusterService {
 	}
 
 	/** Запускает rac с версией платформы подключения. */
-	private run(connection: ClusterConnection, args: string[]): Promise<RacResult> {
-		return this.client.run(args, { platformVersion: connection.platformVersion });
+	private run(
+		connection: ClusterConnection,
+		args: string[],
+		options: { force?: boolean } = {}
+	): Promise<RacResult> {
+		return this.client.run(args, {
+			platformVersion: connection.platformVersion,
+			...(options.force ? { bypassHealthCache: true } : {}),
+		});
 	}
 
 	/**
@@ -196,9 +265,10 @@ export class ClusterService {
 		scope: RacScope,
 		args: string[],
 		map: (record: RacRecord) => T,
-		role: ConnectionRole = 'cluster'
+		role: ConnectionRole = 'cluster',
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<T[]>> {
-		const result = await this.run(connection, args);
+		const result = await this.run(connection, args, options);
 		if (!result.ok) {
 			return { ok: false, failure: this.rejected(result.failure, role, scope[role] !== undefined) };
 		}
@@ -259,7 +329,7 @@ export class ClusterService {
 		call: (infobase?: RacCredentials) => Promise<RacResult>,
 		quiet = false
 	): Promise<RacResult> {
-		const known = await this.credentials.resolveInfobase(connection.id, infobaseId);
+		const known = await this.credentials.resolveInfobase(connection.id, infobaseId, scope.clusterId);
 		const first = await call(known);
 		if (first.ok || first.failure.kind !== 'auth') {
 			return first;
@@ -274,10 +344,25 @@ export class ClusterService {
 		};
 	}
 
-	/** Список кластеров сервера администрирования. */
-	async listClusters(connection: ClusterConnection): Promise<ServiceResult<ClusterInfo[]>> {
-		const scope = await this.scope(connection);
-		return this.collect(connection, scope, buildClusterListArgs(scope), toClusterInfo);
+	/** Список кластеров сервера администрирования (с SWR-кэшем 60 с). */
+	async listClusters(
+		connection: ClusterConnection,
+		options: { force?: boolean } = {}
+	): Promise<ServiceResult<ClusterInfo[]>> {
+		const key = clustersCacheKey(connection.id);
+		return this.snapshotCache.getOrLoad(
+			key,
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.scope(connection);
+				const res = await this.collect(connection, scope, buildClusterListArgs(scope), toClusterInfo, 'cluster', options);
+				if (res.ok) {
+					this.snapshotCache.recordTopologyClusters(connection.id, res.value);
+				}
+				return res;
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
 	/**
@@ -433,6 +518,7 @@ export class ClusterService {
 				failure: this.rejected(result.failure, 'agent', scope.agent !== undefined),
 			};
 		}
+		this.invalidateCluster(connection.id, clusterId);
 		return { ok: true, value: undefined };
 	}
 
@@ -497,19 +583,37 @@ export class ClusterService {
 		return this.single(connection, scope, buildManagerInfoArgs({ ...scope, managerId }));
 	}
 
-	/** Список администраторов кластера. */
+	/** Список администраторов кластера (с SWR-кэшем 60 с). */
 	async listClusterAdmins(
 		connection: ClusterConnection,
-		clusterId: string
+		clusterId: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<AdminInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildClusterAdminListArgs(scope), toAdminInfo);
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, 'clusterAdmins'),
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildClusterAdminListArgs(scope), toAdminInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
-	/** Список администраторов центрального сервера. */
-	async listAgentAdmins(connection: ClusterConnection): Promise<ServiceResult<AdminInfo[]>> {
-		const scope = await this.scope(connection);
-		return this.collect(connection, scope, buildAgentAdminListArgs(scope), toAdminInfo, 'agent');
+	/** Список администраторов центрального сервера (с SWR-кэшем 60 с). */
+	async listAgentAdmins(
+		connection: ClusterConnection,
+		options: { force?: boolean } = {}
+	): Promise<ServiceResult<AdminInfo[]>> {
+		return this.snapshotCache.getOrLoad(
+			connectionEntryCacheKey(connection.id, 'agentAdmins'),
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.scope(connection);
+				return this.collect(connection, scope, buildAgentAdminListArgs(scope), toAdminInfo, 'agent', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
 	/**
@@ -589,100 +693,167 @@ export class ClusterService {
 		return result.ok ? { ok: true, value: undefined } : { ok: false, failure: result.failure };
 	}
 
-	/** Список менеджеров кластера. */
+	/** Список менеджеров кластера (с SWR-кэшем 60 с). */
 	async listManagers(
 		connection: ClusterConnection,
-		clusterId: string
+		clusterId: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<ManagerInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildManagerListArgs(scope), toManagerInfo);
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, 'managers'),
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildManagerListArgs(scope), toManagerInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
-	/** Список рабочих серверов кластера. */
+	/** Список рабочих серверов кластера (с SWR-кэшем 60 с). */
 	async listServers(
 		connection: ClusterConnection,
-		clusterId: string
+		clusterId: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<ServerInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildServerListArgs(scope), toServerInfo);
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, 'servers'),
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildServerListArgs(scope), toServerInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
-	/** Список рабочих процессов кластера или одного сервера. */
+	/** Список рабочих процессов кластера или одного сервера (с SWR-кэшем 5 с). */
 	async listProcesses(
 		connection: ClusterConnection,
 		clusterId: string,
-		serverId?: string
+		serverId?: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<ProcessInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildProcessListArgs({ ...scope, serverId }), toProcessInfo);
+		const kind = serverId ? `processes:srv:${serverId}` : 'processes';
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, kind),
+			OPERATIONAL_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildProcessListArgs({ ...scope, serverId }), toProcessInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
-	/** Список информационных баз кластера. */
+	/** Список информационных баз кластера (с SWR-кэшем 60 с). */
 	async listInfobases(
 		connection: ClusterConnection,
-		clusterId: string
+		clusterId: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<InfobaseInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildInfobaseListArgs(scope), toInfobaseInfo);
+		const key = infobasesCacheKey(connection.id, clusterId);
+		return this.snapshotCache.getOrLoad(
+			key,
+			TOPOLOGY_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				const res = await this.collect(connection, scope, buildInfobaseListArgs(scope), toInfobaseInfo, 'cluster', options);
+				if (res.ok) {
+					this.snapshotCache.recordTopologyInfobases(connection.id, clusterId, res.value);
+				}
+				return res;
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
 	/**
 	 * Читает полные сведения о нескольких информационных базах.
 	 *
-	 * Режим работы и размещение краткий список не отдаёт, а полные сведения
-	 * читаются по одной базе. Пароль администратора базы не спрашивается — ради
-	 * значка в дереве окно ввода было бы навязчиво, — поэтому закрытая база
-	 * остаётся без сведений; уже известный пароль используется.
-	 *
-	 * @param connection - Подключение
-	 * @param clusterId - Идентификатор кластера
-	 * @param infobaseIds - Идентификаторы баз
-	 * @returns Промис, который разрешается сведениями тех баз, которые ответили
+	 * Устраняет N+1 шторм процессов `rac`:
+	 * - по умолчанию пропускает ИБ без разрешённых учётных данных (`onlyWithCredentials: true`);
+	 * - кэширует результат каждой ИБ на 60 с;
+	 * - читает параллельно через ограниченный пул (`concurrency = 6`) с прогрессивным `onProgress`.
 	 */
 	async infobaseRecords(
 		connection: ClusterConnection,
 		clusterId: string,
-		infobaseIds: string[]
+		infobaseIds: string[],
+		options: InfobaseRecordsOptions = {}
 	): Promise<Map<string, RacRecord>> {
 		const scope = await this.clusterScope(connection, clusterId);
 		const records = new Map<string, RacRecord>();
-		const queue = [...infobaseIds];
-		const read = async (): Promise<void> => {
-			for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
-				const result = await this.client.run(
-					buildInfobaseInfoArgs({
-						...scope,
-						infobaseId: id,
-						infobase: await this.credentials.resolveInfobase(connection.id, id),
-					}),
-					{ platformVersion: connection.platformVersion }
-				);
-				const record = result.ok ? result.records[0] : undefined;
-				if (record) {
-					records.set(id, record);
+		const onlyWithCreds = options.onlyWithCredentials === true;
+		const toFetch: string[] = [];
+
+		for (const id of infobaseIds) {
+			if (!options.force) {
+				const cached = this.snapshotCache.get<RacRecord>(infobaseRecordCacheKey(connection.id, clusterId, id));
+				if (cached && !cached.stale) {
+					records.set(id, cached.value);
+					options.onProgress?.(id, cached.value);
+					continue;
 				}
 			}
-		};
-		// Порциями: каждый вызов — отдельный процесс rac. Все разом нагрузили бы
-		// машину, строго по одному — дерево ждало бы сведения слишком долго.
-		await Promise.all(
-			Array.from({ length: Math.min(INFOBASE_BATCH, queue.length) }, () => read())
-		);
+			if (onlyWithCreds) {
+				const resolved = this.credentials.resolveInfobaseWithSource?.(connection.id, clusterId, id);
+				if (!resolved) {
+					continue;
+				}
+			}
+			toFetch.push(id);
+		}
+
+		const concurrency = options.concurrency ?? INFOBASE_BATCH;
+		await mapParallel(toFetch, concurrency, async (id) => {
+			const result = await this.client.run(
+				buildInfobaseInfoArgs({
+					...scope,
+					infobaseId: id,
+					infobase: await this.credentials.resolveInfobase(connection.id, id, clusterId),
+				}),
+				{
+					platformVersion: connection.platformVersion,
+					...(options.force ? { bypassHealthCache: true } : {}),
+				}
+			);
+			const record = result.ok ? result.records[0] : undefined;
+			if (record) {
+				this.snapshotCache.set(
+					infobaseRecordCacheKey(connection.id, clusterId, id),
+					record,
+					TOPOLOGY_CACHE_TTL_MS
+				);
+				records.set(id, record);
+				options.onProgress?.(id, record);
+			}
+		});
+
 		return records;
 	}
 
-	/** Список сеансов кластера или одной информационной базы. */
+	/** Список сеансов кластера или одной информационной базы (с SWR-кэшем 5 с). */
 	async listSessions(
 		connection: ClusterConnection,
 		clusterId: string,
-		infobaseId?: string
+		infobaseId?: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<SessionInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildSessionListArgs({ ...scope, infobaseId }), toSessionInfo);
+		const kind = infobaseId ? `sessions:ib:${infobaseId}` : 'sessions';
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, kind),
+			OPERATIONAL_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildSessionListArgs({ ...scope, infobaseId }), toSessionInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
 	/**
-	 * Список соединений кластера, процесса или информационной базы.
+	 * Список соединений кластера, процесса или информационной базы (с SWR-кэшем 5 с).
 	 *
 	 * Соединения одной базы платформа отдаёт её администратору, если в базе
 	 * есть пользователи, поэтому отбор по базе идёт с её набором.
@@ -690,48 +861,66 @@ export class ClusterService {
 	async listConnections(
 		connection: ClusterConnection,
 		clusterId: string,
-		filter: { processId?: string; infobaseId?: string; infobaseName?: string } = {}
+		filter: { processId?: string; infobaseId?: string; infobaseName?: string } = {},
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<ConnectionInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		// Платформа принимает --process только вместе с --infobase и без второй
-		// опции отвечает «Ошибка разбора параметра: infobase». Поэтому отбор по
-		// процессу без базы делается на нашей стороне: список соединений кластера
-		// и так содержит идентификатор рабочего процесса.
-		const platformFilters = filter.processId !== undefined && filter.infobaseId !== undefined;
-		const args = (infobase?: RacCredentials) =>
-			buildConnectionListArgs({
-				...scope,
-				infobaseId: filter.infobaseId,
-				processId: platformFilters ? filter.processId : undefined,
-				infobase,
-			});
-		const result =
-			filter.infobaseId === undefined
-				? await this.collect(connection, scope, args(), toConnectionInfo)
-				: toList(
-						await this.withInfobaseAuth(
-							connection,
-							scope,
-							filter.infobaseId,
-							filter.infobaseName ?? 'информационная база',
-							(infobase) => this.run(connection, args(infobase))
-						),
-						toConnectionInfo
-					);
-		if (!result.ok || platformFilters || filter.processId === undefined) {
-			return result;
-		}
-		return { ok: true, value: result.value.filter((item) => item.processId === filter.processId) };
+		const kind = filter.infobaseId
+			? `connections:ib:${filter.infobaseId}:p:${filter.processId ?? ''}`
+			: filter.processId
+				? `connections:p:${filter.processId}`
+				: 'connections';
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, kind),
+			OPERATIONAL_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				const platformFilters = filter.processId !== undefined && filter.infobaseId !== undefined;
+				const args = (infobase?: RacCredentials) =>
+					buildConnectionListArgs({
+						...scope,
+						infobaseId: filter.infobaseId,
+						processId: platformFilters ? filter.processId : undefined,
+						infobase,
+					});
+				const result =
+					filter.infobaseId === undefined
+						? await this.collect(connection, scope, args(), toConnectionInfo, 'cluster', options)
+						: toList(
+								await this.withInfobaseAuth(
+									connection,
+									scope,
+									filter.infobaseId,
+									filter.infobaseName ?? 'информационная база',
+									(infobase) => this.run(connection, args(infobase), options)
+								),
+								toConnectionInfo
+							);
+				if (!result.ok || platformFilters || filter.processId === undefined) {
+					return result;
+				}
+				return { ok: true, value: result.value.filter((item) => item.processId === filter.processId) };
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
-	/** Список блокировок кластера или информационной базы. */
+	/** Список блокировок кластера или информационной базы (с SWR-кэшем 5 с). */
 	async listLocks(
 		connection: ClusterConnection,
 		clusterId: string,
-		infobaseId?: string
+		infobaseId?: string,
+		options: { force?: boolean } = {}
 	): Promise<ServiceResult<LockInfo[]>> {
-		const scope = await this.clusterScope(connection, clusterId);
-		return this.collect(connection, scope, buildLockListArgs({ ...scope, infobaseId }), toLockInfo);
+		const kind = infobaseId ? `locks:ib:${infobaseId}` : 'locks';
+		return this.snapshotCache.getOrLoad(
+			clusterEntryCacheKey(connection.id, clusterId, kind),
+			OPERATIONAL_CACHE_TTL_MS,
+			async () => {
+				const scope = await this.clusterScope(connection, clusterId);
+				return this.collect(connection, scope, buildLockListArgs({ ...scope, infobaseId }), toLockInfo, 'cluster', options);
+			},
+			{ force: options.force, shouldCache: (res) => res.ok }
+		);
 	}
 
 	/** Подробности кластера. */
@@ -824,7 +1013,53 @@ export class ClusterService {
 			buildSessionTerminateArgs({ ...scope, sessionId, errorMessage }),
 			{ platformVersion: connection.platformVersion }
 		);
+		if (result.ok) {
+			this.invalidateCluster(connection.id, clusterId);
+		}
 		return result.ok ? { ok: true, value: undefined } : { ok: false, failure: result.failure };
+	}
+
+	/** Параллельно завершает пачку сеансов (Semaphore 6). */
+	async terminateSessionsBatch(
+		connection: ClusterConnection,
+		clusterId: string,
+		sessionIds: readonly string[],
+		errorMessage?: string,
+		concurrency: number = DEFAULT_RAC_CONCURRENCY
+	): Promise<BatchActionResult> {
+		const scope = await this.clusterScope(connection, clusterId);
+		const outcomes = await mapParallel(sessionIds, concurrency, async (sessionId) => {
+			const result = await this.client.run(
+				buildSessionTerminateArgs({ ...scope, sessionId, errorMessage }),
+				{ platformVersion: connection.platformVersion }
+			);
+			return result.ok ? undefined : `${sessionId}: ${result.failure.message}`;
+		});
+		const failures = outcomes.filter((msg): msg is string => Boolean(msg));
+		const succeeded = sessionIds.length - failures.length;
+		if (succeeded > 0) {
+			this.invalidateCluster(connection.id, clusterId);
+		}
+		return { succeeded, failures };
+	}
+
+	/** Параллельно разрывает пачку соединений (Semaphore 6). */
+	async disconnectConnectionsBatch(
+		connection: ClusterConnection,
+		clusterId: string,
+		items: readonly { connectionId: string; processId: string; infobaseId?: string; infobaseName?: string }[],
+		concurrency: number = DEFAULT_RAC_CONCURRENCY
+	): Promise<BatchActionResult> {
+		const outcomes = await mapParallel(items, concurrency, async (item) => {
+			const result = await this.disconnectConnection(connection, clusterId, item);
+			return result.ok ? undefined : `${item.connectionId}: ${result.failure.message}`;
+		});
+		const failures = outcomes.filter((msg): msg is string => Boolean(msg));
+		const succeeded = items.length - failures.length;
+		if (succeeded > 0) {
+			this.invalidateCluster(connection.id, clusterId);
+		}
+		return { succeeded, failures };
 	}
 
 	/**
@@ -923,6 +1158,9 @@ export class ClusterService {
 					{ platformVersion: connection.platformVersion }
 				)
 		);
+		if (result.ok) {
+			this.invalidateInfobase(connection.id, clusterId, infobase.id);
+		}
 		return result.ok ? { ok: true, value: undefined } : { ok: false, failure: result.failure };
 	}
 
@@ -958,6 +1196,9 @@ export class ClusterService {
 					{ platformVersion: connection.platformVersion }
 				)
 		);
+		if (result.ok) {
+			this.invalidateInfobase(connection.id, clusterId, infobase.id);
+		}
 		return result.ok ? { ok: true, value: undefined } : { ok: false, failure: result.failure };
 	}
 }

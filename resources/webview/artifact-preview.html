@@ -2,73 +2,38 @@
 <html lang="ru">
 <head>
 <meta charset="UTF-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src 'unsafe-inline'; script-src 'nonce-{{NONCE}}';">
-<style>
-	body { padding: 32px; color: var(--vscode-foreground); background-color: var(--vscode-editor-background); font-family: var(--vscode-font-family); }
-	body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
-	body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
-	header { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; }
-	header img { width: 48px; height: 48px; }
-	body.vscode-dark .light, body.vscode-high-contrast:not(.vscode-high-contrast-light) .light,
-		body:not(.vscode-dark):not(.vscode-high-contrast) .dark, body.vscode-high-contrast-light .dark { display: none; }
-	h1 { margin: 0; font-size: 1.5em; font-weight: 600; word-break: break-all; }
-	.kind { color: var(--vscode-descriptionForeground); margin-top: 4px; }
-	dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 24px; margin: 0 0 24px; }
-	dt { color: var(--vscode-descriptionForeground); }
-	dd { margin: 0; word-break: break-all; }
-	.missing { color: var(--vscode-errorForeground); margin-bottom: 24px; }
-	.actions { display: flex; flex-wrap: wrap; gap: 8px; }
-	button { padding: 4px 14px; border: 1px solid var(--vscode-button-border, transparent); border-radius: 2px; cursor: pointer; font: inherit;
-		color: var(--vscode-button-foreground); background: var(--vscode-button-background); }
-	button:hover { background: var(--vscode-button-hoverBackground); }
-	button.secondary { color: var(--vscode-button-secondaryForeground); background: var(--vscode-button-secondaryBackground); }
-	button.secondary:hover { background: var(--vscode-button-secondaryHoverBackground); }
-	body.vscode-high-contrast button,
-	body.vscode-high-contrast button.secondary,
-	body.vscode-high-contrast-light button,
-	body.vscode-high-contrast-light button.secondary {
-		border-color: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
-	}
-	body.vscode-high-contrast button:focus-visible,
-	body.vscode-high-contrast-light button:focus-visible {
-		outline: 1px solid var(--vscode-focusBorder);
-		outline-offset: 1px;
-	}
-</style>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src {{CSP_SOURCE}}; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Файл 1С</title>
+<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
+<link rel="stylesheet" href="{{CSS_URI}}">
 </head>
-<body {{AGY_UI_ATTRS}}>
-<header>
-	{{ICONS}}
-	<div>
-		<h1>{{TITLE}}</h1>
-		<div class="kind">{{KIND}}</div>
-	</div>
-</header>
-{{MISSING}}
-<dl>{{ROWS}}</dl>
-<div class="actions">
-	{{DECOMPILE}}
-	{{INSTALL}}
-	<button class="secondary" data-message="reveal">Показать в проводнике</button>
-</div>
-<script nonce="{{NONCE}}">
-	const vscode = acquireVsCodeApi();
-	for (const button of document.querySelectorAll('button[data-message]')) {
-		button.addEventListener('click', () => vscode.postMessage({ type: button.dataset.message }));
-	}
-	window.addEventListener('message', (event) => {
-		const msg = event.data;
-		if (!msg || msg.type !== 'agyThemeChanged' || !msg.uiTheme) {
-			return;
-		}
-		document.body.dataset.agyStyle = msg.uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
-		document.body.dataset.agyAccent = msg.uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
-		if (msg.uiTheme.colorThemeKind) {
-			document.body.dataset.agyColorKind = msg.uiTheme.colorThemeKind;
-		} else {
-			delete document.body.dataset.agyColorKind;
-		}
-	});
-</script>
+<body class="agy-page-body" {{AGY_UI_ATTRS}}>
+<main id="app" class="ap-shell" data-model="{{MODEL_ATTR}}">
+	<section class="card ap-card">
+		<header class="agy-workbench-header ap-header">
+			<div class="agy-brand-group">
+				<div id="iconSlot" class="ap-icon-slot" aria-hidden="true"></div>
+				<div class="agy-brand-titles">
+					<h1 id="artifactTitle" class="ap-title"></h1>
+					<div id="artifactKind" class="ap-kind"></div>
+				</div>
+			</div>
+			<span id="artifactExtPill" class="agy-pill is-accent"></span>
+		</header>
+
+		<div id="missingBanner" class="ap-missing hidden">Файл не найден на диске</div>
+
+		<dl id="metaList" class="ap-meta"></dl>
+
+		<div class="ap-actions">
+			<button type="button" id="openCompareBtn" class="primary-btn agy-btn-primary" data-message="openCompare">Сравнить с проектом</button>
+			<button type="button" id="loadIntoIbBtn" class="ghost-btn agy-btn" data-message="loadIntoIb">Загрузить в ИБ</button>
+			<button type="button" id="unpackToEdtBtn" class="ghost-btn agy-btn" data-message="unpackToEdt">Распаковать в EDT</button>
+			<button type="button" id="revealBtn" class="ghost-btn agy-btn" data-message="reveal">Показать в проводнике</button>
+		</div>
+	</section>
+</main>
+<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
 </body>
 </html>

@@ -2,13 +2,11 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import { logger } from '../../shared/logger';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
-import {
-	resolveConfigPath,
-	syntaxCheckJUnitPathFromEnv,
-	syntaxCheckGroupByMetadataFromEnv,
-} from '../testing/projectTestConfig';
+import { resolveConfigPath } from '../testing/projectTestConfig';
+import { projectConfiguration } from '../../shared/projectConfiguration';
+import { BASE_DOTENV_FILE } from '../../shared/environments';
 import { parseSyntaxCheckFindings, SyntaxCheckFinding, SyntaxCheckSeverity } from './syntaxCheckJUnit';
 import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
 import { resolveMetadataInRoots } from '../tools/terminalLinks';
@@ -23,35 +21,33 @@ const DIAGNOSTIC_SOURCE = '1С: синтаксический контроль';
 /**
  * Диагностика синтаксического контроля в панели Problems.
  *
- * Источник данных: jUnit-отчёт vrunner syntax-check. Путь берётся из профиля
- * (секция syntax-check). Ключа нет: отчёт не ищем и диагностику не показываем.
- * Обновление завязано на FileSystemWatcher по файлу отчёта:
- * UI-режим запускает vrunner в терминале «выстрелил и забыл», поэтому опираться
- * на момент завершения команды нельзя — перечитываем отчёт по факту перезаписи.
- * Перезапуск env.json меняет путь → watcher пересоздаётся. Смена текущего
+ * Источник данных: jUnit-отчёт синтаксического контроля. Путь задаётся в настройке
+ * `1c-agy-tools.test.syntaxCheck.junitPath`, переменной окружения `SYNTAX_CHECK_JUNIT_PATH`
+ * или по умолчанию `<out>/syntax-check/junit.xml`.
+ * Обновление завязано на FileSystemWatcher по файлу отчёта. Смена текущего
  * проекта очищает диагностику и переводит watcher'ы на новый проект.
  *
- * Номера строк vrunner не выдаёт: каждая находка ставится в начало файла модуля
- * (range 0:0). Метаданные, не разложившиеся в .bsl (справка, неизвестные типы),
- * собираются на fallback-файле (Configuration.xml) с префиксом пути в тексте.
+ * При отсутствии номеров строк каждая находка ставится по идентификатору либо в
+ * начало файла модуля (range 0:0). Метаданные, не разложившиеся в .bsl (справка,
+ * неизвестные типы), собираются на fallback-файле (`Configuration.xml`) с префиксом
+ * пути в тексте.
  */
 export class SyntaxCheckDiagnostics implements vscode.Disposable {
 	private readonly collection: vscode.DiagnosticCollection;
 	private readonly disposables: vscode.Disposable[] = [];
-	/** Watcher'ы, пересоздаваемые при reconfigure (файл отчёта + активный env-файл) */
+	/** Watcher'ы, пересоздаваемые при reconfigure (файл отчёта + .env) */
 	private readonly reconfigurableListeners: vscode.Disposable[] = [];
 
 	/** Номер последней настройки: результаты прежних перечитываний не публикуются. */
 	private generation = 0;
 
-	constructor(private readonly vrunner: VRunnerManager) {
+	constructor(private readonly runtime: ProjectRuntimeContext) {
 		this.collection = vscode.languages.createDiagnosticCollection('1c-syntax-check');
 		this.disposables.push(this.collection);
 
-		// Профиль и окружение (VRUNNER_SETTINGS) меняют читаемый файл настроек и путь к отчёту
 		this.disposables.push(
-			this.vrunner.onDidChangeActiveEnvProfile(() => void this.reconfigure()),
-			this.vrunner.onDidChangeActiveEnvironment(() => void this.reconfigure())
+			this.runtime.onDidChangeActiveEnvironment(() => void this.reconfigure()),
+			this.runtime.onDidChangeRuntimeState(() => void this.reconfigure())
 		);
 		// Находки прежнего проекта к новому не относятся
 		this.disposables.push(
@@ -60,10 +56,12 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 				void this.reconfigure();
 			})
 		);
-		// Дефолтный профиль может задаваться настройкой
 		this.disposables.push(
 			vscode.workspace.onDidChangeConfiguration((event) => {
-				if (event.affectsConfiguration('1c-agy-tools.env.defaultProfile')) {
+				if (
+					event.affectsConfiguration('1c-agy-tools.test.syntaxCheck')
+					|| event.affectsConfiguration('1c-agy-tools.path.out')
+				) {
 					void this.reconfigure();
 				}
 			})
@@ -73,11 +71,11 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 	}
 
 	/**
-	 * Пересоздаёт watcher'ы (активный env-файл + файл отчёта) выбранного проекта и перечитывает отчёт
+	 * Пересоздаёт watcher'ы (окружение + файл отчёта) выбранного проекта и перечитывает отчёт
 	 */
 	private async reconfigure(): Promise<void> {
 		const generation = ++this.generation;
-		const root = outsideProject(() => this.vrunner.getWorkspaceRoot());
+		const root = outsideProject(() => this.runtime.getWorkspaceRoot());
 
 		for (const listener of this.reconfigurableListeners.splice(0)) {
 			listener.dispose();
@@ -93,11 +91,9 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 				return;
 			}
 
-			// Следим за файлами настроек профиля: правка пути syntax-check пересобирает наблюдение
-			const settingsFiles = this.vrunner.settingsLayerFiles(this.vrunner.getActiveEnvFile());
-			const envWatcher = vscode.workspace.createFileSystemWatcher(
-				new vscode.RelativePattern(root, settingsFiles.length > 1 ? `{${settingsFiles.join(',')}}` : settingsFiles[0])
-			);
+			const envFiles = this.runtime.getActiveEnvFiles();
+			const envPattern = envFiles.length > 1 ? `{${envFiles.join(',')}}` : envFiles[0] ?? BASE_DOTENV_FILE;
+			const envWatcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(root, envPattern));
 			const listeners: vscode.Disposable[] = [
 				envWatcher,
 				envWatcher.onDidChange(() => void this.reconfigure()),
@@ -127,24 +123,15 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 	}
 
 	/**
-	 * Абсолютный путь к junit-отчёту из активного профиля.
-	 *
-	 * Путь берётся из секции syntax-check. Ключа нет: отчёт не ищем.
+	 * Абсолютный путь к junit-отчёту синтаксического контроля.
 	 *
 	 * @param root - Корень проекта
 	 */
 	private async resolveJunitPath(root: string): Promise<string | undefined> {
-		const { settings, schema } = await this.vrunner.readActiveSettings();
-		const configured = syntaxCheckJUnitPathFromEnv(settings, schema);
-		if (!configured) {
-			return undefined;
-		}
-		if (syntaxCheckGroupByMetadataFromEnv(settings, schema) === false) {
-			log.debug(
-				'syntax-check.--groupbymetadata=false: имена testcase не по метаданным, ' +
-					'диагностика уйдёт на fallback-файл'
-			);
-		}
+		const config = projectConfiguration(root);
+		const fromSetting = config.get<string>('test.syntaxCheck.junitPath', '').trim();
+		const fromEnv = this.runtime.activeEnvironment().variables['SYNTAX_CHECK_JUNIT_PATH']?.trim();
+		const configured = fromSetting || fromEnv || path.join(this.runtime.getOutPath(), 'syntax-check', 'junit.xml');
 		return resolveConfigPath(configured, root);
 	}
 
@@ -152,7 +139,7 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 	 * Перечитывает отчёт проекта, в котором выполняется вызов, и публикует диагностику (или очищает, если отчёта нет)
 	 */
 	public refresh(): Promise<void> {
-		return this.refreshRoot(this.vrunner.getWorkspaceRoot());
+		return this.refreshRoot(this.runtime.getWorkspaceRoot());
 	}
 
 	/**
@@ -191,7 +178,7 @@ export class SyntaxCheckDiagnostics implements vscode.Disposable {
 			try {
 				findings = parseSyntaxCheckFindings(xml);
 			} catch (error) {
-				// Битый XML (например, vrunner пишет файл прямо сейчас) — не трогаем текущую диагностику
+				// Незавершённый или битый XML (файл дописывается) — не трогаем текущую диагностику
 				log.warn(`не удалось разобрать ${junitAbs}: ${(error as Error).message}`);
 				return;
 			}
@@ -383,7 +370,7 @@ async function sourceRoots(root: string): Promise<SourceRoot[]> {
 }
 
 /**
- * Файл для находок без сопоставления: описание конфигурации, иначе env.json
+ * Файл для находок без сопоставления: описание конфигурации, иначе .env проекта
  */
 async function resolveFallbackUri(cfRoot: string, root: string): Promise<vscode.Uri> {
 	// Описание конфигурации: у выгрузки в корне, у проекта EDT в каталоге Configuration
@@ -393,7 +380,7 @@ async function resolveFallbackUri(cfRoot: string, root: string): Promise<vscode.
 			return vscode.Uri.file(candidate);
 		}
 	}
-	return vscode.Uri.file(path.join(root, 'env.json'));
+	return vscode.Uri.file(path.join(root, BASE_DOTENV_FILE));
 }
 
 /**

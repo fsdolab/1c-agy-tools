@@ -4,11 +4,8 @@
  * Поднимает долгоживущий процесс `ibsrv` для файловой ИБ проекта: находит бинарь
  * платформы, генерирует конфиг публикации, следит за жизненным циклом процесса и
  * готовностью HTTP-эндпоинта. Параметры сервера (порт, путь данных, версия
- * платформы) берутся из настроек расширения — env.json регламентирован vanessa-runner
- * и здесь не используется как источник порта.
- *
- * Стабильный порт делает сервер attach-совместимым с vanessa-runner 3
- * (`--ibsrv-attach --ibsrv-port`).
+ * платформы) берутся из настроек расширения, `.agt/infobase-links.json` и `.env`.
+ * Стабильный порт обеспечивает предсказуемый адрес публикации и OData.
  */
 
 import * as vscode from 'vscode';
@@ -17,8 +14,8 @@ import * as http from 'node:http';
 import * as net from 'node:net';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
-import { VRunnerManager } from '../../shared/vrunnerManager';
-import { resolveFileIbAbsolutePath } from '../../shared/ibConnectionPath';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { DEFAULT_IB_CONNECTION, resolveFileIbAbsolutePath } from '../../shared/ibConnectionPath';
 import { logger, revealOutputChannel } from '../../shared/logger';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
 import { notifyQuiet } from '../../shared/notify';
@@ -213,7 +210,7 @@ export class PlatformServerManager {
 	public readonly onDidChangeState = this.stateEmitter.event;
 
 	constructor(
-		private readonly vrunner: VRunnerManager,
+		private readonly runtime: ProjectRuntimeContext,
 		private readonly context: vscode.ExtensionContext
 	) {
 		this.output = vscode.window.createOutputChannel('1С: Автономный сервер');
@@ -356,13 +353,16 @@ export class PlatformServerManager {
 	 * @param workspaceRoot - Корень проекта
 	 */
 	private async startIn(workspaceRoot: string): Promise<void> {
-		if (!this.vrunner.ensureLaunchReady()) {
+		if (!this.runtime.ensureLaunchReady()) {
 			return;
 		}
 		const settings = this.readSettings(workspaceRoot);
 
-		// Версия платформы: настройка сервера → --v8version активного профиля → наибольшая.
-		const requestedVersion = settings.platformVersion || (await this.vrunner.getActiveV8Version()) || '';
+		// Версия платформы: настройка сервера → эффективная версия проекта → наибольшая.
+		const requestedVersion = settings.platformVersion
+			|| this.runtime.getEffectivePlatformVersion()
+			|| (await this.runtime.getActiveV8Version())
+			|| '';
 
 		const bases = projectPlatformRoots(workspaceRoot);
 		const binary = resolvePlatformBinaryInRoots(bases, 'ibsrv', { requestedVersion: requestedVersion || undefined });
@@ -413,7 +413,7 @@ export class PlatformServerManager {
 		const args = buildServerArgs(dataDir, configPath, settings);
 		this.output.appendLine(`Аргументы: ${args.join(' ')}`);
 
-		const child = spawn(binary, args, { windowsHide: true, env: this.vrunner.launchEnv() });
+		const child = spawn(binary, args, { windowsHide: true, env: this.runtime.launchEnv() });
 		this.child = child;
 
 		const stdoutDecoder = new ProcessOutputDecoder();
@@ -693,9 +693,9 @@ export class PlatformServerManager {
 	/**
 	 * Реакция на смену активного профиля запуска.
 	 *
-	 * Профиль задаёт строку подключения к ИБ (`--ibconnection`), а автономный
+	 * Привязка ИБ / `.env` задаёт строку подключения к ИБ, а автономный
 	 * сервер публикует именно её каталог. Конфиг публикации проекта, который
-	 * публикует другую базу, перегенерируется под ИБ профиля; если сервер этого
+	 * публикует другую базу, перегенерируется под текущую ИБ; если сервер этого
 	 * проекта уже запущен на другой базе — пользователю предлагается перезапуск.
 	 */
 	public async onActiveProfileChanged(): Promise<void> {
@@ -704,7 +704,7 @@ export class PlatformServerManager {
 			return;
 		}
 		await this.regeneratePublicationConfig(workspaceRoot, true);
-		this.setState(this._state); // обновить панель/статус под новый профиль
+		this.setState(this._state); // обновить панель/статус под новую базу
 
 		const owner = this.ownerRoot;
 		if (this._state !== 'running' || owner === undefined || !sameProjectRoot(owner, workspaceRoot)) {
@@ -714,8 +714,8 @@ export class PlatformServerManager {
 		if (currentIbPath && this.runningIbPath && currentIbPath !== this.runningIbPath) {
 			const restart = 'Перезапустить сервер';
 			const action = await vscode.window.showWarningMessage(
-				'Профиль запуска сменил информационную базу, а автономный сервер публикует прежнюю. ' +
-				'Перезапустите сервер, чтобы опубликовать базу нового профиля.',
+				'Активная информационная база проекта изменилась, а автономный сервер публикует прежнюю. ' +
+				'Перезапустите сервер, чтобы опубликовать актуальную базу.',
 				restart
 			);
 			if (action === restart) {
@@ -822,7 +822,7 @@ export class PlatformServerManager {
 	}
 
 	/**
-	 * Определяет абсолютный путь к каталогу файловой ИБ из активного env-профиля.
+	 * Определяет абсолютный путь к каталогу файловой ИБ из привязки / `.env` проекта.
 	 *
 	 * Поддерживается только файловая ИБ (/F). Для серверной (/S) выводит ошибку.
 	 *
@@ -830,7 +830,8 @@ export class PlatformServerManager {
 	 * @returns Абсолютный путь к каталогу ИБ или undefined при ошибке
 	 */
 	private async resolveFileInfobasePath(workspaceRoot: string, silent = false): Promise<string | undefined> {
-		const connection = await runWithProject(workspaceRoot, () => this.vrunner.getActiveIbConnectionValue());
+		const connection = (await runWithProject(workspaceRoot, () => this.runtime.getActiveIbConnectionValue()))
+			?? DEFAULT_IB_CONNECTION;
 		const trimmed = connection.trim();
 
 		if (!trimmed.startsWith('/F')) {

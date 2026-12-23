@@ -1,0 +1,212 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Импорт из информационной базы 1С</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-color-kind="{{AGY_UI_COLOR_KIND}}">
+	<div class="ibi-shell">
+		<header class="ibi-header">
+			<div class="ibi-title-block">
+				<div class="ibi-badge" aria-hidden="true">ИБ</div>
+				<div>
+					<h1 id="pageTitle" class="ibi-title">Импорт конфигурации и расширений из ИБ</h1>
+					<p id="pageSubtitle" class="ibi-subtitle">Создание рабочей области 1C:EDT и выбор расширений из информационной базы</p>
+				</div>
+			</div>
+			<div class="ibi-mode-tabs" role="tablist" aria-label="Режим импорта">
+				<button type="button" id="modeCfgBtn" class="ibi-tab is-active" role="tab" aria-selected="true">Конфигурация и расширения</button>
+				<button type="button" id="modeExtBtn" class="ibi-tab" role="tab" aria-selected="false">Импорт расширений в проект</button>
+			</div>
+		</header>
+
+		<div id="bannerSlot" class="ibi-banner-slot hidden" role="status"></div>
+
+		<section class="ibi-card">
+			<div class="ibi-form-grid">
+				<label id="baseProjectLabel" class="ibi-label hidden" for="baseProjectSelect">Базовый проект</label>
+				<div id="baseProjectCell" class="ibi-control-group hidden">
+					<select id="baseProjectSelect" class="ibi-select"></select>
+				</div>
+
+				<label id="projectNameLabel" class="ibi-label" for="projectNameInput">Проект</label>
+				<div id="projectNameCell" class="ibi-control-group">
+					<input id="projectNameInput" type="text" class="ibi-input" placeholder="Например: DEMO27" autocomplete="off" spellcheck="false" />
+				</div>
+
+				<label class="ibi-label" for="versionSelect">Версия платформы</label>
+				<div class="ibi-control-group">
+					<select id="versionSelect" class="ibi-select"></select>
+				</div>
+
+				<label class="ibi-label" for="infobaseSelect">Информационная база</label>
+				<div class="ibi-control-row">
+					<select id="infobaseSelect" class="ibi-select"></select>
+					<button type="button" id="refreshIbBtn" class="ibi-btn ibi-icon-btn" title="Обновить список ИБ" aria-label="Обновить список ИБ">↻</button>
+					<button type="button" id="manualIbBtn" class="ibi-btn" title="Указать строку подключения вручную">Вручную…</button>
+				</div>
+
+				<div id="manualIbRow" class="ibi-manual-ib hidden">
+					<input id="manualIbName" type="text" class="ibi-input" placeholder="Имя ИБ" autocomplete="off" spellcheck="false" />
+					<input id="manualIbConnect" type="text" class="ibi-input ibi-input-wide" placeholder='Srvr="127.0.0.1";Ref="DEMO27"; или File="C:\Bases\Demo";' autocomplete="off" spellcheck="false" />
+					<button type="button" id="applyManualIbBtn" class="ibi-btn">Применить</button>
+				</div>
+
+				<label id="wsModeLabel" class="ibi-label" for="baseDirInput">Рабочая область EDT</label>
+				<div id="wsModeCell" class="ibi-control-group">
+					<div class="ibi-seg-row" role="group" aria-label="Структура каталогов проекта">
+						<button type="button" id="layoutGroupedBtn" class="ibi-seg is-active" title="Схема Б: cfg/ + cfe/<slug>/ (рекомендуется для GitLab)">Группировка cfg/ + cfe/ (Схема Б)</button>
+						<button type="button" id="layoutFlatBtn" class="ibi-seg" title="Схема А: плоская раскладка 1C:EDT">Плоская (Схема А, как в EDT)</button>
+					</div>
+					<div class="ibi-seg-row" role="group" aria-label="Тип рабочей области">
+						<button type="button" id="wsNewBtn" class="ibi-seg is-active">Новая рабочая область</button>
+						<button type="button" id="wsExistingBtn" class="ibi-seg">Существующая (.metadata/)</button>
+					</div>
+					<div class="ibi-control-row">
+						<input id="baseDirInput" type="text" class="ibi-input" placeholder="Каталог рабочей области EDT" autocomplete="off" spellcheck="false" />
+						<button type="button" id="browseBaseDirBtn" class="ibi-btn">Обзор…</button>
+					</div>
+					<div id="wsPreviewHint" class="ibi-hint"></div>
+				</div>
+
+				<label id="extTargetLabel" class="ibi-label hidden" for="customTargetInput">Каталог расширений</label>
+				<div id="extTargetCell" class="ibi-control-group hidden">
+					<div class="ibi-control-row">
+						<input id="customTargetInput" type="text" class="ibi-input" placeholder="Путь к каталогу проектов расширений" autocomplete="off" spellcheck="false" />
+						<button type="button" id="browseCustomTargetBtn" class="ibi-btn">Обзор…</button>
+					</div>
+					<div id="extTargetHint" class="ibi-hint"></div>
+				</div>
+			</div>
+
+			<div id="credsBar" class="ibi-creds-bar">
+				<div class="ibi-creds-head">
+					<span class="ibi-creds-title">Учётные данные ИБ</span>
+					<span id="credsBadge" class="ibi-pill">Не заданы</span>
+				</div>
+				<div class="ibi-creds-row">
+					<input id="ibUserInput" type="text" class="ibi-input" placeholder="Пользователь (напр. admin)" autocomplete="off" spellcheck="false" />
+					<input id="ibPasswordInput" type="password" class="ibi-input" placeholder="Пароль" autocomplete="off" />
+					<label class="ibi-check-inline" title="Пароль сохраняется только в защищённом хранилище VS Code SecretStorage">
+						<input id="savePasswordChk" type="checkbox" checked />
+						<span>Сохранить</span>
+					</label>
+					<button type="button" id="loadExtBtn" class="ibi-btn">Загрузить расширения</button>
+				</div>
+			</div>
+		</section>
+
+		<section class="ibi-card ibi-ext-card">
+			<div class="ibi-ext-head">
+				<div class="ibi-ext-title-row">
+					<span id="extSectionTitle" class="ibi-section-title">Расширения конфигурации</span>
+					<span id="extCountPill" class="ibi-pill">Выбрано: 0</span>
+				</div>
+				<span id="extMetaText" class="ibi-muted-text"></span>
+			</div>
+
+			<div id="extErrorBox" class="ibi-inline-alert hidden" role="alert"></div>
+
+			<div class="ibi-ext-body">
+				<div class="ibi-table-wrap">
+					<table class="ibi-table" aria-label="Список расширений информационной базы">
+						<thead>
+							<tr>
+								<th class="ibi-col-chk"></th>
+								<th class="ibi-col-name">Имя расширения</th>
+								<th class="ibi-col-proj">Имя проекта</th>
+								<th id="extSlugHeader" class="ibi-col-slug">Папка (cfe/&lt;slug&gt;)</th>
+								<th id="extPrimaryHeader" class="ibi-col-primary">Основное</th>
+								<th class="ibi-col-status">Статус</th>
+							</tr>
+						</thead>
+						<tbody id="extTableBody"></tbody>
+					</table>
+					<div id="extEmptyState" class="ibi-empty-state">Нажмите «Загрузить расширения», чтобы получить список из выбранной ИБ.</div>
+				</div>
+
+				<div class="ibi-ext-actions">
+					<button type="button" id="selectAllBtn" class="ibi-btn ibi-btn-sm">Выбрать все</button>
+					<button type="button" id="deselectAllBtn" class="ibi-btn ibi-btn-sm">Отменить все</button>
+					<button type="button" id="onlyNewBtn" class="ibi-btn ibi-btn-sm hidden">Только новые</button>
+					<button type="button" id="refreshExtBtn" class="ibi-btn ibi-btn-sm">↻ Обновить</button>
+					<button type="button" id="addManualExtBtn" class="ibi-btn ibi-btn-sm">+ Вручную</button>
+				</div>
+			</div>
+
+			<div id="manualExtRow" class="ibi-manual-ext hidden">
+				<input id="manualExtNameInput" type="text" class="ibi-input" placeholder="Имя расширения в ИБ (например, ИнтеграцияБ24)" autocomplete="off" spellcheck="false" />
+				<button type="button" id="confirmManualExtBtn" class="ibi-btn ibi-btn-sm">Добавить</button>
+				<button type="button" id="cancelManualExtBtn" class="ibi-btn ibi-btn-sm">Отмена</button>
+			</div>
+		</section>
+
+		<section class="ibi-card ibi-options-card">
+			<label id="bindIbWrap" class="ibi-check-inline">
+				<input id="bindIbChk" type="checkbox" checked />
+				<span>Начать разработку на данной информационной базе после загрузки (привязать ИБ к проекту)</span>
+			</label>
+			<label id="starterEnvWrap" class="ibi-check-inline">
+				<input id="starterEnvChk" type="checkbox" checked />
+				<span>Создать стартовый <code>.env</code> и ignore-файлы (пути EDT, <code>DEV_IB_CONNECTION</code>, без паролей)</span>
+			</label>
+			<div id="postActionWrap" class="ibi-post-action-row">
+				<label class="ibi-label-sm" for="postActionSelect">После создания:</label>
+				<select id="postActionSelect" class="ibi-select ibi-select-sm">
+					<option value="openInWindow">Добавить в текущее окно</option>
+					<option value="openInNewWindow">Открыть в новом окне</option>
+					<option value="none">Только создать</option>
+				</select>
+			</div>
+			<label id="refreshMetaWrap" class="ibi-check-inline hidden">
+				<input id="refreshMetaChk" type="checkbox" checked />
+				<span>Обновить «1С: Проекты» и Навигатор метаданных после импорта</span>
+			</label>
+			<label id="overwriteWrap" class="ibi-check-inline hidden">
+				<input id="allowOverwriteChk" type="checkbox" />
+				<span id="overwriteLabel" class="ibi-warn-text">Перезаписать существующие проекты при конфликте</span>
+			</label>
+		</section>
+
+		<div id="validationBox" class="ibi-validation hidden" role="status"></div>
+
+		<footer class="ibi-footer">
+			<div id="footerHint" class="ibi-muted-text"></div>
+			<div class="ibi-footer-buttons">
+				<button type="button" id="runBtn" class="agy-btn-primary ibi-btn-run" disabled>Импорт</button>
+				<button type="button" id="cancelBtn" class="ibi-btn">Закрыть</button>
+			</div>
+		</footer>
+
+		<section id="progressCard" class="ibi-card hidden" aria-live="polite">
+			<div class="ibi-progress-head">
+				<span id="progressMessage" class="ibi-section-title">Подготовка…</span>
+				<button type="button" id="cancelRunBtn" class="ibi-btn ibi-btn-sm">Отменить операцию</button>
+			</div>
+			<div class="ibi-progress-track">
+				<div id="progressFill" class="ibi-progress-fill"></div>
+			</div>
+			<ul id="runLogList" class="ibi-run-log"></ul>
+		</section>
+
+		<section id="resultCard" class="ibi-card ibi-result-card hidden" role="status">
+			<div id="resultTitle" class="ibi-result-title"></div>
+			<div id="resultDetail" class="ibi-result-detail"></div>
+			<ul id="resultFailures" class="ibi-result-failures hidden"></ul>
+			<div id="resultActions" class="ibi-result-actions hidden">
+				<button type="button" id="resOpenWindowBtn" class="ibi-btn">Открыть в текущем окне</button>
+				<button type="button" id="resOpenNewWindowBtn" class="ibi-btn">Открыть в новом окне</button>
+				<button type="button" id="resOpenEdtBtn" class="ibi-btn">Открыть в 1C:EDT</button>
+				<button type="button" id="resOpenControlCenterBtn" class="agy-btn-primary ibi-btn">Настроить в AGY</button>
+				<button type="button" id="resRevealBtn" class="ibi-btn">Показать в проводнике</button>
+				<button type="button" id="resCompareBtn" class="ibi-btn">Сравнить</button>
+			</div>
+		</section>
+	</div>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

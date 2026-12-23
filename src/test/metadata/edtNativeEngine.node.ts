@@ -82,8 +82,10 @@ import {
 import { buildEdtProjectMetadataTree } from '../../features/metadata/edtMetadataTree';
 import { buildEdtErGraph } from '../../features/metadata/edtErGraph';
 
-const DEMO_ROOT = path.resolve('d:/DEV/AI/1C-AGY-TOOLS/DEMOAI27');
-const DEMO_CFG_SRC = path.join(DEMO_ROOT, 'cfg', 'DEMOAI27', 'src');
+const DEMO_ROOT = path.resolve(process.env.DEMOAI27_ROOT?.trim() || 'd:/DEV/EDT/DEMOAI27');
+const DEMO_CFG_SRC = fs.existsSync(path.join(DEMO_ROOT, 'DEMOAI27', 'src'))
+	? path.join(DEMO_ROOT, 'DEMOAI27', 'src')
+	: path.join(DEMO_ROOT, 'cfg', 'DEMOAI27', 'src');
 const HAS_DEMO = fs.existsSync(DEMO_CFG_SRC);
 
 function makeTempDir(prefix: string): string {

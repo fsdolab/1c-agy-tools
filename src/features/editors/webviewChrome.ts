@@ -1,11 +1,14 @@
 /**
- * Общий каркас редакторов служебных файлов (пайплайны, хуки).
+ * Общий каркас редакторов служебных файлов (пайплайны, хуки, кластеры, профиль).
  *
- * Один источник оформления и поведения: колонка со списком сущностей слева,
- * панель действий сверху, панель сохранения снизу. Редакторы отличаются только
- * содержимым центра, поэтому подписи кнопок, крестик удаления в строке списка и
- * работа с несохранёнными правками у них одинаковые.
+ * Один источник оформления и поведения: внешние ресурсы `editor-chrome.css` и
+ * `editor-chrome.js` + `agy-studio-ui.css` без inline-стилей и inline-скриптов.
  */
+
+import * as fs from 'node:fs';
+import * as path from 'node:path';
+import * as vscode from 'vscode';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 
 /** Подписи действий: одни и те же во всех редакторах */
 export const CHROME_LABELS = {
@@ -18,332 +21,57 @@ export const CHROME_LABELS = {
 	saved: 'Сохранено',
 } as const;
 
+export interface ChromeAssets {
+	readonly chromeCssUri: string;
+	readonly chromeJsUri: string;
+	readonly agyUiCssUri: string;
+	readonly agyUiAttrs: string;
+	readonly cspSource: string;
+}
+
 /**
- * Общий CSS редакторов: переменные, кнопки, список, панели.
- *
- * @returns Текст стилей для вставки в тег style
+ * Возвращает Webview URI общих ресурсов каркаса и дизайн-системы `1C-AGY Studio UI`.
+ */
+export function chromeAssets(webview: vscode.Webview, extensionUri: vscode.Uri): ChromeAssets {
+	const chromeCss = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'editor-chrome.css');
+	const chromeJs = vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'editor-chrome.js');
+	const toUri = (uri: vscode.Uri): string =>
+		typeof webview?.asWebviewUri === 'function' ? webview.asWebviewUri(uri).toString() : uri.toString();
+
+	return {
+		chromeCssUri: toUri(chromeCss),
+		chromeJsUri: toUri(chromeJs),
+		agyUiCssUri: agyUiCssUri(webview, extensionUri),
+		agyUiAttrs: agyUiThemeHtmlAttrs(readAgyUiThemeConfig()),
+		cspSource: webview?.cspSource ?? '',
+	};
+}
+
+function readChromeAsset(fileName: string): string {
+	const candidates = [
+		path.resolve(__dirname, '..', 'resources', 'webview', fileName),
+		path.resolve(__dirname, '..', '..', '..', 'resources', 'webview', fileName),
+	];
+	for (const candidate of candidates) {
+		if (fs.existsSync(candidate)) {
+			return fs.readFileSync(candidate, 'utf8');
+		}
+	}
+	return '';
+}
+
+/**
+ * @deprecated Используйте {@link chromeAssets} и внешний `editor-chrome.css`.
  */
 export function chromeStyles(): string {
-	return /* css */ `
-	:root {
-		--line: var(--vscode-widget-border, var(--vscode-panel-border, rgba(128, 128, 128, 0.35)));
-		--ok: var(--vscode-testing-iconPassed, var(--vscode-charts-green, #2ea043));
-		--fail: var(--vscode-errorForeground, var(--vscode-charts-red, #f14c4c));
-	}
-	body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); background-color: var(--vscode-editor-background); margin: 0; height: 100vh; overflow: hidden; }
-	.chrome { display: flex; flex-direction: column; height: 100vh; }
-	.chrome-body { flex: 1; min-height: 0; display: grid; }
-	.side { overflow: auto; padding: 12px; display: flex; flex-direction: column; gap: 2px; }
-	.side.left { border-right: 1px solid var(--line); }
-	.side.right { border-left: 1px solid var(--line); }
-
-	h2 { font-size: 0.72em; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em;
-		color: var(--vscode-descriptionForeground); margin: 16px 0 6px; display: flex; align-items: center; gap: 6px; }
-	h2:first-child { margin-top: 0; }
-	h2 button { margin-left: auto; }
-
-	input[type=text], input[type=number], input[type=password], textarea, select {
-		background: var(--vscode-input-background); color: var(--vscode-input-foreground);
-		border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); border-radius: 4px; padding: 5px 8px;
-		font-family: inherit; font-size: inherit; box-sizing: border-box; width: 100%;
-	}
-	/* Раскрытый список рисует браузер: фон ему нужен непрозрачный, а схема тёмная в тёмных темах */
-	select, option { background: var(--vscode-dropdown-background); color: var(--vscode-dropdown-foreground); }
-	select { border-color: var(--vscode-dropdown-border, var(--vscode-input-border, var(--vscode-panel-border))); }
-	body.vscode-light, body.vscode-high-contrast-light { color-scheme: light; }
-	body.vscode-dark, body.vscode-high-contrast:not(.vscode-high-contrast-light) { color-scheme: dark; }
-	input:focus, textarea:focus, select:focus { outline: 1px solid var(--vscode-focusBorder); }
-	textarea { font-family: var(--vscode-editor-font-family); min-height: 52px; resize: vertical; }
-
-	button {
-		background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground);
-		border: 1px solid var(--vscode-button-secondaryBorder, var(--vscode-button-border, transparent));
-		border-radius: 4px; padding: 4px 10px; cursor: pointer; white-space: nowrap; font-size: 0.9em;
-	}
-	button:hover { background: var(--vscode-button-secondaryHoverBackground); }
-	button:disabled { opacity: 0.5; cursor: default; }
-	button.primary { background: var(--vscode-button-background); color: var(--vscode-button-foreground);
-		border-color: var(--vscode-button-border, transparent); }
-	button.primary:hover:not(:disabled) { background: var(--vscode-button-hoverBackground); }
-	button.round { width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 1.3em; line-height: 1; flex-shrink: 0; }
-	button.icon { background: none; border-color: transparent; color: var(--vscode-descriptionForeground); padding: 0 5px; }
-	button.icon:hover { color: var(--vscode-foreground); background: none; }
-	button.danger:hover:not(:disabled) { color: var(--fail); }
-
-	.list-item { padding: 7px 9px; border-radius: 5px; cursor: pointer; display: flex; gap: 8px; align-items: center;
-		border: 1px solid transparent; }
-	.list-item:hover { background: var(--vscode-list-hoverBackground); }
-	.list-item.active { background: var(--vscode-list-activeSelectionBackground);
-		color: var(--vscode-list-activeSelectionForeground); border-color: var(--vscode-focusBorder); }
-	.list-item .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0;
-		background: var(--vscode-descriptionForeground); }
-	.list-item .text { min-width: 0; overflow-wrap: anywhere; }
-	.list-item .sub { font-size: 0.78em; opacity: 0.75; margin-top: 2px; overflow-wrap: anywhere; }
-	.list-item .remove { visibility: hidden; background: none; border-color: transparent;
-		color: var(--vscode-descriptionForeground); margin-left: auto; padding: 0 2px; font-size: 0.95em; }
-	.list-item:hover .remove, .list-item.active .remove { visibility: visible; }
-	.list-item.active .remove { color: inherit; opacity: 0.8; }
-	.list-item .remove:hover { color: var(--fail); background: none; }
-	.list-item.active .remove:hover { opacity: 1; }
-
-	.toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-	.toolbar .title { font-weight: 600; margin-right: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-
-	.save-bar { display: flex; gap: 8px; align-items: center; justify-content: flex-end;
-		padding: 7px 12px; border-top: 1px solid var(--line); background: var(--vscode-editorWidget-background, var(--vscode-sideBar-background, var(--vscode-editor-background))); }
-	.save-bar.hidden { display: none; }
-	.save-bar .status { margin-right: auto; font-size: 0.85em; color: var(--vscode-descriptionForeground); }
-	.save-bar .status.error { color: var(--fail); }
-	.save-bar .status.ok { color: var(--ok); }
-
-	.field { margin-bottom: 10px; }
-	.field label { display: block; font-size: 0.76em; color: var(--vscode-descriptionForeground); margin-bottom: 4px; }
-	.check { display: flex; gap: 7px; align-items: center; cursor: pointer; font-size: 0.9em; margin-bottom: 7px; }
-	.check input { width: auto; }
-	.empty { color: var(--vscode-descriptionForeground); font-size: 0.9em; padding: 8px 0; }
-	.error { color: var(--fail); padding: 8px 0; }
-	.hint { color: var(--vscode-descriptionForeground); font-size: 0.8em; margin-top: 10px; line-height: 1.5; }
-
-	body.vscode-high-contrast .side.left,
-	body.vscode-high-contrast .side.right,
-	body.vscode-high-contrast .toolbar,
-	body.vscode-high-contrast .save-bar,
-	body.vscode-high-contrast-light .side.left,
-	body.vscode-high-contrast-light .side.right,
-	body.vscode-high-contrast-light .toolbar,
-	body.vscode-high-contrast-light .save-bar {
-		border-color: var(--vscode-contrastBorder, var(--line));
-	}
-	body.vscode-high-contrast input[type=text],
-	body.vscode-high-contrast input[type=number],
-	body.vscode-high-contrast input[type=password],
-	body.vscode-high-contrast textarea,
-	body.vscode-high-contrast select,
-	body.vscode-high-contrast-light input[type=text],
-	body.vscode-high-contrast-light input[type=number],
-	body.vscode-high-contrast-light input[type=password],
-	body.vscode-high-contrast-light textarea,
-	body.vscode-high-contrast-light select {
-		border-color: var(--vscode-contrastBorder, var(--vscode-input-border, var(--line)));
-	}
-	body.vscode-high-contrast button:not(.icon),
-	body.vscode-high-contrast-light button:not(.icon) {
-		border-color: var(--vscode-contrastBorder, var(--vscode-button-border, transparent));
-	}
-	body.vscode-high-contrast .list-item.active,
-	body.vscode-high-contrast-light .list-item.active {
-		border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
-		outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
-		outline-offset: -1px;
-	}
-	body.vscode-high-contrast .list-item:hover,
-	body.vscode-high-contrast-light .list-item:hover {
-		outline: 1px dashed var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
-		outline-offset: -1px;
-	}
-`;
+	return readChromeAsset('editor-chrome.css');
 }
 
 /**
- * Общий JS редакторов: поля, список, панель сохранения.
- *
- * Скрипт ожидает от страницы функции `renderAll()` и переменные `draft`,
- * `baseline`: что именно редактируется, знает конкретный редактор.
- *
- * @returns Текст скрипта для вставки в тег script
+ * @deprecated Используйте {@link chromeAssets} и внешний `editor-chrome.js`.
  */
 export function chromeScript(): string {
-	return /* js */ `
-const vscodeApi = acquireVsCodeApi();
-let saveStatus = '';
-let saveStatusKind = '';
-/** В поле набирают текст: значение ещё не ушло в модель */
-let pendingEdit = false;
-
-function post(message) { vscodeApi.postMessage(message); }
-
-/** Правки живут в форме, пока их не сохранили: файл меняется только по кнопке */
-function isDirty() { return JSON.stringify(draft) !== JSON.stringify(baseline); }
-
-function commit() {
-	pendingEdit = false;
-	saveStatus = '';
-	saveStatusKind = '';
-	renderAll();
-}
-
-function save() {
-	// Значение поля попадает в модель по потере фокуса: перед записью применяем набранное
-	if (pendingEdit && document.activeElement && document.activeElement.blur) {
-		document.activeElement.blur();
-	}
-	pendingEdit = false;
-	post({ type: 'save', data: draft });
-}
-
-function cancelChanges() {
-	pendingEdit = false;
-	draft = JSON.parse(JSON.stringify(baseline));
-	saveStatus = '';
-	saveStatusKind = '';
-	renderAll();
-}
-
-function renderSaveBar() {
-	const bar = document.getElementById('saveBar');
-	const status = document.getElementById('saveStatus');
-	const saveButton = document.getElementById('saveButton');
-	const cancelButton = document.getElementById('cancelButton');
-	const dirty = isDirty() || pendingEdit;
-	bar.classList.toggle('hidden', !dirty && saveStatus === '');
-	status.textContent = saveStatus || (dirty ? ${JSON.stringify(CHROME_LABELS.dirty)} : '');
-	status.className = 'status' + (saveStatusKind ? ' ' + saveStatusKind : '');
-	saveButton.disabled = !dirty;
-	cancelButton.disabled = !dirty;
-}
-
-function listItem(options) {
-	const item = document.createElement('div');
-	item.className = 'list-item' + (options.active ? ' active' : '');
-	const dot = document.createElement('span');
-	dot.className = 'dot';
-	if (options.color) { dot.style.background = options.color; }
-	const text = document.createElement('div');
-	text.className = 'text';
-	const name = document.createElement('div');
-	name.textContent = options.title;
-	text.appendChild(name);
-	if (options.subtitle) {
-		const sub = document.createElement('div');
-		sub.className = 'sub';
-		sub.textContent = options.subtitle;
-		text.appendChild(sub);
-	}
-	item.appendChild(dot);
-	item.appendChild(text);
-	if (options.onRemove) {
-		const remove = document.createElement('button');
-		remove.className = 'remove';
-		remove.textContent = '✕';
-		remove.title = ${JSON.stringify(CHROME_LABELS.remove)};
-		remove.addEventListener('click', (event) => { event.stopPropagation(); options.onRemove(); });
-		item.appendChild(remove);
-	}
-	item.addEventListener('click', options.onSelect);
-	return item;
-}
-
-function field(labelText, value, onChange, kind) {
-	const wrap = document.createElement('div');
-	wrap.className = 'field';
-	const label = document.createElement('label');
-	label.textContent = labelText;
-	const input = document.createElement(kind === 'textarea' ? 'textarea' : 'input');
-	if (kind !== 'textarea') { input.type = kind === 'number' ? 'number' : 'text'; }
-	input.value = value === undefined || value === null ? '' : value;
-	// По ходу набора показываем панель сохранения, но форму не перерисовываем:
-	// иначе поле теряло бы фокус на каждом символе. Значение уходит в модель,
-	// когда поле теряет фокус или когда нажали «Сохранить»
-	input.addEventListener('input', () => {
-		pendingEdit = true;
-		renderSaveBar();
-	});
-	input.addEventListener('change', () => {
-		pendingEdit = false;
-		onChange(input.value);
-	});
-	wrap.appendChild(label);
-	wrap.appendChild(input);
-	return wrap;
-}
-
-/**
- * Поле с «живым» вводом: значение уходит в модель на каждый ввод, без blur.
- *
- * Перерисовка формы по change — то есть по потере фокуса — пересоздаёт DOM:
- * Tab не доходит до следующего поля, а клик из отредактированного поля
- * приходит по уничтоженному элементу и теряется. Поэтому onChange зовётся на
- * каждый ввод, а перерисовывать в ответ можно только части формы без фокуса.
- */
-function liveField(labelText, value, onChange, kind) {
-	const wrap = document.createElement('div');
-	wrap.className = 'field';
-	const label = document.createElement('label');
-	label.textContent = labelText;
-	const input = document.createElement(kind === 'textarea' ? 'textarea' : 'input');
-	if (kind !== 'textarea') {
-		input.type = kind === 'number' ? 'number' : (kind === 'password' ? 'password' : 'text');
-	}
-	input.value = value === undefined || value === null ? '' : value;
-	input.addEventListener('input', () => onChange(input.value));
-	wrap.appendChild(label);
-	wrap.appendChild(input);
-	return wrap;
-}
-
-function checkbox(labelText, checked, onChange) {
-	const label = document.createElement('label');
-	label.className = 'check';
-	const box = document.createElement('input');
-	box.type = 'checkbox';
-	box.checked = checked;
-	box.addEventListener('change', () => onChange(box.checked));
-	label.appendChild(box);
-	label.append(labelText);
-	return label;
-}
-
-function hint(text) {
-	const element = document.createElement('div');
-	element.className = 'hint';
-	element.textContent = text;
-	return element;
-}
-
-function empty(text) {
-	const element = document.createElement('div');
-	element.className = 'empty';
-	element.textContent = text;
-	return element;
-}
-
-function applyChromeTheme(uiTheme) {
-	if (!uiTheme || !document.body) { return; }
-	document.body.dataset.agyStyle = uiTheme.visualStyle === 'classic' ? 'classic' : 'agy-studio';
-	document.body.dataset.agyAccent = uiTheme.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
-	if (uiTheme.colorThemeKind) {
-		document.body.dataset.agyColorKind = uiTheme.colorThemeKind;
-	} else {
-		delete document.body.dataset.agyColorKind;
-	}
-}
-
-window.addEventListener('message', (event) => {
-	if (event.data && event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
-		applyChromeTheme(event.data.uiTheme);
-		return;
-	}
-	// Ctrl+S приходит командой из расширения: внутри webview его перехватывает VS Code
-	if (event.data && event.data.type === 'saveRequested' && (isDirty() || pendingEdit)) {
-		save();
-	}
-});
-
-window.addEventListener('error', (event) => {
-	post({ type: 'error', message: event.message + ' (' + event.lineno + ':' + event.colno + ')' });
-});
-
-document.getElementById('saveButton').addEventListener('click', save);
-document.getElementById('cancelButton').addEventListener('click', cancelChanges);
-// Кнопка JSON есть только у редакторов служебных файлов: форме без файла её открывать нечем
-document.getElementById('jsonButton')?.addEventListener('click', () => post({ type: 'openJson' }));
-window.addEventListener('keydown', (event) => {
-	if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
-		event.preventDefault();
-		if (isDirty() || pendingEdit) { save(); }
-	}
-});
-`;
+	return readChromeAsset('editor-chrome.js');
 }
 
 /**

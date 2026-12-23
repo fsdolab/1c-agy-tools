@@ -15,51 +15,188 @@ except ImportError:
     from mcp.server.fastmcp import FastMCP
 
 
-def load_local_dotenv(override: bool = True) -> None:
-    """Загружает переменные из .env / env в открытом проекте (CWD и родители)."""
-    candidates: list[Path] = []
-    cur = Path.cwd().resolve()
-    for p in [cur] + list(cur.parents)[:6]:
-        candidates.append(p / ".env")
-        candidates.append(p / "env")
+_LOADED_ENV_PATH: Path | None = None
 
-    env_file = os.getenv("AGY_PROJECT_ENV") or os.getenv("ENV_FILE") or os.getenv("ENV_PATH")
-    if env_file:
-        candidates.append(Path(env_file))
 
+def _parse_dotenv_lines(path: Path) -> list[tuple[str, str]]:
+    """Читает пары key=value из .env / env с поддержкой utf-8-sig, кавычек и inline-#."""
+    entries: list[tuple[str, str]] = []
+    with open(path, "r", encoding="utf-8-sig") as f:
+        for line in f:
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, val = line.split("=", 1)
+            key = key.strip()
+            val = val.strip()
+            if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
+                if "#" in val:
+                    val = val.split("#", 1)[0].strip()
+            else:
+                val = val.strip('"').strip("'")
+            if key:
+                entries.append((key, val))
+    return entries
+
+
+def _is_within(child: Path, parent: Path) -> bool:
+    try:
+        child.resolve().relative_to(parent.resolve())
+        return True
+    except (ValueError, OSError):
+        return False
+
+
+def _read_active_project_pointer_candidates() -> list[Path]:
+    raw_ptr = (os.getenv("AGY_ACTIVE_PROJECT_FILE") or "").strip()
+    if raw_ptr:
+        ptr_path = Path(raw_ptr).expanduser()
+    else:
+        try:
+            ptr_path = Path.home() / ".1c-agy-tools" / "active-project-env.json"
+        except (RuntimeError, OSError):
+            return []
+    if not ptr_path.is_file():
+        return []
+    try:
+        payload = json.loads(ptr_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return []
+    if not isinstance(payload, dict):
+        return []
+    out: list[Path] = []
+    env_raw = str(payload.get("envPath") or "").strip()
+    ws_raw = str(payload.get("workspaceRoot") or "").strip()
+    if env_raw:
+        out.append(Path(env_raw).expanduser())
+    if ws_raw:
+        out.append(Path(ws_raw).expanduser() / ".env")
+    return out
+
+
+def _collect_env_candidates(workspace_root: str = "") -> tuple[list[Path], list[Path]]:
     plugin_root = Path(__file__).resolve().parent.parent
-    candidates.extend([
+    primary_raw: list[Path] = []
+    fallback_raw: list[Path] = [
         plugin_root / ".env",
         plugin_root / "env",
         plugin_root / "env-agy" / ".env",
         plugin_root.parent / "env-agy" / ".env",
-    ])
+    ]
+    ws = (workspace_root or "").strip()
+    if ws:
+        ws_path = Path(ws).expanduser()
+        try:
+            ws_res = ws_path.resolve()
+        except OSError:
+            ws_res = ws_path
+        for p in [ws_res] + list(ws_res.parents)[:3]:
+            primary_raw.append(p / ".env")
+            primary_raw.append(p / "env")
+    else:
+        for env_var in ("AGY_PROJECT_ENV", "ENV_FILE", "ENV_PATH"):
+            raw = (os.getenv(env_var) or "").strip()
+            if raw:
+                primary_raw.append(Path(raw).expanduser())
 
-    for candidate in candidates:
-        if candidate.is_file():
+        cur = Path.cwd().resolve()
+        if not _is_within(cur, plugin_root):
+            for p in [cur] + list(cur.parents)[:6]:
+                if _is_within(p, plugin_root):
+                    continue
+                primary_raw.append(p / ".env")
+                primary_raw.append(p / "env")
+        primary_raw.extend(_read_active_project_pointer_candidates())
+
+    def _dedup(paths: list[Path]) -> list[Path]:
+        seen: set[Path] = set()
+        res: list[Path] = []
+        for raw_cand in paths:
+            expanded = raw_cand.expanduser()
             try:
-                with open(candidate, "r", encoding="utf-8-sig") as f:
-                    for line in f:
-                        line = line.strip()
-                        if not line or line.startswith("#") or "=" not in line:
-                            continue
-                        key, val = line.split("=", 1)
-                        key = key.strip()
-                        val = val.strip()
-                        if not (val.startswith(('"', "'")) and val.endswith(('"', "'"))):
-                            if "#" in val:
-                                val = val.split("#", 1)[0].strip()
-                        else:
-                            val = val.strip('"').strip("'")
+                resolved = expanded.resolve()
+            except OSError:
+                resolved = expanded
+            if resolved not in seen:
+                seen.add(resolved)
+                res.append(resolved)
+        return res
 
-                        if key and (override or key not in os.environ):
-                            os.environ[key] = val
-                break
-            except Exception:
-                pass
+    return _dedup(primary_raw), _dedup(fallback_raw)
 
 
-load_local_dotenv()
+def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]:
+    """Читает `.env` для конкретного вызова без мутации глобального `os.environ`."""
+    primary_cands, fallback_cands = _collect_env_candidates(workspace_root)
+    merged: dict[str, str] = {}
+    primary_keys: set[str] = set()
+    loaded_path: Path | None = None
+
+    for candidate in primary_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+            for key, val in entries:
+                primary_keys.add(key)
+                merged[key] = val
+        elif not (workspace_root or "").strip():
+            for key, val in entries:
+                if key not in primary_keys and key not in merged:
+                    merged[key] = val
+
+    for candidate in fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+        if loaded_path is None:
+            loaded_path = candidate
+        for key, val in entries:
+            if key not in primary_keys and key not in merged:
+                merged[key] = val
+
+    for key, val in os.environ.items():
+        merged[key] = val
+
+    return merged, loaded_path
+
+
+def load_local_dotenv(override: bool = True) -> None:
+    """Загружает переменные из .env / env с приоритетом AGY_PROJECT_ENV / ENV_FILE / ENV_PATH над CWD и плагином."""
+    global _LOADED_ENV_PATH
+    _LOADED_ENV_PATH = None
+    primary_cands, fallback_cands = _collect_env_candidates("")
+    primary_loaded = False
+    primary_keys: set[str] = set()
+    for candidate in primary_cands + fallback_cands:
+        if not candidate.is_file():
+            continue
+        try:
+            entries = _parse_dotenv_lines(candidate)
+        except Exception:
+            continue
+
+        if not primary_loaded:
+            _LOADED_ENV_PATH = candidate
+            primary_loaded = True
+            for key, val in entries:
+                primary_keys.add(key)
+                if override or key not in os.environ:
+                    os.environ[key] = val
+        else:
+            for key, val in entries:
+                if key not in primary_keys and key not in os.environ:
+                    os.environ[key] = val
+
+
+load_local_dotenv(override=False)
 
 mcp = FastMCP("1c-data-connector")
 
@@ -303,12 +440,14 @@ def _is_data_connector_enabled() -> bool:
     return raw not in {"0", "false", "no", "off", "disabled"}
 
 
-def _data_fallback_json(status: str, message: str) -> str:
+def _data_fallback_json(status: str, message: str, env_path: Path | None = None) -> str:
+    resolved_env_path = env_path if env_path is not None else _LOADED_ENV_PATH
     return json.dumps(
         {
             "ok": False,
             "status": status,
             "message": message,
+            "env_path": str(resolved_env_path) if resolved_env_path else None,
             "fallback_hint": (
                 "Модуль 1С:Данные (data_1c) опционален. Продолжайте анализ по локальной "
                 "Markdown-базе метаданных (EDT_OUTPUT_DIR) без обращения к живой ИБ."
@@ -334,23 +473,24 @@ def _safe_data_tool(fn):
     return wrapper
 
 
-def _get_http_config() -> tuple[str, dict[str, str], int]:
-    load_local_dotenv(override=False)
-    if not _is_data_connector_enabled():
+def _get_http_config(workspace_root: str = "") -> tuple[str, dict[str, str], int]:
+    env, _ = _resolve_env(workspace_root)
+    raw_enabled = (env.get("DATA_1C_ENABLED") or "true").strip().lower()
+    if raw_enabled in {"0", "false", "no", "off", "disabled"}:
         raise DataConnectorNotConfiguredError(
             "disabled",
             "Модуль 1С:Данные (data_1c) отключён (DATA_1C_ENABLED=false).",
         )
-    base_url = (os.getenv("DATA_IB_URL") or "").strip().rstrip("/")
+    base_url = (env.get("DATA_IB_URL") or "").strip().rstrip("/")
     if not base_url:
         raise DataConnectorNotConfiguredError(
             "not_configured",
             "Переменная DATA_IB_URL не задана в .env. "
             "Укажите URL опубликованного HTTP-сервиса, например: http://127.0.0.1:8080/MyBase/hs/agydata",
         )
-    user = os.getenv("DATA_IB_USER", "").strip()
-    password = os.getenv("DATA_IB_PASSWORD", "")
-    timeout = int(os.getenv("DATA_IB_TIMEOUT", "30") or "30")
+    user = env.get("DATA_IB_USER", "").strip()
+    password = env.get("DATA_IB_PASSWORD", "")
+    timeout = int(env.get("DATA_IB_TIMEOUT", "30") or "30")
 
     headers = {"Accept": "application/json", "Content-Type": "application/json; charset=utf-8"}
     if user:
@@ -360,8 +500,14 @@ def _get_http_config() -> tuple[str, dict[str, str], int]:
     return base_url, headers, timeout
 
 
-def _call_1c(method: str, path: str, payload: dict[str, Any] | None = None, params: dict[str, str] | None = None) -> dict[str, Any]:
-    base_url, headers, timeout = _get_http_config()
+def _call_1c(
+    method: str,
+    path: str,
+    payload: dict[str, Any] | None = None,
+    params: dict[str, str] | None = None,
+    workspace_root: str = "",
+) -> dict[str, Any]:
+    base_url, headers, timeout = _get_http_config(workspace_root)
     url = f"{base_url}/{path.lstrip('/')}"
     if params:
         clean_params = {k: v for k, v in params.items() if v}
@@ -416,39 +562,49 @@ def _maybe_anonymize_result(data: dict[str, Any]) -> dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 @mcp.tool()
-def onec_data_status() -> str:
+def onec_data_status(workspace_root: str = "") -> str:
     """
     Проверяет состояние опционального модуля 1С:Данные (data_1c / hs/agydata) без падения в ошибку.
     """
-    load_local_dotenv(override=False)
-    enabled = _is_data_connector_enabled()
-    base_url = (os.getenv("DATA_IB_URL") or "").strip().rstrip("/")
+    env, env_path = _resolve_env(workspace_root)
+    raw_enabled = (env.get("DATA_1C_ENABLED") or "true").strip().lower()
+    enabled = raw_enabled not in {"0", "false", "no", "off", "disabled"}
+    base_url = (env.get("DATA_IB_URL") or "").strip().rstrip("/")
     if not enabled:
-        return _data_fallback_json("disabled", "Модуль data_1c отключён (DATA_1C_ENABLED=false).")
+        return _data_fallback_json("disabled", "Модуль data_1c отключён (DATA_1C_ENABLED=false).", env_path=env_path)
     if not base_url:
-        return _data_fallback_json("not_configured", "Переменная DATA_IB_URL не задана в .env.")
+        return _data_fallback_json("not_configured", "Переменная DATA_IB_URL не задана в .env.", env_path=env_path)
     try:
-        ping = _call_1c("GET", "ping")
-        return json.dumps({"ok": True, "status": "active", "ping": ping}, ensure_ascii=False, indent=2)
+        ping = _call_1c("GET", "ping", workspace_root=workspace_root)
+        return json.dumps(
+            {
+                "ok": True,
+                "status": "active",
+                "env_path": str(env_path) if env_path else None,
+                "ping": ping,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
     except Exception as exc:
-        return _data_fallback_json("unavailable", str(exc))
+        return _data_fallback_json("unavailable", str(exc), env_path=env_path)
 
 
 @mcp.tool()
 @_safe_data_tool
-def onec_data_info(include_options: bool = True) -> str:
+def onec_data_info(include_options: bool = True, workspace_root: str = "") -> str:
     """
     Возвращает паспорт подключённой базы 1С: имя и версию конфигурации, активные расширения,
     подсистемы верхнего уровня и значения констант/настроек учёта (функциональных опций).
     Используй первым шагом, чтобы понять, какие механизмы реально включены в базе.
     """
-    data = _call_1c("GET", "info", params={"options": "1" if include_options else "0"})
+    data = _call_1c("GET", "info", params={"options": "1" if include_options else "0"}, workspace_root=workspace_root)
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
 @_safe_data_tool
-def onec_data_metadata(object_name: str = "", object_type: str = "", filter_text: str = "") -> str:
+def onec_data_metadata(object_name: str = "", object_type: str = "", filter_text: str = "", workspace_root: str = "") -> str:
     """
     Получает состав метаданных из живой базы 1С в runtime (включая объекты расширений).
     - Если задан object_name (например, 'Документ.РеализацияТоваровУслуг') — возвращает поля, ТЧ и значения перечисления.
@@ -458,6 +614,7 @@ def onec_data_metadata(object_name: str = "", object_type: str = "", filter_text
         "GET",
         "metadata",
         params={"object": object_name, "type": object_type, "filter": filter_text},
+        workspace_root=workspace_root,
     )
     return json.dumps(data, ensure_ascii=False, indent=2)
 
@@ -472,6 +629,7 @@ def onec_data_query(
     period: str = "",
     limit: int = 100,
     offset: int = 0,
+    workspace_root: str = "",
 ) -> str:
     """
     Безопасное чтение одной таблицы 1С без написания языка запросов.
@@ -492,7 +650,7 @@ def onec_data_query(
         "limit": limit,
         "offset": offset,
     }
-    data = _call_1c("POST", "query", payload=payload)
+    data = _call_1c("POST", "query", payload=payload, workspace_root=workspace_root)
     return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
 
 
@@ -503,6 +661,7 @@ def onec_data_execute_query(
     parameters: dict[str, Any] | None = None,
     limit: int = 100,
     offset: int = 0,
+    workspace_root: str = "",
 ) -> str:
     """
     Выполняет аналитический запрос на языке запросов 1С (только чтение, ВЫБРАТЬ) с параметрами.
@@ -516,7 +675,7 @@ def onec_data_execute_query(
         "limit": limit,
         "offset": offset,
     }
-    data = _call_1c("POST", "execute", payload=payload)
+    data = _call_1c("POST", "execute", payload=payload, workspace_root=workspace_root)
     return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
 
 
@@ -527,6 +686,7 @@ def onec_data_document_movements(
     number: str = "",
     uuid: str = "",
     limit: int = 200,
+    workspace_root: str = "",
 ) -> str:
     """
     Аудит конкретного документа: возвращает шапку документа и все его движения по всем регистрам
@@ -539,7 +699,7 @@ def onec_data_document_movements(
         "uuid": uuid,
         "limit": limit,
     }
-    data = _call_1c("POST", "movements", payload=payload)
+    data = _call_1c("POST", "movements", payload=payload, workspace_root=workspace_root)
     return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
 
 
@@ -553,6 +713,7 @@ def onec_data_event_log(
     event: str = "",
     text: str = "",
     limit: int = 50,
+    workspace_root: str = "",
 ) -> str:
     """
     Читает журнал регистрации 1С для аудита ошибок проведения, регламентных заданий и действий пользователей.
@@ -567,15 +728,15 @@ def onec_data_event_log(
         "text": text,
         "limit": limit,
     }
-    data = _call_1c("POST", "eventlog", payload=payload)
+    data = _call_1c("POST", "eventlog", payload=payload, workspace_root=workspace_root)
     return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
 @_safe_data_tool
-def onec_data_sessions() -> str:
+def onec_data_sessions(workspace_root: str = "") -> str:
     """Возвращает список текущих активных сеансов в информационной базе 1С (если у пользователя есть права)."""
-    data = _call_1c("GET", "sessions")
+    data = _call_1c("GET", "sessions", workspace_root=workspace_root)
     return json.dumps(data, ensure_ascii=False, indent=2)
 
 

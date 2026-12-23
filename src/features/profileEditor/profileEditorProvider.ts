@@ -1,385 +1,772 @@
 /**
- * Редактор профиля запуска vanessa-runner (custom editor поверх JSON-файла).
+ * Studio-редактор профилей проекта и привязок информационных баз
+ * (`.agt/infobase-links.json` + безопасный построчный редактор `.env`).
  *
- * Открывает env*.json (2.x) и autumn-properties*.json (3.x) формой: параметры
- * сгруппированы по смыслу (подключение, платформа, ibcmd…), у каждого —
- * описание из vanessa-runner и контрол по типу. Добавление параметров и
- * командных секций — через нативный QuickPick VS Code с поиском по имени и
- * описанию. Файл остаётся источником истины: правки вносятся точечно
- * (jsonc-parser), форма перерисовывается при любом изменении документа.
+ * - Зарегистрирован как `CustomTextEditorProvider` (`1c-agy-tools.profileEditor`)
+ *   для `**\/.agt/infobase-links.json`.
+ * - Пароли привязок ИБ хранятся строго в `vscode.SecretStorage` (`infobaseSecretKey(id)`).
+ * - Секретные переменные `.env` (`/PASSWORD|PWD|SECRET|TOKEN|KEY|PASS/i`) маскируются
+ *   и редактируются только в режиме write-only через `showInputBox({ password: true })`
+ *   без отправки открытых значений в Webview и без записи в логи.
+ * - Ключи `SYNC_IB_*` и любая привязка/подключение к `DEMOAI27-STR` (`*-STR`) жёстко заблокированы.
+ *
+ * @module profileEditorProvider
  */
 
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import * as fssync from 'node:fs';
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
-import * as jsonc from 'jsonc-parser';
-import { SettingsSchema } from '../../shared/envProfiles';
-import { loadEditorSections, EditorSection, OptionGroup, CatalogOption } from './optionsCatalog';
-import { chromeStyles, CHROME_LABELS } from '../editors/webviewChrome';
-import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { inCurrentProject } from '../../commands/projectScope';
+import {
+	agyUiCssUri,
+	agyUiThemeHtmlAttrs,
+	onDidChangeAnyTheme,
+	readAgyUiThemeConfig,
+} from '../../shared/agyUiTheme';
+import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
+import { infobaseSecretKey, type InfobaseLinkEntry, type InfobaseLinksFile } from '../../shared/infobaseLinksContract';
+import { readInfobases, type InfobaseEntry } from '../../shared/infobaseList';
+import { logger } from '../../shared/logger';
+import { listPlatformVersionsInRoots } from '../../shared/platformBinary';
+import { projectPlatformRoots } from '../../shared/platformSettings';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
+import { infobaseLinksFilePath } from '../../shared/projectStateDir';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { currentRoot } from '../../shared/workspaceProjects';
+import { CHROME_LABELS } from '../editors/webviewChrome';
+import {
+	assertSafeInfobaseOperation,
+	deleteInfobasePassword,
+	resolveInfobasePassword,
+} from '../ibases/infobaseLinksStore';
+import { maskSecrets } from '../repoSync/repoSyncCore';
+import {
+	appendGitignoreRuleIfMissing,
+	EMPTY_INFOBASE_LINKS_SCAFFOLD,
+	isBlockedDotEnvKey,
+	isSecretDotEnvKey,
+	isValidDotEnvKey,
+	parseDotEnvEntries,
+	parseInfobaseLinksDocument,
+	removeInfobaseLinkFromModel,
+	serializeInfobaseLinksDocument,
+	setDefaultInfobaseLinkInModel,
+	togglePinnedInfobaseLinkInModel,
+	updateDotEnvPreservingLines,
+	upsertInfobaseLinkInModel,
+	type DotEnvEntryDto,
+	type DotEnvPatchOperation,
+	type UpsertInfobaseLinkDraft,
+} from './profileEditorCore';
 
-import { pickerFor } from './valuePickers';
+const log = logger.scope('profileEditor');
 
 export const PROFILE_EDITOR_VIEW_TYPE = '1c-agy-tools.profileEditor';
+export const OPEN_PROFILE_EDITOR_COMMAND = '1c-agy-tools.env.openProfileEditor';
 
-/** Заданный в файле параметр секции (для модели формы). */
-interface ModelEntry {
-	key: string;
-	value: unknown;
-	type: string;
-	description: string;
-	default?: unknown;
-	enum?: unknown[];
-	enumLabels?: Record<string, string>;
-	itemsEnum?: unknown[];
-	group: string;
-	/** Ключ найден в каталоге опций (иначе — нестандартный параметр) */
-	known: boolean;
-	/** Подпись кнопки подбора значения; без неё параметр только вписывается руками. */
-	picker?: string;
+const STARTER_DOTENV_CONTENT = [
+	'# Переменные окружения проекта 1С:EDT (секреты не коммитьте в Git)',
+	'# EDT_PROJECT_SRC=./cfg',
+	'# EDT_OUTPUT_DIR=./docs/metadata',
+	'# PROJECT_PREFIX=app_',
+	'# DEV_IB_CONNECTION=Srvr="127.0.0.1";Ref="DEMOAI27";',
+	'# DEV_IB_USER=',
+	'# DEV_IB_PASSWORD=',
+	'',
+].join('\n');
+
+interface InfobaseLinkViewDto extends InfobaseLinkEntry {
+	readonly hasPassword: boolean;
+	readonly secretKeyId: string;
 }
 
-interface ModelSection {
-	id: string;
-	label: string;
-	isMain: boolean;
-	entries: ModelEntry[];
-	/** В каталоге есть что добавить в эту секцию */
-	canAdd: boolean;
+interface DotEnvFileState {
+	readonly exists: boolean;
+	readonly fileName: string;
+	readonly entries: readonly DotEnvEntryDto[];
+	readonly gitIgnored?: boolean;
+	readonly error?: string;
 }
 
-interface EditorModel {
-	schema: SettingsSchema;
-	schemaLabel: string;
-	fileName: string;
-	error?: string;
-	groups: OptionGroup[];
-	sections: ModelSection[];
-	/** Есть командные секции, доступные к добавлению (3.x и секции 2.x) */
-	canAddSection: boolean;
+interface ProfileEditorState {
+	readonly fileName: string;
+	readonly projectRoot: string;
+	readonly parseError?: string;
+	readonly defaultLinkId?: string;
+	readonly links: readonly InfobaseLinkViewDto[];
+	readonly platformVersions: readonly string[];
+	readonly activeEnvironmentId?: string;
+	readonly envFiles: readonly string[];
+	readonly dotEnv: DotEnvFileState;
 }
 
 type WebviewMessage =
-	| { type: 'set'; sectionId: string; key: string; value: unknown }
-	| { type: 'remove'; sectionId: string; key: string }
-	| { type: 'pick'; sectionId: string; key: string }
-	| { type: 'pickAdd'; sectionId: string }
-	| { type: 'pickSection' }
-	| { type: 'openJson' };
+	| { type: 'ready' }
+	| { type: 'refresh' }
+	| { type: 'openJson' }
+	| { type: 'openDotEnvText' }
+	| { type: 'upsertLink'; draft: UpsertInfobaseLinkDraft }
+	| { type: 'removeLink'; linkId: string }
+	| { type: 'setDefaultLink'; linkId: string }
+	| { type: 'togglePinnedLink'; linkId: string; pinned?: boolean }
+	| { type: 'pickFromV8i'; targetLinkId?: string }
+	| { type: 'setLinkPassword'; linkId: string }
+	| { type: 'clearLinkPassword'; linkId: string }
+	| { type: 'createDotEnv' }
+	| { type: 'setEnvValue'; key: string; value: string }
+	| { type: 'setEnvSecret'; key: string }
+	| { type: 'addEnvSecret'; key: string }
+	| { type: 'clearEnvSecret'; key: string }
+	| { type: 'deleteEnvKey'; key: string }
+	| { type: 'addEnvToGitignore' };
+
+function projectRootOf(document: vscode.TextDocument): string {
+	const fileDir = path.dirname(document.uri.fsPath);
+	if (path.basename(fileDir).toLowerCase() === '.agt') {
+		return path.dirname(fileDir);
+	}
+	return currentRoot() ?? fileDir;
+}
+
+function checkGitIgnored(workspaceRoot: string, relPath: string): Promise<boolean | undefined> {
+	return new Promise((resolve) => {
+		const child = spawn('git', ['check-ignore', '-q', '--', relPath], {
+			cwd: workspaceRoot,
+			windowsHide: true,
+		});
+		child.on('error', () => resolve(undefined));
+		child.on('close', (code) => {
+			resolve(code === 0 ? true : code === 1 ? false : undefined);
+		});
+	});
+}
+
+async function applyFullDocumentText(document: vscode.TextDocument, nextText: string): Promise<void> {
+	if (nextText === document.getText()) {
+		return;
+	}
+	const edit = new vscode.WorkspaceEdit();
+	const lastLine = Math.max(0, document.lineCount - 1);
+	const lastChar = document.lineAt(lastLine).text.length;
+	edit.replace(document.uri, new vscode.Range(0, 0, lastLine, lastChar), nextText);
+	await vscode.workspace.applyEdit(edit);
+	await document.save();
+}
+
+async function writeTextFileAtomic(targetPath: string, content: string): Promise<void> {
+	await fs.mkdir(path.dirname(targetPath), { recursive: true });
+	const tmpPath = `${targetPath}.tmp-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2, 8)}`;
+	try {
+		await fs.writeFile(tmpPath, content, 'utf8');
+		await fs.rename(tmpPath, targetPath);
+	} catch (err) {
+		try {
+			await fs.rm(tmpPath, { force: true });
+		} catch {
+			// ignore cleanup error
+		}
+		throw err;
+	}
+}
+
+export async function openProfileEditor(target?: vscode.Uri): Promise<void> {
+	if (target instanceof vscode.Uri) {
+		await vscode.commands.executeCommand('vscode.openWith', target, PROFILE_EDITOR_VIEW_TYPE);
+		return;
+	}
+
+	const workspaceRoot = ProjectRuntimeContext.getInstance().getWorkspaceRoot() ?? currentRoot();
+	if (!workspaceRoot) {
+		showWorkspaceRequired();
+		return;
+	}
+
+	const targetPath = infobaseLinksFilePath(workspaceRoot);
+	if (!fssync.existsSync(targetPath)) {
+		await writeTextFileAtomic(targetPath, EMPTY_INFOBASE_LINKS_SCAFFOLD);
+	}
+	await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(targetPath), PROFILE_EDITOR_VIEW_TYPE);
+}
+
+export function registerProfileEditorFeature(context: vscode.ExtensionContext): vscode.Disposable[] {
+	return [
+		vscode.window.registerCustomEditorProvider(
+			PROFILE_EDITOR_VIEW_TYPE,
+			new ProfileEditorProvider(context),
+			{
+				webviewOptions: { retainContextWhenHidden: true },
+				supportsMultipleEditorsPerDocument: false,
+			}
+		),
+		vscode.commands.registerCommand(
+			'1c-agy-tools.env.openProfileEditor',
+			inCurrentProject(async (target?: vscode.Uri) => {
+				await openProfileEditor(target);
+			})
+		),
+	];
+}
 
 export class ProfileEditorProvider implements vscode.CustomTextEditorProvider {
-	constructor(
-		private readonly extensionPath: string,
-		private readonly extensionUri: vscode.Uri
-	) {}
+	constructor(private readonly context: vscode.ExtensionContext) {}
 
 	public static register(context: vscode.ExtensionContext): vscode.Disposable {
-		return vscode.window.registerCustomEditorProvider(
-			PROFILE_EDITOR_VIEW_TYPE,
-			new ProfileEditorProvider(context.extensionPath, context.extensionUri),
-			{ webviewOptions: { retainContextWhenHidden: true } }
-		);
+		return vscode.Disposable.from(...registerProfileEditorFeature(context));
 	}
 
 	public async resolveCustomTextEditor(
 		document: vscode.TextDocument,
 		webviewPanel: vscode.WebviewPanel
 	): Promise<void> {
-		webviewPanel.webview.options = { enableScripts: true };
-		webviewPanel.webview.html = await buildHtml(this.extensionUri);
-
-		const postModel = (): void => {
-			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
+		webviewPanel.webview.options = {
+			enableScripts: true,
+			localResourceRoots: [vscode.Uri.joinPath(this.context.extensionUri, 'resources', 'webview')],
 		};
+		webviewPanel.webview.html = await buildHtml(webviewPanel.webview, this.context.extensionUri);
+
+		const projectRoot = projectRootOf(document);
+		const runtime = ProjectRuntimeContext.getInstance(this.context);
+
 		const postTheme = (uiTheme = readAgyUiThemeConfig()): void => {
 			void webviewPanel.webview.postMessage({ type: 'agyThemeChanged', uiTheme });
 		};
 
-		const changeSubscription = vscode.workspace.onDidChangeTextDocument((event) => {
-			if (event.document.uri.toString() === document.uri.toString()) {
-				postModel();
-			}
-		});
-		const themeSubscription = onDidChangeAnyTheme((uiTheme) => postTheme(uiTheme));
+		const postModel = async (): Promise<void> => {
+			const model = await this.buildModel(document, projectRoot);
+			void webviewPanel.webview.postMessage({ type: 'model', model });
+		};
+
+		const postNotice = (kind: 'ok' | 'error', scope: 'links' | 'dotenv', message: string): void => {
+			void webviewPanel.webview.postMessage({ type: 'notice', kind, scope, message });
+		};
+
+		const fsWatcher = vscode.workspace.createFileSystemWatcher(
+			new vscode.RelativePattern(projectRoot, '{.env,.env.*,.gitignore}')
+		);
+
+		const subscriptions: vscode.Disposable[] = [
+			vscode.workspace.onDidChangeTextDocument((event) => {
+				if (event.document.uri.toString() === document.uri.toString()) {
+					void postModel();
+				}
+			}),
+			onDidChangeAnyTheme((uiTheme) => postTheme(uiTheme)),
+			runtime.onDidChangeRuntimeState(() => void postModel()),
+			fsWatcher,
+			fsWatcher.onDidCreate(() => void postModel()),
+			fsWatcher.onDidChange(() => void postModel()),
+			fsWatcher.onDidDelete(() => void postModel()),
+		];
+
 		webviewPanel.onDidDispose(() => {
-			changeSubscription.dispose();
-			themeSubscription.dispose();
+			for (const sub of subscriptions) {
+				sub.dispose();
+			}
 		});
 
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
-			switch (message.type) {
-				case 'openJson':
-					await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
-					return;
-				case 'set':
-					await this.setValue(document, message.sectionId, message.key, message.value);
-					return;
-				case 'remove':
-					await this.setValue(document, message.sectionId, message.key, undefined);
-					return;
-				case 'pick':
-					await this.pickValue(document, message.sectionId, message.key);
-					return;
-				case 'pickAdd':
-					await this.pickAndAddOption(document, message.sectionId);
-					return;
-				case 'pickSection':
-					await this.pickAndAddSection(document);
-					return;
+			try {
+				switch (message.type) {
+					case 'ready':
+						postTheme();
+						await postModel();
+						return;
+					case 'refresh':
+						await postModel();
+						return;
+					case 'openJson':
+						await vscode.commands.executeCommand('vscode.openWith', document.uri, 'default');
+						return;
+					case 'openDotEnvText': {
+						const envPath = path.join(projectRoot, '.env');
+						if (!fssync.existsSync(envPath)) {
+							postNotice('error', 'dotenv', 'Файл .env ещё не создан.');
+							return;
+						}
+						await vscode.window.showTextDocument(vscode.Uri.file(envPath));
+						return;
+					}
+					case 'upsertLink':
+						await this.handleUpsertLink(document, projectRoot, message.draft);
+						postNotice('ok', 'links', `Привязка «${message.draft.name.trim()}» сохранена.`);
+						await postModel();
+						return;
+					case 'removeLink':
+						await this.handleRemoveLink(document, message.linkId);
+						postNotice('ok', 'links', 'Привязка ИБ удалена.');
+						await postModel();
+						return;
+					case 'setDefaultLink':
+						await this.handleSetDefaultLink(document, message.linkId);
+						postNotice('ok', 'links', 'Основная ИБ проекта обновлена.');
+						await postModel();
+						return;
+					case 'togglePinnedLink':
+						await this.handleTogglePinnedLink(document, message.linkId, message.pinned);
+						await postModel();
+						return;
+					case 'pickFromV8i': {
+						const picked = await this.pickInfobaseFromV8i(projectRoot);
+						if (!picked) {
+							return;
+						}
+						if (message.targetLinkId) {
+							void webviewPanel.webview.postMessage({
+								type: 'v8iPicked',
+								targetLinkId: message.targetLinkId,
+								entry: {
+									name: picked.name,
+									connect: picked.connect,
+									infobaseId: picked.id,
+									platformVersion: picked.version,
+								},
+							});
+						} else {
+							await this.handleUpsertLink(document, projectRoot, {
+								name: picked.name,
+								connect: picked.connect,
+								infobaseId: picked.id,
+								platformVersion: picked.version,
+								pinned: true,
+								source: 'wizard',
+							});
+							postNotice('ok', 'links', `Добавлена ИБ «${picked.name}» из ibases.v8i.`);
+							await postModel();
+						}
+						return;
+					}
+					case 'setLinkPassword':
+						await this.handleSetLinkPassword(document, message.linkId, postNotice);
+						await postModel();
+						return;
+					case 'clearLinkPassword':
+						await this.handleClearLinkPassword(document, message.linkId, postNotice);
+						await postModel();
+						return;
+					case 'createDotEnv':
+						await this.handleCreateDotEnv(projectRoot);
+						postNotice('ok', 'dotenv', 'Создан файл .env в корне проекта.');
+						await postModel();
+						return;
+					case 'setEnvValue':
+						await this.handleSetEnvValue(projectRoot, message.key, message.value);
+						postNotice('ok', 'dotenv', `Переменная ${message.key.trim()} сохранена в .env.`);
+						await postModel();
+						return;
+					case 'setEnvSecret':
+					case 'addEnvSecret':
+						await this.handleSetEnvSecretPrompt(projectRoot, message.key, postNotice);
+						await postModel();
+						return;
+					case 'clearEnvSecret':
+						await this.handlePatchDotEnv(
+							projectRoot,
+							[{ type: 'set', key: message.key, value: '' }],
+							[]
+						);
+						postNotice('ok', 'dotenv', `Значение секрета ${message.key.trim()} очищено.`);
+						await postModel();
+						return;
+					case 'deleteEnvKey':
+						await this.handlePatchDotEnv(
+							projectRoot,
+							[{ type: 'delete', key: message.key }],
+							[]
+						);
+						postNotice('ok', 'dotenv', `Переменная ${message.key.trim()} удалена из .env.`);
+						await postModel();
+						return;
+					case 'addEnvToGitignore': {
+						const added = await this.handleAddEnvToGitignore(projectRoot);
+						postNotice(
+							'ok',
+							'dotenv',
+							added ? 'Правило .env добавлено в .gitignore.' : '.env уже присутствует в .gitignore.'
+						);
+						await postModel();
+						return;
+					}
+				}
+			} catch (err) {
+				const safeMsg = maskSecrets(err instanceof Error ? err.message : String(err), []);
+				const scope: 'links' | 'dotenv' =
+					message.type === 'createDotEnv' ||
+					message.type === 'setEnvValue' ||
+					message.type === 'setEnvSecret' ||
+					message.type === 'addEnvSecret' ||
+					message.type === 'clearEnvSecret' ||
+					message.type === 'deleteEnvKey' ||
+					message.type === 'addEnvToGitignore' ||
+					message.type === 'openDotEnvText'
+						? 'dotenv'
+						: 'links';
+				log.warn(`Ошибка операции ${message.type}: ${safeMsg}`);
+				postNotice('error', scope, safeMsg);
+				void vscode.window.showErrorMessage(safeMsg);
 			}
 		});
 
 		postTheme();
-		postModel();
+		await postModel();
 	}
 
-	private sectionsFor(document: vscode.TextDocument): { sections: EditorSection[]; groups: OptionGroup[] } {
-		return loadEditorSections(this.extensionPath, detectSchema(document));
-	}
-
-	/** Подставляет подобранное значение в параметр; отказ пользователя ничего не меняет. */
-	private async pickValue(document: vscode.TextDocument, sectionId: string, key: string): Promise<void> {
-		const value = await pickerFor(key)?.pick();
-		if (value !== undefined) {
-			await this.setValue(document, sectionId, key, value);
+	private readDocumentModel(document: vscode.TextDocument): {
+		file: InfobaseLinksFile;
+		parseError?: string;
+	} {
+		const parsed = parseInfobaseLinksDocument(document.getText());
+		if (!parsed.ok) {
+			return { file: { version: 1, links: [] }, parseError: parsed.error };
 		}
+		return { file: parsed.file };
 	}
 
-	private async setValue(
+	private async buildModel(
 		document: vscode.TextDocument,
-		sectionId: string,
-		key: string,
-		value: unknown
-	): Promise<void> {
-		const { sections } = this.sectionsFor(document);
-		const section = sections.find((candidate) => candidate.id === sectionId);
-		const jsonPath = [...(section?.jsonPath ?? [sectionId]), key];
-		const edits = jsonc.modify(document.getText(), jsonPath, value, { formattingOptions: FORMATTING });
-		await applyJsoncEdits(document, edits);
-	}
+		projectRoot: string
+	): Promise<ProfileEditorState> {
+		const fileName = path.basename(document.uri.fsPath) || 'infobase-links.json';
+		const { file, parseError } = this.readDocumentModel(document);
 
-	/** Нативный QuickPick: добавить параметр из каталога в секцию. */
-	private async pickAndAddOption(document: vscode.TextDocument, sectionId: string): Promise<void> {
-		const { sections, groups } = this.sectionsFor(document);
-		const section = sections.find((candidate) => candidate.id === sectionId);
-		if (!section) {
-			return;
-		}
-		const existing = sectionValues(document, section);
-		const addable = section.options.filter((option) => !(option.key in existing));
-		if (addable.length === 0) {
-			void vscode.window.showInformationMessage('Все параметры этой секции уже заданы.');
-			return;
-		}
-
-		const groupLabel = new Map(groups.map((group) => [group.id, group.label]));
-		const items: (vscode.QuickPickItem & { option?: CatalogOption })[] = [];
-		let lastGroup: string | undefined;
-		for (const option of addable) {
-			if (section.isMain && option.group !== lastGroup) {
-				lastGroup = option.group;
-				items.push({ label: groupLabel.get(option.group) ?? option.group, kind: vscode.QuickPickItemKind.Separator });
-			}
-			items.push({
-				label: option.key,
-				description: option.description.length > 110 ? `${option.description.slice(0, 110)}…` : option.description,
-				option,
-			});
-		}
-
-		const picked = await vscode.window.showQuickPick(items, {
-			title: `Добавить параметр — ${section.label}`,
-			placeHolder: 'Поиск по имени или описанию…',
-			matchOnDescription: true,
-		});
-		if (!picked?.option) {
-			return;
-		}
-		await this.setValue(document, sectionId, picked.option.key, initialValue(picked.option));
-	}
-
-	/** Нативный QuickPick: добавить секцию команды и сразу первый параметр в неё. */
-	private async pickAndAddSection(document: vscode.TextDocument): Promise<void> {
-		const { sections } = this.sectionsFor(document);
-		const commandSections = sections.filter((section) => !section.isMain && section.advertised);
-		const picked = await vscode.window.showQuickPick(
-			commandSections.map((section) => ({
-				label: section.label.replace(/^Команда: /, ''),
-				description: `${section.options.length} параметров`,
-				detail: section.hint,
-				section,
-			})),
-			{ title: 'Параметры для команды', placeHolder: 'Команда vanessa-runner…' }
+		const links: InfobaseLinkViewDto[] = await Promise.all(
+			file.links.map(async (entry): Promise<InfobaseLinkViewDto> => {
+				const pwd = await resolveInfobasePassword(this.context.secrets, entry);
+				return {
+					...entry,
+					hasPassword: pwd !== undefined && pwd.length > 0,
+					secretKeyId: infobaseSecretKey(entry.id),
+				};
+			})
 		);
-		if (!picked) {
-			return;
-		}
-		await this.pickAndAddOption(document, picked.section.id);
-	}
 
-	/** Собирает модель формы: заданные значения документа + метаданные каталога. */
-	private buildModel(document: vscode.TextDocument): EditorModel {
-		const schema = detectSchema(document);
-		const fileName = document.uri.path.split('/').pop() ?? document.uri.path;
-		const base: EditorModel = {
-			schema,
-			schemaLabel: schema === 'v3' ? 'vanessa-runner 3 · autumn-properties' : 'vanessa-runner 2 · env.json',
+		const platformVersions = listPlatformVersionsInRoots(projectPlatformRoots(projectRoot), '1cv8');
+		const runtime = ProjectRuntimeContext.getInstance(this.context);
+		const summary = runtime.runWithProjectRoot(projectRoot, () => runtime.launchSummary());
+
+		const dotEnv = await this.readDotEnvState(projectRoot);
+
+		return {
 			fileName,
-			groups: [],
-			sections: [],
-			canAddSection: false,
+			projectRoot,
+			...(parseError ? { parseError } : {}),
+			...(file.defaultLinkId ? { defaultLinkId: file.defaultLinkId } : {}),
+			links,
+			platformVersions,
+			...(summary.envId ? { activeEnvironmentId: summary.envId } : {}),
+			envFiles: summary.envFiles,
+			dotEnv,
 		};
+	}
 
-		let root: unknown;
+	private async readDotEnvState(projectRoot: string): Promise<DotEnvFileState> {
+		const envPath = path.join(projectRoot, '.env');
+		const exists = fssync.existsSync(envPath);
+		const gitIgnored = exists ? await checkGitIgnored(projectRoot, '.env') : undefined;
+
+		if (!exists) {
+			return {
+				exists: false,
+				fileName: '.env',
+				entries: [],
+				...(gitIgnored !== undefined ? { gitIgnored } : {}),
+			};
+		}
+
 		try {
-			root = document.getText().trim() === '' ? {} : jsonc.parse(document.getText());
-		} catch {
-			root = undefined;
+			const raw = await fs.readFile(envPath, 'utf8');
+			const parsed = parseDotEnvEntries(raw);
+			return {
+				exists: true,
+				fileName: '.env',
+				entries: parsed.entries,
+				...(gitIgnored !== undefined ? { gitIgnored } : {}),
+			};
+		} catch (err) {
+			return {
+				exists: true,
+				fileName: '.env',
+				entries: [],
+				...(gitIgnored !== undefined ? { gitIgnored } : {}),
+				error: `Не удалось прочитать .env: ${err instanceof Error ? err.message : String(err)}`,
+			};
 		}
-		if (typeof root !== 'object' || root === null || Array.isArray(root)) {
-			return { ...base, error: 'Файл не является JSON-объектом — исправьте его в текстовом редакторе.' };
+	}
+
+	private async handleUpsertLink(
+		document: vscode.TextDocument,
+		projectRoot: string,
+		draft: UpsertInfobaseLinkDraft
+	): Promise<void> {
+		const { file, parseError } = this.readDocumentModel(document);
+		if (parseError) {
+			throw new Error(parseError);
 		}
+		const nextFile = upsertInfobaseLinkInModel(file, draft, { projectRoot });
+		await applyFullDocumentText(document, serializeInfobaseLinksDocument(nextFile));
+		ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+	}
 
-		const { sections, groups } = this.sectionsFor(document);
-		base.groups = groups;
-		base.canAddSection = sections.some((section) => !section.isMain);
+	private async handleRemoveLink(document: vscode.TextDocument, linkId: string): Promise<void> {
+		const { file, parseError } = this.readDocumentModel(document);
+		if (parseError) {
+			throw new Error(parseError);
+		}
+		const removed = file.links.find((entry) => entry.id === linkId);
+		const nextFile = removeInfobaseLinkFromModel(file, linkId);
+		await applyFullDocumentText(document, serializeInfobaseLinksDocument(nextFile));
+		if (removed) {
+			await this.clearAllPasswordKeysForEntry(removed);
+		}
+		ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+	}
 
-		for (const section of sections) {
-			const values = sectionValues(document, section, root);
-			const catalogByKey = new Map(section.options.map((option) => [option.key, option]));
+	private async handleSetDefaultLink(document: vscode.TextDocument, linkId: string): Promise<void> {
+		const { file, parseError } = this.readDocumentModel(document);
+		if (parseError) {
+			throw new Error(parseError);
+		}
+		const nextFile = setDefaultInfobaseLinkInModel(file, linkId);
+		await applyFullDocumentText(document, serializeInfobaseLinksDocument(nextFile));
+		ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+	}
 
-			const entries: ModelEntry[] = [];
-			for (const [key, value] of Object.entries(values)) {
-				// вложенные объекты (подсекции 3.x) редактируются в своих секциях
-				if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
-					continue;
-				}
-				const option = catalogByKey.get(key);
-				entries.push({
-					key,
-					value,
-					type: option?.type ?? typeOfValue(value),
-					description: option?.description ?? 'Нестандартный параметр (нет в каталоге vanessa-runner)',
-					default: option?.default,
-					enum: option?.enum,
-					enumLabels: option?.enumLabels,
-					itemsEnum: option?.itemsEnum,
-					group: option?.group ?? 'other',
-					known: option !== undefined,
-					picker: pickerFor(key)?.label,
-				});
+	private async handleTogglePinnedLink(
+		document: vscode.TextDocument,
+		linkId: string,
+		pinned?: boolean
+	): Promise<void> {
+		const { file, parseError } = this.readDocumentModel(document);
+		if (parseError) {
+			throw new Error(parseError);
+		}
+		const nextFile = togglePinnedInfobaseLinkInModel(file, linkId, pinned);
+		await applyFullDocumentText(document, serializeInfobaseLinksDocument(nextFile));
+		ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+	}
+
+	private async pickInfobaseFromV8i(projectRoot: string): Promise<InfobaseEntry | undefined> {
+		const entries = readInfobases();
+		const safeEntries: InfobaseEntry[] = [];
+		let blockedCount = 0;
+
+		for (const entry of entries) {
+			try {
+				assertSafeInfobaseOperation(entry.connect, projectRoot);
+				safeEntries.push(entry);
+			} catch {
+				blockedCount++;
 			}
-			entries.sort((a, b) => {
-				const orderA = catalogByKey.get(a.key)?.order ?? Number.MAX_SAFE_INTEGER;
-				const orderB = catalogByKey.get(b.key)?.order ?? Number.MAX_SAFE_INTEGER;
-				return orderA - orderB || a.key.localeCompare(b.key);
-			});
-
-			const canAdd = section.options.some((option) => !(option.key in values));
-			// командные секции показываем только когда в них что-то задано;
-			// добавить новую можно через «Параметры команды…»
-			if (!section.isMain && entries.length === 0) {
-				continue;
-			}
-			base.sections.push({ id: section.id, label: section.label, isMain: section.isMain, entries, canAdd });
 		}
-		return base;
-	}
-}
 
-const FORMATTING: jsonc.FormattingOptions = { insertSpaces: false, tabSize: 4, eol: '\n' };
-
-/** Начальное значение добавляемого параметра: default каталога или нейтральное по типу. */
-function initialValue(option: CatalogOption): unknown {
-	if (option.default !== undefined) {
-		return option.default;
-	}
-	switch (option.type) {
-		case 'boolean':
-			return true;
-		case 'array':
-			return [];
-		case 'number':
-		case 'integer':
-			return 0;
-		default:
-			return option.enum?.length ? String(option.enum[0]) : '';
-	}
-}
-
-/** Значения секции из документа (плоский объект секции). */
-function sectionValues(
-	document: vscode.TextDocument,
-	section: EditorSection,
-	parsedRoot?: unknown
-): Record<string, unknown> {
-	const root = parsedRoot ?? safeParse(document);
-	const value = valueAtPath(root, section.jsonPath);
-	return typeof value === 'object' && value !== null && !Array.isArray(value)
-		? (value as Record<string, unknown>)
-		: {};
-}
-
-function safeParse(document: vscode.TextDocument): unknown {
-	try {
-		return document.getText().trim() === '' ? {} : jsonc.parse(document.getText());
-	} catch {
-		return {};
-	}
-}
-
-/** Схема файла: по корневому ключу `vrunner`, затем по имени файла. */
-function detectSchema(document: vscode.TextDocument): SettingsSchema {
-	const root = safeParse(document);
-	if (typeof root === 'object' && root !== null && 'vrunner' in root) {
-		return 'v3';
-	}
-	const fileName = document.uri.path.split('/').pop() ?? '';
-	return fileName.startsWith('autumn-properties') ? 'v3' : 'v2';
-}
-
-function valueAtPath(root: unknown, jsonPath: string[]): unknown {
-	let current: unknown = root;
-	for (const segment of jsonPath) {
-		if (typeof current !== 'object' || current === null) {
+		if (safeEntries.length === 0) {
+			void vscode.window.showInformationMessage(
+				blockedCount > 0
+					? 'В списке ibases.v8i не найдено безопасных ИБ (сервисные базы *-STR скрыты).'
+					: 'Список информационных баз ibases.v8i пуст.'
+			);
 			return undefined;
 		}
-		current = (current as Record<string, unknown>)[segment];
+
+		const picked = await vscode.window.showQuickPick(
+			safeEntries.map((entry) => ({
+				label: entry.name,
+				description: entry.connect,
+				detail: [entry.folder !== '/' ? entry.folder : undefined, entry.version ? `Платформа ${entry.version}` : undefined]
+					.filter(Boolean)
+					.join(' · ') || undefined,
+				entry,
+			})),
+			{
+				title: 'Выбор информационной базы из ibases.v8i',
+				placeHolder: 'Поиск по имени или строке подключения…',
+				matchOnDescription: true,
+				matchOnDetail: true,
+				ignoreFocusOut: true,
+			}
+		);
+
+		if (!picked) {
+			return undefined;
+		}
+
+		assertSafeInfobaseOperation(picked.entry.connect, projectRoot);
+		return picked.entry;
 	}
-	return current;
+
+	private async handleSetLinkPassword(
+		document: vscode.TextDocument,
+		linkId: string,
+		postNotice: (kind: 'ok' | 'error', scope: 'links' | 'dotenv', message: string) => void
+	): Promise<void> {
+		const { file } = this.readDocumentModel(document);
+		const entry = file.links.find((item) => item.id === linkId);
+		if (!entry) {
+			throw new Error('Привязка ИБ не найдена. Сохраните новую привязку перед заданием пароля.');
+		}
+
+		const pwd = await vscode.window.showInputBox({
+			title: `Пароль для «${entry.name}»`,
+			prompt: 'Пароль сохраняется в зашифрованном VS Code SecretStorage (не попадает в .agt/infobase-links.json). Пустое значение очищает пароль.',
+			password: true,
+			ignoreFocusOut: true,
+		});
+		if (pwd === undefined) {
+			return;
+		}
+
+		if (pwd === '') {
+			await this.clearAllPasswordKeysForEntry(entry);
+			postNotice('ok', 'links', `Пароль для «${entry.name}» удалён из SecretStorage.`);
+			return;
+		}
+
+		await this.context.secrets.store(infobaseSecretKey(entry.id), pwd);
+		// Очищаем устаревший дублирующий ключ по connect, чтобы resolveInfobasePassword брал актуальный по id
+		if (entry.connect.trim() !== entry.id.trim()) {
+			await deleteInfobasePassword(this.context.secrets, entry.connect);
+		}
+		postNotice('ok', 'links', `Пароль для «${entry.name}» сохранён в SecretStorage.`);
+	}
+
+	private async handleClearLinkPassword(
+		document: vscode.TextDocument,
+		linkId: string,
+		postNotice: (kind: 'ok' | 'error', scope: 'links' | 'dotenv', message: string) => void
+	): Promise<void> {
+		const { file } = this.readDocumentModel(document);
+		const entry = file.links.find((item) => item.id === linkId);
+		if (!entry) {
+			return;
+		}
+		await this.clearAllPasswordKeysForEntry(entry);
+		postNotice('ok', 'links', `Пароль для «${entry.name}» удалён из SecretStorage.`);
+	}
+
+	private async clearAllPasswordKeysForEntry(entry: InfobaseLinkEntry): Promise<void> {
+		await deleteInfobasePassword(this.context.secrets, entry.id);
+		if (entry.infobaseId) {
+			await deleteInfobasePassword(this.context.secrets, entry.infobaseId);
+		}
+		if (entry.connect) {
+			await deleteInfobasePassword(this.context.secrets, entry.connect);
+		}
+	}
+
+	private async handleCreateDotEnv(projectRoot: string): Promise<void> {
+		const envPath = path.join(projectRoot, '.env');
+		if (!fssync.existsSync(envPath)) {
+			await writeTextFileAtomic(envPath, STARTER_DOTENV_CONTENT);
+		}
+		ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+	}
+
+	private async handleSetEnvValue(projectRoot: string, rawKey: string, value: string): Promise<void> {
+		const key = rawKey.trim();
+		if (!isValidDotEnvKey(key)) {
+			throw new Error(`Недопустимое имя переменной .env: «${rawKey}».`);
+		}
+		if (isBlockedDotEnvKey(key)) {
+			throw new Error(`Редактирование переменной «${key}» заблокировано (контур SYNC_IB_*).`);
+		}
+		if (isSecretDotEnvKey(key)) {
+			throw new Error(
+				`Переменная «${key}» является секретной — используйте защищённый ввод «Задать…» (write-only).`
+			);
+		}
+		await this.handlePatchDotEnv(projectRoot, [{ type: 'set', key, value }], []);
+	}
+
+	private async handleSetEnvSecretPrompt(
+		projectRoot: string,
+		rawKey: string,
+		postNotice: (kind: 'ok' | 'error', scope: 'links' | 'dotenv', message: string) => void
+	): Promise<void> {
+		const key = rawKey.trim();
+		if (!isValidDotEnvKey(key)) {
+			throw new Error(`Недопустимое имя переменной .env: «${rawKey}».`);
+		}
+		if (isBlockedDotEnvKey(key)) {
+			throw new Error(`Редактирование переменной «${key}» заблокировано (контур SYNC_IB_*).`);
+		}
+		const secretValue = await vscode.window.showInputBox({
+			title: `Задать секрет ${key}`,
+			prompt: 'Значение будет записано в .env в режиме write-only и никогда не отображается в интерфейсе.',
+			password: true,
+			ignoreFocusOut: true,
+		});
+		if (secretValue === undefined) {
+			return;
+		}
+		await this.handlePatchDotEnv(
+			projectRoot,
+			[{ type: 'set', key, value: secretValue }],
+			secretValue ? [secretValue] : []
+		);
+		postNotice(
+			'ok',
+			'dotenv',
+			secretValue
+				? `Секрет ${key} сохранён в .env (скрыто).`
+				: `Значение секрета ${key} очищено в .env.`
+		);
+	}
+
+	private async handlePatchDotEnv(
+		projectRoot: string,
+		operations: readonly DotEnvPatchOperation[],
+		secretsToMask: readonly string[]
+	): Promise<void> {
+		const envPath = path.join(projectRoot, '.env');
+		let currentText = '';
+		if (fssync.existsSync(envPath)) {
+			currentText = await fs.readFile(envPath, 'utf8');
+		}
+		try {
+			const nextText = updateDotEnvPreservingLines(currentText, operations, { projectRoot });
+			await writeTextFileAtomic(envPath, nextText);
+			ProjectRuntimeContext.getInstance(this.context).notifyRuntimeStateChanged();
+		} catch (err) {
+			const msg = err instanceof Error ? err.message : String(err);
+			throw new Error(maskSecrets(msg, secretsToMask));
+		}
+	}
+
+	private async handleAddEnvToGitignore(projectRoot: string): Promise<boolean> {
+		const gitignorePath = path.join(projectRoot, '.gitignore');
+		let existing = '';
+		if (fssync.existsSync(gitignorePath)) {
+			existing = await fs.readFile(gitignorePath, 'utf8');
+		}
+		const { updated, changed } = appendGitignoreRuleIfMissing(existing, '.env');
+		if (!changed) {
+			return false;
+		}
+		await writeTextFileAtomic(gitignorePath, updated);
+		return true;
+	}
 }
 
-function typeOfValue(value: unknown): string {
-	if (typeof value === 'boolean') {
-		return 'boolean';
-	}
-	if (typeof value === 'number') {
-		return 'number';
-	}
-	if (Array.isArray(value)) {
-		return 'array';
-	}
-	return 'string';
-}
+async function buildHtml(webview: vscode.Webview, extensionUri: vscode.Uri): Promise<string> {
+	const nonce = randomBytes(16).toString('base64');
+	const uiTheme = readAgyUiThemeConfig();
+	const cssUri = webview.asWebviewUri(
+		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'profile-editor.css')
+	).toString();
+	const jsUri = webview.asWebviewUri(
+		vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'profile-editor.js')
+	).toString();
 
-async function applyJsoncEdits(document: vscode.TextDocument, edits: jsonc.Edit[]): Promise<void> {
-	const workspaceEdit = new vscode.WorkspaceEdit();
-	for (const edit of edits) {
-		const start = document.positionAt(edit.offset);
-		const end = document.positionAt(edit.offset + edit.length);
-		workspaceEdit.replace(document.uri, new vscode.Range(start, end), edit.content);
-	}
-	await vscode.workspace.applyEdit(workspaceEdit);
-	await document.save();
-}
-
-/** HTML формы: рендер модели в инлайн-скрипте, правки уходят в extension. */
-async function buildHtml(extensionUri: vscode.Uri): Promise<string> {
-	const nonce = Math.random().toString(36).slice(2);
 	const template = await loadWebviewTemplate(extensionUri, 'profile-editor.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: webview.cspSource,
 		NONCE: nonce,
-		CHROME_STYLES: chromeStyles(),
-		ADD_LABEL: CHROME_LABELS.add,
+		AGY_UI_CSS_URI: agyUiCssUri(webview, extensionUri),
+		AGY_UI_ATTRS: agyUiThemeHtmlAttrs(uiTheme),
+		CSS_URI: cssUri,
+		JS_URI: jsUri,
 		JSON_LABEL: CHROME_LABELS.json,
 	});
 }

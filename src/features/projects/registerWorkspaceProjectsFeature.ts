@@ -1,34 +1,42 @@
 import * as vscode from 'vscode';
-import { readProjectLaunch } from '../../shared/projectState';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { registerWorkspaceProjectCommands } from './workspaceProjectCommands';
-import { WORKSPACE_PROJECTS_VIEW_ID, WorkspaceProjectsTreeProvider } from './workspaceProjectsView';
 import { workspaceProjectsSource } from './workspaceProjectsSource';
 
+export interface RegisterWorkspaceProjectsFeatureOptions {
+	readonly onRefreshView?: () => void;
+}
+
 /**
- * Регистрирует вид «Рабочая область» и команды «1С: Проект».
+ * Регистрирует команды «1С: Проект» и отслеживание привязок ИБ рабочей области.
  *
  * @param context - Контекст расширения
  * @param showNoProjects - Сообщение, что проектов нет
+ * @param options - Дополнительные привязки обновления Studio-вида
  */
 export function registerWorkspaceProjectsFeature(
 	context: vscode.ExtensionContext,
-	showNoProjects: () => void
+	showNoProjects: () => void,
+	options?: RegisterWorkspaceProjectsFeatureOptions
 ): void {
 	const source = workspaceProjectsSource();
-	const vrunner = VRunnerManager.getInstance(context);
-	const launchChanged = new vscode.EventEmitter<void>();
-	const provider = new WorkspaceProjectsTreeProvider(source, readProjectLaunch, launchChanged.event);
-	const treeView = vscode.window.createTreeView(WORKSPACE_PROJECTS_VIEW_ID, {
-		treeDataProvider: provider,
-		showCollapseAll: false,
-	});
+	const runtime = ProjectRuntimeContext.getInstance(context);
+	const refreshView = (): void => {
+		options?.onRefreshView?.();
+	};
+	const linksPattern = `**/${AGT_INFOBASE_LINKS_REL_PATH.replace(/\\/g, '/')}`;
+	const linksWatcher = vscode.workspace.createFileSystemWatcher(linksPattern);
+
 	context.subscriptions.push(
-		launchChanged,
-		vrunner.onDidChangeActiveEnvProfile(() => launchChanged.fire()),
-		vrunner.onDidChangeActiveEnvironment(() => launchChanged.fire()),
-		provider,
-		treeView,
-		...registerWorkspaceProjectCommands(source, showNoProjects)
+		linksWatcher,
+		linksWatcher.onDidCreate(refreshView),
+		linksWatcher.onDidChange(refreshView),
+		linksWatcher.onDidDelete(refreshView),
+		runtime.onDidChangeActiveEnvironment(refreshView),
+		runtime.onDidChangeRuntimeState(refreshView),
+		...registerWorkspaceProjectCommands(source, showNoProjects, {
+			refreshView,
+		})
 	);
 }

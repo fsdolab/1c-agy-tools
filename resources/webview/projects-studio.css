@@ -1,0 +1,851 @@
+/*
+ * 1C-AGY Studio UI — Единая Studio-панель «1С: Проекты».
+ * Поддержка Light / Dark / High Contrast поверх agy-studio-ui.css.
+ */
+
+html,
+body {
+	margin: 0;
+	padding: 0;
+	height: 100%;
+	overflow: hidden;
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	color: var(--vscode-foreground);
+	background-color: var(--vscode-sideBar-background);
+}
+
+body {
+	background-color: var(--vscode-sideBar-background);
+	color: var(--vscode-foreground);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light,
+body[data-agy-color-kind="light"],
+body[data-agy-color-kind="highContrastLight"] {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light),
+body[data-agy-color-kind="dark"],
+body[data-agy-color-kind="highContrast"] {
+	color-scheme: dark;
+}
+
+body.vscode-high-contrast,
+body.vscode-high-contrast-light,
+body[data-agy-color-kind="highContrast"],
+body[data-agy-color-kind="highContrastLight"] {
+	--ps-card-border: var(--vscode-contrastBorder, var(--vscode-panel-border));
+	--ps-card-active-border: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	--ps-card-bg: var(--vscode-sideBar-background);
+}
+
+:root {
+	--ps-card-border: var(--agy-border-subtle, rgba(128, 128, 128, 0.2));
+	--ps-card-active-border: var(--agy-accent, var(--vscode-focusBorder));
+	--ps-card-bg: var(--agy-surface-2, rgba(128, 128, 128, 0.08));
+}
+
+.hidden {
+	display: none !important;
+}
+
+.ps-shell {
+	display: flex;
+	flex-direction: column;
+	height: 100vh;
+	min-height: 0;
+	box-sizing: border-box;
+}
+
+/* Header + Toolbar */
+.ps-header {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 4px;
+	padding: 6px 8px;
+	border-bottom: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+	background: var(--agy-surface-1, transparent);
+	flex-shrink: 0;
+}
+
+body[data-agy-style="classic"] .ps-header {
+	background: transparent;
+}
+
+.ps-toolbar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	min-width: 0;
+}
+
+.ps-toolbar-right {
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	flex-shrink: 0;
+}
+
+.ps-tool-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 22px;
+	padding: 0 7px;
+	border-radius: var(--agy-radius-xs, 4px);
+	border: 1px solid var(--agy-border, var(--vscode-panel-border));
+	background: var(--agy-surface-2, transparent);
+	color: var(--agy-text, var(--vscode-foreground));
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.ps-tool-btn:hover:not(:disabled) {
+	background: var(--vscode-list-hoverBackground);
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+}
+
+.ps-tool-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
+}
+
+.ps-tool-btn.ps-tool-primary {
+	background: var(--agy-accent-gradient, var(--vscode-button-background));
+	color: var(--agy-accent-fg, var(--vscode-button-foreground));
+	border-color: transparent;
+	font-weight: 600;
+}
+
+.ps-tool-btn.ps-tool-primary:hover:not(:disabled) {
+	filter: brightness(1.07);
+}
+
+.ps-tool-btn.ps-icon-only {
+	width: 22px;
+	padding: 0;
+	justify-content: center;
+	font-size: 12px;
+}
+
+.ps-count-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 14px;
+	height: 14px;
+	padding: 0 4px;
+	border-radius: 999px;
+	background: var(--agy-accent, var(--vscode-badge-background));
+	color: var(--agy-accent-fg, var(--vscode-badge-foreground));
+	font-size: 10px;
+	font-weight: 700;
+	line-height: 1;
+}
+
+/* Search Bar */
+.ps-search-bar {
+	padding: 6px 8px 4px 8px;
+	flex-shrink: 0;
+}
+
+.ps-search-wrap {
+	position: relative;
+	display: flex;
+	align-items: center;
+}
+
+.ps-search-ico {
+	position: absolute;
+	left: 7px;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	pointer-events: none;
+}
+
+.ps-search-input {
+	width: 100%;
+	height: 24px;
+	box-sizing: border-box;
+	padding: 2px 22px 2px 24px;
+	border-radius: var(--agy-radius-xs, 4px);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	font-family: inherit;
+	font-size: 12px;
+}
+
+.ps-search-input::placeholder {
+	color: var(--vscode-input-placeholderForeground);
+}
+
+.ps-search-input:focus {
+	outline: 1px solid var(--agy-accent, var(--vscode-focusBorder));
+	border-color: var(--agy-accent, var(--vscode-focusBorder));
+}
+
+.ps-search-clear {
+	position: absolute;
+	right: 3px;
+	width: 18px;
+	height: 18px;
+	border: none;
+	border-radius: var(--agy-radius-xs, 4px);
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	cursor: pointer;
+	font-size: 14px;
+	line-height: 1;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+}
+
+.ps-search-clear:hover {
+	color: var(--vscode-foreground);
+	background: var(--vscode-list-hoverBackground);
+}
+
+/* Filter Chips */
+.ps-chips-bar {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-wrap: wrap;
+	padding: 2px 8px 6px 8px;
+	border-bottom: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+	flex-shrink: 0;
+}
+
+.ps-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 3px;
+	height: 20px;
+	padding: 0 7px;
+	border-radius: var(--agy-radius-pill, 999px);
+	border: 1px solid var(--ps-card-border);
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-family: inherit;
+	font-size: 11px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.ps-chip:hover {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+}
+
+.ps-chip.is-active {
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+	background: var(--agy-accent-soft, var(--vscode-list-activeSelectionBackground));
+	color: var(--agy-accent, var(--vscode-foreground));
+	font-weight: 600;
+}
+
+/* Compare / Limit Banner */
+.ps-compare-strip {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 4px 8px;
+	background: var(--agy-accent-soft, rgba(20, 184, 166, 0.12));
+	border-bottom: 1px solid var(--agy-accent-border, var(--vscode-panel-border));
+	font-size: 11px;
+	color: var(--vscode-foreground);
+	flex-shrink: 0;
+}
+
+.ps-compare-strip.is-warn {
+	background: var(--agy-warn-soft, rgba(204, 167, 0, 0.15));
+	border-bottom-color: var(--agy-warn-border, var(--vscode-editorWarning-foreground));
+	color: var(--agy-warn, var(--vscode-editorWarning-foreground));
+}
+
+.ps-compare-strip-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ps-strip-clear {
+	border: none;
+	background: transparent;
+	color: var(--agy-accent, var(--vscode-textLink-foreground));
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	cursor: pointer;
+	padding: 0 4px;
+	flex-shrink: 0;
+}
+
+.ps-strip-clear:hover {
+	text-decoration: underline;
+}
+
+/* Main Scrollable List */
+.ps-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 6px 8px 16px 8px;
+	outline: none;
+}
+
+.ps-group {
+	margin-bottom: 10px;
+}
+
+.ps-group-head {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 6px;
+	padding: 2px 2px 5px 2px;
+	font-size: 10.5px;
+	font-weight: 700;
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+}
+
+.ps-group-count {
+	font-size: 10px;
+	font-weight: 600;
+	padding: 0 5px;
+	border-radius: 999px;
+	border: 1px solid var(--ps-card-border);
+	background: var(--agy-surface-2, transparent);
+}
+
+.ps-group-cards {
+	display: flex;
+	flex-direction: column;
+	gap: 5px;
+}
+
+/* Solution Card */
+.ps-solution-wrap {
+	display: flex;
+	flex-direction: column;
+}
+
+.ps-card {
+	position: relative;
+	display: flex;
+	align-items: flex-start;
+	gap: 5px;
+	padding: 6px 6px 6px 4px;
+	border-radius: var(--agy-radius-sm, 6px);
+	border: 1px solid var(--ps-card-border);
+	background: var(--ps-card-bg);
+	cursor: pointer;
+	transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+body[data-agy-style="classic"] .ps-card {
+	border-radius: 2px;
+}
+
+.ps-card:hover {
+	border-color: var(--agy-border-strong, var(--vscode-focusBorder));
+	background: var(--vscode-list-hoverBackground, var(--ps-card-bg));
+}
+
+.ps-card.is-current {
+	border-color: var(--agy-ok-border, var(--agy-ok, var(--vscode-testing-iconPassed, #3fb950)));
+	box-shadow: inset 3px 0 0 var(--agy-ok, var(--vscode-testing-iconPassed, #3fb950));
+	background: var(--agy-ok-soft, rgba(63, 185, 80, 0.14));
+}
+
+.ps-card.has-current-child {
+	border-color: var(--agy-ok-border, var(--ps-card-border));
+}
+
+.ps-card.has-current-child {
+	border-color: var(--agy-ok-border, var(--ps-card-border));
+}
+
+body.vscode-high-contrast .ps-card.is-current,
+body.vscode-high-contrast-light .ps-card.is-current,
+body[data-agy-color-kind="highContrast"] .ps-card.is-current,
+body[data-agy-color-kind="highContrastLight"] .ps-card.is-current {
+	border-width: 1px;
+	border-color: var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+	box-shadow: inset 3px 0 0 var(--agy-ok, var(--vscode-contrastActiveBorder, var(--vscode-focusBorder)));
+	background: var(--vscode-sideBar-background);
+	outline: 1px solid var(--vscode-contrastActiveBorder, var(--vscode-focusBorder));
+}
+
+.ps-chevron {
+	width: 16px;
+	height: 18px;
+	flex-shrink: 0;
+	border: none;
+	border-radius: 3px;
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	font-size: 11px;
+}
+
+.ps-chevron:hover {
+	background: var(--vscode-list-hoverBackground);
+	color: var(--vscode-foreground);
+}
+
+.ps-chevron-spacer {
+	width: 16px;
+	flex-shrink: 0;
+}
+
+.ps-check {
+	margin: 2px 1px 0 0;
+	width: 13px;
+	height: 13px;
+	flex-shrink: 0;
+	accent-color: var(--agy-accent, var(--vscode-focusBorder));
+	cursor: pointer;
+}
+
+.ps-card-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.ps-title-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	flex-wrap: wrap;
+}
+
+.ps-name {
+	font-weight: 600;
+	font-size: 12.5px;
+	line-height: 1.25;
+	color: var(--vscode-foreground);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	max-width: 100%;
+}
+
+.ps-card.is-current .ps-name {
+	color: var(--agy-ok, var(--vscode-foreground));
+}
+
+.ps-badge {
+	display: inline-flex;
+	align-items: center;
+	padding: 0 5px;
+	height: 15px;
+	border-radius: 999px;
+	font-size: 9.5px;
+	font-weight: 600;
+	border: 1px solid var(--ps-card-border);
+	background: var(--agy-surface-1, transparent);
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	white-space: nowrap;
+}
+
+.ps-badge.is-edt {
+	border-color: var(--agy-accent-border, var(--ps-card-border));
+	color: var(--agy-accent, var(--vscode-foreground));
+}
+
+.ps-badge.is-current-pill {
+	border-color: var(--agy-ok-border, var(--agy-ok, var(--ps-card-border)));
+	background: var(--agy-ok-soft, transparent);
+	color: var(--agy-ok, var(--vscode-foreground));
+}
+
+.ps-badge.is-in-window {
+	border-color: var(--ps-card-border);
+	background: var(--agy-surface-1, transparent);
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+}
+
+.ps-badge.is-flat-warn {
+	border-color: var(--agy-warn-border, var(--vscode-editorWarning-foreground));
+	background: var(--agy-warn-soft, transparent);
+	color: var(--agy-warn, var(--vscode-editorWarning-foreground));
+}
+
+.ps-badge.is-ib {
+	border-color: var(--agy-info-border, var(--ps-card-border));
+	background: var(--agy-info-soft, transparent);
+	color: var(--agy-info, var(--vscode-foreground));
+}
+
+.ps-meta-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex-wrap: wrap;
+	min-width: 0;
+	font-size: 11px;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+}
+
+.ps-path {
+	font-size: 10.5px;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	min-width: 0;
+	max-width: 100%;
+	opacity: 0.88;
+}
+
+/* Inline Actions */
+.ps-actions {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	flex-shrink: 0;
+}
+
+.ps-act-btn {
+	width: 20px;
+	height: 20px;
+	border: 1px solid transparent;
+	border-radius: var(--agy-radius-xs, 4px);
+	background: transparent;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-size: 11.5px;
+	line-height: 1;
+	cursor: pointer;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+}
+
+.ps-act-btn:hover {
+	background: var(--vscode-toolbar-hoverBackground, var(--vscode-list-hoverBackground));
+	border-color: var(--ps-card-border);
+	color: var(--vscode-foreground);
+}
+
+.ps-act-hover {
+	display: none;
+}
+
+.ps-card:hover .ps-act-hover,
+.ps-card:focus-within .ps-act-hover,
+.ps-child-row:hover .ps-act-hover,
+.ps-child-row:focus-within .ps-act-hover {
+	display: inline-flex;
+}
+
+.ps-star-btn.is-fav {
+	color: var(--agy-warn, #f59e0b);
+}
+
+/* Children (CFE / EPF / ERF) */
+.ps-children {
+	margin: 3px 0 2px 18px;
+	padding-left: 8px;
+	border-left: 1px solid var(--ps-card-border);
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.ps-child-row {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 3px 5px;
+	border-radius: var(--agy-radius-xs, 4px);
+	border: 1px solid transparent;
+	background: transparent;
+	min-width: 0;
+	cursor: pointer;
+}
+
+.ps-child-row:hover {
+	background: var(--vscode-list-hoverBackground);
+	border-color: var(--ps-card-border);
+}
+
+.ps-child-row.is-current {
+	border-color: var(--agy-ok-border, var(--ps-card-active-border));
+	background: var(--agy-ok-soft, var(--vscode-list-activeSelectionBackground));
+}
+
+.ps-child-row.is-current .ps-child-name {
+	color: var(--agy-ok, var(--vscode-foreground));
+	font-weight: 600;
+}
+
+.ps-child-row.is-current .ps-child-name {
+	color: var(--agy-ok, var(--vscode-foreground));
+	font-weight: 600;
+}
+
+.ps-child-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	flex-wrap: wrap;
+}
+
+.ps-child-name {
+	font-size: 11.5px;
+	font-weight: 500;
+	color: var(--vscode-foreground);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ps-child-tag {
+	font-size: 9.5px;
+	font-weight: 700;
+	padding: 0 4px;
+	border-radius: 3px;
+	border: 1px solid var(--agy-warn-border, var(--ps-card-border));
+	color: var(--agy-warn, var(--vscode-descriptionForeground));
+	background: var(--agy-warn-soft, transparent);
+	flex-shrink: 0;
+}
+
+.ps-child-tag.is-ext {
+	border-color: var(--agy-info-border, var(--ps-card-border));
+	color: var(--agy-info, var(--vscode-foreground));
+	background: var(--agy-info-soft, transparent);
+}
+
+/* Empty State */
+.ps-empty {
+	padding: 18px 10px;
+	text-align: center;
+	border: 1px dashed var(--ps-card-border);
+	border-radius: var(--agy-radius-md, 8px);
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-size: 12px;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+	gap: 8px;
+}
+
+.ps-empty-actions {
+	display: flex;
+	gap: 6px;
+	flex-wrap: wrap;
+	justify-content: center;
+}
+
+/* Custom Context Menu */
+.ps-ctx-menu {
+	position: fixed;
+	z-index: 3000;
+	min-width: 195px;
+	max-width: 270px;
+	padding: 4px;
+	border-radius: var(--agy-radius-sm, 6px);
+	border: 1px solid var(--vscode-menu-border, var(--ps-card-border));
+	background: var(--vscode-menu-background, var(--agy-surface-elevated));
+	color: var(--vscode-menu-foreground, var(--vscode-foreground));
+	box-shadow: var(--agy-shadow-md, 0 8px 24px rgba(0, 0, 0, 0.32));
+}
+
+.ps-ctx-item {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	width: 100%;
+	box-sizing: border-box;
+	padding: 5px 8px;
+	border: none;
+	border-radius: var(--agy-radius-xs, 4px);
+	background: transparent;
+	color: inherit;
+	font-family: inherit;
+	font-size: 12px;
+	text-align: left;
+	cursor: pointer;
+}
+
+.ps-ctx-item:hover {
+	background: var(--vscode-menu-selectionBackground, var(--vscode-list-activeSelectionBackground));
+	color: var(--vscode-menu-selectionForeground, var(--vscode-list-activeSelectionForeground));
+}
+
+.ps-ctx-item.is-warn {
+	color: var(--agy-warn, var(--vscode-editorWarning-foreground));
+}
+
+.ps-ctx-item.is-danger {
+	color: var(--agy-danger, var(--vscode-errorForeground, #f44747));
+}
+
+.ps-ctx-sep {
+	height: 1px;
+	margin: 3px 4px;
+	background: var(--vscode-menu-separatorBackground, var(--ps-card-border));
+}
+
+/* Inline Delete Confirmation Card */
+.ps-delete-confirm {
+	margin-top: 4px;
+	padding: 8px 10px;
+	border-radius: var(--agy-radius-sm, 6px);
+	border: 1px solid var(--agy-danger-border, var(--vscode-errorForeground, #f44747));
+	background: var(--agy-danger-soft, rgba(244, 71, 71, 0.1));
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+body[data-agy-style="classic"] .ps-delete-confirm {
+	border-radius: 2px;
+}
+
+body.vscode-high-contrast .ps-delete-confirm,
+body.vscode-high-contrast-light .ps-delete-confirm,
+body[data-agy-color-kind="highContrast"] .ps-delete-confirm,
+body[data-agy-color-kind="highContrastLight"] .ps-delete-confirm {
+	background: var(--vscode-sideBar-background);
+	border-color: var(--agy-danger, var(--vscode-contrastBorder, var(--vscode-errorForeground)));
+}
+
+.ps-delete-title {
+	font-size: 12px;
+	font-weight: 700;
+	color: var(--agy-danger, var(--vscode-errorForeground, #f44747));
+}
+
+.ps-delete-path {
+	font-size: 10.5px;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	word-break: break-all;
+}
+
+.ps-delete-note {
+	font-size: 11px;
+	color: var(--agy-warn, var(--vscode-editorWarning-foreground));
+}
+
+.ps-delete-check-label {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-size: 11.5px;
+	color: var(--vscode-foreground);
+	cursor: pointer;
+	user-select: none;
+}
+
+.ps-delete-check-label input[type="checkbox"] {
+	width: 13px;
+	height: 13px;
+	margin: 0;
+	accent-color: var(--agy-danger, var(--vscode-errorForeground));
+	cursor: pointer;
+}
+
+.ps-delete-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-top: 2px;
+}
+
+.ps-btn-danger {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	height: 22px;
+	padding: 0 10px;
+	border-radius: var(--agy-radius-xs, 4px);
+	border: 1px solid var(--agy-danger-border, var(--agy-danger, #f44747));
+	background: var(--agy-danger, var(--vscode-errorForeground, #f44747));
+	color: #ffffff;
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	line-height: 1;
+	cursor: pointer;
+}
+
+.ps-btn-danger:hover {
+	filter: brightness(1.08);
+}
+
+body.vscode-high-contrast .ps-btn-danger,
+body.vscode-high-contrast-light .ps-btn-danger,
+body[data-agy-color-kind="highContrast"] .ps-btn-danger,
+body[data-agy-color-kind="highContrastLight"] .ps-btn-danger {
+	border-color: var(--vscode-contrastBorder, var(--agy-danger));
+}
+
+/* Bottom Hidden Projects Bar */
+.ps-hidden-bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 8px;
+	padding: 5px 8px;
+	border-top: 1px solid var(--agy-border-subtle, var(--vscode-panel-border));
+	background: var(--agy-surface-1, transparent);
+	font-size: 11px;
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	flex-shrink: 0;
+}
+
+.ps-hidden-bar-text {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.ps-hidden-restore-btn {
+	border: 1px solid var(--ps-card-border);
+	border-radius: var(--agy-radius-xs, 4px);
+	background: var(--agy-surface-2, transparent);
+	color: var(--agy-accent, var(--vscode-textLink-foreground));
+	font-family: inherit;
+	font-size: 11px;
+	font-weight: 600;
+	height: 20px;
+	padding: 0 8px;
+	cursor: pointer;
+	flex-shrink: 0;
+}
+
+.ps-hidden-restore-btn:hover {
+	background: var(--vscode-list-hoverBackground);
+	border-color: var(--agy-accent-border, var(--vscode-focusBorder));
+}

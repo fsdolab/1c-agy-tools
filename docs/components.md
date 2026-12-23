@@ -1,57 +1,48 @@
 # Внешние компоненты
 
-> **1C-AGY Tools работает нативно на TypeScript для проектов 1C:EDT (без Java/`md-sparrow`, OneScript, OVM и `vrunner`).** Обычно расширение загружает опциональные внешние компоненты только тогда, когда они действительно нужны (отладка RDBG, BDD-тестирование или legacy-форматы `.xml`/`.mxl`); когда доступа к сети нет, их можно подключить локально.
+> **1C-AGY Tools (`v0.9.104`) работает полностью нативно на TypeScript:** парсинг/редактирование **1C:EDT** (без Java), отладка по **RDBG HTTP** (без `.NET` и внешнего адаптера) и запуск платформы/тестов (без OneScript и сторонних обёрток) встроены в ядро расширения.
 
-Отладчик `onec-debug-adapter`, [Vanessa Automation 1.2.043.1](https://github.com/Pr-Mex/vanessa-automation), [VanessaExt](https://github.com/lintest/VanessaExt), опциональные [Allure](https://github.com/allure-framework/allure2) и legacy-парсер `md-sparrow` с [Portable JRE](https://adoptium.net/temurin/releases/?package=jre) (только для XML-выгрузок Конфигуратора и `.mxl`) не входят в VSIX: расширение загружает их в свой кэш при первом обращении и обновляет автоматически.
+Внешние инструменты требуются **только для сценарного BDD-тестирования и отчётности**: [Vanessa Automation 1.2.043.1](https://github.com/Pr-Mex/vanessa-automation), [VanessaExt](https://github.com/lintest/VanessaExt) и опциональные отчёты [Allure](https://github.com/allure-framework/allure2). Они не входят в `.vsix`: расширение загружает их в свой кэш при первом обращении и обновляет автоматически.
 
 По умолчанию используется публичный источник (`1c-agy-tools.components.source = "github"`). Для закрытых корпоративных контуров можно переключить источник на собственный GitLab (`"gitlab"`) и указать `1c-agy-tools.components.gitlabBaseUrl` (см. [Модульная архитектура](modules-architecture.md)).
 
-## Что и откуда
+## Реестр внешних компонентов
 
 | Компонент | Назначение | Что скачать вручную | Путь к своему файлу | Загрузка |
-|-----------|------------|---------------------|---------------------|----------|
-| **onec-debug-adapter** | Отладка RDBG по HTTP | архив `OnecDebugAdapter` для своей системы (`win-x64`, `linux-x64`, `osx-arm64`, `osx-x64`) | `components.path.adapter` | `components.autoload.adapter` |
-| **md-sparrow** *(legacy fallback)* | Только выгрузки Конфигуратора (`.xml`) и табличные документы (`.mxl`); для **1C:EDT не требуется** | файл `md-sparrow-*-all.jar` | `components.path.metadataJar` | `components.autoload.metadataJar` |
-| **Portable JRE** *(опционально)* | Java (Temurin) только для legacy `md-sparrow` и Allure | [Temurin JRE](https://adoptium.net/temurin/releases/?package=jre) нужной версии; внутри `bin/java` | `components.path.java` | `components.autoload.java` |
-| **Vanessa Automation 1.2.043.1** | Сценарное BDD-тестирование (Gherkin) | релиз `1.2.043.1` из [Pr-Mex/vanessa-automation](https://github.com/Pr-Mex/vanessa-automation/releases) | `components.path.vanessaAutomation` | `components.autoload.vanessaAutomation` |
-| **VanessaExt** | Внешняя компонента UI-автоматизации для Vanessa Automation | релиз из [lintest/VanessaExt](https://github.com/lintest/VanessaExt/releases) | `components.path.vanessaExt` | `components.autoload.vanessaExt` |
-| **Allure** *(опционально)* | Генерация отчётов о тестировании | архив `allure-<версия>.zip` из [релизов](https://github.com/allure-framework/allure2/releases); внутри `bin/allure.bat` | `components.path.allure` | `components.autoload.allure` |
+|---|---|---|---|---|
+| **Vanessa Automation 1.2.043.1** | Сценарное BDD-тестирование (Gherkin) | Релиз `1.2.043.1` из [Pr-Mex/vanessa-automation](https://github.com/Pr-Mex/vanessa-automation/releases) (`vanessa-automation-single.epf` / архив) | `components.path.vanessaAutomation` | `components.autoload.vanessaAutomation` |
+| **VanessaExt** | Нативная внешняя компонента UI-автоматизации для Vanessa Automation | Релиз из [lintest/VanessaExt](https://github.com/lintest/VanessaExt/releases) (`.zip`/`.dll`/`.so`) | `components.path.vanessaExt` | `components.autoload.vanessaExt` |
+| **Allure** *(опционально)* | Генерация HTML-отчётов о тестировании | Архив `allure-<версия>.zip` из [релизов](https://github.com/allure-framework/allure2/releases); внутри `bin/allure.bat` | `components.path.allure` | `components.autoload.allure` |
+| **Java для Allure CLI** *(опционально)* | Требуется только при запуске Allure CLI (для 1C:EDT и отладки Java не нужна) | Локальная установка JRE/JDK (при отсутствии в `JAVA_HOME` / `PATH`) | `components.path.java` | — |
 
-Настройки лежат в разделе **Внешние компоненты**. Заданный путь сильнее автозагрузки: расширение берёт указанный файл и в сеть за этим компонентом не идёт. Отладчик и JRE собраны под конкретную систему, остальные компоненты универсальны.
+Настройки лежат в разделе **Внешние компоненты**. Заданный путь в `components.path.*` имеет приоритет над автозагрузкой: расширение берёт указанный файл и не обращается в сеть за этим компонентом.
 
 ## Обновление
 
-Расширение работает с тем, что лежит в кэше, и не чаще раза в восемь минут спрашивает у GitHub последний стабильный релиз. Новая версия занимает место прежней, только когда скачается целиком.
+Расширение использует локально закэшированные компоненты и не чаще раза в восемь минут проверяет свежий релиз. Новая версия заменяет прежнюю только после полной успешной загрузки.
 
-Команда **Обновить внешние компоненты** в разделе **Зависимости** дерева **1С: Инструменты** показывает список с версиями: рядом с каждым видно, задан ли свой путь настройкой и не выключена ли автозагрузка. Выбранное загружается сразу, даже если у компонента задан свой путь или выключена автозагрузка.
+Команда **Обновить внешние компоненты** (`1c-agy-tools.components.update`) в группе **Фабрика AGY & СППР** (или через вкладку **«4. Тестирование»** в центре управления) показывает список компонентов с версиями, статусом локального пути и автозагрузки. Выбранный компонент загружается сразу.
 
-**Примечание:** Неудачная проверка обновления пишется в журнал и ничего не удаляет: загруженное остаётся в работе. Взять неоткуда только тот компонент, который не загружался ни разу, поэтому на закрытых машинах их приносят заранее.
+> **Примечание:** при ошибке сети уже загруженные в кэш версии остаются в работе.
 
-## Машина без доступа к GitHub
+## Машина без доступа к интернету
 
-Там, где сети нет или она закрыта политикой, каждый компонент скачивается на машине с интернетом по ссылке из таблицы выше, кладётся в любой каталог и подключается своей настройкой `components.path.*`. Устанавливать ничего не нужно, права администратора не требуются: архивы достаточно распаковать.
+В закрытом контуре без интернета скачайте архивы компонентов на машине с сетью, распакуйте их в удобный каталог (права администратора не требуются) и укажите пути в `1c-agy-tools.components.path.*`.
 
-Чтобы расширение вовсе не обращалось к GitHub, выключите все `components.autoload.*`. Уже загруженное продолжит работать: с выключенной автозагрузкой берётся то, что лежит в кэше.
+Чтобы отключить сетевые проверки обновлений, выключите `components.autoload.vanessaAutomation`, `components.autoload.vanessaExt` и `components.autoload.allure` — расширение продолжит работать с локальными путями и кэшем.
 
-## Токен GitHub
+## Токен GitHub и корпоративный GitLab
 
-Лимит анонимных запросов считается по внешнему адресу, поэтому за общим адресом организации его выбирают чужие запросы, и загрузка падает с `API rate limit exceeded`. С учётной записью или токеном лимит выше.
-
-Если вы вошли в GitHub в самом VS Code, расширение берёт эту сессию само: создавать токен не нужно.
+При частых обращениях к GitHub с общего корпоративного IP может сработать анонимный лимит (`API rate limit exceeded`). Если вы авторизованы в GitHub в VS Code, расширение использует эту сессию автоматически.
 
 | Команда | Действие |
-|---------|----------|
-| **1С: Внешние компоненты: Указать токен GitHub** | спрашивает токен и сохраняет его |
-| **1С: Внешние компоненты: Забыть токен GitHub** | удаляет сохранённый токен |
+|---|---|
+| **1С: Внешние компоненты: Указать токен GitHub** | Запрашивает классический PAT (без галочек scope — нужен только для снятия rate limit) и сохраняет его в `SecretStorage` |
+| **1С: Внешние компоненты: Забыть токен GitHub** | Удаляет сохранённый токен из `SecretStorage` |
 
-Токен нужен, когда сессии GitHub в редакторе нет или загрузка должна идти под другой учётной записью. Берётся на https://github.com/settings/tokens, `Generate new token (classic)`. Права не нужны: ни одной галочки scope ставить не надо, токен только делает запросы именными.
+Токен также можно задать переменной окружения `AGY_GITHUB_TOKEN` (с перезапуском IDE). Приоритет источников: токен из `SecretStorage` → `AGY_GITHUB_TOKEN` → сессия GitHub редактора.
 
-Хранится в SecretStorage: в файлы настроек не попадает и не синхронизируется.
-
-Токен можно задать и переменной окружения `AGY_GITHUB_TOKEN` — тогда нужен перезапуск VS Code, переменные окружения читаются при старте процесса.
-
-Порядок источников: сохранённый командой токен, переменная окружения, сессия GitHub редактора. Что сработало, видно в журнале расширения строкой `Токен GitHub: …`.
-
-## Опциональная совместимость (Legacy OneScript)
-
-Для разработки в 1C:EDT и Конфигураторе OneScript и OVM не требуются. Если вы открыли старый OneScript-проект, можно указать пути к локальным бинарникам в настройках `components.path.ovm` и `components.path.oscript`.
+Для корпоративного GitLab задайте:
+- `1c-agy-tools.components.source = "gitlab"`
+- `1c-agy-tools.components.gitlabBaseUrl` (или `AGY_GITLAB_BASE_URL`)
+- `1c-agy-tools.components.gitlabProjects` — карта переопределения путей проектов для ключей `vanessaAutomation`, `vanessaExt`, `allure`, `yaxunit`.

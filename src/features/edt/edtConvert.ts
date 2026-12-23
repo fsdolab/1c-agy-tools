@@ -12,7 +12,7 @@
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import type { SourceFormat } from '../../shared/projectLayout';
 import { TaskOutputChain } from '../tasks/platformTask';
 import {
@@ -74,7 +74,7 @@ export async function convertSourcesWithEdt(
 	conversion: EdtConversion,
 	background = false
 ): Promise<EdtRunResult> {
-	const workspaceDir = edtWorkspaceDir(workspaceRoot, VRunnerManager.getInstance().getOutPath());
+	const workspaceDir = edtWorkspaceDir(workspaceRoot, ProjectRuntimeContext.getInstance().getOutPath());
 	const output = new TaskOutputChain(background);
 
 	if (conversion.baseProjectDir !== undefined) {

@@ -1,7 +1,9 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
-import { hasProjectFile } from '../../shared/projectLayout';
+import { hasAgyProjectMarkersSync } from '../../shared/projectLayout';
+import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 import { runWithProject } from '../../shared/workspaceProjects';
 import { initializeProjectCommand } from '../../features/projects/workspaceProjectCommands';
 import {
@@ -12,27 +14,22 @@ import {
 	type InitializeProjectUi,
 } from '../../features/projects/projectInitialization';
 import {
-	copyFixtures,
-	DELIVERY,
 	ACCOUNTING,
+	copyFixtures,
+	createCandidateFolder,
+	DELIVERY,
 	detectedProjects,
-	ONESCRIPT_TEMPLATE,
 	resetLayout,
-	TEMPLATE,
 	TWO_CONFIGURATIONS,
 } from './workspaceProjectsFixture';
 
 /** Ответы пользователя и что у него спрашивали. */
-function recordingUi(answers: { pick?: string; oneScript?: boolean } = {}) {
-	const asked = { choices: [] as InitializeChoice[][], kinds: [] as boolean[], opened: [] as string[], noFolder: 0 };
+function recordingUi(answers: { pick?: string } = {}) {
+	const asked = { choices: [] as InitializeChoice[][], opened: [] as string[], noFolder: 0 };
 	const ui: InitializeProjectUi = {
 		pickDirectory: async (choices) => {
 			asked.choices.push([...choices]);
 			return answers.pick;
-		},
-		pickKind: async (suggested) => {
-			asked.kinds.push(suggested);
-			return answers.oneScript ?? false;
 		},
 		openProjectFile: async (file) => {
 			asked.opened.push(file);
@@ -49,17 +46,17 @@ suite('проекты: инициализация', () => {
 		resetLayout();
 	});
 
-	test('единственная папка: packagedef из шаблона, проект текущий, файл открыт', async () => {
-		const copy = copyFixtures('без-packagedef');
-		const [root] = copy.roots;
+	test('единственная папка: создаётся .agt/infobase-links.json, проект текущий, файл открыт', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'init-single-'));
+		const root = createCandidateFolder(tmp);
 		const fixture = await detectedProjects([root]);
 		const { ui, asked } = recordingUi();
 		try {
 			const created = await initializeProject(fixture.source, undefined, ui);
 
-			const file = path.join(root, 'packagedef');
+			const file = path.join(root, AGT_INFOBASE_LINKS_REL_PATH);
 			assert.strictEqual(created, root);
-			assert.strictEqual(fs.readFileSync(file, 'utf8'), fs.readFileSync(TEMPLATE, 'utf8'));
+			assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { version: 1, links: [] });
 			assert.deepStrictEqual(asked.choices, []);
 			assert.deepStrictEqual(asked.opened, [file]);
 			assert.strictEqual(fixture.instance.currentRoot(), root);
@@ -67,19 +64,21 @@ suite('проекты: инициализация', () => {
 			assert.deepStrictEqual(await fixture.source.listCandidates(), []);
 		} finally {
 			fixture.instance.dispose();
-			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
-	test('packagedef уже есть: файл перезаписывается без вопроса', async () => {
-		const copy = copyFixtures('проект');
+	test('.agt/infobase-links.json уже есть: перезаписывается без вопроса', async () => {
+		const copy = copyFixtures('пустая');
 		const [root] = copy.roots;
-		const file = path.join(root, 'packagedef');
+		const file = path.join(root, AGT_INFOBASE_LINKS_REL_PATH);
+		fs.mkdirSync(path.dirname(file), { recursive: true });
+		fs.writeFileSync(file, '{"version":1,"links":[{"id":"old"}]}', 'utf8');
 		const fixture = await detectedProjects([root]);
 		try {
 			const ui = recordingUi();
 			assert.strictEqual(await initializeProject(fixture.source, root, ui.ui), root);
-			assert.strictEqual(fs.readFileSync(file, 'utf8'), fs.readFileSync(TEMPLATE, 'utf8'));
+			assert.deepStrictEqual(JSON.parse(fs.readFileSync(file, 'utf8')), { version: 1, links: [] });
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
@@ -87,37 +86,39 @@ suite('проекты: инициализация', () => {
 	});
 
 	test('несколько папок: спрашивает каталог, отказ ничего не создаёт', async () => {
-		const copy = copyFixtures('без-packagedef', 'пустая');
-		const [source, empty] = copy.roots;
-		const fixture = await detectedProjects(copy.roots);
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'init-multi-'));
+		const source = createCandidateFolder(tmp, 'кандидат');
+		const copy = copyFixtures('пустая');
+		const [empty] = copy.roots;
+		const fixture = await detectedProjects([source, empty]);
 		const { ui, asked } = recordingUi();
 		try {
 			assert.strictEqual(await initializeProject(fixture.source, undefined, ui), undefined);
 
 			assert.deepStrictEqual(
 				asked.choices.map((choices) => choices.map((choice) => [choice.dir, choice.label, choice.description])),
-				[[[source, 'без-packagedef', 'Конфигуратор · БезПроекта'], [empty, 'пустая', undefined]]]
+				[[[source, 'кандидат', 'dump · Конфигуратор · БезПроекта'], [empty, 'пустая', undefined]]]
 			);
-			assert.strictEqual(hasProjectFile(source), false);
-			assert.strictEqual(hasProjectFile(empty), false);
+			assert.strictEqual(hasAgyProjectMarkersSync(source), false);
+			assert.strictEqual(hasAgyProjectMarkersSync(empty), false);
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
-	test('каталог без исходного кода 1С: вид проекта спрашивается, у проекта OneScript свой шаблон', async () => {
+	test('каталог без исходного кода 1С: инициализируется как проект 1С (onec)', async () => {
 		const copy = copyFixtures('пустая');
 		const [empty] = copy.roots;
 		const fixture = await detectedProjects([empty]);
-		const { ui, asked } = recordingUi({ oneScript: true });
+		const { ui } = recordingUi();
 		try {
 			assert.strictEqual(await initializeProject(fixture.source, undefined, ui), empty);
 
-			const expected = fs.readFileSync(ONESCRIPT_TEMPLATE, 'utf8').replaceAll('{{name}}', path.basename(empty));
-			assert.strictEqual(fs.readFileSync(path.join(empty, 'packagedef'), 'utf8'), expected);
-			assert.deepStrictEqual(asked.kinds, [false], 'пустой каталог на пакет OneScript не похож');
-			assert.strictEqual((await fixture.source.listProjects())[0].kind, 'onescript');
+			const file = path.join(empty, AGT_INFOBASE_LINKS_REL_PATH);
+			assert.strictEqual(fs.existsSync(file), true);
+			assert.strictEqual((await fixture.source.listProjects())[0].kind, 'onec');
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
@@ -125,17 +126,21 @@ suite('проекты: инициализация', () => {
 	});
 
 	test('несколько папок: выбранный каталог становится проектом', async () => {
-		const copy = copyFixtures('без-packagedef', 'пустая');
-		const [, empty] = copy.roots;
-		const fixture = await detectedProjects(copy.roots);
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'init-pick-'));
+		const source = createCandidateFolder(tmp, 'кандидат');
+		const copy = copyFixtures('пустая');
+		const [, ] = [source, copy.roots[0]];
+		const empty = copy.roots[0];
+		const fixture = await detectedProjects([source, empty]);
 		const { ui } = recordingUi({ pick: empty });
 		try {
 			assert.strictEqual(await initializeProject(fixture.source, undefined, ui), empty);
-			assert.strictEqual(hasProjectFile(empty), true);
+			assert.strictEqual(hasAgyProjectMarkersSync(empty), true);
 			assert.strictEqual(fixture.instance.currentRoot(), empty);
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
@@ -158,9 +163,11 @@ suite('проекты: инициализация', () => {
 	});
 
 	test('для агента: без каталога при нескольких вариантах отказ с вариантами, с каталогом проект', async () => {
-		const copy = copyFixtures('без-packagedef', 'пустая');
-		const [source, empty] = copy.roots;
-		const fixture = await detectedProjects(copy.roots);
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'init-agent-'));
+		const source = createCandidateFolder(tmp, 'кандидат');
+		const copy = copyFixtures('пустая');
+		const [empty] = copy.roots;
+		const fixture = await detectedProjects([source, empty]);
 		try {
 			const refused = await initializeProjectResult(fixture.source, undefined);
 			assert.strictEqual(refused.success, false);
@@ -172,17 +179,23 @@ suite('проекты: инициализация', () => {
 
 			const exists = await initializeProjectResult(fixture.source, source);
 			assert.strictEqual(exists.success, false);
-			assert.strictEqual(exists.stderr, `Файл packagedef уже есть: ${path.join(source, 'packagedef')}`);
+			assert.strictEqual(
+				exists.stderr,
+				`Файл проекта уже есть: ${path.join(source, AGT_INFOBASE_LINKS_REL_PATH)}`
+			);
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 
 	test('команда для агента: каталог из projectPath, root или корня вызова, без вопросов', async () => {
-		const copy = copyFixtures('без-packagedef', 'пустая');
-		const [source, empty] = copy.roots;
-		const fixture = await detectedProjects(copy.roots);
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'init-cmd-'));
+		const source = createCandidateFolder(tmp, 'кандидат');
+		const copy = copyFixtures('пустая');
+		const [empty] = copy.roots;
+		const fixture = await detectedProjects([source, empty]);
 		try {
 			const byPath = await initializeProjectCommand(fixture.source, { wait: true, projectPath: empty });
 			assert.deepStrictEqual(byPath?.data, { root: empty, current: empty });
@@ -190,13 +203,17 @@ suite('проекты: инициализация', () => {
 
 			const byCallRoot = await runWithProject(source, () => initializeProjectCommand(fixture.source, {}));
 			assert.deepStrictEqual(byCallRoot?.data, { root: source, current: source });
-			assert.strictEqual(hasProjectFile(source), true);
+			assert.strictEqual(hasAgyProjectMarkersSync(source), true);
 
 			const byRoot = await initializeProjectCommand(fixture.source, { root: empty }, { wait: true });
-			assert.strictEqual(byRoot?.stderr, `Файл packagedef уже есть: ${path.join(empty, 'packagedef')}`);
+			assert.strictEqual(
+				byRoot?.stderr,
+				`Файл проекта уже есть: ${path.join(empty, AGT_INFOBASE_LINKS_REL_PATH)}`
+			);
 		} finally {
 			fixture.instance.dispose();
 			copy.dispose();
+			fs.rmSync(tmp, { recursive: true, force: true });
 		}
 	});
 });

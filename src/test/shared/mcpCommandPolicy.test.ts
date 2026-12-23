@@ -18,7 +18,7 @@ suite('mcpCommandPolicy: проекты окна', () => {
 	});
 
 	test('инициализация проекта доступна агенту, работает с каталогом из projectPath и возвращает исход', () => {
-		for (const id of ['1c-agy-tools.project.initialize', '1c-agy-tools.dependencies.initializePackagedef']) {
+		for (const id of ['1c-agy-tools.project.initialize']) {
 			assert.strictEqual(isCommandExposedToMcp(id), true, id);
 			assert.strictEqual(commandSupportsWait(id), true, id);
 			assert.strictEqual(commandRunsInProject(id), true, id);
@@ -85,8 +85,6 @@ suite('mcpCommandPolicy', () => {
 			'1c-agy-tools.sppr.syncAll',
 			'1c-agy-tools.element.runScript',
 			'1c-agy-tools.metadata.openViewer',
-			'1c-agy-tools.env.createProfile',
-			'1c-agy-tools.env.setOverrides',
 			'1c-agy-tools.projects.create',
 			'1c-agy-tools.infobaseList.open',
 			'1c-agy-tools.infobaseList.launchEnterprise',
@@ -95,14 +93,11 @@ suite('mcpCommandPolicy', () => {
 		}
 	});
 
-	test('команды vanessa-runner возвращают исход операции', () => {
+	test('нативные команды возвращают исход операции', () => {
 		for (const id of [
-			'1c-agy-tools.cf.load',
-			'1c-agy-tools.infobase.updateDb',
-			'1c-agy-tools.syntaxCheck.run',
-			'1c-agy-tools.cfe.compile',
-			'1c-agy-tools.env.selectProfile',
-			'1c-agy-tools.env.clearOverrides',
+			'1c-agy-tools.cf.convert',
+			'1c-agy-tools.cfe.convert',
+			'1c-agy-tools.env.selectEnvironment',
 			'1c-agy-tools.test.configure',
 		]) {
 			assert.strictEqual(commandSupportsWait(id), true, id);
@@ -194,7 +189,7 @@ suite('mcpCommandPolicy: служебные команды представле�
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.row.dG9vbHMvc3ludGF4'), false);
 		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.server.statusBarRefresh'), false);
 		// создание служебных файлов по конкретному виду агенту доступно
-		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.createEnvJson'), true);
+		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.serviceFiles.createGitignore'), true);
 	});
 });
 
@@ -238,12 +233,11 @@ suite('mcpCommandPolicy: пайплайны', () => {
 });
 
 suite('mcpCommandPolicy: стандартный интерфейс OData', () => {
-	test('запрос и состав интерфейса доступны агенту и возвращают исход', () => {
-		for (const id of ['1c-agy-tools.odata.query', '1c-agy-tools.odata.setup']) {
-			assert.strictEqual(isCommandExposedToMcp(id), true, id);
-			assert.strictEqual(commandSupportsWait(id), true, id);
-			assert.strictEqual(commandRunsInProject(id), true, id);
-		}
+	test('запрос доступен агенту и возвращает исход, консоль Studio скрыта от MCP', () => {
+		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.odata.query'), true);
+		assert.strictEqual(commandSupportsWait('1c-agy-tools.odata.query'), true);
+		assert.strictEqual(commandRunsInProject('1c-agy-tools.odata.query'), true);
+		assert.strictEqual(isCommandExposedToMcp('1c-agy-tools.odata.openConsole'), false);
 	});
 });
 

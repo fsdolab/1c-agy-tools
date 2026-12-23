@@ -35,8 +35,8 @@ function declaredCommands(): Set<string> {
 /** Идентификаторы команд, зарегистрированных в коде. */
 function registeredCommands(): Set<string> {
 	const registered = new Set<string>();
-	// команды регистрируются напрямую и через обёртки: registerVRunnerCommand,
-	// registerSectionCommand, registerFromEditor
+	// команды регистрируются напрямую и через обёртки: registerProjectCommand,
+	// registerRuntimeCommand, registerRunningCommand, registerSectionCommand, registerFromEditor
 	const pattern = /register\w*(?:Command|FromEditor)\(\s*'([^']+)'/g;
 	for (const file of sourceFiles(path.join(EXTENSION_ROOT, 'src'))) {
 		const text = fs.readFileSync(file, 'utf8');
@@ -52,7 +52,6 @@ const NODE_COMMANDS_IN_PALETTE = new Map<string, string>([
 	['1c-agy-tools.metadata.validateDump', 'проверяет выгрузки текущего проекта'],
 	['1c-agy-tools.pipelines.run', 'открывает выбор пайплайна'],
 	['1c-agy-tools.pipelines.runWith', 'открывает выбор пайплайна'],
-	['1c-agy-tools.project.initialize', 'предлагает папку для packagedef'],
 ]);
 
 /** Скрытые из палитры команды и команды контекстного меню узлов деревьев. */
@@ -179,7 +178,7 @@ suite('схема пользовательских хуков', () => {
 		for (const id of [
 			'1c-agy-tools.test.yaxunit',
 			'1c-agy-tools.test.vanessa',
-			'1c-agy-tools.env.selectProfile',
+			'1c-agy-tools.env.selectEnvironment',
 			'1c-agy-tools.edt.validate',
 		]) {
 			assert.ok(allowed.has(id), `команда ${id} должна быть в подсказках хуков`);

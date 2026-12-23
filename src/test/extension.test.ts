@@ -31,35 +31,10 @@ suite('Фикстуры - Базовые тесты', () => {
 	});
 
 	test('workspace содержит базовые файлы проекта', async () => {
-		// Проверяем наличие env.json
-		const envPath = path.join(testContext.workspacePath, 'env.json');
-		const envExists = await fs.access(envPath).then(() => true).catch(() => false);
-		assert.strictEqual(envExists, true, 'env.json должен существовать');
-		
-		// Проверяем наличие packagedef
-		const packagedefPath = path.join(testContext.workspacePath, 'packagedef');
-		const packagedefExists = await fs.access(packagedefPath).then(() => true).catch(() => false);
-		assert.strictEqual(packagedefExists, true, 'packagedef должен существовать');
-		
 		// Проверяем наличие .bsl-language-server.json
 		const bslConfigPath = path.join(testContext.workspacePath, '.bsl-language-server.json');
 		const bslExists = await fs.access(bslConfigPath).then(() => true).catch(() => false);
 		assert.strictEqual(bslExists, true, '.bsl-language-server.json должен существовать');
-	});
-
-	test('workspace содержит env.json', async () => {
-		const envPath = path.join(testContext.workspacePath, 'env.json');
-		const content = await fs.readFile(envPath, 'utf8');
-		const env = JSON.parse(content);
-		
-		assert.ok(env.default, 'env.json должен содержать секцию default');
-		assert.strictEqual(env.default['--v8version'], '8.3.27.1688');
-	});
-
-	test('workspace содержит packagedef', async () => {
-		const packagedefPath = path.join(testContext.workspacePath, 'packagedef');
-		const content = await fs.readFile(packagedefPath, 'utf8');
-		assert.strictEqual(content.trim(), 'TestPackage');
 	});
 
 	test('workspace содержит .bsl-language-server.json', async () => {
@@ -104,39 +79,27 @@ suite('Фикстуры - Полный проект', () => {
 		const documentsExists = await fs.access(documentsPath).then(() => true).catch(() => false);
 		assert.strictEqual(documentsExists, true, 'Директория Documents должна существовать');
 	});
-
-	test('env.json содержит секции для разных команд', async () => {
-		const envPath = path.join(testContext.workspacePath, 'env.json');
-		const content = await fs.readFile(envPath, 'utf8');
-		const env = JSON.parse(content);
-
-		assert.ok(env.default, 'Должна быть секция default');
-		assert.ok(env.run, 'Должна быть секция run');
-		assert.ok(env.designer, 'Должна быть секция designer');
-	});
 });
 
 suite('Фикстуры - Модификация файлов', () => {
-	test('workspace с модифицированным env.json', async () => {
+	test('workspace с модифицированным .bsl-language-server.json', async () => {
 		const context = await createTestContext({
 			template: 'minimal-1c-project',
 			modifyFiles: {
-				'env.json': (content) => {
-					const env = JSON.parse(content);
-					env.default['--ibconnection'] = '/Fcustom/path';
-					env.default['--v8version'] = '8.3.28.1234';
-					return JSON.stringify(env, null, 2);
+				'.bsl-language-server.json': (content) => {
+					const cfg = JSON.parse(content);
+					cfg.language = 'en';
+					return JSON.stringify(cfg, null, 2);
 				}
 			}
 		});
 
 		try {
-			const envPath = path.join(context.workspacePath, 'env.json');
-			const content = await fs.readFile(envPath, 'utf8');
-			const env = JSON.parse(content);
+			const cfgPath = path.join(context.workspacePath, '.bsl-language-server.json');
+			const content = await fs.readFile(cfgPath, 'utf8');
+			const cfg = JSON.parse(content);
 
-			assert.strictEqual(env.default['--ibconnection'], '/Fcustom/path');
-			assert.strictEqual(env.default['--v8version'], '8.3.28.1234');
+			assert.strictEqual(cfg.language, 'en');
 		} finally {
 			await context.cleanup();
 		}
@@ -169,14 +132,6 @@ suite('Фикстуры - Модификация файлов', () => {
 });
 
 suite('Фикстуры - Чтение эталонных файлов', () => {
-	test('чтение эталонного env.json из шаблона', async () => {
-		const content = await readFixtureFile('minimal-1c-project', 'env.json');
-		const env = JSON.parse(content);
-
-		assert.ok(env.default);
-		assert.strictEqual(env.default['--v8version'], '8.3.27.1688');
-	});
-
 	test('чтение эталонной конфигурации из шаблона', async () => {
 		const content = await readFixtureFile('full-1c-project', 'src/cf/Configuration.xml');
 		assert.ok(content.includes('Configuration'));

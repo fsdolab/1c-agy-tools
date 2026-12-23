@@ -1,6 +1,7 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { XMLParser } from 'fast-xml-parser';
+import { resolveHtmldocHtmlFileSync } from './edtTemplateScaffold';
 
 /**
  * Clean-room native 1C:EDT `.mdo` parser & DTO extractor.
@@ -88,6 +89,8 @@ export interface MdObjectStructureDto {
 	tables: string[];
 	cubes: string[];
 	functions: string[];
+	mainDataCompositionSchema?: string;
+	nestedTemplates?: Record<string, EdtTemplateStructureDto[]>;
 }
 
 export interface EdtMdChildItemDto {
@@ -276,6 +279,7 @@ export interface ExternalArtifactPropertiesDto {
 	forms: EdtFormStructureDto[];
 	templates: EdtTemplateStructureDto[];
 	commands: EdtMdChildItemDto[];
+	mainDataCompositionSchema?: string;
 }
 
 export interface ExchangePlanContentItemDto {
@@ -897,22 +901,44 @@ function collectLocalStringProperties(
 	return result;
 }
 
-function resolveTemplateArtifacts(objectDir: string, templateName: string): {
+function resolveTemplateArtifacts(
+	objectDir: string,
+	templateName: string,
+	relBase = path.join('Templates', templateName),
+): {
 	contentFile: string;
 	binaryContent: boolean;
 	templateContentKind: string;
 } {
-	const tplDir = path.join(objectDir, 'Templates', templateName);
+	const tplDir = path.join(objectDir, relBase);
+	const relBasePosix = relBase.replace(/\\/g, '/');
 	if (!fs.existsSync(tplDir)) {
 		return { contentFile: '', binaryContent: false, templateContentKind: 'none' };
 	}
+	const htmldocPath = path.join(tplDir, 'Template.htmldoc');
+	if (fs.existsSync(htmldocPath)) {
+		const resolvedHtml = resolveHtmldocHtmlFileSync(tplDir, htmldocPath);
+		const targetFull = resolvedHtml ?? htmldocPath;
+		const relToObjectDir = path.relative(objectDir, targetFull).replace(/\\/g, '/');
+		return {
+			contentFile: relToObjectDir,
+			binaryContent: false,
+			templateContentKind: 'html',
+		};
+	}
 	const candidates: Array<{ file: string; kind: string; binary: boolean }> = [
 		{ file: 'Template.dcs', kind: 'dcs', binary: false },
+		{ file: 'Template.dcsat', kind: 'dcsat', binary: false },
+		{ file: 'Template.dcat', kind: 'dcsat', binary: false },
 		{ file: 'Template.mxlx', kind: 'mxlx', binary: false },
+		{ file: 'Template.mxl', kind: 'mxl', binary: true },
 		{ file: 'Template.html', kind: 'html', binary: false },
 		{ file: 'Template.txt', kind: 'txt', binary: false },
 		{ file: 'Template.xml', kind: 'xml', binary: false },
+		{ file: 'Template.grs', kind: 'grs', binary: false },
+		{ file: 'Template.geo', kind: 'geo', binary: false },
 		{ file: 'Template.bin', kind: 'binary', binary: true },
+		{ file: 'Template.addin', kind: 'binary', binary: true },
 		{ file: 'Template.docx', kind: 'binary', binary: true },
 		{ file: 'Template.xlsx', kind: 'binary', binary: true },
 		{ file: 'Template.pdf', kind: 'binary', binary: true },
@@ -921,7 +947,7 @@ function resolveTemplateArtifacts(objectDir: string, templateName: string): {
 		const full = path.join(tplDir, c.file);
 		if (fs.existsSync(full)) {
 			return {
-				contentFile: path.join('Templates', templateName, c.file).replace(/\\/g, '/'),
+				contentFile: `${relBasePosix}/${c.file}`,
 				binaryContent: c.binary,
 				templateContentKind: c.kind,
 			};
@@ -932,11 +958,22 @@ function resolveTemplateArtifacts(objectDir: string, templateName: string): {
 		const first = entries.find((f) => f.startsWith('Template.') && !f.endsWith('.mdo'));
 		if (first) {
 			const ext = path.extname(first).toLowerCase();
-			const isText = ext === '.txt' || ext === '.xml' || ext === '.html' || ext === '.dcs' || ext === '.mxlx' || ext === '.json';
+			const isText =
+				ext === '.txt' ||
+				ext === '.xml' ||
+				ext === '.html' ||
+				ext === '.htmldoc' ||
+				ext === '.dcs' ||
+				ext === '.dcsat' ||
+				ext === '.dcat' ||
+				ext === '.mxlx' ||
+				ext === '.grs' ||
+				ext === '.geo' ||
+				ext === '.json';
 			return {
-				contentFile: path.join('Templates', templateName, first).replace(/\\/g, '/'),
+				contentFile: `${relBasePosix}/${first}`,
 				binaryContent: !isText,
-				templateContentKind: isText ? ext.slice(1) : 'binary',
+				templateContentKind: ext === '.dcat' ? 'dcsat' : isText ? ext.slice(1) : 'binary',
 			};
 		}
 	} catch {
@@ -991,7 +1028,7 @@ function extractExtensionPropertyStates(node: Record<string, unknown>): Record<s
 	}
 	const states: Record<string, string> = {};
 	for (const [k, v] of Object.entries(node.extension)) {
-		if (k.startsWith('@_') || k === 'extendedConfigurationObject') {
+		if (k.startsWith('@_') || k.startsWith('#') || k === 'extendedConfigurationObject') {
 			continue;
 		}
 		const s = asString(v).trim();
@@ -1032,6 +1069,7 @@ function buildStandardAttributeDtos(
 		for (const [k, v] of Object.entries(rawStd)) {
 			if (
 				k.startsWith('@_') ||
+				k.startsWith('#') ||
 				k === 'name' ||
 				k === 'synonym' ||
 				k === 'comment' ||
@@ -1301,7 +1339,71 @@ export function readEdtObjectStructure(mdoPath: string): MdObjectStructureDto {
 		return result;
 	};
 
+	const nestedTemplates: Record<string, EdtTemplateStructureDto[]> = {};
+	const collectTemplatesFromNodes = (nodes: unknown, relDirPrefix: string): EdtTemplateStructureDto[] => {
+		const list: EdtTemplateStructureDto[] = [];
+		for (const tplNode of asArray<unknown>(nodes)) {
+			if (!isRecord(tplNode)) {
+				continue;
+			}
+			const tName = asString(tplNode.name).trim();
+			if (!tName) {
+				continue;
+			}
+			const tSyn = pickLocalizedText(tplNode.synonym, languageCode);
+			if (tSyn) {
+				childSynonyms[tName] = tSyn;
+			}
+			const art = resolveTemplateArtifacts(objectDir, tName, path.join(relDirPrefix, tName));
+			list.push({
+				name: tName,
+				templateType: asString(tplNode.templateType) || 'SpreadsheetDocument',
+				contentFile: art.contentFile,
+				binaryContent: art.binaryContent,
+				templateContentKind: art.templateContentKind,
+			});
+		}
+		return list;
+	};
+	for (const tblNode of asArray<unknown>(root.tables)) {
+		if (!isRecord(tblNode)) {
+			continue;
+		}
+		const tblName = asString(tblNode.name).trim();
+		if (!tblName) {
+			continue;
+		}
+		const tList = collectTemplatesFromNodes(tblNode.templates, path.join('Tables', tblName, 'Templates'));
+		nestedTemplates[`table:${tblName}`] = tList;
+	}
+	for (const cubeNode of asArray<unknown>(root.cubes)) {
+		if (!isRecord(cubeNode)) {
+			continue;
+		}
+		const cubeName = asString(cubeNode.name).trim();
+		if (!cubeName) {
+			continue;
+		}
+		const cList = collectTemplatesFromNodes(cubeNode.templates, path.join('Cubes', cubeName, 'Templates'));
+		nestedTemplates[`cube:${cubeName}`] = cList;
+		for (const dimNode of asArray<unknown>(cubeNode.dimensionTables)) {
+			if (!isRecord(dimNode)) {
+				continue;
+			}
+			const dimName = asString(dimNode.name).trim();
+			if (!dimName) {
+				continue;
+			}
+			const dList = collectTemplatesFromNodes(
+				dimNode.templates,
+				path.join('Cubes', cubeName, 'DimensionTables', dimName, 'Templates'),
+			);
+			nestedTemplates[`dimensionTable:${cubeName}::${dimName}`] = dList;
+		}
+	}
+
 	const stdInfo = buildStandardAttributesInfo(kind, root, languageCode);
+	const mainDataCompositionSchema = asString(root.mainDataCompositionSchema).trim() || undefined;
 
 	return {
 		kind,
@@ -1330,6 +1432,8 @@ export function readEdtObjectStructure(mdoPath: string): MdObjectStructureDto {
 		tables: extractSimpleNames(root.tables),
 		cubes: extractSimpleNames(root.cubes),
 		functions: extractSimpleNames(root.functions),
+		...(mainDataCompositionSchema ? { mainDataCompositionSchema } : {}),
+		...(Object.keys(nestedTemplates).length > 0 ? { nestedTemplates } : {}),
 	};
 }
 
@@ -1419,6 +1523,7 @@ function buildChildItems(nodes: unknown, languageCode: string): EdtMdChildItemDt
 		for (const [k, v] of Object.entries(node)) {
 			if (
 				k.startsWith('@_') ||
+				k.startsWith('#') ||
 				k === 'name' ||
 				k === 'synonym' ||
 				k === 'comment' ||
@@ -1428,7 +1533,8 @@ function buildChildItems(nodes: unknown, languageCode: string): EdtMdChildItemDt
 				k === 'parameters' ||
 				k === 'methods' ||
 				k === 'fields' ||
-				k === 'dimensionTables'
+				k === 'dimensionTables' ||
+				k === 'templates'
 			) {
 				continue;
 			}
@@ -1442,6 +1548,9 @@ function buildChildItems(nodes: unknown, languageCode: string): EdtMdChildItemDt
 			if (node[nestedTag] !== undefined) {
 				item[nestedTag] = buildChildItems(node[nestedTag], languageCode);
 			}
+		}
+		if (node.templates !== undefined) {
+			item.templates = buildTemplateItems(node.templates, languageCode);
 		}
 		if (Object.keys(scalars).length > 0) {
 			item.scalars = scalars;
@@ -1497,6 +1606,7 @@ function buildFormItems(nodes: unknown, languageCode: string): EdtMdChildItemDto
 		for (const [k, v] of Object.entries(node)) {
 			if (
 				k.startsWith('@_') ||
+				k.startsWith('#') ||
 				k === 'name' ||
 				k === 'synonym' ||
 				k === 'comment' ||
@@ -1553,6 +1663,7 @@ function buildTemplateItems(nodes: unknown, languageCode: string): EdtMdChildIte
 		for (const [k, v] of Object.entries(node)) {
 			if (
 				k.startsWith('@_') ||
+				k.startsWith('#') ||
 				k === 'name' ||
 				k === 'synonym' ||
 				k === 'comment' ||
@@ -1610,7 +1721,15 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 		};
 		const tsScalars: Record<string, unknown> = {};
 		for (const [k, v] of Object.entries(ts)) {
-			if (k.startsWith('@_') || k === 'name' || k === 'synonym' || k === 'comment' || k === 'attributes' || k === 'standardAttributes') {
+			if (
+				k.startsWith('@_') ||
+				k.startsWith('#') ||
+				k === 'name' ||
+				k === 'synonym' ||
+				k === 'comment' ||
+				k === 'attributes' ||
+				k === 'standardAttributes'
+			) {
 				continue;
 			}
 			const norm = normalizeScalarValue(v, languageCode);
@@ -1628,7 +1747,7 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 	const scalars: Record<string, unknown> = {};
 	const scalarMeta: Record<string, EdtScalarMetaDto> = {};
 	for (const [k, v] of Object.entries(root)) {
-		if (k.startsWith('@_') || SKIPPED_SCALAR_TAGS.has(k)) {
+		if (k.startsWith('@_') || k.startsWith('#') || SKIPPED_SCALAR_TAGS.has(k)) {
 			continue;
 		}
 		const norm = normalizeScalarValue(v);
@@ -1636,6 +1755,10 @@ export function readEdtObjectProperties(mdoPath: string): MdObjectPropertiesDto 
 			scalars[k] = norm;
 			scalarMeta[k] = inferScalarMeta(k, norm);
 		}
+	}
+	if (kind === 'commonTemplate' && scalars.templateType === undefined) {
+		scalars.templateType = 'SpreadsheetDocument';
+		scalarMeta.templateType = { kind: 'enum', enumName: 'TemplateType' };
 	}
 
 	const registerRecords = asArray<unknown>(root.registerRecords).map((r) => asString(r).trim()).filter(Boolean);
@@ -1828,6 +1951,7 @@ export function readEdtExternalArtifactProperties(mdoPath: string): ExternalArti
 		forms: structure.forms,
 		templates: structure.templates,
 		commands: buildChildItems(root.commands, languageCode),
+		...(structure.mainDataCompositionSchema ? { mainDataCompositionSchema: structure.mainDataCompositionSchema } : {}),
 	};
 }
 

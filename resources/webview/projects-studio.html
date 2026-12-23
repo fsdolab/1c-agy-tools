@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';" />
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>1С: Проекты</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body data-agy-style="{{AGY_UI_STYLE}}" data-agy-accent="{{AGY_UI_ACCENT}}" data-agy-color-kind="{{AGY_UI_COLOR_KIND}}">
+	<div class="ps-shell">
+		<header class="ps-header">
+			<div class="ps-toolbar">
+				<button
+					type="button"
+					id="createFromIbBtn"
+					class="agy-btn-primary ps-tool-btn ps-tool-primary"
+					title="Создать проект 1C:EDT из информационной базы"
+				>+ Из ИБ</button>
+				<button
+					type="button"
+					id="importFromGitlabBtn"
+					class="ps-tool-btn"
+					title="Импортировать (клонировать) проект 1C:EDT из GitLab"
+				>⬇ GitLab</button>
+				<button
+					type="button"
+					id="createNewBtn"
+					class="ps-tool-btn"
+					title="Создать новый проект 1С"
+				>+ Новый</button>
+				<button
+					type="button"
+					id="compareSelectedBtn"
+					class="ps-tool-btn"
+					title="Сравнить отмеченные проекты/расширения (1–3)"
+					disabled
+				>
+					<span>⇄ Сравнить</span>
+					<span id="compareSelectedBadge" class="ps-count-badge hidden">0</span>
+				</button>
+			</div>
+			<div class="ps-toolbar-right">
+				<button
+					type="button"
+					id="refreshBtn"
+					class="ps-tool-btn ps-icon-only"
+					title="Обновить список проектов"
+					aria-label="Обновить список проектов"
+				>↻</button>
+				<button
+					type="button"
+					id="settingsBtn"
+					class="ps-tool-btn ps-icon-only"
+					title="Настройки поиска проектов"
+					aria-label="Настройки поиска проектов"
+				>⚙</button>
+			</div>
+		</header>
+
+		<div class="ps-search-bar">
+			<div class="ps-search-wrap">
+				<svg class="ps-search-ico agy-ico agy-ico-sm" viewBox="0 0 24 24" aria-hidden="true">
+					<circle cx="11" cy="11" r="7" />
+					<path d="M21 21l-4.35-4.35" />
+				</svg>
+				<input
+					id="searchInput"
+					type="text"
+					class="ps-search-input"
+					placeholder="Поиск: решение, CFE, путь, ИБ…"
+					autocomplete="off"
+					spellcheck="false"
+					aria-label="Поиск проектов и расширений"
+				/>
+				<button
+					type="button"
+					id="searchClearBtn"
+					class="ps-search-clear hidden"
+					title="Очистить поиск (Esc)"
+					aria-label="Очистить поиск"
+				>×</button>
+			</div>
+		</div>
+
+		<div id="chipsBar" class="ps-chips-bar" role="group" aria-label="Фильтры проектов"></div>
+
+		<div id="compareStrip" class="ps-compare-strip hidden" role="status">
+			<span id="compareStripText" class="ps-compare-strip-text"></span>
+			<button
+				type="button"
+				id="clearCheckedBtn"
+				class="ps-strip-clear"
+				title="Снять отметки сравнения"
+			>Сбросить</button>
+		</div>
+
+		<main id="solutionsList" class="ps-list" tabindex="0" aria-label="Список решений 1С"></main>
+
+		<div id="hiddenBar" class="ps-hidden-bar hidden" role="status">
+			<span id="hiddenBarText" class="ps-hidden-bar-text"></span>
+			<button
+				type="button"
+				id="restoreHiddenBtn"
+				class="ps-hidden-restore-btn"
+				title="Выбрать скрытые проекты для восстановления в списке"
+			>Восстановить…</button>
+		</div>
+	</div>
+
+	<div id="contextMenu" class="ps-ctx-menu hidden" role="menu"></div>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

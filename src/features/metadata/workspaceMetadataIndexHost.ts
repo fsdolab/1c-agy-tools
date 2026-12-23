@@ -18,7 +18,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
-import { directoryKey } from '../../shared/projectLayout';
+import { directoryKey, sameOrUnder } from '../../shared/projectLayout';
 import { AGT_METADATA_INDEX_V1_REL_DIR } from '../../shared/projectStateDir';
 import type { CommandsIndexSnapshot } from '../../shared/metadataIndexContract';
 import { isWorkspaceTrusted } from '../../shared/workspaceTrust';
@@ -237,6 +237,30 @@ export async function revalidateWorkspaceMetadataIndex(projectRoot: string): Pro
 }
 
 /**
+ * Освобождает активные экземпляры индекса метаданных и файловые наблюдатели,
+ * относящиеся к указанному каталогу решения (сам каталог, вложенные или родительские корни).
+ * Возвращает количество освобождённых записей.
+ */
+export function disposeWorkspaceMetadataIndexForRoot(targetRoot: string): number {
+	const trimmed = targetRoot.trim();
+	if (!trimmed) {
+		return 0;
+	}
+	const resolvedTarget = path.resolve(trimmed);
+	let disposedCount = 0;
+	for (const entry of [...registry.values()]) {
+		if (sameOrUnder(entry.projectRoot, resolvedTarget) || sameOrUnder(resolvedTarget, entry.projectRoot)) {
+			disposeEntry(entry);
+			disposedCount += 1;
+		}
+	}
+	if (disposedCount > 0) {
+		log.info(`освобождены наблюдатели индекса метаданных (${disposedCount}) перед операцией с ${resolvedTarget}`);
+	}
+	return disposedCount;
+}
+
+/**
  * Освобождает все активные экземпляры индекса метаданных и их файловые наблюдатели.
  */
 export function disposeWorkspaceMetadataIndexHost(): void {
@@ -251,5 +275,6 @@ export const WorkspaceMetadataIndexHost = {
 	tryGet: tryGetWorkspaceMetadataIndex,
 	tryGetCommandsSnapshot,
 	revalidate: revalidateWorkspaceMetadataIndex,
+	disposeForRoot: disposeWorkspaceMetadataIndexForRoot,
 	disposeAll: disposeWorkspaceMetadataIndexHost,
 };

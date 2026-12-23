@@ -364,7 +364,6 @@ const SKIP_DISCOVERY_DIRS = new Set([
 	'.metadata',
 	'backups',
 	'dist',
-	'oscript_modules',
 	'target',
 ]);
 

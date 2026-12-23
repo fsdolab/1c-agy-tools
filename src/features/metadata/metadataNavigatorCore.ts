@@ -14,8 +14,6 @@ export type NavigatorNodeKind =
 	| 'note'
 	| 'notice'
 	| 'error'
-	| 'oscriptGroup'
-	| 'oscriptMember'
 	| 'empty';
 
 export type NavigatorCategoryChipId =
@@ -386,8 +384,7 @@ export type NavigatorIconKey =
 	| 'attribute'
 	| 'tabularSection'
 	| 'error'
-	| 'info'
-	| 'oscript';
+	| 'info';
 
 export interface ResolveIconKeyInput {
 	readonly nodeKind?: NavigatorNodeKind;
@@ -524,12 +521,6 @@ export function iconKeyForMetadataNode(input: ResolveIconKeyInput): NavigatorIco
 	if (input.nodeKind === 'notice' || input.nodeKind === 'note' || input.nodeKind === 'empty') {
 		return 'info';
 	}
-	if (
-		input.nodeKind === 'oscriptGroup' ||
-		input.nodeKind === 'oscriptMember'
-	) {
-		return 'oscript';
-	}
 	if (input.nodeKind === 'source') {
 		if (input.sourceKind === 'extension') {
 			return 'extension';
@@ -642,10 +633,7 @@ export function buildNavigatorQuickActions(input: BuildQuickActionsInput): Navig
 
 	if (
 		tokens.has('mdCanAdd') ||
-		tokens.has('metadataSourceExternalArtifact') ||
-		tokens.has('oneScriptPackageGroupClass') ||
-		tokens.has('oneScriptPackageGroupModule') ||
-		tokens.has('oneScriptPackageGroupExecutable')
+		tokens.has('metadataSourceExternalArtifact')
 	) {
 		pushUnique({ command: '1c-agy-tools.metadata.addObject', label: '+ Добавить', icon: 'add' });
 	}
@@ -669,7 +657,14 @@ export function buildNavigatorQuickActions(input: BuildQuickActionsInput): Navig
 		pushUnique({ command: '1c-agy-tools.metadata.openManagerModule', label: 'Модуль', icon: 'module' });
 	}
 
-	if (tokens.has('mdSpreadsheet')) {
+	if (
+		tokens.has('mdSpreadsheet') ||
+		tokens.has('mdHtml') ||
+		tokens.has('mdText') ||
+		tokens.has('mdGeo') ||
+		tokens.has('mdGrs') ||
+		tokens.has('mdDcsat')
+	) {
 		pushUnique({ command: '1c-agy-tools.metadata.openTemplate', label: 'Макет', icon: 'form' });
 	}
 	if (tokens.has('mdDcs')) {
@@ -718,7 +713,13 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		command: '1c-agy-tools.metadata.openTemplate',
 		label: 'Открыть макет',
 		group: '1_open@1',
-		matches: (tokens) => tokens.has('mdSpreadsheet'),
+		matches: (tokens) =>
+			tokens.has('mdSpreadsheet') ||
+			tokens.has('mdHtml') ||
+			tokens.has('mdText') ||
+			tokens.has('mdGeo') ||
+			tokens.has('mdGrs') ||
+			tokens.has('mdDcsat'),
 	},
 	{
 		command: '1c-agy-tools.metadata.openRoleRights',
@@ -828,16 +829,25 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		group: '3_create@1',
 		matches: (tokens) =>
 			tokens.has('mdCanAdd') ||
-			tokens.has('metadataSourceExternalArtifact') ||
-			tokens.has('oneScriptPackageGroupClass') ||
-			tokens.has('oneScriptPackageGroupModule') ||
-			tokens.has('oneScriptPackageGroupExecutable'),
+			tokens.has('metadataSourceExternalArtifact'),
 	},
 	{
 		command: '1c-agy-tools.metadata.addChildNode',
 		label: 'Добавить',
 		group: '3_create@2',
 		matches: (tokens) => tokens.has('mdSectionAdd') || tokens.has('mdChildAdd'),
+	},
+	{
+		command: '1c-agy-tools.metadata.addExternalReport',
+		label: 'Создать внешний отчёт',
+		group: '3_create@5',
+		matches: (tokens) => tokens.has('metadataSourceConfigLike') && tokens.has('mdMainSource'),
+	},
+	{
+		command: '1c-agy-tools.metadata.addExternalProcessor',
+		label: 'Создать внешнюю обработку',
+		group: '3_create@6',
+		matches: (tokens) => tokens.has('metadataSourceConfigLike') && tokens.has('mdMainSource'),
 	},
 	{
 		command: '1c-agy-tools.epf.addBspRegistration',
@@ -941,13 +951,6 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		group: '7_delete@1',
 		danger: true,
 		matches: (tokens) => hasAnyObjectLike(tokens),
-	},
-	{
-		command: '1c-agy-tools.metadata.deleteOneScriptMember',
-		label: 'Удалить',
-		group: '7_delete@1',
-		danger: true,
-		matches: (tokens) => tokens.has('oneScriptPackageMemberDeletable'),
 	},
 	{
 		command: '1c-agy-tools.metadata.deleteExtension',

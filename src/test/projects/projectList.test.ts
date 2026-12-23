@@ -1,17 +1,16 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { sameProjectRoot } from '../../shared/workspaceProjects';
 import { listProjectsResult, selectProjectByRoot } from '../../features/projects/projectList';
 import { rootArgument } from '../../features/projects/workspaceProjectCommands';
 import {
-	ACCOUNTING,
-	DELIVERY,
+	copyFixtures,
+	createCandidateFolder,
 	detectedProjects,
-	NOT_PROJECT,
-	PROJECT,
 	resetLayout,
-	SUB_PROJECT,
-	TWO_CONFIGURATIONS,
 	type ProjectsFixture,
 } from './workspaceProjectsFixture';
 
@@ -20,14 +19,31 @@ const otherCase = (root: string) => (process.platform === 'win32' ? root.toUpper
 
 suite('проекты: список и выбор текущего проекта', () => {
 	let fixture: ProjectsFixture;
+	let copied: { roots: string[]; dispose: () => void };
+	let tmpBase: string;
+	let PROJECT: string;
+	let SUB_PROJECT: string;
+	let NOT_PROJECT: string;
+	let TWO_CONFIGURATIONS: string;
+	let DELIVERY: string;
+	let ACCOUNTING: string;
 
 	setup(async () => {
 		resetLayout();
+		copied = copyFixtures('проект', 'две-конфигурации');
+		[PROJECT, TWO_CONFIGURATIONS] = copied.roots;
+		SUB_PROJECT = path.join(PROJECT, 'src', 'cfe', 'подпроект');
+		DELIVERY = path.join(TWO_CONFIGURATIONS, 'поставка');
+		ACCOUNTING = path.join(TWO_CONFIGURATIONS, 'учёт');
+		tmpBase = fs.mkdtempSync(path.join(os.tmpdir(), 'project-list-candidate-'));
+		NOT_PROJECT = createCandidateFolder(tmpBase, 'без-проекта');
 		fixture = await detectedProjects([PROJECT, NOT_PROJECT, TWO_CONFIGURATIONS]);
 	});
 
 	teardown(() => {
 		fixture.instance.dispose();
+		copied.dispose();
+		fs.rmSync(tmpBase, { recursive: true, force: true });
 	});
 
 	test('список: текущий корень, проекты с видом, форматом и конфигурацией, не проекты с видом', async () => {
@@ -43,7 +59,7 @@ suite('проекты: список и выбор текущего проект�
 				{ root: TWO_CONFIGURATIONS, name: 'две-конфигурации', subProject: false, kind: 'designer', format: 'designer', configuration: 'Первая', current: false },
 			],
 			candidates: [
-				{ root: NOT_PROJECT, name: 'без-packagedef', kind: 'folder' },
+				{ root: NOT_PROJECT, name: 'без-проекта', kind: 'folder' },
 				{ root: DELIVERY, name: 'поставка', parent: TWO_CONFIGURATIONS, kind: 'extraConfiguration' },
 				{ root: ACCOUNTING, name: 'учёт', parent: TWO_CONFIGURATIONS, kind: 'extraConfiguration' },
 			],

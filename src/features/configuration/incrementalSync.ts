@@ -1,7 +1,6 @@
 /**
  * Инкрементальная загрузка/обновление конфигурации и расширений 1С
- * по изменённым файлам (Git diff / `.agt/changed-files.txt`) нативно через `1cv8 DESIGNER`
- * без обязательного `vrunner` / `oscript`.
+ * по изменённым файлам (Git diff / `.agt/changed-files.txt`) нативно через `1cv8 DESIGNER`.
  *
  * @module incrementalSync
  */
@@ -32,7 +31,7 @@ import { runEdtExports } from '../edt/edtBridgeRunner';
 import { edtProjectName, readEdtSettings, resolveEdt } from '../edt/edtRunner';
 import { edtBaseProjectOf } from '../edt/edtSourceBridge';
 import { findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
-import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
+import { analyzeExclusiveLockFailure, maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
 import { TaskOutputChain } from '../tasks/platformTask';
 import {
 	acquireExclusiveLock,
@@ -789,7 +788,7 @@ async function executeXmlGroupLoad(options: {
 				serverSide: !options.extensionName && connFlag === '/S',
 				outLogPath: updateLogPath,
 			});
-			const updateRes = await runDesignerStep({
+			let updateRes = await runDesignerStep({
 				stepTitle: 'Шаг 2/2: Обновление конфигурации БД (/UpdateDBCfg -Dynamic-)',
 				onecBin: options.onecBin,
 				args: updateArgs,
@@ -798,6 +797,49 @@ async function executeXmlGroupLoad(options: {
 				ibPassword: options.ibPassword,
 				token: options.token,
 			});
+			if (!updateRes.ok) {
+				const lockInfo = analyzeExclusiveLockFailure(updateRes.logText || updateRes.errorMessage || '');
+				let shouldForceRetry = false;
+				if (lockInfo.isExclusiveLock) {
+					if (lockInfo.onlyBackgroundJobs) {
+						log.warn(
+							`обнаружены блокирующие фоновые задания (${lockInfo.blockingApps.length}) — повторяем /UpdateDBCfg с -SessionTerminate force`
+						);
+						shouldForceRetry = true;
+					} else {
+						const uniqueApps = [...new Set(lockInfo.blockingApps)];
+						const appsHint = uniqueApps.length > 0 ? ` (${uniqueApps.join(', ')})` : '';
+						const choice = await vscode.window.showWarningMessage(
+							`Информационная база заблокирована активными сеансами${appsHint}. Завершить их и повторить /UpdateDBCfg?`,
+							{ modal: true },
+							'Завершить сеансы и обновить БД',
+							'Отмена'
+						);
+						shouldForceRetry = choice === 'Завершить сеансы и обновить БД';
+					}
+				}
+				if (shouldForceRetry) {
+					const retryArgs = buildUpdateDbCfgDesignerArgs({
+						connectionString: options.connectionString,
+						ibUser: options.ibUser,
+						ibPassword: options.ibPassword,
+						extensionName: options.extensionName,
+						allowDynamic: false,
+						serverSide: !options.extensionName && connFlag === '/S',
+						sessionTerminate: 'force',
+						outLogPath: updateLogPath,
+					});
+					updateRes = await runDesignerStep({
+						stepTitle: 'Шаг 2/2 (повтор): Обновление конфигурации БД (/UpdateDBCfg -Dynamic- -SessionTerminate force)',
+						onecBin: options.onecBin,
+						args: retryArgs,
+						cwd: options.projectRoot,
+						outLogPath: updateLogPath,
+						ibPassword: options.ibPassword,
+						token: options.token,
+					});
+				}
+			}
 			if (!updateRes.ok) {
 				return {
 					ok: false,

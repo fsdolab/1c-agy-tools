@@ -92,9 +92,6 @@ suite('BaseCommand', () => {
 	test('getFilesByExtension возвращает файлы с указанным расширением', async () => {
 		const files = await testCommand.testGetFilesByExtension(testContext.workspacePath, '.json');
 		assert.ok(Array.isArray(files), 'getFilesByExtension должен возвращать массив');
-		// В минимальном проекте должен быть env.json
-		const hasEnvJson = files.some(file => file.includes('env.json'));
-		assert.ok(hasEnvJson || files.length === 0, 'Должен быть найден env.json или массив пуст');
 	});
 
 	test('getFilesByExtension возвращает пустой массив для несуществующей директории', async () => {

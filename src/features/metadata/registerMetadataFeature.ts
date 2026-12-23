@@ -1,5 +1,5 @@
 import { CONVENTIONAL_PATHS, projectPaths } from '../../shared/projectPaths';
-import { directoryKey, invalidateProjectLayout, PROJECT_FILE, resolveProjectLayout, sameOrUnder } from '../../shared/projectLayout';
+import { directoryKey, invalidateProjectLayout, readEdtProjectMetadata, resolveProjectLayout, sameOrUnder } from '../../shared/projectLayout';
 import {
 	currentRoot,
 	onDidChangeCurrentProject,
@@ -14,9 +14,6 @@ import { logger } from '../../shared/logger';
 import * as fs from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createEdtProject, pickEdtPlatform, validateEdtProject } from '../edt/edtCommands';
-import { OneScriptGroupTreeItem, OneScriptMemberTreeItem } from './oneScriptPackageTree';
-import { removePackageMember } from '../../shared/packagedef';
-import { createOneScriptPackageMember } from './oneScriptPackageCreate';
 import { detachProject, edtProjectName, ensureProjectRegistered } from '../edt/edtRunner';
 import { TaskOutputChain } from '../tasks/platformTask';
 import * as path from 'node:path';
@@ -64,15 +61,22 @@ import {
 	addEdtExternalArtifact,
 	addEdtMdChildNode,
 	addEdtObjectForm,
+	addEdtObjectTemplate,
 	deleteEdtMdChildNode,
 	deleteEdtMdObject,
 	deleteEdtObjectForm,
+	deleteEdtObjectTemplate,
 	duplicateEdtMdChildNode,
 	duplicateEdtMdObject,
 	initEmptyEdtCfe,
 	renameEdtMdChildNode,
 	renameEdtMdObject,
+	renameEdtObjectTemplate,
+	resolveEdtTemplateDir,
+	setEdtMainDataCompositionSchema,
+	type EdtTemplateOwnerTarget,
 } from './edtMdoMutator';
+import { TEMPLATE_TYPE_SPECS, type TemplateTypeSpec } from './edtTemplateScaffold';
 import {
 	removeEdtSupport,
 	setEdtSupportElementMode,
@@ -98,6 +102,7 @@ import {
 } from '../../shared/objectPaths';
 import { ensureBslModuleFile } from './bslModuleFile';
 import { externalArtifactTarget } from './externalArtifactTarget';
+import { resolveMetadataSolutionRoot } from './metadataSolutionRoot';
 import { openDcsEditorPanel } from './dcsEditorPanel';
 import { resolveDcsTemplatePath } from './edtDcsModel';
 import { openRoleRightsPanel } from './roleRightsPanel';
@@ -450,6 +455,7 @@ const CHILD_KIND_TO_EDT: Readonly<Record<MutatableChildKind, EdtChildCollectionK
 	resource: 'resource',
 	value: 'enumValue',
 	command: 'command',
+	template: 'template',
 	accountingFlag: 'accountingFlag',
 	extDimensionAccountingFlag: 'extDimensionAccountingFlag',
 };
@@ -897,17 +903,18 @@ async function duplicateEdtExternalArtifact(
 			return;
 		}
 		const isReport = sourceKind === 'externalErf';
-		const paths = await projectPaths(workspaceRoot);
+		const solutionRoot = await resolveMetadataSolutionRoot(workspaceRoot);
+		const paths = await projectPaths(solutionRoot);
 		const rootRelative = isReport
 			? paths.reportsContainer ?? CONVENTIONAL_PATHS.erf
 			: paths.processorsContainer ?? CONVENTIONAL_PATHS.epf;
-		const layout = await resolveProjectLayout(workspaceRoot);
+		const layout = await resolveProjectLayout(solutionRoot);
 		const configuration = layout.configuration;
 		if (configuration?.format === 'designer') {
 			void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 			return;
 		}
-		const target = externalArtifactTarget(workspaceRoot, rootRelative, 'edt', configuration);
+		const target = externalArtifactTarget(solutionRoot, rootRelative, 'edt', configuration);
 		if (target.configurationMdo !== undefined && !fs.existsSync(target.configurationMdo)) {
 			void vscode.window.showErrorMessage('Не найдена конфигурация.');
 			return;
@@ -919,6 +926,15 @@ async function duplicateEdtExternalArtifact(
 				return;
 			}
 			runtimeVersion = platform.platform;
+		} else if (configuration?.dir) {
+			try {
+				const baseMeta = await readEdtProjectMetadata(configuration.dir);
+				if (baseMeta?.runtimeVersion?.trim()) {
+					runtimeVersion = baseMeta.runtimeVersion.trim();
+				}
+			} catch {
+				// используем версию по умолчанию ниже
+			}
 		}
 		try {
 			await fs.promises.mkdir(target.artifactsRoot, { recursive: true });
@@ -934,77 +950,101 @@ async function duplicateEdtExternalArtifact(
 		} catch {
 			existingNames = [];
 		}
+		const existingLower = new Set(existingNames.map((n) => n.toLowerCase()));
 		const prefix = isReport ? 'ВнешнийОтчет' : 'ВнешняяОбработка';
 		let nextIndex = 1;
-		for (;;) {
-			const candidate = `${prefix}${nextIndex}`;
-			if (!existingNames.includes(candidate)) {
-				try {
-					const projDir = path.join(target.artifactsRoot, candidate);
-					const srcDir = path.join(projDir, 'src');
-					const dtInfDir = path.join(projDir, 'DT-INF');
-					await fs.promises.mkdir(dtInfDir, { recursive: true });
-					const platformVer = runtimeVersion ?? '8.3.27';
-					await fs.promises.writeFile(
-						path.join(dtInfDir, 'PROJECT.PMF'),
-						`Manifest-Version: 1.0\nRuntime-Version: ${platformVer}\n`,
-						'utf8'
-					);
-					await fs.promises.writeFile(
-						path.join(projDir, '.project'),
-						[
-							'<?xml version="1.0" encoding="UTF-8"?>',
-							'<projectDescription>',
-							`  <name>${escapeEdtXmlText(candidate)}</name>`,
-							'  <comment></comment>',
-							'  <projects></projects>',
-							'  <buildSpec>',
-							'    <buildCommand>',
-							'      <name>org.eclipse.xtext.ui.shared.xtextBuilder</name>',
-							'      <arguments></arguments>',
-							'    </buildCommand>',
-							'  </buildSpec>',
-							'  <natures>',
-							'    <nature>org.eclipse.xtext.ui.shared.xtextNature</nature>',
-							'    <nature>com._1c.g5.v8.dt.core.V8ExternalObjectNature</nature>',
-							'  </natures>',
-							'</projectDescription>',
-							'',
-						].join('\n'),
-						'utf8'
-					);
-					if (target.configurationMdo) {
-						const baseCfg = readEdtConfigurationProperties(target.configurationMdo);
-						const metaInfDir = path.join(projDir, 'META-INF');
-						await fs.promises.mkdir(metaInfDir, { recursive: true });
-						await fs.promises.writeFile(
-							path.join(metaInfDir, 'MANIFEST.MF'),
-							`Manifest-Version: 1.0\nBundle-ManifestVersion: 2\nBase-Project: ${baseCfg.name}\n`,
-							'utf8'
-						);
-					}
-					addEdtExternalArtifact(
-						srcDir,
-						isReport ? 'ExternalReport' : 'ExternalDataProcessor',
-						candidate
-					);
-				} catch (e) {
-					void vscode.window.showErrorMessage(
-						(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
-					);
-					return;
-				}
-				invalidateProjectLayout(workspaceRoot);
-				await metadataTreeProvider.refresh();
-				notifyQuiet(
-					isReport
-						? `Внешний отчёт «${candidate}» добавлен.`
-						: `Внешняя обработка «${candidate}» добавлена.`
-				);
-				return;
-			}
+		while (existingLower.has(`${prefix}${nextIndex}`.toLowerCase())) {
 			nextIndex += 1;
 		}
+		const defaultName = `${prefix}${nextIndex}`;
+		const rawName = await vscode.window.showInputBox({
+			title: isReport ? 'Новый внешний отчёт' : 'Новая внешняя обработка',
+			prompt: `Имя объекта (проект 1C:EDT в ${target.artifactsRoot})`,
+			value: defaultName,
+			ignoreFocusOut: true,
+			validateInput: (val) => {
+				const trimmed = val.trim();
+				if (!trimmed) {
+					return 'Укажите имя объекта';
+				}
+				if (!/^[А-Яа-яЁёA-Za-z_][А-Яа-яЁёA-Za-z0-9_]*$/.test(trimmed)) {
+					return 'Допустимы буквы, цифры и подчёркивание; имя должно начинаться с буквы или подчёркивания';
+				}
+				if (existingLower.has(trimmed.toLowerCase())) {
+					return `Каталог или объект «${trimmed}» уже существует`;
+				}
+				return undefined;
+			},
+		});
+		if (rawName === undefined) {
+			return;
+		}
+		const candidate = rawName.trim();
+		try {
+			const projDir = path.join(target.artifactsRoot, candidate);
+			const srcDir = path.join(projDir, 'src');
+			const dtInfDir = path.join(projDir, 'DT-INF');
+			await fs.promises.mkdir(dtInfDir, { recursive: true });
+			const platformVer = runtimeVersion ?? '8.3.27';
+			await fs.promises.writeFile(
+				path.join(dtInfDir, 'PROJECT.PMF'),
+				`Manifest-Version: 1.0\nRuntime-Version: ${platformVer}\n`,
+				'utf8'
+			);
+			await fs.promises.writeFile(
+				path.join(projDir, '.project'),
+				[
+					'<?xml version="1.0" encoding="UTF-8"?>',
+					'<projectDescription>',
+					`  <name>${escapeEdtXmlText(candidate)}</name>`,
+					'  <comment></comment>',
+					'  <projects></projects>',
+					'  <buildSpec>',
+					'    <buildCommand>',
+					'      <name>org.eclipse.xtext.ui.shared.xtextBuilder</name>',
+					'      <arguments></arguments>',
+					'    </buildCommand>',
+					'  </buildSpec>',
+					'  <natures>',
+					'    <nature>org.eclipse.xtext.ui.shared.xtextNature</nature>',
+					'    <nature>com._1c.g5.v8.dt.core.V8ExternalObjectNature</nature>',
+					'  </natures>',
+					'</projectDescription>',
+					'',
+				].join('\n'),
+				'utf8'
+			);
+			if (target.configurationMdo) {
+				const baseCfg = readEdtConfigurationProperties(target.configurationMdo);
+				const metaInfDir = path.join(projDir, 'META-INF');
+				await fs.promises.mkdir(metaInfDir, { recursive: true });
+				await fs.promises.writeFile(
+					path.join(metaInfDir, 'MANIFEST.MF'),
+					`Manifest-Version: 1.0\nBundle-ManifestVersion: 2\nBase-Project: ${baseCfg.name}\n`,
+					'utf8'
+				);
+			}
+			addEdtExternalArtifact(
+				srcDir,
+				isReport ? 'ExternalReport' : 'ExternalDataProcessor',
+				candidate
+			);
+		} catch (e) {
+			void vscode.window.showErrorMessage(
+				(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
+			);
+			return;
+		}
+		invalidateProjectLayout(workspaceRoot);
+		if (directoryKey(solutionRoot) !== directoryKey(workspaceRoot)) {
+			invalidateProjectLayout(solutionRoot);
+		}
+		await metadataTreeProvider.refresh({ forceRevalidate: true });
+		notifyQuiet(
+			isReport
+				? `Внешний отчёт «${candidate}» добавлен.`
+				: `Внешняя обработка «${candidate}» добавлена.`
+		);
 	}
 
 	function parseExternalArtifactSourceKindFromArgs(
@@ -1326,7 +1366,13 @@ async function duplicateEdtExternalArtifact(
 			const edtKind = CHILD_KIND_TO_EDT[node.nodeKind];
 			const mdoPath = node.owner.resourceUri.fsPath;
 			const tabularName = node.tabularSectionName;
-			if (mode === 'rename') {
+			if (node.nodeKind === 'template') {
+				if (mode === 'rename') {
+					renameEdtObjectTemplate(mdoPath, node.name, name, { ownerTarget: node.templateOwnerTarget });
+				} else if (mode === 'delete') {
+					deleteEdtObjectTemplate(mdoPath, node.name, { ownerTarget: node.templateOwnerTarget });
+				}
+			} else if (mode === 'rename') {
 				renameEdtMdChildNode(mdoPath, edtKind, node.name, name, tabularName);
 			} else if (mode === 'delete') {
 				deleteEdtMdChildNode(mdoPath, edtKind, node.name, tabularName);
@@ -1340,30 +1386,6 @@ async function duplicateEdtExternalArtifact(
 				(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
 			);
 		}
-	}
-
-	/** Группа OneScript, с которой вызвано «Добавить объект». */
-	function oneScriptGroupToAdd(args: readonly unknown[]): 'class' | 'module' | 'executable' | undefined {
-		for (const arg of args) {
-			if (arg instanceof OneScriptGroupTreeItem) {
-				return arg.kind;
-			}
-		}
-		return undefined;
-	}
-
-	/** Класс или модуль пакета: файл, строка в packagedef, обновление дерева. */
-	async function createOneScriptMember(kind: 'class' | 'module' | 'executable'): Promise<void> {
-		const root = currentRoot();
-		if (!root) {
-			return;
-		}
-		const file = await createOneScriptPackageMember(root, kind);
-		if (!file) {
-			return;
-		}
-		await metadataTreeProvider.refresh();
-		await vscode.window.showTextDocument(vscode.Uri.file(file));
 	}
 
 	function resolveErWorkspaceRoot(): string | undefined {
@@ -1447,46 +1469,6 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand('1c-agy-tools.metadata.refresh', () => {
 			void metadataTreeProvider.refresh({ forceRevalidate: true });
 		}),
-		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptClass', () =>
-			createOneScriptMember('class')
-		),
-		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptModule', () =>
-			createOneScriptMember('module')
-		),
-		registerMetadataCommand('1c-agy-tools.metadata.createOneScriptProgram', () =>
-			createOneScriptMember('executable')
-		),
-		registerMetadataCommand('1c-agy-tools.metadata.deleteOneScriptMember', async (item?: unknown) => {
-			const member = item instanceof OneScriptMemberTreeItem ? item : undefined;
-			if (!member || typeof member.label !== 'string') {
-				return;
-			}
-			const answer = await vscode.window.showWarningMessage(`Удалить «${member.label}»?`, { modal: true }, 'Удалить');
-			if (answer !== 'Удалить') {
-				return;
-			}
-			const root = currentRoot();
-			if (!root) {
-				return;
-			}
-			if (member.resourceUri) {
-				await fs.promises.unlink(member.resourceUri.fsPath).catch(() => undefined);
-			}
-			const packagedefPath = path.join(root, PROJECT_FILE);
-			try {
-				const source = await fs.promises.readFile(packagedefPath, 'utf8');
-				const key = member.kind === 'executable' ? member.file : member.label;
-				const next = removePackageMember(source, member.kind, key);
-				if (next !== source) {
-					await fs.promises.writeFile(packagedefPath, next, 'utf8');
-				}
-			} catch {
-				void vscode.window.showErrorMessage('Нет файла packagedef.');
-				return;
-			}
-			await metadataTreeProvider.refresh();
-			notifyQuiet(`«${member.label}» удалён`);
-		}),
 		registerMetadataCommand('1c-agy-tools.metadata.revealInTree', async (uri?: vscode.Uri) => {
 			await revealMetadataObjectInTree(uri ?? vscode.window.activeTextEditor?.document.uri);
 		}),
@@ -1507,11 +1489,6 @@ async function duplicateEdtExternalArtifact(
 		registerMetadataCommand(
 			'1c-agy-tools.metadata.addObject',
 			async (...commandArgs: unknown[]) => {
-				const oneScript = oneScriptGroupToAdd(commandArgs);
-				if (oneScript === 'class' || oneScript === 'module' || oneScript === 'executable') {
-					await createOneScriptMember(oneScript);
-					return;
-				}
 				const sourceKind = parseExternalArtifactSourceKindFromArgs(commandArgs);
 				if (sourceKind) {
 					await runMetadataMutation(async () => {
@@ -1547,6 +1524,24 @@ async function duplicateEdtExternalArtifact(
 						);
 						return;
 					}
+					let templateType: string | undefined;
+					let templateSpec: TemplateTypeSpec | undefined;
+					let sourceFilePath: string | undefined;
+					if (kind === 'COMMON_TEMPLATE') {
+						const picked = await vscode.window.showQuickPick(
+							TEMPLATE_TYPE_SPECS.map((s) => ({
+								label: s.labelRu,
+								description: s.xmlValue,
+								spec: s,
+							})),
+							{ title: 'Тип общего макета', placeHolder: 'Выберите тип макета' }
+						);
+						if (!picked) {
+							return;
+						}
+						templateSpec = picked.spec;
+						templateType = picked.spec.xmlValue;
+					}
 					const suggested = await suggestEdtObjectName(cfgPath, kind);
 					const entered = await vscode.window.showInputBox({
 						title: 'Новый объект 1C:EDT',
@@ -1560,10 +1555,55 @@ async function duplicateEdtExternalArtifact(
 					if (!entered?.trim()) {
 						return;
 					}
+					if (templateSpec?.supportsSourceFile) {
+						const srcChoice = await vscode.window.showQuickPick(
+							[
+								{ label: 'Создать пустой макет', value: 'empty' as const },
+								{ label: 'Выбрать файл с диска...', value: 'file' as const },
+							],
+							{ title: 'Источник содержимого макета', placeHolder: 'Выберите способ создания макета' }
+						);
+						if (!srcChoice) {
+							return;
+						}
+						if (srcChoice.value === 'file') {
+							const pickedFiles = await vscode.window.showOpenDialog({
+								canSelectMany: false,
+								openLabel: 'Выбрать файл макета',
+							});
+							sourceFilePath = pickedFiles?.[0]?.fsPath;
+						}
+					}
 					try {
-						await createEdtObject(cfgPath, kind, entered.trim());
+						const createdMdo = await createEdtObject(cfgPath, kind, entered.trim(), {
+							templateType,
+							sourceFilePath,
+						});
 						await metadataTreeProvider.refresh();
 						notifyQuiet(`Объект метаданных «${entered.trim()}» добавлен`);
+						if (templateSpec && !templateSpec.binary) {
+							const content = await findTemplateContent(createdMdo);
+							if (content) {
+								const contentKind = await classifyTemplateContent(content);
+								const cwd = path.dirname(path.dirname(cfgPath));
+								if (contentKind === 'dcs') {
+									await openDcsEditorPanel(context, {
+										templateXmlFsPath: content,
+										title: entered.trim(),
+										cwd,
+										edtSrcRoot: cwd,
+									});
+								} else if (contentKind === 'spreadsheet') {
+									await openSpreadsheetPanel(context, {
+										templateXmlFsPath: content,
+										title: entered.trim(),
+										cwd,
+									});
+								} else if (contentKind === 'text') {
+									await openTextFile(content);
+								}
+							}
+						}
 					} catch (e) {
 						const msg = e instanceof Error ? e.message : String(e);
 						void vscode.window.showErrorMessage(msg);
@@ -1847,12 +1887,27 @@ async function duplicateEdtExternalArtifact(
 					let leaf: MetadataLeafTreeItem | undefined;
 					let kind: MutatableChildKind | undefined;
 					let tabularSection: string | undefined;
+					let templateOwnerTarget: EdtTemplateOwnerTarget | undefined;
 					if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'tabularSection') {
 						leaf = selected.owner;
 						kind = 'tabularAttribute';
 						tabularSection = selected.name;
+					} else if (
+						selected instanceof MetadataObjectNodeTreeItem &&
+						(selected.nodeKind === 'table' || selected.nodeKind === 'cube' || selected.nodeKind === 'dimensionTable')
+					) {
+						leaf = selected.owner;
+						kind = 'template';
+						templateOwnerTarget =
+							selected.templateOwnerTarget ??
+							(selected.nodeKind === 'table'
+								? { kind: 'table', tableName: selected.name }
+								: selected.nodeKind === 'cube'
+									? { kind: 'cube', cubeName: selected.name }
+									: undefined);
 					} else if (selected instanceof MetadataObjectSectionTreeItem) {
 						leaf = selected.owner;
+						templateOwnerTarget = selected.templateOwnerTarget;
 						if (selected.sectionKind === 'forms') {
 							await addObjectFormFromTree(selected.owner);
 							return;
@@ -1875,6 +1930,110 @@ async function duplicateEdtExternalArtifact(
 						return;
 					}
 					if (refuseLockedBySupport(leaf.support)) {
+						return;
+					}
+					if (kind === 'template') {
+						const pickedType = await vscode.window.showQuickPick(
+							TEMPLATE_TYPE_SPECS.map((s) => ({
+								label: s.labelRu,
+								description: s.xmlValue,
+								spec: s,
+							})),
+							{ title: 'Тип макета', placeHolder: 'Выберите тип макета' }
+						);
+						if (!pickedType) {
+							return;
+						}
+						const tplNameRaw = await vscode.window.showInputBox({
+							title: childKindTitle('template'),
+							placeHolder: 'Имя',
+							validateInput: (value) => (!value.trim() ? 'Введите имя.' : null),
+						});
+						const tplName = tplNameRaw?.trim();
+						if (!tplName) {
+							return;
+						}
+						let sourceFilePath: string | undefined;
+						if (pickedType.spec.supportsSourceFile) {
+							const srcChoice = await vscode.window.showQuickPick(
+								[
+									{ label: 'Создать пустой макет', value: 'empty' as const },
+									{ label: 'Выбрать файл с диска...', value: 'file' as const },
+								],
+								{ title: 'Источник содержимого макета', placeHolder: 'Выберите способ создания макета' }
+							);
+							if (!srcChoice) {
+								return;
+							}
+							if (srcChoice.value === 'file') {
+								const pickedFiles = await vscode.window.showOpenDialog({
+									canSelectMany: false,
+									openLabel: 'Выбрать файл макета',
+								});
+								sourceFilePath = pickedFiles?.[0]?.fsPath;
+							}
+						}
+						try {
+							const mdoPath = leaf.resourceUri.fsPath;
+							addEdtObjectTemplate(mdoPath, tplName, {
+								templateType: pickedType.spec.xmlValue,
+								sourceFilePath,
+								ownerTarget: templateOwnerTarget,
+							});
+							if (
+								pickedType.spec.xmlValue === 'DataCompositionSchema' &&
+								(!templateOwnerTarget || templateOwnerTarget.kind === 'object') &&
+								(leaf.objectType === 'Report' || leaf.objectType === 'ExternalReport')
+							) {
+								const setMainChoice = await vscode.window.showQuickPick(
+									[
+										{ label: 'Назначить основной СКД', value: true },
+										{ label: 'Оставить без назначения', value: false },
+									],
+									{ title: 'Основная схема компоновки данных', placeHolder: `Назначить «${tplName}» основной СКД отчёта?` }
+								);
+								if (setMainChoice?.value) {
+									setEdtMainDataCompositionSchema(mdoPath, tplName);
+								}
+							}
+							await metadataTreeProvider.refresh();
+							notifyQuiet(childKindAddedMessage('template', tplName));
+							if (!pickedType.spec.binary) {
+								const relTplDir =
+									templateOwnerTarget && templateOwnerTarget.kind !== 'object'
+										? path.relative(
+											path.dirname(mdoPath),
+											resolveEdtTemplateDir(mdoPath, tplName, templateOwnerTarget)
+										)
+										: undefined;
+								const content = await findTemplateContent(mdoPath, tplName, relTplDir);
+								if (content) {
+									const contentKind = await classifyTemplateContent(content);
+									const cwd = leaf.metadataRootAbs ?? path.dirname(mdoPath);
+									const title = `${leaf.name}.${tplName}`;
+									if (contentKind === 'dcs') {
+										await openDcsEditorPanel(context, {
+											templateXmlFsPath: content,
+											title,
+											cwd,
+											edtSrcRoot: leaf.metadataRootAbs,
+										});
+									} else if (contentKind === 'spreadsheet') {
+										await openSpreadsheetPanel(context, {
+											templateXmlFsPath: content,
+											title,
+											cwd,
+										});
+									} else if (contentKind === 'text') {
+										await openTextFile(content);
+									}
+								}
+							}
+						} catch (e) {
+							void vscode.window.showErrorMessage(
+								(e instanceof Error ? e.message : String(e)).slice(0, CLI_ERR_PREVIEW)
+							);
+						}
 						return;
 					}
 					const name = await vscode.window.showInputBox({
@@ -2515,7 +2674,7 @@ async function duplicateEdtExternalArtifact(
 					if (!picked) {
 						return;
 					}
-					const extensionConfiguration = path.join(root, picked.configurationXmlRelativePath);
+					const extensionConfiguration = path.join(tree.projectRoot || root, picked.configurationXmlRelativePath);
 					if (formatOfFile(node.resourceUri.fsPath) !== 'edt' || formatOfFile(extensionConfiguration) !== 'edt') {
 						void vscode.window.showWarningMessage(EDT_ONLY_MESSAGE);
 						return;
@@ -2600,11 +2759,18 @@ async function duplicateEdtExternalArtifact(
 				const selected = getActiveMetadataSelection(item);
 				let objectFile: string | undefined;
 				let templateName: string | undefined;
+				let relTplDir: string | undefined;
 				let title = '';
 				let cwd: string | undefined;
 				if (selected instanceof MetadataObjectNodeTreeItem && selected.nodeKind === 'template' && selected.owner.resourceUri) {
 					objectFile = selected.owner.resourceUri.fsPath;
 					templateName = selected.name;
+					if (selected.templateOwnerTarget && selected.templateOwnerTarget.kind !== 'object') {
+						relTplDir = path.relative(
+							path.dirname(objectFile),
+							resolveEdtTemplateDir(objectFile, selected.name, selected.templateOwnerTarget)
+						);
+					}
 					title = `${selected.owner.name}.${selected.name}`;
 					cwd = selected.owner.metadataRootAbs ?? path.dirname(objectFile);
 				} else if (
@@ -2620,7 +2786,7 @@ async function duplicateEdtExternalArtifact(
 					void vscode.window.showInformationMessage('Выберите макет в дереве.');
 					return;
 				}
-				const content = await findTemplateContent(objectFile, templateName);
+				const content = await findTemplateContent(objectFile, templateName, relTplDir);
 				if (!content) {
 					void vscode.window.showInformationMessage('Файл макета не найден.');
 					return;
@@ -2674,9 +2840,16 @@ async function duplicateEdtExternalArtifact(
 					cwd = selected.owner.metadataRootAbs ?? path.dirname(objectFile);
 					title = `${selected.owner.name}.${selected.name}`;
 					edtSrcRoot = detectEdtSrc(selected.owner.metadataRootAbs);
+					const relTplDir =
+						selected.templateOwnerTarget && selected.templateOwnerTarget.kind !== 'object'
+							? path.relative(
+								path.dirname(objectFile),
+								resolveEdtTemplateDir(objectFile, selected.name, selected.templateOwnerTarget)
+							)
+							: undefined;
 					candidatePath =
-						(await findTemplateContent(objectFile, selected.name))
-						?? templateContentFileOf(objectFile, selected.name);
+						(await findTemplateContent(objectFile, selected.name, relTplDir))
+						?? templateContentFileOf(objectFile, relTplDir ?? selected.name);
 				} else if (selected instanceof MetadataLeafTreeItem && selected.resourceUri) {
 					const file = selected.resourceUri.fsPath;
 					cwd = selected.metadataRootAbs ?? path.dirname(file);

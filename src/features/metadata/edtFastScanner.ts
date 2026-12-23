@@ -33,6 +33,7 @@ import type {
 	ScheduledJobSummary,
 } from '../../shared/metadataIndexContract';
 import { METADATA_INDEX_FORMAT_VERSION } from '../../shared/metadataIndexContract';
+import { readEdtProjectMetadata } from '../../shared/projectLayout';
 import {
 	formatTypeSummary,
 	parseEdtTypeDescription,
@@ -1526,6 +1527,95 @@ async function inspectDirForConfigMdoAsync(dir: string): Promise<string | undefi
 	}
 }
 
+const EXTERNAL_DISCOVERY_SKIP_DIRS = new Set([
+	'src',
+	'DT-INF',
+	'cfg',
+	'cfe',
+	'node_modules',
+	'oscript_modules',
+	'Ext',
+	'out',
+	'build',
+	'dist',
+	'target',
+	'coverage',
+	'backups',
+	'articles',
+	'SRC',
+	'docs',
+	'knowledge_base',
+	'reports',
+	'bin',
+]);
+
+async function hasExternalMdoInCollectionDirAsync(collectionDir: string): Promise<boolean> {
+	const entries = await safeReadDir(collectionDir);
+	for (const entry of entries) {
+		if (!entry.isDirectory() || entry.name.startsWith('.')) {
+			continue;
+		}
+		const mdoPath = path.join(collectionDir, entry.name, `${entry.name}.mdo`);
+		try {
+			await fs.access(mdoPath);
+			return true;
+		} catch {
+			// continue checking sibling entries
+		}
+	}
+	return false;
+}
+
+async function hasExternalArtifactsAtDirAsync(dir: string): Promise<boolean> {
+	const markerParents = [
+		path.join(dir, 'src', 'ExternalDataProcessors'),
+		path.join(dir, 'src', 'ExternalReports'),
+		path.join(dir, 'ExternalDataProcessors'),
+		path.join(dir, 'ExternalReports'),
+	];
+	const checks = await Promise.all(markerParents.map((p) => hasExternalMdoInCollectionDirAsync(p)));
+	return checks.some(Boolean);
+}
+
+/**
+ * Быстро обнаруживает каталоги с внешними обработками и отчётами 1C:EDT
+ * (`ExternalDataProcessors/<Name>/<Name>.mdo`, `ExternalReports/<Name>/<Name>.mdo`)
+ * на глубине 0..2 от `solutionRoot` без обхода `src/` метаданных.
+ */
+export async function discoverEdtExternalFoldersAsync(solutionRoot: string): Promise<string[]> {
+	const resolvedRoot = path.normalize(path.resolve(solutionRoot));
+	const matched: string[] = [];
+
+	const visit = async (dir: string, depth: number): Promise<void> => {
+		if (await hasExternalArtifactsAtDirAsync(dir)) {
+			matched.push(dir);
+		}
+		if (depth >= 2) {
+			return;
+		}
+		const entries = await safeReadDir(dir);
+		const subDirs = entries.filter(
+			(entry) =>
+				entry.isDirectory() &&
+				!entry.name.startsWith('.') &&
+				!EXTERNAL_DISCOVERY_SKIP_DIRS.has(entry.name)
+		);
+		await Promise.all(subDirs.map((entry) => visit(path.join(dir, entry.name), depth + 1)));
+	};
+
+	await visit(resolvedRoot, 0);
+
+	const deduped = new Map<string, string>();
+	for (const dir of matched) {
+		const normalized = path.normalize(dir);
+		const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+		if (!deduped.has(key)) {
+			deduped.set(key, normalized);
+		}
+	}
+	return Array.from(deduped.values()).sort((a, b) => a.localeCompare(b));
+}
+
 /**
  * Асинхронно обнаруживает корни конфигураций и расширений 1C:EDT (эквивалент `discoverEdtSources`).
  */
@@ -1546,7 +1636,15 @@ export async function discoverEdtSourcesAsync(projectRoot: string): Promise<Disc
 		seenConfigMdos.add(normCfg);
 		const srcDir = path.dirname(path.dirname(cfgMdo));
 		const header = await readMdoHeaderAsync(cfgMdo);
-		const isExt = forcedKind === 'extension' || header.objectBelonging === 'Adopted';
+		let isExt = forcedKind === 'extension' || header.objectBelonging === 'Adopted';
+		if (!isExt) {
+			const edtMeta = await readEdtProjectMetadata(candidateDir);
+			if (edtMeta?.baseProject) {
+				isExt = true;
+			} else if (edtMeta && edtMeta.natures.includes('extension') && !edtMeta.natures.includes('configuration')) {
+				isExt = true;
+			}
+		}
 		sources.push({
 			kind: isExt ? 'extension' : 'main',
 			id: isExt ? `ext:${header.name || path.basename(candidateDir)}` : 'main',
@@ -1793,12 +1891,24 @@ export async function scanExternalArtifactsCompactAsync(
 	projectRoot: string,
 	extraFolders?: readonly string[]
 ): Promise<CompactCatalogSource | undefined> {
-	const candidateBases = [
+	const rawCandidateBases = [
 		projectRoot,
 		path.join(projectRoot, 'ExternalDataProcessors'),
 		path.join(projectRoot, 'ExternalReports'),
 		...(extraFolders ?? []).map((f) => (path.isAbsolute(f) ? f : path.join(projectRoot, f))),
 	];
+	const baseMap = new Map<string, string>();
+	for (const base of rawCandidateBases) {
+		if (!base) {
+			continue;
+		}
+		const normalized = path.normalize(path.resolve(base));
+		const key = process.platform === 'win32' ? normalized.toLowerCase() : normalized;
+		if (!baseMap.has(key)) {
+			baseMap.set(key, normalized);
+		}
+	}
+	const candidateBases = Array.from(baseMap.values());
 
 	const candidateMdos: Array<{ readonly dir: string; readonly mdoPath: string }> = [];
 	const seenMdo = new Set<string>();
@@ -1905,7 +2015,22 @@ export async function scanEdtProjectCompactAsync(
 	options?: FastScannerOptions & { readonly externalFolders?: readonly string[] }
 ): Promise<EdtFastCatalogScanResult> {
 	const resolvedRoot = path.resolve(projectRoot);
-	const discovered = await discoverEdtSourcesAsync(resolvedRoot);
+	const [discovered, discoveredExternalFolders] = await Promise.all([
+		discoverEdtSourcesAsync(resolvedRoot),
+		discoverEdtExternalFoldersAsync(resolvedRoot),
+	]);
+	const mergedExternalMap = new Map<string, string>();
+	for (const folder of [...discoveredExternalFolders, ...(options?.externalFolders ?? [])]) {
+		if (!folder) {
+			continue;
+		}
+		const absFolder = path.normalize(path.isAbsolute(folder) ? folder : path.resolve(resolvedRoot, folder));
+		const key = process.platform === 'win32' ? absFolder.toLowerCase() : absFolder;
+		if (!mergedExternalMap.has(key)) {
+			mergedExternalMap.set(key, absFolder);
+		}
+	}
+	const mergedExternalFolders = Array.from(mergedExternalMap.values());
 	const sources: CompactCatalogSource[] = [];
 	const supportBySource = new Map<string, EdtSupportRulesModel>();
 	const manifestEntries: MetadataIndexSourceManifestEntry[] = [];
@@ -1926,7 +2051,7 @@ export async function scanEdtProjectCompactAsync(
 		}
 	}
 
-	const externalSource = await scanExternalArtifactsCompactAsync(resolvedRoot, options?.externalFolders);
+	const externalSource = await scanExternalArtifactsCompactAsync(resolvedRoot, mergedExternalFolders);
 	if (externalSource) {
 		sources.push(externalSource);
 		const extCount = Object.values(externalSource.itemsByType).reduce((acc, list) => acc + list.length, 0);

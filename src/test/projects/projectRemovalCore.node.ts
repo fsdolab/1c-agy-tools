@@ -1,0 +1,354 @@
+/**
+ * Unit-тесты (чистый Node, без vscode) чистого ядра безопасного скрытия и удаления проектов 1С.
+ */
+import { describe, test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import {
+	addHiddenRoot,
+	classifyTrashDeleteError,
+	hiddenRootKey,
+	isHiddenRoot,
+	normalizeHiddenRoot,
+	normalizeHiddenRoots,
+	removeHiddenRoot,
+	validateProjectTrashTarget,
+} from '../../features/projects/projectRemovalCore';
+
+function withTempDir(fn: (dir: string) => void): void {
+	const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'project-removal-core-'));
+	try {
+		fn(dir);
+	} finally {
+		fs.rmSync(dir, { recursive: true, force: true });
+	}
+}
+
+describe('projectRemovalCore (pure Node)', () => {
+	test('normalizeHiddenRoot and hiddenRootKey handle whitespace, roots, slashes, and drive case', () => {
+		assert.equal(normalizeHiddenRoot(''), '');
+		assert.equal(normalizeHiddenRoot('   \t '), '');
+		assert.equal(hiddenRootKey('   '), '');
+
+		if (process.platform === 'win32') {
+			assert.equal(normalizeHiddenRoot('D:'), 'd:\\');
+			assert.equal(normalizeHiddenRoot('  D:\\Projects\\Demo\\  '), 'd:\\Projects\\Demo');
+			assert.equal(normalizeHiddenRoot('D:/Projects/sub/../Demo/'), 'd:\\Projects\\Demo');
+			assert.equal(
+				hiddenRootKey('D:/Projects/DEMO/'),
+				hiddenRootKey('d:\\projects\\demo')
+			);
+			assert.equal(hiddenRootKey('D:\\Projects\\Demo'), 'd:\\projects\\demo');
+		} else {
+			assert.equal(normalizeHiddenRoot('///'), '/');
+			assert.equal(normalizeHiddenRoot('/tmp/projects/Demo/'), '/tmp/projects/Demo');
+			assert.equal(normalizeHiddenRoot('/tmp/projects/sub/../Demo/'), '/tmp/projects/Demo');
+			assert.equal(hiddenRootKey('/tmp/projects/Demo/'), '/tmp/projects/Demo');
+			assert.notEqual(hiddenRootKey('/tmp/projects/Demo'), hiddenRootKey('/tmp/projects/demo'));
+		}
+	});
+
+	test('normalizeHiddenRoots and addHiddenRoot deduplicate without mutating inputs', () => {
+		assert.deepEqual(normalizeHiddenRoots(undefined), []);
+		assert.deepEqual(normalizeHiddenRoots([]), []);
+
+		const sampleA = process.platform === 'win32' ? 'D:\\Work\\ProjA\\' : '/tmp/Work/ProjA/';
+		const sampleADup = process.platform === 'win32' ? 'd:/work/proja' : '/tmp/Work/sub/../ProjA';
+		const sampleB = process.platform === 'win32' ? 'D:\\Work\\ProjB' : '/tmp/Work/ProjB';
+
+		const input = [ '', '   ', sampleA, sampleADup, sampleB ];
+		const snapshot = [...input];
+		const normalized = normalizeHiddenRoots(input);
+		assert.deepEqual(input, snapshot);
+		assert.equal(normalized.length, 2);
+		assert.equal(normalized[0], normalizeHiddenRoot(sampleA));
+		assert.equal(normalized[1], normalizeHiddenRoot(sampleB));
+
+		const beforeAdd = [normalizeHiddenRoot(sampleA)];
+		const added = addHiddenRoot(beforeAdd, sampleADup, sampleB, '');
+		assert.deepEqual(beforeAdd, [normalizeHiddenRoot(sampleA)]);
+		assert.equal(added.length, 2);
+		assert.equal(added[0], normalizeHiddenRoot(sampleA));
+		assert.equal(added[1], normalizeHiddenRoot(sampleB));
+	});
+
+	test('removeHiddenRoot supports removeNested false vs true and isHiddenRoot matches normalized paths', () => {
+		const rootA = process.platform === 'win32' ? 'D:\\Work\\SolutionA' : '/tmp/Work/SolutionA';
+		const nestedA = process.platform === 'win32' ? 'D:\\Work\\SolutionA\\cfg\\Main' : '/tmp/Work/SolutionA/cfg/Main';
+		const siblingA = process.platform === 'win32' ? 'D:\\Work\\SolutionA-backup' : '/tmp/Work/SolutionA-backup';
+		const rootB = process.platform === 'win32' ? 'D:\\Work\\SolutionB' : '/tmp/Work/SolutionB';
+
+		const list = normalizeHiddenRoots([rootA, nestedA, siblingA, rootB]);
+
+		assert.equal(isHiddenRoot(rootA, list), true);
+		assert.equal(
+			isHiddenRoot(process.platform === 'win32' ? 'd:/work/solutiona/' : '/tmp/Work/SolutionA/', list),
+			true
+		);
+		assert.equal(isHiddenRoot(siblingA, list), true);
+		assert.equal(isHiddenRoot(process.platform === 'win32' ? 'D:\\Work\\Missing' : '/tmp/Work/Missing', list), false);
+		assert.equal(isHiddenRoot('', list), false);
+		assert.equal(isHiddenRoot(rootA, undefined), false);
+
+		// removeNested: false (по умолчанию) удаляет только точный ключ
+		const exactRemoved = removeHiddenRoot(
+			list,
+			process.platform === 'win32' ? 'd:/work/solutiona/' : '/tmp/Work/SolutionA/',
+			{ removeNested: false }
+		);
+		assert.deepEqual(exactRemoved, normalizeHiddenRoots([nestedA, siblingA, rootB]));
+
+		// removeNested: true удаляет цель и строго вложенные пути, но не соседа с общим префиксом
+		const nestedRemoved = removeHiddenRoot(list, [rootA], { removeNested: true });
+		assert.deepEqual(nestedRemoved, normalizeHiddenRoots([siblingA, rootB]));
+	});
+
+	test('validateProjectTrashTarget rejects empty, non-absolute, and filesystem roots', () => {
+		for (const emptyCandidate of ['', '   ', '\t\n']) {
+			const res = validateProjectTrashTarget(emptyCandidate, { checkExists: false });
+			assert.equal(res.ok, false);
+			assert.equal(res.reason, 'empty');
+		}
+
+		for (const relCandidate of ['.', 'projects/demo', 'C:foo', 'd:bar\\baz']) {
+			const res = validateProjectTrashTarget(relCandidate, { checkExists: false });
+			assert.equal(res.ok, false);
+			assert.equal(res.reason, 'not_absolute', `Expected not_absolute for ${relCandidate}`);
+		}
+
+		const fsRoots = ['/', '///', 'C:', 'C:\\', 'C:/'];
+		if (process.platform === 'win32') {
+			fsRoots.push('\\\\server\\share', '\\\\server\\share\\');
+		}
+		for (const fsRoot of fsRoots) {
+			const res = validateProjectTrashTarget(fsRoot, { checkExists: false });
+			assert.equal(res.ok, false);
+			assert.equal(res.reason, 'filesystem_root', `Expected filesystem_root for ${fsRoot}`);
+		}
+	});
+
+	test('validateProjectTrashTarget rejects home_directory, ancestor_of_home, and protected_path', () => {
+		withTempDir((tmp) => {
+			const fakeHomeParent = path.join(tmp, 'Users');
+			const fakeHome = path.join(fakeHomeParent, 'devuser');
+			const subInsideHome = path.join(fakeHome, 'projects', 'Demo1C');
+			const customProtected = path.join(tmp, 'ProtectedVault');
+			const customProtectedChild = path.join(customProtected, 'nested');
+
+			fs.mkdirSync(subInsideHome, { recursive: true });
+			fs.mkdirSync(customProtectedChild, { recursive: true });
+
+			const homeRes = validateProjectTrashTarget(fakeHome, { homeDir: fakeHome });
+			assert.equal(homeRes.ok, false);
+			assert.equal(homeRes.reason, 'home_directory');
+
+			const ancHomeRes = validateProjectTrashTarget(fakeHomeParent, { homeDir: fakeHome });
+			assert.equal(ancHomeRes.ok, false);
+			assert.equal(ancHomeRes.reason, 'ancestor_of_home');
+
+			const protExact = validateProjectTrashTarget(customProtected, {
+				homeDir: fakeHome,
+				protectedRoots: [customProtected],
+			});
+			assert.equal(protExact.ok, false);
+			assert.equal(protExact.reason, 'protected_path');
+
+			const protParent = validateProjectTrashTarget(customProtected, {
+				homeDir: path.join(tmp, 'unrelated_home'),
+				protectedRoots: [customProtectedChild],
+			});
+			assert.equal(protParent.ok, false);
+			assert.equal(protParent.reason, 'protected_path');
+
+			// Системные директории ОС
+			const sysDir = process.platform === 'win32'
+				? (process.env.SystemRoot || 'C:\\Windows')
+				: '/etc';
+			const sysRes = validateProjectTrashTarget(sysDir, {
+				homeDir: fakeHome,
+				checkExists: false,
+			});
+			assert.equal(sysRes.ok, false);
+			assert.equal(sysRes.reason, 'protected_path');
+
+			// Подкаталог внутри home разрешён, если проходит остальные проверки
+			const allowedInsideHome = validateProjectTrashTarget(subInsideHome, { homeDir: fakeHome });
+			assert.equal(allowedInsideHome.ok, true);
+			assert.equal(allowedInsideHome.normalizedRoot, normalizeHiddenRoot(subInsideHome));
+		});
+	});
+
+	test('validateProjectTrashTarget rejects ancestor_of_workspace_root and ancestor_of_other_project, including configRoot === solutionRoot regression', () => {
+		withTempDir((tmp) => {
+			const fakeHome = path.join(tmp, 'home');
+			const workspaceParent = path.join(tmp, 'dev');
+			const openWorkspaceFolder = path.join(workspaceParent, 'OpenApp');
+			const otherProject = path.join(workspaceParent, 'Other1C');
+			const currentProject = path.join(workspaceParent, 'Current1C');
+
+			fs.mkdirSync(openWorkspaceFolder, { recursive: true });
+			fs.mkdirSync(otherProject, { recursive: true });
+			fs.mkdirSync(currentProject, { recursive: true });
+
+			// 1. Строгий предок открытой папки workspaceFolderRoots запрещён
+			const ancWf = validateProjectTrashTarget(workspaceParent, {
+				homeDir: fakeHome,
+				workspaceFolderRoots: [openWorkspaceFolder],
+			});
+			assert.equal(ancWf.ok, false);
+			assert.equal(ancWf.reason, 'ancestor_of_workspace_root');
+
+			// 2. Регрессия: configRoot === solutionRoot НЕ должен обходить проверки предков
+			const regressionWf = validateProjectTrashTarget(workspaceParent, {
+				homeDir: fakeHome,
+				configRoot: workspaceParent,
+				workspaceFolderRoots: [openWorkspaceFolder],
+			});
+			assert.equal(regressionWf.ok, false);
+			assert.equal(regressionWf.reason, 'ancestor_of_workspace_root');
+
+			const regressionOtherProj = validateProjectTrashTarget(workspaceParent, {
+				homeDir: fakeHome,
+				configRoot: workspaceParent,
+				windowProjectRoots: [otherProject],
+			});
+			assert.equal(regressionOtherProj.ok, false);
+			assert.equal(regressionOtherProj.reason, 'ancestor_of_other_project');
+
+			const regressionCurrentProj = validateProjectTrashTarget(workspaceParent, {
+				homeDir: fakeHome,
+				configRoot: workspaceParent,
+				currentProjectRoot: currentProject,
+			});
+			assert.equal(regressionCurrentProj.ok, false);
+			assert.equal(regressionCurrentProj.reason, 'ancestor_of_other_project');
+
+			// 3. Точное совпадение с openWorkspaceFolder разрешено (caller обрабатывает подтверждение)
+			const exactWf = validateProjectTrashTarget(openWorkspaceFolder, {
+				homeDir: fakeHome,
+				workspaceFolderRoots: [openWorkspaceFolder],
+				windowProjectRoots: [openWorkspaceFolder],
+				currentProjectRoot: openWorkspaceFolder,
+			});
+			assert.equal(exactWf.ok, true);
+		});
+	});
+
+	test('validateProjectTrashTarget exempts strictly nested configRoot and ownedChildRoots under solutionRoot', () => {
+		withTempDir((tmp) => {
+			const fakeHome = path.join(tmp, 'home');
+			const solutionRoot = path.join(tmp, 'DEMOAI27');
+			const configRoot = path.join(solutionRoot, 'cfg', 'DEMOAI27');
+			const configSrc = path.join(configRoot, 'src');
+			const ownedCfe = path.join(solutionRoot, 'cfe', 'osn');
+			const foreignSibling = path.join(solutionRoot, 'external-unowned');
+
+			fs.mkdirSync(configSrc, { recursive: true });
+			fs.mkdirSync(ownedCfe, { recursive: true });
+			fs.mkdirSync(foreignSibling, { recursive: true });
+
+			// Собственные configRoot и ownedChildRoots (и вложенный в них configSrc) не блокируют удаление контейнера
+			const ownedOk = validateProjectTrashTarget(solutionRoot, {
+				homeDir: fakeHome,
+				configRoot,
+				ownedChildRoots: [ownedCfe],
+				workspaceFolderRoots: [configRoot, ownedCfe],
+				windowProjectRoots: [configSrc, ownedCfe],
+				currentProjectRoot: configRoot,
+			});
+			assert.equal(ownedOk.ok, true);
+			assert.equal(ownedOk.normalizedRoot, normalizeHiddenRoot(solutionRoot));
+
+			// Но сторонний проект внутри того же каталога, не входящий в configRoot/ownedChildRoots, блокирует удаление
+			const foreignBlocked = validateProjectTrashTarget(solutionRoot, {
+				homeDir: fakeHome,
+				configRoot,
+				ownedChildRoots: [ownedCfe],
+				windowProjectRoots: [configRoot, foreignSibling],
+			});
+			assert.equal(foreignBlocked.ok, false);
+			assert.equal(foreignBlocked.reason, 'ancestor_of_other_project');
+		});
+	});
+
+	test('validateProjectTrashTarget checks not_found, not_directory, and valid directory inside os.tmpdir()', () => {
+		withTempDir((tmp) => {
+			const fakeHome = path.join(tmp, 'home');
+			const missingDir = path.join(tmp, 'does-not-exist');
+			const filePath = path.join(tmp, 'file.txt');
+			const validDir = path.join(tmp, 'ValidProject');
+
+			fs.writeFileSync(filePath, 'hello', 'utf8');
+			fs.mkdirSync(validDir, { recursive: true });
+
+			const missingRes = validateProjectTrashTarget(missingDir, { homeDir: fakeHome });
+			assert.equal(missingRes.ok, false);
+			assert.equal(missingRes.reason, 'not_found');
+
+			const fileRes = validateProjectTrashTarget(filePath, { homeDir: fakeHome });
+			assert.equal(fileRes.ok, false);
+			assert.equal(fileRes.reason, 'not_directory');
+
+			const validRes = validateProjectTrashTarget(validDir, { homeDir: fakeHome });
+			assert.equal(validRes.ok, true);
+			assert.equal(validRes.normalizedRoot, normalizeHiddenRoot(validDir));
+			assert.equal(validRes.reason, undefined);
+		});
+	});
+
+	test('regression: ..-prefixed child directory name (..weirdName) is treated as nested, not parent traversal', () => {
+		withTempDir((tmp) => {
+			const fakeHome = path.join(tmp, 'home');
+			const parentDir = path.join(tmp, 'ParentDir');
+			const weirdChild = path.join(parentDir, '..weirdName');
+			const outsideSibling = path.join(tmp, 'outside-sibling');
+
+			fs.mkdirSync(weirdChild, { recursive: true });
+			fs.mkdirSync(outsideSibling, { recursive: true });
+
+			const trashCheck = validateProjectTrashTarget(parentDir, {
+				homeDir: fakeHome,
+				windowProjectRoots: [weirdChild],
+			});
+			assert.equal(trashCheck.ok, false);
+			assert.equal(trashCheck.reason, 'ancestor_of_other_project');
+
+			assert.deepEqual(
+				removeHiddenRoot([parentDir, weirdChild], parentDir, { removeNested: true }),
+				[]
+			);
+			assert.deepEqual(
+				removeHiddenRoot([parentDir, weirdChild, outsideSibling], parentDir, { removeNested: true }),
+				normalizeHiddenRoots([outsideSibling])
+			);
+		});
+	});
+
+	test('classifyTrashDeleteError accurately categorizes OS recycle bin failures', () => {
+		const aborted = classifyTrashDeleteError(
+			"Failed to move 'DEMOAI27' to the recycle bin (Operation was aborted)"
+		);
+		assert.equal(aborted.kind, 'aborted_or_shell_limit');
+		assert.equal(aborted.recommendPermanentDelete, true);
+		assert.ok(aborted.reasonRu.includes('Windows Shell'));
+
+		const busy = classifyTrashDeleteError('EBUSY: resource busy or locked, rmdir D:\\DEV\\EDT\\DEMOAI27');
+		assert.equal(busy.kind, 'locked_or_busy');
+		assert.equal(busy.recommendPermanentDelete, false);
+
+		const denied = classifyTrashDeleteError('EPERM: operation not permitted, unlink');
+		assert.equal(denied.kind, 'permission_denied');
+		assert.equal(denied.recommendPermanentDelete, false);
+
+		const tooLong = classifyTrashDeleteError('ENAMETOOLONG: name too long (exceeds 260 chars)');
+		assert.equal(tooLong.kind, 'long_path');
+		assert.equal(tooLong.recommendPermanentDelete, true);
+
+		const unknown = classifyTrashDeleteError('Some unexpected disk error');
+		assert.equal(unknown.kind, 'unknown');
+		assert.equal(unknown.recommendPermanentDelete, true);
+		assert.ok(unknown.reasonRu.includes('Some unexpected disk error'));
+	});
+});

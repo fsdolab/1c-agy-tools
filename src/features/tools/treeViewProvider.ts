@@ -1,6 +1,6 @@
 import * as vscode from 'vscode';
 import { WorkspaceTasksCommands } from '../../commands/workspaceTasksCommands';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import {
 	getOpenPipelineEditorCommandName,
 	getOpenHooksEditorCommandName
@@ -23,7 +23,7 @@ import {
 } from './treeStructure';
 import { configurationScope } from '../../shared/activeConfiguration';
 import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
-import { onDidChangeCurrentProject, onDidChangeProjects, projectByRoot } from '../../shared/workspaceProjects';
+import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
 
 /** Ключ в globalState для сохранения состояния раскрытия групп дерева */
 export const TREE_GROUP_EXPANDED_STATE_KEY = '1c-agy-tools.treeGroupExpanded';
@@ -178,8 +178,8 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 	private readonly extensionContext: vscode.ExtensionContext | undefined;
 	/** Формат конфигурации проекта: от него зависят подписи и состав команд. */
 	private sourceFormat: TreeSourceFormat | undefined;
-	/** Черты проекта: у проекта OneScript в дереве только его группы. */
-	private traits: ReadonlySet<TreeProjectTrait> = treeTraitsOf(undefined, false);
+	/** Черты проекта. */
+	private traits: ReadonlySet<TreeProjectTrait> = treeTraitsOf(undefined);
 	private readonly formatSubscription: vscode.Disposable;
 	private readonly layoutSubscription: vscode.Disposable;
 	private readonly projectsSubscription: vscode.Disposable;
@@ -223,12 +223,10 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 	 * @param rebuild - Перестроить дерево и без смены формата: сменился проект
 	 */
 	private async refreshSourceFormat(rebuild = false): Promise<void> {
-		const vrunner = VRunnerManager.getInstance();
-		const workspaceRoot = vrunner.getWorkspaceRoot();
-		const project = workspaceRoot === undefined ? undefined : projectByRoot(workspaceRoot);
-		const traits = treeTraitsOf(project?.kind, project?.package === true);
+		const workspaceRoot = ProjectRuntimeContext.getInstance().getWorkspaceRoot();
+		const traits = treeTraitsOf();
 		let format: TreeSourceFormat | undefined;
-		if (workspaceRoot && project?.kind !== 'onescript') {
+		if (workspaceRoot) {
 			try {
 				format = (await configurationScope(workspaceRoot)).configuration?.format;
 			} catch {
@@ -303,7 +301,6 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			support: TreeItemType.Dependency,
 			delivery: TreeItemType.Dependency,
 			dependency: TreeItemType.Dependency,
-			package: TreeItemType.Dependency,
 			run: TreeItemType.Run,
 			session: TreeItemType.Run,
 			test: TreeItemType.Test,
@@ -596,7 +593,7 @@ export class PlatformTreeDataProvider implements vscode.TreeDataProvider<Platfor
 			),
 		];
 
-		const workspaceRoot = VRunnerManager.getInstance().getWorkspaceRoot();
+		const workspaceRoot = ProjectRuntimeContext.getInstance().getWorkspaceRoot();
 		if (!workspaceRoot) {
 			return items;
 		}

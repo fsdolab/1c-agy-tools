@@ -1,27 +1,24 @@
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
-import * as fsSync from 'node:fs';
 import * as vscode from 'vscode';
 import { BaseCommand } from './baseCommand';
 import { logger } from '../shared/logger';
 import { readTemplate } from '../features/serviceFiles/templates';
-import { serviceFilesFor, getServiceFileSpec, resolveLaunchProfileSpec, type ServiceFileSpec } from '../features/serviceFiles/registry';
-import { canRecreateServiceFile, oneScriptLaunchProfileText, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
+import { getServiceFileSpec, SERVICE_FILES, type ServiceFileSpec } from '../features/serviceFiles/registry';
+import { canRecreateServiceFile, recreatePicksParts, recreateServiceFile } from '../features/serviceFiles/recreate';
 import { PIPELINES_FILE_REL_PATH } from '../shared/pipelines/pipelineTypes';
-import { AGT_HOOKS_REL_PATH, AGT_PIPELINES_REL_PATH } from '../shared/projectStateDir';
-import { isPipelineTemplatesNode, serviceRowOf } from '../features/serviceFiles/serviceFilesTree';
-import { isOneScriptProject } from '../shared/workspaceProjects';
-import { buildEnvJsonWithSections, buildAutumnPropertiesWithSections } from '../features/serviceFiles/envJsonBuilder';
 import {
+	AGT_HOOKS_REL_PATH,
+	AGT_INFOBASE_LINKS_REL_PATH,
+	AGT_PIPELINES_REL_PATH,
+} from '../shared/projectStateDir';
+import { isPipelineTemplatesNode, serviceRowOf } from '../features/serviceFiles/serviceFilesTree';
+import { buildInfobaseLinksJson, buildVscodeLaunchJson } from '../features/serviceFiles/envJsonBuilder';
+import {
+	DEFAULT_VRD_TEMPLATE,
 	HOOKS_DEFAULTS,
 	PIPELINES_DEFAULTS,
 } from '../features/serviceFiles/envDefaults';
-import {
-	BASE_AUTUMN_FILE,
-	BASE_ENV_FILE,
-	DEFAULT_PROFILE_ID,
-	baseSettingsFileName,
-} from '../shared/envProfiles';
 import { notifyQuiet } from '../shared/notify';
 import { newEnvironmentText } from '../shared/environments';
 import { projectEnvironmentVariables } from '../features/launch/projectEnvironmentVariables';
@@ -30,11 +27,20 @@ import { variantPath, type ServiceFileKind } from '../features/serviceFiles/cata
 
 const log = logger.scope('serviceFiles');
 
+async function fileExists(fullPath: string): Promise<boolean> {
+	try {
+		await fs.access(fullPath);
+		return true;
+	} catch {
+		return false;
+	}
+}
+
 /**
- * Команды создания служебных файлов проекта 1С из шаблонов.
+ * Команды создания и обновления служебных файлов проекта 1С:EDT / AGY.
  *
  * Источник шаблонов — `resources/templates/`. Файлы не перезатираются: если файл
- * есть — он открывается, если нет — создаётся из шаблона.
+ * есть — он открывается, если нет — создаётся из шаблона или значений по умолчанию.
  */
 export class ServiceFilesCommands extends BaseCommand {
 	private refreshTree(): void {
@@ -55,7 +61,7 @@ export class ServiceFilesCommands extends BaseCommand {
 	}
 
 	/**
-	 * Создаёт файл из шаблона, если его ещё нет
+	 * Создаёт файл из шаблона, если его ещё нет.
 	 *
 	 * @param spec - Описание файла
 	 * @param openExisting - Открыть файл, если он уже существует
@@ -68,7 +74,7 @@ export class ServiceFilesCommands extends BaseCommand {
 		}
 		const fullPath = path.join(workspaceRoot, spec.relPath);
 
-		if (fsSync.existsSync(fullPath)) {
+		if (await fileExists(fullPath)) {
 			if (openExisting) {
 				const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(fullPath));
 				await vscode.window.showTextDocument(doc);
@@ -81,9 +87,9 @@ export class ServiceFilesCommands extends BaseCommand {
 			return false;
 		}
 
-		const extensionPath = this.vrunner.getExtensionPath();
+		const extensionPath = this.runtime.getExtensionPath();
 		if (!extensionPath) {
-			vscode.window.showErrorMessage('Расширение не активировано, путь к ресурсам недоступен');
+			void vscode.window.showErrorMessage('Расширение не активировано, путь к ресурсам недоступен');
 			return false;
 		}
 
@@ -93,7 +99,7 @@ export class ServiceFilesCommands extends BaseCommand {
 		} catch (error) {
 			const errMsg = (error as Error).message;
 			log.error(`Не удалось прочитать шаблон ${spec.templateName}: ${errMsg}`);
-			vscode.window.showErrorMessage(`Не найден шаблон ${spec.templateName}`);
+			void vscode.window.showErrorMessage(`Не найден шаблон ${spec.templateName}`);
 			return false;
 		}
 
@@ -109,31 +115,20 @@ export class ServiceFilesCommands extends BaseCommand {
 	 * @param specId - Идентификатор файла из реестра
 	 */
 	async ensure(specId: string, nonInteractive = false, createOnly = false): Promise<void> {
-		// «Профиль запуска» и его конкретные формы обрабатываются до реестра:
-		// файл зависит от схемы установленного vanessa-runner.
-		if (specId === 'launchProfile') {
-			const workspaceRoot = this.ensureWorkspace();
-			if (workspaceRoot && isOneScriptProject(workspaceRoot)) {
-				await this.ensureOneScriptLaunchProfile(workspaceRoot, createOnly);
-				return;
-			}
-			if (this.vrunner.getActiveSettingsSchema() === 'v3') {
-				await this.ensureAutumnProperties(nonInteractive, createOnly);
-			} else {
-				await this.ensureEnv(nonInteractive, createOnly);
-			}
-			return;
-		}
 		if (specId === 'environment' || specId === 'environmentLocal') {
 			await this.ensureDotEnv(specId === 'environmentLocal' ? '.env.local' : '.env', createOnly);
 			return;
 		}
-		if (specId === 'env') {
-			await this.ensureEnv(nonInteractive);
+		if (specId === 'infobaseLinks') {
+			await this.ensureInfobaseLinks(createOnly);
 			return;
 		}
-		if (specId === 'autumnProperties') {
-			await this.ensureAutumnProperties(nonInteractive);
+		if (specId === 'vscodeLaunch') {
+			await this.ensureVscodeLaunch(nonInteractive, createOnly);
+			return;
+		}
+		if (specId === 'defaultVrd') {
+			await this.ensureTextContent('default.vrd', DEFAULT_VRD_TEMPLATE, createOnly);
 			return;
 		}
 		const spec = getServiceFileSpec(specId);
@@ -155,18 +150,13 @@ export class ServiceFilesCommands extends BaseCommand {
 		}
 	}
 
-	/**
-	 * Открывает файл окружения. Если его нет, создаёт с переменными из кода проекта.
-	 *
-	 * @param relPath - `.env` или личный `.env.local`
-	 */
 	private async ensureDotEnv(relPath: '.env' | '.env.local', createOnly = false): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
 			return;
 		}
 		const fullPath = path.join(workspaceRoot, relPath);
-		if (!fsSync.existsSync(fullPath)) {
+		if (!(await fileExists(fullPath))) {
 			const text = newEnvironmentText(await projectEnvironmentVariables(workspaceRoot));
 			await fs.writeFile(fullPath, text, 'utf8');
 			log.info(`Создан ${relPath}`);
@@ -177,19 +167,71 @@ export class ServiceFilesCommands extends BaseCommand {
 		await this.openText(fullPath, createOnly);
 	}
 
-	/**
-	 * Открывает файл служебного файла без шаблона, создавая его из кода при отсутствии.
-	 *
-	 * @param spec - Описание файла
-	 * @param defaults - Объект-дефолт для сериализации в JSON
-	 */
+	private async ensureInfobaseLinks(createOnly = false): Promise<void> {
+		const workspaceRoot = this.ensureWorkspace();
+		if (!workspaceRoot) {
+			return;
+		}
+		const fullPath = path.join(workspaceRoot, AGT_INFOBASE_LINKS_REL_PATH);
+		if (!(await fileExists(fullPath))) {
+			await fs.mkdir(path.dirname(fullPath), { recursive: true });
+			await fs.writeFile(fullPath, buildInfobaseLinksJson(), 'utf8');
+			log.info(`Создан ${AGT_INFOBASE_LINKS_REL_PATH}`);
+			notifyQuiet(`Создан ${AGT_INFOBASE_LINKS_REL_PATH}`);
+			this.refreshTree();
+			this.refreshProfileStatusBar();
+		}
+		if (!createOnly) {
+			await vscode.commands.executeCommand('1c-agy-tools.env.openProfileEditor', vscode.Uri.file(fullPath));
+		}
+	}
+
+	private async ensureVscodeLaunch(nonInteractive = false, createOnly = false): Promise<void> {
+		const workspaceRoot = this.ensureWorkspace();
+		if (!workspaceRoot) {
+			return;
+		}
+		const relPath = '.vscode/launch.json';
+		const fullPath = path.join(workspaceRoot, relPath);
+		if (await fileExists(fullPath)) {
+			await this.openText(fullPath, createOnly);
+			return;
+		}
+		const content = await buildVscodeLaunchJson(nonInteractive, workspaceRoot);
+		if (content === undefined) {
+			return;
+		}
+		await fs.mkdir(path.dirname(fullPath), { recursive: true });
+		await fs.writeFile(fullPath, content, 'utf8');
+		log.info(`Создан ${relPath}`);
+		notifyQuiet(`Создан ${relPath}`);
+		this.refreshTree();
+		await this.openText(fullPath, createOnly);
+	}
+
+	private async ensureTextContent(relPath: string, content: string, createOnly = false): Promise<void> {
+		const workspaceRoot = this.ensureWorkspace();
+		if (!workspaceRoot) {
+			return;
+		}
+		const fullPath = path.join(workspaceRoot, relPath);
+		if (!(await fileExists(fullPath))) {
+			await fs.mkdir(path.dirname(fullPath), { recursive: true });
+			await fs.writeFile(fullPath, content, 'utf8');
+			log.info(`Создан ${relPath}`);
+			notifyQuiet(`Создан ${relPath}`);
+			this.refreshTree();
+		}
+		await this.openText(fullPath, createOnly);
+	}
+
 	private async ensureFromDefaults(spec: ServiceFileSpec, defaults: object, createOnly = false): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
 			return;
 		}
 		const fullPath = path.join(workspaceRoot, spec.relPath);
-		if (!fsSync.existsSync(fullPath)) {
+		if (!(await fileExists(fullPath))) {
 			await fs.mkdir(path.dirname(fullPath), { recursive: true });
 			await fs.writeFile(fullPath, `${JSON.stringify(defaults, null, 4)}\n`, 'utf8');
 			log.info(`Создан служебный файл ${spec.relPath}`);
@@ -199,180 +241,55 @@ export class ServiceFilesCommands extends BaseCommand {
 		await this.openText(fullPath, createOnly);
 	}
 
-	/**
-	 * Открывает autumn-properties.json (настройки vanessa-runner 3), либо создаёт его.
-	 *
-	 * vrunner 3 — другой инструмент с другим форматом настроек: env.json он не
-	 * читает, а `autumn-properties.json` подхватывает из корня проекта
-	 * автоматически. Файл создаётся из рукописного v3-дефолта. Перенос настроек
-	 * из env.json пользователь выполняет сам скриптом из пакета vanessa-runner.
-	 */
-	private async ensureAutumnProperties(nonInteractive = false, createOnly = false): Promise<void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot) {
-			return;
-		}
-		const fullPath = path.join(workspaceRoot, BASE_AUTUMN_FILE);
-		if (fsSync.existsSync(fullPath)) {
-			await this.openText(fullPath, createOnly);
-			return;
-		}
-		if (await this.createAutumnWithSections(fullPath, nonInteractive)) {
-			await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
-			this.refreshTree();
-			this.refreshProfileStatusBar();
-		}
-	}
-
-	/**
-	 * Создаёт autumn-properties.json: базовые настройки + выбранные флажками
-	 * секции команд (vanessa/xunit/syntax-check) в формате vanessa-runner 3.0.
-	 *
-	 * @param fullPath - Абсолютный путь к создаваемому файлу
-	 * @returns true, если файл создан
-	 */
-	private async createAutumnWithSections(fullPath: string, nonInteractive = false): Promise<boolean> {
-		const content = await buildAutumnPropertiesWithSections(nonInteractive);
-		if (content === undefined) {
-			return false;
-		}
-		await fs.writeFile(fullPath, content, 'utf8');
-		log.info(`Создан ${BASE_AUTUMN_FILE}`);
-		notifyQuiet(`Создан ${BASE_AUTUMN_FILE}`);
-		return true;
-	}
-
-	/**
-	 * Открывает env.json, либо создаёт его с выбором секций команд (vanessa/xunit/...)
-	 */
-	private async ensureEnv(nonInteractive = false, createOnly = false): Promise<void> {
-		const workspaceRoot = this.ensureWorkspace();
-		if (!workspaceRoot) {
-			return;
-		}
-		const fullPath = path.join(workspaceRoot, BASE_ENV_FILE);
-		if (fsSync.existsSync(fullPath)) {
-			await this.openText(fullPath, createOnly);
-			return;
-		}
-		if (await this.createEnvWithSections(fullPath, nonInteractive)) {
-			await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
-			this.refreshTree();
-			this.refreshProfileStatusBar();
-		}
-	}
-
-	/**
-	 * Профиль приложения на Осени.
-	 *
-	 * Имя и версия читаются из `packagedef` и записываются в `autumn-properties.json`.
-	 *
-	 * @param workspaceRoot - Корень проекта
-	 */
-	private async ensureOneScriptLaunchProfile(workspaceRoot: string, createOnly = false): Promise<void> {
-		const fullPath = path.join(workspaceRoot, BASE_AUTUMN_FILE);
-		if (!fsSync.existsSync(fullPath)) {
-			await fs.writeFile(fullPath, oneScriptLaunchProfileText(workspaceRoot), 'utf8');
-			log.info(`Создан ${BASE_AUTUMN_FILE}`);
-			await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
-			this.refreshTree();
-			this.refreshProfileStatusBar();
-			notifyQuiet(`Создан ${BASE_AUTUMN_FILE}`);
-		}
-		await this.openText(fullPath, createOnly);
-	}
-
-	/**
-	 * Создаёт env.json: базовая секция default + выбранные флажками секции команд
-	 *
-	 * @param fullPath - Абсолютный путь к создаваемому env.json
-	 * @returns true, если файл создан
-	 */
-	private async createEnvWithSections(fullPath: string, nonInteractive = false): Promise<boolean> {
-		const content = await buildEnvJsonWithSections(nonInteractive);
-		if (content === undefined) {
-			return false;
-		}
-		await fs.writeFile(fullPath, content, 'utf8');
-		log.info(`Создан ${BASE_ENV_FILE}`);
-		notifyQuiet(`Создан ${BASE_ENV_FILE}`);
-		return true;
-	}
-
-	/**
-	 * Создаёт .gitignore для проекта 1С (если его нет)
-	 */
+	/** Создаёт .gitignore для проекта 1С (если его нет). */
 	async createGitignore(): Promise<void> {
 		await this.ensure('gitignore');
 	}
 
-	/**
-	 * Создаёт .gitattributes (если его нет)
-	 */
+	/** Создаёт .gitattributes (если его нет). */
 	async createGitattributes(): Promise<void> {
 		await this.ensure('gitattributes');
 	}
 
 	/**
-	 * Создаёт базовый env.json (если его нет)
-	 */
-	async createEnvJson(): Promise<void> {
-		await this.ensure('env');
-	}
-
-	/**
-	 * Создаёт рекомендованный набор служебных файлов (только отсутствующие).
-	 * Профиль пишется со всеми секциями команд.
+	 * Создаёт рекомендованный набор служебных файлов (только отсутствующие):
+	 * `.gitignore`, `.gitattributes`, `.agt/infobase-links.json`, `.env`.
 	 */
 	async createRecommendedSet(): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
 			return;
 		}
-		const specs = serviceFilesFor(isOneScriptProject(workspaceRoot)).filter((spec) => spec.recommended);
-		const profileWanted = specs.some((spec) => spec.id === 'launchProfile');
-		let profileName = '';
-		let profilePath = '';
-		let profileContent: string | undefined;
-		if (profileWanted) {
-			const schema = this.vrunner.getActiveSettingsSchema();
-			profileName = baseSettingsFileName(schema);
-			profilePath = path.join(workspaceRoot, profileName);
-			if (!fsSync.existsSync(profilePath)) {
-				profileContent = schema === 'v3'
-					? await buildAutumnPropertiesWithSections(true)
-					: await buildEnvJsonWithSections(true);
-			}
-		}
+		const specs = SERVICE_FILES.filter((spec) => spec.recommended);
 		const created: string[] = [];
-		let envCreated = false;
 		for (const spec of specs) {
-			if (spec.id === 'launchProfile') {
-				if (profileContent !== undefined && !fsSync.existsSync(profilePath)) {
-					await fs.writeFile(profilePath, profileContent, 'utf8');
-					log.info(`Создан ${profileName}`);
-					created.push(profileName);
-					envCreated = true;
+			const fullPath = path.join(workspaceRoot, spec.relPath);
+			if (spec.id === 'infobaseLinks') {
+				if (!(await fileExists(fullPath))) {
+					await fs.mkdir(path.dirname(fullPath), { recursive: true });
+					await fs.writeFile(fullPath, buildInfobaseLinksJson(), 'utf8');
+					created.push(spec.relPath);
+				}
+			} else if (spec.id === 'environment') {
+				if (!(await fileExists(fullPath))) {
+					const text = newEnvironmentText(await projectEnvironmentVariables(workspaceRoot));
+					await fs.writeFile(fullPath, text, 'utf8');
+					created.push(spec.relPath);
 				}
 			} else if (await this.createFromSpec(spec, false)) {
 				created.push(spec.relPath);
 			}
 		}
-		if (envCreated) {
-			await this.vrunner.setActiveEnvProfileId(DEFAULT_PROFILE_ID);
-			this.refreshProfileStatusBar();
-		}
 		if (created.length > 0) {
 			this.refreshTree();
+			this.refreshProfileStatusBar();
 			notifyQuiet(`Базовый набор служебных файлов готов, созданы: ${created.join(', ')}`);
 		} else {
 			notifyQuiet('Базовый набор служебных файлов уже есть');
 		}
 	}
 
-	/**
-	 * QuickPick выбора служебного файла для создания (с пометкой наличия)
-	 */
+	/** QuickPick выбора служебного файла для создания (с пометкой наличия). */
 	async pickAndCreate(): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
 		if (!workspaceRoot) {
@@ -381,18 +298,18 @@ export class ServiceFilesCommands extends BaseCommand {
 		interface FileItem extends vscode.QuickPickItem {
 			action: string;
 		}
-		const schema = this.vrunner.getActiveSettingsSchema();
-		const oneScript = isOneScriptProject(workspaceRoot);
 		const items: FileItem[] = [
 			{
 				label: '$(checklist) Базовый набор',
-				description: oneScript ? '.gitignore, .gitattributes' : '.gitignore, .gitattributes, профиль запуска',
+				description: '.gitignore, .gitattributes, .agt/infobase-links.json, .env',
 				action: 'recommended',
 			},
 		];
-		for (const staticSpec of serviceFilesFor(oneScript)) {
-			const spec = staticSpec.id === 'launchProfile' ? resolveLaunchProfileSpec(schema, oneScript) : staticSpec;
-			const exists = fsSync.existsSync(path.join(workspaceRoot, spec.relPath));
+		for (const spec of SERVICE_FILES) {
+			if (spec.id === 'edtProject') {
+				continue;
+			}
+			const exists = await fileExists(path.join(workspaceRoot, spec.relPath));
 			items.push({
 				label: `${exists ? '$(check)' : '$(add)'} ${spec.label}`,
 				description: spec.description,
@@ -417,8 +334,6 @@ export class ServiceFilesCommands extends BaseCommand {
 	/**
 	 * Записывает лежащий файл строки заново из шаблона, если человек подтвердил.
 	 *
-	 * Строка типовых пайплайнов пересоздаёт тот же файл пайплайнов.
-	 *
 	 * @param element - Строка панели «Служебные файлы»
 	 */
 	async recreate(element: unknown): Promise<void> {
@@ -427,8 +342,7 @@ export class ServiceFilesCommands extends BaseCommand {
 		if (!workspaceRoot || !relPath) {
 			return;
 		}
-		const oneScript = isOneScriptProject(workspaceRoot);
-		if (!canRecreateServiceFile(relPath, oneScript) || !fsSync.existsSync(path.join(workspaceRoot, relPath))) {
+		if (!canRecreateServiceFile(relPath) || !(await fileExists(path.join(workspaceRoot, relPath)))) {
 			return;
 		}
 		if (!recreatePicksParts(relPath)) {
@@ -443,9 +357,7 @@ export class ServiceFilesCommands extends BaseCommand {
 		}
 		try {
 			const written = await recreateServiceFile(workspaceRoot, relPath, {
-				schema: this.vrunner.getActiveSettingsSchema(),
-				oneScript,
-				extensionPath: this.vrunner.getExtensionPath(),
+				extensionPath: this.runtime.getExtensionPath(),
 			});
 			if (!written) {
 				return;
@@ -462,9 +374,9 @@ export class ServiceFilesCommands extends BaseCommand {
 	}
 
 	/**
-	 * Создаёт файл сборки или открывает уже лежащий.
+	 * Создаёт файл сборки/настройки или открывает уже лежащий.
 	 *
-	 * @param relPath - Путь от корня, например tools/vrunner.ci.json
+	 * @param relPath - Путь от корня, например tools/VAParams.ci.json
 	 */
 	async createBuildFile(relPath: unknown, createOnly = false): Promise<void> {
 		const workspaceRoot = this.ensureWorkspace();
@@ -478,10 +390,9 @@ export class ServiceFilesCommands extends BaseCommand {
 			return;
 		}
 		const fullPath = path.join(workspaceRoot, normalized);
-		if (!fsSync.existsSync(fullPath)) {
-			const schema = this.vrunner.getActiveSettingsSchema();
-			await writeBuildFile(workspaceRoot, normalized, schema, this.vrunner.getExtensionPath());
-			if (!fsSync.existsSync(fullPath)) {
+		if (!(await fileExists(fullPath))) {
+			await writeBuildFile(workspaceRoot, normalized, this.runtime.getExtensionPath());
+			if (!(await fileExists(fullPath))) {
 				void vscode.window.showErrorMessage(`Не удалось создать ${normalized}`);
 				return;
 			}
@@ -494,7 +405,7 @@ export class ServiceFilesCommands extends BaseCommand {
 	/**
 	 * Спрашивает идентификатор и создаёт tools/<имя>.<id>.json.
 	 *
-	 * @param kind - Вид файла: vrunner, vanessa, xunit или yaxunit
+	 * @param kind - Вид файла: vanessa или yaxunit
 	 */
 	async addVariant(kind: unknown): Promise<void> {
 		if (!isVariantKind(kind)) {
@@ -540,13 +451,18 @@ function knownBuildSpec(relPath: string): string | undefined {
 			return 'gitignore';
 		case '.gitattributes':
 			return 'gitattributes';
+		case AGT_INFOBASE_LINKS_REL_PATH:
+			return 'infobaseLinks';
+		case '.vscode/launch.json':
+			return 'vscodeLaunch';
+		case 'default.vrd':
+			return 'defaultVrd';
 		case AGT_HOOKS_REL_PATH:
 			return 'hooks';
 		case AGT_PIPELINES_REL_PATH:
 			return 'pipelines';
 		case 'tools/syntax-check-excludes.txt':
 			return 'syntaxExcludes';
-		// В имени нет идентификатора, writeBuildFile такие файлы не собирает.
 		case 'tools/VAParams.json':
 			return 'vaParams';
 		case 'tools/VAParams.init.json':

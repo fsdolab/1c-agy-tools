@@ -30,10 +30,6 @@ const KINDS: Record<string, BinaryArtifactKind> = {
 		label: 'Внешний отчёт',
 		icon: 'report.svg',
 	},
-	'.ospx': {
-		label: 'Пакет',
-		icon: 'package.svg',
-	},
 };
 
 /**

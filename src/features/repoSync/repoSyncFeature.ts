@@ -18,18 +18,28 @@ import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
 import { decodeProcessOutput } from '../../shared/processOutput';
 import { parseAndMergeDotEnv } from '../agy/agyCore';
+import { inspectProjectStructure } from '../agy/projectExtensionsCore';
 import {
+	analyzeExclusiveLockFailure,
 	buildDesignerDumpXmlArgs,
 	buildDesignerLoadXmlArgs,
 	buildDesignerRepoUpdateArgs,
+	buildDesignerUpdateDbOnlyArgs,
 	buildEdtExportArgs,
 	buildEdtImportArgs,
+	computeEdtSourceFingerprint,
 	extractGitlabProjectPath,
 	generateGitlabSyncYaml,
+	isEdtFingerprintMatch,
 	maskSecrets,
+	normalizeConnectionKey,
 	parseGitlabOriginInfo,
 	projectSecretKey,
 	readEdtProjectName,
+	resolveRepoSyncExtensions,
+	serializeRepoSyncExtensionsEnv,
+	type EdtFingerprintRecord,
+	type RepoSyncExtensionEntry,
 	type RepoSyncScope,
 } from './repoSyncCore';
 
@@ -56,12 +66,14 @@ export interface RepoSyncSettings {
 	xmlExtDir: string;
 	edtWorkspaceDir: string;
 	targetBranch: string;
+	runnerTag?: string;
 	scope: RepoSyncScope;
 	incremental: boolean;
 	autoPush: boolean;
 	updateAgyDocs: boolean;
 	hasIbPassword: boolean;
 	hasRepoPassword: boolean;
+	extensions: RepoSyncExtensionEntry[];
 }
 
 interface ExecResult {
@@ -156,9 +168,9 @@ export class RepoSyncService {
 	}
 
 	private async getProjectSecret(baseKey: string, root: string): Promise<string | undefined> {
-		const scoped = await this.context.secrets.get(projectSecretKey(baseKey, root));
-		if (scoped !== undefined && scoped !== '') {
-			return scoped;
+		if (root.trim().length > 0) {
+			const scoped = await this.context.secrets.get(projectSecretKey(baseKey, root));
+			return scoped !== undefined && scoped !== '' ? scoped : undefined;
 		}
 		return this.context.secrets.get(baseKey);
 	}
@@ -197,30 +209,73 @@ export class RepoSyncService {
 		const rawScope = (env.SYNC_SCOPE ?? 'ext').trim();
 		const scope: RepoSyncScope = rawScope === 'cfg' || rawScope === 'both' ? rawScope : 'ext';
 
+		const structure = inspectProjectStructure(root, env);
+		const extensions = resolveRepoSyncExtensions(structure.extensions, env);
+		const primary = extensions.find((e) => e.isPrimary) ?? extensions[0];
+
+		const normRel = (val: string): string => val.trim().replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '').toLowerCase();
+		const rawExtGitDir = env.SYNC_EXT_GIT_DIR?.trim() ?? '';
+		const rawExtEdtDir = env.SYNC_EXT_EDT_DIR?.trim() ?? '';
+		const gitDirMatchesPrimary =
+			!primary ||
+			!rawExtGitDir ||
+			normRel(rawExtGitDir) === normRel(primary.gitDir) ||
+			(normRel(primary.gitDir) === '' && normRel(rawExtGitDir) === '');
+		const extGitDir = primary
+			? (gitDirMatchesPrimary && rawExtGitDir ? rawExtGitDir : primary.gitDir)
+			: (rawExtGitDir || (hasSplitExt ? './cfe/osn' : '.'));
+		const extEdtDir = primary
+			? (primary.edtDir || rawExtEdtDir)
+			: (rawExtEdtDir || (hasSplitExt ? detectSingleSubdir(path.join(root, 'cfe', 'osn'), './cfe/ext') : './ext'));
+		const repoExtName = primary ? primary.name : (env.SYNC_REPO_EXT_NAME ?? '');
+		const repoExtUrl = primary ? primary.repoUrl : (env.SYNC_REPO_EXT_URL ?? '');
+
 		return {
 			onecBinPath: env.ONEC_BIN_PATH ?? '',
 			edtCliPath: env.EDT_CLI_PATH ?? '',
 			ibConnection: env.SYNC_IB_CONNECTION ?? '',
 			ibUser: env.SYNC_IB_USER ?? '',
 			repoCfgUrl: env.SYNC_REPO_CFG_URL ?? '',
-			repoExtUrl: env.SYNC_REPO_EXT_URL ?? '',
-			repoExtName: env.SYNC_REPO_EXT_NAME ?? '',
+			repoExtUrl,
+			repoExtName,
 			repoUser: env.SYNC_REPO_USER ?? '',
 			cfgGitDir: env.SYNC_CFG_GIT_DIR ?? (hasSplitCfg ? './cfg' : '.'),
 			cfgEdtDir: env.SYNC_CFG_EDT_DIR ?? (hasSplitCfg ? detectSingleSubdir(path.join(root, 'cfg'), './cfg/src') : './src'),
-			extGitDir: env.SYNC_EXT_GIT_DIR ?? (hasSplitExt ? './cfe/osn' : '.'),
-			extEdtDir: env.SYNC_EXT_EDT_DIR ?? (hasSplitExt ? detectSingleSubdir(path.join(root, 'cfe', 'osn'), './cfe/ext') : './ext'),
+			extGitDir,
+			extEdtDir,
 			xmlCfgDir: env.SYNC_XML_CFG_DIR ?? './build/xml-sync/cfg',
 			xmlExtDir: env.SYNC_XML_EXT_DIR ?? './build/xml-sync/ext',
 			edtWorkspaceDir: env.SYNC_EDT_WORKSPACE ?? './build/edt-workspace',
 			targetBranch: env.SYNC_TARGET_BRANCH ?? '1C-REP',
+			runnerTag: env.GITLAB_RUNNER_TAG?.trim() || '1c-windows',
 			scope,
 			incremental: env.SYNC_INCREMENTAL !== 'false',
 			autoPush: env.SYNC_AUTO_PUSH === 'true',
 			updateAgyDocs: env.SYNC_UPDATE_AGY_DOCS !== 'false',
 			hasIbPassword: Boolean(ibPass),
 			hasRepoPassword: Boolean(repoPass),
+			extensions,
 		};
+	}
+
+	private activeExtensions(s: RepoSyncSettings): RepoSyncExtensionEntry[] {
+		if (s.extensions.length > 0) {
+			return s.extensions.filter((e) => e.enabled && e.name.trim().length > 0);
+		}
+		if (s.repoExtName.trim()) {
+			return [
+				{
+					slug: 'ext',
+					name: s.repoExtName.trim(),
+					repoUrl: s.repoExtUrl.trim(),
+					gitDir: s.extGitDir,
+					edtDir: s.extEdtDir,
+					enabled: true,
+					isPrimary: true,
+				},
+			];
+		}
+		return [];
 	}
 
 	public async saveSettings(
@@ -249,6 +304,7 @@ export class RepoSyncService {
 			['xmlExtDir', 'SYNC_XML_EXT_DIR'],
 			['edtWorkspaceDir', 'SYNC_EDT_WORKSPACE'],
 			['targetBranch', 'SYNC_TARGET_BRANCH'],
+			['runnerTag', 'GITLAB_RUNNER_TAG'],
 			['scope', 'SYNC_SCOPE'],
 		];
 		for (const [prop, envName] of stringMapping) {
@@ -265,6 +321,9 @@ export class RepoSyncService {
 		}
 		if (settings.updateAgyDocs !== undefined) {
 			updates.SYNC_UPDATE_AGY_DOCS = String(settings.updateAgyDocs);
+		}
+		if (Array.isArray(settings.extensions) && settings.extensions.length > 0) {
+			Object.assign(updates, serializeRepoSyncExtensionsEnv(settings.extensions));
 		}
 
 		if (Object.keys(updates).length > 0) {
@@ -324,12 +383,15 @@ export class RepoSyncService {
 		const secrets = [ibPass, repoPass];
 		const bin1c = resolve1cv8Binary(s.onecBinPath);
 
-		// Если доступен executor (1С:Элемент Скрипт), можно выполнить через repo_sync.sbsl,
+		const activeExts = this.activeExtensions(s);
+		// Если доступен executor (1С:Элемент Скрипт) и расширение не больше одного, можно выполнить через repo_sync.sbsl,
 		// иначе запускаем 1cv8 DESIGNER напрямую (кроссплатформенно и без диалогов).
 		const executor = resolveProjectElementExecutor(root);
 		const sbslPath = bundledSbslScriptPath(this.context, 'repo_sync.sbsl');
-		if (executor && sbslPath && fssync.existsSync(sbslPath)) {
+		const canUseExecutor = s.scope === 'cfg' || activeExts.length <= 1;
+		if (canUseExecutor && executor && sbslPath && fssync.existsSync(sbslPath)) {
 			this.emitLog('Обновление ИБ из Хранилища через 1С:Элемент Скрипт (repo_sync.sbsl)…');
+			const singleExt = activeExts[0];
 			const env: NodeJS.ProcessEnv = {
 				...process.env,
 				ONEC_BIN_PATH: s.onecBinPath,
@@ -337,8 +399,8 @@ export class RepoSyncService {
 				SYNC_IB_USER: s.ibUser,
 				SYNC_IB_PASS: ibPass ?? '',
 				SYNC_REPO_CFG_URL: s.repoCfgUrl,
-				SYNC_REPO_EXT_URL: s.repoExtUrl,
-				SYNC_REPO_EXT_NAME: s.repoExtName,
+				SYNC_REPO_EXT_URL: singleExt?.repoUrl ?? s.repoExtUrl,
+				SYNC_REPO_EXT_NAME: singleExt?.name ?? s.repoExtName,
 				SYNC_REPO_USER: s.repoUser,
 				SYNC_REPO_PASS: repoPass ?? '',
 				SYNC_SCOPE: s.scope,
@@ -351,8 +413,9 @@ export class RepoSyncService {
 			this.emitLog('Запуск через executor не удался, перехожу на прямой запуск 1cv8 DESIGNER.', 'warn');
 		}
 
-		const runUpdate = async (repoUrl: string, extName?: string): Promise<boolean> => {
-			const logFile = path.join(root, 'build', `repo-update-${extName ? 'ext' : 'cfg'}.log`);
+		const runUpdate = async (repoUrl: string, extName?: string, extSlug?: string): Promise<boolean> => {
+			const logName = extName ? `repo-update-ext-${(extSlug || 'ext').replace(/[^a-zA-Z0-9_-]/g, '_')}.log` : 'repo-update-cfg.log';
+			const logFile = path.join(root, 'build', logName);
 			await fs.mkdir(path.dirname(logFile), { recursive: true });
 			const args = buildDesignerRepoUpdateArgs({
 				connectionString: s.ibConnection,
@@ -386,9 +449,15 @@ export class RepoSyncService {
 				return false;
 			}
 		}
-		if ((s.scope === 'both' || s.scope === 'ext') && s.repoExtUrl.trim() && s.repoExtName.trim()) {
-			if (!(await runUpdate(s.repoExtUrl, s.repoExtName))) {
-				return false;
+		if (s.scope === 'both' || s.scope === 'ext') {
+			for (const ext of activeExts) {
+				if (!ext.repoUrl.trim()) {
+					this.emitLog(`Пропущено расширение ${ext.name}: не задан URL Хранилища 1С.`, 'warn');
+					continue;
+				}
+				if (!(await runUpdate(ext.repoUrl, ext.name, ext.slug))) {
+					return false;
+				}
 			}
 		}
 
@@ -417,7 +486,8 @@ export class RepoSyncService {
 			edtRel: string,
 			gitRel: string,
 			extName?: string,
-			baseProjectName?: string
+			baseProjectName?: string,
+			stagingSubKey?: string
 		): Promise<boolean> => {
 			const xmlDir = path.resolve(root, xmlRel);
 			const edtDir = path.resolve(root, edtRel);
@@ -451,7 +521,7 @@ export class RepoSyncService {
 			}
 
 			const targetEdtName = readEdtProjectName(edtDir);
-			const stagingKey = extName ? 'ext' : 'cfg';
+			const stagingKey = stagingSubKey || (extName ? 'ext' : 'cfg');
 			const stagingName = `${targetEdtName}_sync_${Date.now()}`;
 			const stagingDir = path.join(root, 'build', 'edt-import-staging', stagingKey, stagingName);
 			await fs.rm(stagingDir, { recursive: true, force: true });
@@ -522,9 +592,13 @@ export class RepoSyncService {
 			}
 		}
 
-		if ((s.scope === 'both' || s.scope === 'ext') && s.repoExtName.trim()) {
-			if (!(await processTarget(s.xmlExtDir, s.extEdtDir, s.extGitDir, s.repoExtName, baseName))) {
-				return { ok: false, changedRepos };
+		if (s.scope === 'both' || s.scope === 'ext') {
+			const activeExts = this.activeExtensions(s);
+			for (const ext of activeExts) {
+				const extXmlRel = activeExts.length === 1 && ext.isPrimary ? s.xmlExtDir : `${s.xmlExtDir}/${ext.slug}`;
+				if (!(await processTarget(extXmlRel, ext.edtDir, ext.gitDir, ext.name, baseName, `ext-${ext.slug}`))) {
+					return { ok: false, changedRepos };
+				}
 			}
 		}
 
@@ -559,7 +633,14 @@ export class RepoSyncService {
 					gitDirs.add(path.resolve(root, s.cfgGitDir));
 				}
 				if (s.scope === 'both' || s.scope === 'ext') {
-					gitDirs.add(path.resolve(root, s.extGitDir));
+					const activeExts = this.activeExtensions(s);
+					if (activeExts.length > 0) {
+						for (const ext of activeExts) {
+							gitDirs.add(path.resolve(root, ext.gitDir));
+						}
+					} else {
+						gitDirs.add(path.resolve(root, s.extGitDir));
+					}
 				}
 
 				const branchBackup = new Map<string, { prevBranch: string; stashed: boolean }>();
@@ -648,7 +729,15 @@ export class RepoSyncService {
 		const cfgEdtAbs = path.resolve(root, s.cfgEdtDir);
 		const extEdtAbs = path.resolve(root, s.extEdtDir);
 		const baseProjectName = readEdtProjectName(cfgEdtAbs);
-		const multiRepo = cfgGitAbs !== extGitAbs && fssync.existsSync(path.join(cfgGitAbs, '.git')) && fssync.existsSync(path.join(extGitAbs, '.git'));
+		const activeExts = this.activeExtensions(s);
+		const hasCfgGit = fssync.existsSync(path.join(cfgGitAbs, '.git'));
+		const extGitCandidates = activeExts.length > 0
+			? activeExts.map((ext) => path.resolve(root, ext.gitDir))
+			: [extGitAbs];
+		const hasAnySplitExtGit = extGitCandidates.some(
+			(dir) => dir.toLowerCase() !== cfgGitAbs.toLowerCase() && fssync.existsSync(path.join(dir, '.git'))
+		);
+		const multiRepo = hasCfgGit && (hasAnySplitExtGit || (cfgGitAbs.toLowerCase() !== extGitAbs.toLowerCase() && fssync.existsSync(path.join(extGitAbs, '.git'))));
 
 		const relPosix = (fromDir: string, toDir: string): string => {
 			const rel = path.relative(fromDir, toDir).replace(/\\/g, '/');
@@ -656,9 +745,86 @@ export class RepoSyncService {
 		};
 
 		if (multiRepo) {
-			const extOriginRes = await runProcess('git', ['remote', 'get-url', 'origin'], extGitAbs);
-			const extProjectPath = extOriginRes.exitCode === 0 ? extractGitlabProjectPath(extOriginRes.stdout) : undefined;
+			interface ExtCiTarget {
+				gitDirAbs: string;
+				edtDirAbs: string;
+				extName: string;
+				repoExtUrl: string;
+			}
+			const extTargets: ExtCiTarget[] = [];
+			if (s.extensions.length > 0) {
+				for (const ext of s.extensions) {
+					if (!ext.enabled) {
+						this.emitLog(`Пропущено расширение ${ext.name} в каскаде CI: отключено в списке.`);
+						continue;
+					}
+					const dirAbs = path.resolve(root, ext.gitDir);
+					if (dirAbs.toLowerCase() === cfgGitAbs.toLowerCase() || !fssync.existsSync(path.join(dirAbs, '.git'))) {
+						this.emitLog(`Пропущено расширение ${ext.name} в каскаде CI: нет отдельного .git в ${ext.gitDir}.`);
+						continue;
+					}
+					extTargets.push({
+						gitDirAbs: dirAbs,
+						edtDirAbs: path.resolve(root, ext.edtDir),
+						extName: ext.name,
+						repoExtUrl: ext.repoUrl,
+					});
+				}
+			} else {
+				const cfeGitDirs: string[] = [];
+				const cfeRoot = path.join(root, 'cfe');
+				if (fssync.existsSync(cfeRoot)) {
+					try {
+						for (const entry of fssync.readdirSync(cfeRoot, { withFileTypes: true })) {
+							if (!entry.isDirectory()) {
+								continue;
+							}
+							const cand = path.join(cfeRoot, entry.name);
+							if (fssync.existsSync(path.join(cand, '.git'))) {
+								cfeGitDirs.push(cand);
+							}
+						}
+					} catch {
+						// fallback ниже
+					}
+				}
+				if (cfeGitDirs.length === 0) {
+					cfeGitDirs.push(extGitAbs);
+				}
+				for (const extDir of cfeGitDirs) {
+					const isPrimaryExtDir = path.resolve(extDir).toLowerCase() === path.resolve(extGitAbs).toLowerCase();
+					let localExtEdtAbs = extEdtAbs;
+					let localExtName = s.repoExtName;
+					if (!isPrimaryExtDir) {
+						const foundSub = fssync.readdirSync(extDir, { withFileTypes: true })
+							.find((d) => d.isDirectory() && fssync.existsSync(path.join(extDir, d.name, 'src', 'Configuration', 'Configuration.mdo')));
+						if (foundSub) {
+							localExtEdtAbs = path.join(extDir, foundSub.name);
+							localExtName = foundSub.name.includes('.') ? foundSub.name.split('.').slice(1).join('.') : foundSub.name;
+						} else {
+							localExtEdtAbs = extDir;
+							localExtName = path.basename(extDir);
+						}
+					}
+					extTargets.push({
+						gitDirAbs: extDir,
+						edtDirAbs: localExtEdtAbs,
+						extName: localExtName,
+						repoExtUrl: isPrimaryExtDir ? s.repoExtUrl : '',
+					});
+				}
+			}
+
+			const triggerProjects: string[] = [];
+			for (const target of extTargets) {
+				const extOriginRes = await runProcess('git', ['remote', 'get-url', 'origin'], target.gitDirAbs);
+				const projPath = extOriginRes.exitCode === 0 ? extractGitlabProjectPath(extOriginRes.stdout) : undefined;
+				if (projPath && !triggerProjects.includes(projPath)) {
+					triggerProjects.push(projPath);
+				}
+			}
 			const cfgYaml = generateGitlabSyncYaml({
+				runnerTag: s.runnerTag,
 				targetBranch: s.targetBranch,
 				scope: 'cfg',
 				incremental: s.incremental,
@@ -672,35 +838,39 @@ export class RepoSyncService {
 				repoUser: s.repoUser,
 				cfgEdtDir: relPosix(cfgGitAbs, cfgEdtAbs),
 				baseProjectName,
-				triggerProjects: extProjectPath ? [extProjectPath] : undefined,
+				triggerProjects: triggerProjects.length > 0 ? triggerProjects : undefined,
 			});
 			const cfgOut = path.join(cfgGitAbs, '.gitlab-ci.yml');
 			await fs.writeFile(cfgOut, cfgYaml, 'utf8');
 			this.emitLog(`Сгенерирован ${cfgOut} (для репозитория основной конфигурации).`);
 
-			const extYaml = generateGitlabSyncYaml({
-				targetBranch: s.targetBranch,
-				scope: 'ext',
-				incremental: s.incremental,
-				onecBin: s.onecBinPath,
-				edtCli: s.edtCliPath,
-				ibConnection: s.ibConnection,
-				ibUser: s.ibUser,
-				repoCfgUrl: '',
-				repoExtUrl: s.repoExtUrl,
-				repoExtName: s.repoExtName,
-				repoUser: s.repoUser,
-				extEdtDir: relPosix(extGitAbs, extEdtAbs),
-				baseProjectName,
-			});
-			const extOut = path.join(extGitAbs, '.gitlab-ci.yml');
-			await fs.writeFile(extOut, extYaml, 'utf8');
-			this.emitLog(`Сгенерирован ${extOut} (для репозитория расширения).`);
-			notifyQuiet('.gitlab-ci.yml создан в репозиториях cfg и ext');
+			for (const target of extTargets) {
+				const extYaml = generateGitlabSyncYaml({
+					runnerTag: s.runnerTag,
+					targetBranch: s.targetBranch,
+					scope: 'ext',
+					incremental: s.incremental,
+					onecBin: s.onecBinPath,
+					edtCli: s.edtCliPath,
+					ibConnection: s.ibConnection,
+					ibUser: s.ibUser,
+					repoCfgUrl: '',
+					repoExtUrl: target.repoExtUrl,
+					repoExtName: target.extName,
+					repoUser: s.repoUser,
+					extEdtDir: relPosix(target.gitDirAbs, target.edtDirAbs),
+					baseProjectName,
+				});
+				const extOut = path.join(target.gitDirAbs, '.gitlab-ci.yml');
+				await fs.writeFile(extOut, extYaml, 'utf8');
+				this.emitLog(`Сгенерирован ${extOut} (для расширения ${target.extName}).`);
+			}
+			notifyQuiet(`.gitlab-ci.yml создан в cfg и ${extTargets.length} расширении(ях)`);
 			return;
 		}
 
 		const content = generateGitlabSyncYaml({
+			runnerTag: s.runnerTag,
 			targetBranch: s.targetBranch,
 			scope: s.scope,
 			incremental: s.incremental,
@@ -726,7 +896,10 @@ export class RepoSyncService {
 	 * Выгружает исходники 1С:EDT в XML и загружает в базу разработки (`DEV_IB_CONNECTION`) с обновлением конфигурации БД.
 	 * Сервисная база `SYNC_IB_CONNECTION` для этой операции не используется.
 	 */
-	public async updateDevIbFromEdt(scopeArg?: RepoSyncScope): Promise<boolean> {
+	public async updateDevIbFromEdt(
+		scopeArg?: RepoSyncScope,
+		options?: { silentWhenUnchanged?: boolean }
+	): Promise<boolean> {
 		const root = getWorkspaceRoot();
 		if (!root) {
 			void vscode.window.showErrorMessage('Откройте рабочую область проекта 1С.');
@@ -773,12 +946,62 @@ export class RepoSyncService {
 			targetScope = picked.scope;
 		}
 
-		const bin1c = resolve1cv8Binary(s.onecBinPath);
-		const edtCli = resolveEdtCliBinary(s.edtCliPath);
-		const edtWsAbs = path.resolve(root, 'build', 'edt-workspace-dev');
 		const cfgEdtAbs = path.resolve(root, s.cfgEdtDir);
 		const extEdtAbs = path.resolve(root, s.extEdtDir);
 		const xmlDevBase = path.resolve(root, 'build', 'xml-dev');
+		const loadEdtFingerprint = (xmlDir: string): Partial<EdtFingerprintRecord> | undefined => {
+			const fpFile = path.join(xmlDir, '.applied-edt-fingerprint.json');
+			if (!fssync.existsSync(fpFile)) {
+				return undefined;
+			}
+			try {
+				return JSON.parse(fssync.readFileSync(fpFile, 'utf8')) as Partial<EdtFingerprintRecord>;
+			} catch {
+				return undefined;
+			}
+		};
+		const saveEdtFingerprint = async (xmlDir: string, fingerprint: string): Promise<void> => {
+			if (!fingerprint) {
+				return;
+			}
+			const record: EdtFingerprintRecord = {
+				fingerprint,
+				connectionKey: normalizeConnectionKey(devConn),
+				updatedAt: new Date().toISOString(),
+			};
+			await fs.writeFile(path.join(xmlDir, '.applied-edt-fingerprint.json'), JSON.stringify(record, null, 2), 'utf8');
+		};
+
+		const extName = s.repoExtName || 'ОсновноеРасширение';
+		const pendingTargets: Array<{ label: string; edtDir: string; xmlDir: string; extName?: string; fingerprint: string }> = [];
+		const candidateTargets: Array<{ label: string; edtDir: string; xmlDir: string; extName?: string }> = [];
+		if ((targetScope === 'cfg' || targetScope === 'both') && fssync.existsSync(path.join(cfgEdtAbs, '.project'))) {
+			candidateTargets.push({ label: 'Основная конфигурация', edtDir: cfgEdtAbs, xmlDir: path.join(xmlDevBase, 'cfg') });
+		}
+		if ((targetScope === 'ext' || targetScope === 'both') && fssync.existsSync(path.join(extEdtAbs, '.project'))) {
+			candidateTargets.push({ label: `Расширение ${extName}`, edtDir: extEdtAbs, xmlDir: path.join(xmlDevBase, 'ext'), extName });
+		}
+
+		for (const candidate of candidateTargets) {
+			const currentFp = computeEdtSourceFingerprint(candidate.edtDir);
+			const savedFp = loadEdtFingerprint(candidate.xmlDir);
+			if (!isEdtFingerprintMatch(savedFp, currentFp, devConn)) {
+				pendingTargets.push({ ...candidate, fingerprint: currentFp });
+			}
+		}
+
+		// Fast-path (<15 ms): skip JVM `1cedtcli` and `1cv8` completely when EDT sources haven't changed.
+		if (candidateTargets.length > 0 && pendingTargets.length === 0) {
+			this.emitLog('[DEV_IB] Исходники EDT не изменялись — обновление ИБ пропущено.');
+			if (!options?.silentWhenUnchanged) {
+				notifyQuiet('Изменений в исходниках EDT нет — база разработки актуальна');
+			}
+			return true;
+		}
+
+		const bin1c = resolve1cv8Binary(s.onecBinPath);
+		const edtCli = resolveEdtCliBinary(s.edtCliPath);
+		const edtWsAbs = path.resolve(root, 'build', 'edt-workspace-dev');
 		await fs.mkdir(edtWsAbs, { recursive: true });
 
 		const regFile = path.join(edtWsAbs, '.registered.json');
@@ -822,7 +1045,7 @@ export class RepoSyncService {
 						walk(full);
 					} else if (entry.isFile()) {
 						const lower = entry.name.toLowerCase();
-						if (lower === 'load-dev-ib.log' || lower === 'configdumpinfo.xml' || lower === '.applied-hashes.json') {
+						if (lower === 'load-dev-ib.log' || lower === 'configdumpinfo.xml' || lower === '.applied-hashes.json' || lower === '.applied-edt-fingerprint.json') {
 							continue;
 						}
 						const rel = path.relative(dir, full);
@@ -847,7 +1070,7 @@ export class RepoSyncService {
 			}
 		};
 
-		const applyTarget = async (label: string, edtDir: string, xmlDir: string, extName?: string): Promise<void> => {
+		const applyTarget = async (label: string, edtDir: string, xmlDir: string, targetExtName?: string, fingerprint = ''): Promise<void> => {
 			const projName = readEdtProjectName(edtDir);
 			const appliedFile = path.join(xmlDir, '.applied-hashes.json');
 			const applied = await loadAppliedHashes(appliedFile);
@@ -886,6 +1109,7 @@ export class RepoSyncService {
 
 			if (!addedOrRemoved && changed.length === 0) {
 				this.emitLog(`[DEV_IB] Изменений в ${label} нет — загрузка в ИБ пропущена.`);
+				await saveEdtFingerprint(xmlDir, fingerprint);
 				return;
 			}
 
@@ -908,7 +1132,7 @@ export class RepoSyncService {
 				ibUser: devUser,
 				ibPassword: devPass,
 				xmlDir,
-				extensionName: extName,
+				extensionName: targetExtName,
 				outLogPath: logPath,
 				files: partialFiles,
 			});
@@ -920,37 +1144,86 @@ export class RepoSyncService {
 			if (logText.trim()) {
 				this.emitLog(logText.trim());
 			}
-			const hasBlockingLogError =
-				/Ошибка исключительной блокировки|База данных заблокирована|Неустранимая ошибка|Ошибка обновления конфигурации/i.test(logText);
+			const blockingErrorRe =
+				/Ошибка исключительной блокировки|База данных заблокирована|Неустранимая ошибка|Ошибка обновления конфигурации/i;
+			const hasBlockingLogError = blockingErrorRe.test(logText);
 			if (loadRes.exitCode !== 0 || hasBlockingLogError) {
-				const details = logText.trim() ? `\n${logText.trim()}` : '';
-				throw new Error(`1cv8 /LoadConfigFromFiles & /UpdateDBCfg (${label}) завершился с ошибкой (код ${loadRes.exitCode}).${details}`);
+				const lockInfo = analyzeExclusiveLockFailure(logText);
+				let shouldForceRetry = false;
+				if (lockInfo.isExclusiveLock) {
+					if (lockInfo.onlyBackgroundJobs) {
+						this.emitLog(
+							`[DEV_IB] Обнаружены блокирующие фоновые задания (${lockInfo.blockingApps.length}) — повторяем обновление БД с -SessionTerminate force...`,
+							'warn'
+						);
+						shouldForceRetry = true;
+					} else {
+						const uniqueApps = [...new Set(lockInfo.blockingApps)];
+						const appsHint = uniqueApps.length > 0 ? ` (${uniqueApps.join(', ')})` : '';
+						const choice = await vscode.window.showWarningMessage(
+							`База разработки заблокирована активными сеансами${appsHint}. Завершить их и повторить обновление конфигурации БД?`,
+							{ modal: true },
+							'Завершить сеансы и обновить БД',
+							'Отмена'
+						);
+						shouldForceRetry = choice === 'Завершить сеансы и обновить БД';
+					}
+				}
+				if (shouldForceRetry) {
+					const retryArgs = lockInfo.hasUpdateDbStage
+						? buildDesignerUpdateDbOnlyArgs({
+							connectionString: devConn,
+							ibUser: devUser,
+							ibPassword: devPass,
+							extensionName: targetExtName,
+							outLogPath: logPath,
+							sessionTerminate: 'force',
+						})
+						: buildDesignerLoadXmlArgs({
+							connectionString: devConn,
+							ibUser: devUser,
+							ibPassword: devPass,
+							xmlDir,
+							extensionName: targetExtName,
+							outLogPath: logPath,
+							files: partialFiles,
+							sessionTerminate: 'force',
+						});
+					const retryRes = await runProcess(bin1c, retryArgs, root);
+					const retryLogText = fssync.existsSync(logPath)
+						? await fs.readFile(logPath, 'utf8').catch(() => '')
+						: '';
+					if (retryLogText.trim()) {
+						this.emitLog(retryLogText.trim());
+					}
+					if (retryRes.exitCode !== 0 || blockingErrorRe.test(retryLogText)) {
+						const details = retryLogText.trim() ? `\n${retryLogText.trim()}` : '';
+						throw new Error(
+							`1cv8 /UpdateDBCfg -SessionTerminate force (${label}) завершился с ошибкой (код ${retryRes.exitCode}).${details}`
+						);
+					}
+				} else {
+					const details = logText.trim() ? `\n${logText.trim()}` : '';
+					throw new Error(`1cv8 /LoadConfigFromFiles & /UpdateDBCfg (${label}) завершился с ошибкой (код ${loadRes.exitCode}).${details}`);
+				}
 			}
 
 			await fs.writeFile(appliedFile, JSON.stringify(Object.fromEntries(after), null, 2), 'utf8');
+			await saveEdtFingerprint(xmlDir, fingerprint);
 		};
 
 		let succeeded = false;
 		await vscode.window.withProgress(
 			{
 				location: vscode.ProgressLocation.Notification,
-				title: '1C-AGY-DEV: Обновление базы разработки (DEV_IB) из EDT',
+				title: '1C-AGY-DEV: Обновление ИБ',
 				cancellable: false,
 			},
 			async () => {
 				try {
-					if (fssync.existsSync(path.join(cfgEdtAbs, '.project'))) {
-						await ensureRegistered(cfgEdtAbs);
-					}
-					if (targetScope === 'cfg' || targetScope === 'both') {
-						await applyTarget('Основная конфигурация', cfgEdtAbs, path.join(xmlDevBase, 'cfg'));
-					}
-					if (targetScope === 'ext' || targetScope === 'both') {
-						if (fssync.existsSync(path.join(extEdtAbs, '.project'))) {
-							await ensureRegistered(extEdtAbs);
-						}
-						const extName = s.repoExtName || 'ОсновноеРасширение';
-						await applyTarget(`Расширение ${extName}`, extEdtAbs, path.join(xmlDevBase, 'ext'), extName);
+					for (const target of pendingTargets) {
+						await ensureRegistered(target.edtDir);
+						await applyTarget(target.label, target.edtDir, target.xmlDir, target.extName, target.fingerprint);
 					}
 					this.emitLog('[DEV_IB] База разработки успешно обновлена из исходников EDT.');
 					notifyQuiet('База разработки (DEV_IB) обновлена из EDT');
@@ -1058,8 +1331,10 @@ export function registerRepoSyncFeature(context: vscode.ExtensionContext): vscod
 		vscode.commands.registerCommand('1c-agy-tools.repoSync.syncToGitBranch', () => service.syncToGitBranch()),
 		vscode.commands.registerCommand('1c-agy-tools.repoSync.setPasswords', () => service.promptPasswords()),
 		vscode.commands.registerCommand('1c-agy-tools.repoSync.generateGitlabCi', () => service.generateGitlabCiFile()),
-		vscode.commands.registerCommand('1c-agy-tools.repoSync.updateDevIbFromEdt', (scopeArg?: RepoSyncScope) =>
-			service.updateDevIbFromEdt(scopeArg)
+		vscode.commands.registerCommand(
+			'1c-agy-tools.repoSync.updateDevIbFromEdt',
+			(scopeArg?: RepoSyncScope, options?: { silentWhenUnchanged?: boolean }) =>
+				service.updateDevIbFromEdt(scopeArg, options)
 		),
 		vscode.commands.registerCommand('1c-agy-tools.repoSync.triggerGitlabCi', () => service.triggerGitlabCiPipeline()),
 		vscode.commands.registerCommand('1c-agy-tools.repoSync.setGitlabToken', () => service.promptGitlabToken()),

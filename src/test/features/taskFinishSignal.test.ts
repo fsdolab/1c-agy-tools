@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { createVRunnerTaskTerminal } from '../../features/tasks/platformTask';
+import { createPlatformTaskTerminal } from '../../features/tasks/platformTask';
 import { buildProcessCommand } from '../../utils/commandUtils';
 import {
 	finishMessage,
@@ -111,7 +111,7 @@ suite('taskFinishSignal', () => {
 	});
 });
 
-suite('vrunnerTask: сигнал по завершении задачи', () => {
+suite('platformTask: сигнал по завершении задачи', () => {
 	test('задача сообщает исход, когда команда закончилась', async () => {
 		const outcomes: TaskFinishOutcome[] = [];
 		const unsubscribe = onTaskFinished((outcome) => outcomes.push(outcome));
@@ -142,7 +142,7 @@ suite('vrunnerTask: сигнал по завершении задачи', () => 
 	});
 });
 
-suite('vrunnerTask: остановка задачи', () => {
+suite('platformTask: остановка задачи', () => {
 	test('запуск строится на каждое исполнение, остановка вызывает его уборку', async () => {
 		const cancelled: number[] = [];
 		let runs = 0;
@@ -158,8 +158,8 @@ suite('vrunnerTask: остановка задачи', () => {
 			},
 		};
 
-		const first = createVRunnerTaskTerminal(params);
-		createVRunnerTaskTerminal(params);
+		const first = createPlatformTaskTerminal(params);
+		createPlatformTaskTerminal(params);
 		assert.strictEqual(runs, 2, 'повтор задачи получил бы запуск прошлого исполнения');
 
 		const exitCode = await new Promise<number>((resolve) => {
@@ -174,7 +174,7 @@ suite('vrunnerTask: остановка задачи', () => {
 
 	test('программа с аргументами: остановка вызывает обе уборки', async () => {
 		const calls: string[] = [];
-		const terminal = createVRunnerTaskTerminal({
+		const terminal = createPlatformTaskTerminal({
 			name: 'Долгая программа',
 			cwd: process.cwd(),
 			command: () => ({
@@ -195,12 +195,12 @@ suite('vrunnerTask: остановка задачи', () => {
 	});
 });
 
-suite('vrunnerTask: программа с аргументами', () => {
+suite('platformTask: программа с аргументами', () => {
 	test('эхо показывает команду, вывод и код возврата доходят до задачи', async () => {
 		const outcomes: TaskFinishOutcome[] = [];
 		const unsubscribe = onTaskFinished((outcome) => outcomes.push(outcome));
 		const written: string[] = [];
-		const terminal = createVRunnerTaskTerminal({
+		const terminal = createPlatformTaskTerminal({
 			name: 'Программа задачи',
 			cwd: process.cwd(),
 			command: { file: process.execPath, args: ['-e', 'process.stdout.write("готово"); process.exit(4)'] },
@@ -208,7 +208,7 @@ suite('vrunnerTask: программа с аргументами', () => {
 
 		try {
 			const exitCode = await new Promise<number>((resolve) => {
-				terminal.onDidWrite((text) => written.push(text));
+				terminal.onDidWrite((text: string) => written.push(text));
 				terminal.onDidClose?.((code: number | void) => resolve(typeof code === 'number' ? code : -1));
 				terminal.open(undefined);
 			});
@@ -225,7 +225,7 @@ suite('vrunnerTask: программа с аргументами', () => {
 	test('переменные запуска ложатся поверх окружения задачи, уборка идёт после выхода', async () => {
 		const calls: string[] = [];
 		const written: string[] = [];
-		const terminal = createVRunnerTaskTerminal({
+		const terminal = createPlatformTaskTerminal({
 			name: 'Запуск со своим окружением',
 			cwd: process.cwd(),
 			env: { TASK_VALUE: 'задача', RUN_VALUE: 'задача' },
@@ -240,7 +240,7 @@ suite('vrunnerTask: программа с аргументами', () => {
 		});
 
 		await new Promise<void>((resolve) => {
-			terminal.onDidWrite((text) => written.push(text));
+			terminal.onDidWrite((text: string) => written.push(text));
 			terminal.onDidClose?.(() => resolve());
 			terminal.open(undefined);
 		});
@@ -251,14 +251,14 @@ suite('vrunnerTask: программа с аргументами', () => {
 
 	test('отказ запуска программы виден в терминале задачи', async () => {
 		const written: string[] = [];
-		const terminal = createVRunnerTaskTerminal({
+		const terminal = createPlatformTaskTerminal({
 			name: 'Ненайденная программа',
 			cwd: process.cwd(),
 			command: { file: path.join(os.tmpdir(), 'нет-такой-программы'), args: [] },
 		});
 
 		const exitCode = await new Promise<number>((resolve) => {
-			terminal.onDidWrite((text) => written.push(text));
+			terminal.onDidWrite((text: string) => written.push(text));
 			terminal.onDidClose?.((code: number | void) => resolve(typeof code === 'number' ? code : -1));
 			terminal.open(undefined);
 		});
@@ -270,7 +270,7 @@ suite('vrunnerTask: программа с аргументами', () => {
 
 /** Запускает задачу расширения её же псевдотерминалом и ждёт завершения. */
 async function runTaskTerminal(name: string, command: string): Promise<number> {
-	const terminal = createVRunnerTaskTerminal({ name, command, cwd: process.cwd() });
+	const terminal = createPlatformTaskTerminal({ name, command, cwd: process.cwd() });
 	return new Promise<number>((resolve) => {
 		terminal.onDidClose?.((code: number | void) => resolve(typeof code === 'number' ? code : -1));
 		terminal.open(undefined);

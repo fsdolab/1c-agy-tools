@@ -10,17 +10,6 @@ export interface CommandNameAndTitle {
 }
 
 /**
- * Получить название и заголовок для команды инициализации проекта (packagedef)
- */
-export function getInitializePackagedefCommandName(): CommandNameAndTitle {
-	return {
-		id: '1c-agy-tools.dependencies.initializePackagedef',
-		name: 'Инициализировать проект',
-		title: 'Инициализировать проект'
-	};
-}
-
-/**
  * Получить название и заголовок для команды инициализации структуры проекта
  */
 export function getInitializeProjectStructureCommandName(): CommandNameAndTitle {

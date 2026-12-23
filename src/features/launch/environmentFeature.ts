@@ -13,7 +13,7 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
 import { showWorkspaceRequired } from '../../shared/configurationWriteTarget';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import {
 	BASE_DOTENV_FILE,
 	NO_ENVIRONMENT_FILE_LABEL,
@@ -53,15 +53,15 @@ async function ensureEnvironmentFile(root: string, fileName: string): Promise<bo
 /**
  * Открывает свой файл выбранного окружения (по умолчанию — `.env`); файла нет — создаёт его.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  */
-async function openEnvironmentFile(vrunner: VRunnerManager): Promise<void> {
-	const root = vrunner.getWorkspaceRoot();
+async function openEnvironmentFile(runtime: ProjectRuntimeContext): Promise<void> {
+	const root = runtime.getWorkspaceRoot();
 	if (!root) {
 		showWorkspaceRequired();
 		return;
 	}
-	const own = ownEnvironmentFiles(vrunner.getActiveEnvironmentId());
+	const own = ownEnvironmentFiles(runtime.getActiveEnvironmentId());
 	const existing = own.find((file) => fsSync.existsSync(path.join(root, file)));
 	if (existing === undefined) {
 		await ensureEnvironmentFile(root, own[0]);
@@ -74,11 +74,11 @@ async function openEnvironmentFile(vrunner: VRunnerManager): Promise<void> {
 /**
  * Спрашивает имя, создаёт `.env.<имя>` и выбирает это окружение.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  * @param refresh - Обновление строки состояния
  */
-async function createEnvironment(vrunner: VRunnerManager, refresh: () => void): Promise<void> {
-	const root = vrunner.getWorkspaceRoot();
+async function createEnvironment(runtime: ProjectRuntimeContext, refresh: () => void): Promise<void> {
+	const root = runtime.getWorkspaceRoot();
 	if (!root) {
 		showWorkspaceRequired();
 		return;
@@ -105,7 +105,7 @@ async function createEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 	const id = input.trim();
 	const fileName = `${BASE_DOTENV_FILE}.${id}`;
 	const created = await ensureEnvironmentFile(root, fileName);
-	await vrunner.setActiveEnvironmentId(id);
+	await runtime.setActiveEnvironmentId(id);
 	refresh();
 	notifyQuiet(created ? `Окружение «${id}» создано и выбрано` : `Окружение «${id}» выбрано`);
 }
@@ -113,26 +113,26 @@ async function createEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 /**
  * Неинтерактивный выбор окружения по имени или имени файла; пустая строка — по умолчанию.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  * @param refresh - Обновление строки состояния
  * @param requested - Запрошенное окружение ('ci', '.env.ci' или '')
  */
 async function selectEnvironmentById(
-	vrunner: VRunnerManager,
+	runtime: ProjectRuntimeContext,
 	refresh: () => void,
 	requested: string
 ): Promise<SelectEnvironmentResult> {
 	const query = requested.trim().toLowerCase();
 	if (query === '') {
-		await vrunner.setActiveEnvironmentId(undefined);
+		await runtime.setActiveEnvironmentId(undefined);
 		refresh();
-		const { files } = vrunner.activeEnvironment();
+		const { files } = runtime.activeEnvironment();
 		const stdout = files.length > 0
 			? `Выбрано окружение по умолчанию (${files.join(', ')}).`
 			: `Выбрано окружение по умолчанию: ${NO_ENVIRONMENT_FILE_LABEL.toLowerCase()}.`;
 		return { success: true, exitCode: 0, stdout, stderr: '' };
 	}
-	const environments = vrunner.discoverEnvironments();
+	const environments = runtime.discoverEnvironments();
 	const environment = environments.find((candidate) =>
 		candidate.id.toLowerCase() === query || `${BASE_DOTENV_FILE}.${candidate.id}`.toLowerCase() === query
 	);
@@ -142,7 +142,7 @@ async function selectEnvironmentById(
 		// без тостов: результат уходит агенту в структурированном ответе
 		return { success: false, exitCode: 1, stdout: '', stderr: error, available };
 	}
-	await vrunner.setActiveEnvironmentId(environment.id);
+	await runtime.setActiveEnvironmentId(environment.id);
 	refresh();
 	return {
 		success: true,
@@ -156,21 +156,21 @@ async function selectEnvironmentById(
 /**
  * Выбор окружения (меню строки состояния): окружения проекта, открытие файла и создание.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  * @param refresh - Обновление строки состояния
  */
-async function selectEnvironment(vrunner: VRunnerManager, refresh: () => void): Promise<void> {
+async function selectEnvironment(runtime: ProjectRuntimeContext, refresh: () => void): Promise<void> {
 	interface EnvironmentItem extends vscode.QuickPickItem {
 		action: 'select' | 'open' | 'create';
 		environmentId?: string;
 	}
 
-	const root = vrunner.getWorkspaceRoot();
+	const root = runtime.getWorkspaceRoot();
 	if (!root) {
 		showWorkspaceRequired();
 		return;
 	}
-	const activeId = vrunner.getActiveEnvironmentId();
+	const activeId = runtime.getActiveEnvironmentId();
 	const mark = (selected: boolean) => (selected ? '$(check)' : '$(blank)');
 	const baseFiles = ownEnvironmentFiles().filter((file) => fsSync.existsSync(path.join(root, file)));
 	const own = ownEnvironmentFiles(activeId);
@@ -182,7 +182,7 @@ async function selectEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 			description: baseFiles.join(', '),
 			action: 'select',
 		},
-		...vrunner.discoverEnvironments().map((environment): EnvironmentItem => ({
+		...runtime.discoverEnvironments().map((environment): EnvironmentItem => ({
 			label: `${mark(environment.id === activeId)} ${environment.id}`,
 			description: environment.files.join(', '),
 			action: 'select',
@@ -203,14 +203,14 @@ async function selectEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 	}
 	switch (picked.action) {
 		case 'select':
-			await vrunner.setActiveEnvironmentId(picked.environmentId);
+			await runtime.setActiveEnvironmentId(picked.environmentId);
 			refresh();
 			return;
 		case 'open':
-			await openEnvironmentFile(vrunner);
+			await openEnvironmentFile(runtime);
 			return;
 		case 'create':
-			await createEnvironment(vrunner, refresh);
+			await createEnvironment(runtime, refresh);
 			return;
 		default: {
 			const unknown: never = picked.action;
@@ -222,22 +222,22 @@ async function selectEnvironment(vrunner: VRunnerManager, refresh: () => void): 
 /**
  * Регистрирует команды окружения запуска.
  *
- * @param vrunner - Менеджер vrunner
+ * @param runtime - Контекст проекта
  * @param refresh - Обновление строки состояния
  * @returns Disposable команд
  */
-export function registerEnvironmentCommands(vrunner: VRunnerManager, refresh: () => void): vscode.Disposable[] {
+export function registerEnvironmentCommands(runtime: ProjectRuntimeContext, refresh: () => void): vscode.Disposable[] {
 	return [
 		vscode.commands.registerCommand('1c-agy-tools.env.selectEnvironment', inCurrentProject((requested?: unknown) => {
 			// строковый аргумент — неинтерактивный вызов: имя окружения, пустая строка — по умолчанию
 			if (typeof requested === 'string') {
-				return selectEnvironmentById(vrunner, refresh, requested);
+				return selectEnvironmentById(runtime, refresh, requested);
 			}
 			// объект опций (MCP): имя окружения в поле environment; без него меню не открываем
 			if (isAgentOptions(requested)) {
 				const environment = (requested as { environment?: unknown }).environment;
 				if (typeof environment === 'string') {
-					return selectEnvironmentById(vrunner, refresh, environment);
+					return selectEnvironmentById(runtime, refresh, environment);
 				}
 				const hint = 'Передайте имя окружения: параметр environment (MCP) или строка-аргумент; пустая строка — по умолчанию.';
 				return {
@@ -245,18 +245,18 @@ export function registerEnvironmentCommands(vrunner: VRunnerManager, refresh: ()
 					exitCode: 1,
 					stdout: '',
 					stderr: hint,
-					available: vrunner.discoverEnvironments().map((environment) => environment.id),
+					available: runtime.discoverEnvironments().map((environment) => environment.id),
 				};
 			}
-			return selectEnvironment(vrunner, refresh);
+			return selectEnvironment(runtime, refresh);
 		})),
 		vscode.commands.registerCommand('1c-agy-tools.env.createEnvironment', uiOnlyHandler(
 			'Имя окружения запрашивается в окне VS Code; окружение — файл .env.<имя> в корне проекта.',
-			inCurrentProject(() => createEnvironment(vrunner, refresh))
+			inCurrentProject(() => createEnvironment(runtime, refresh))
 		)),
 		vscode.commands.registerCommand('1c-agy-tools.env.openEnvironment', uiOnlyHandler(
 			'Файл окружения открывается в редакторе VS Code: переменные лежат в .env и .env.<имя> в корне проекта.',
-			inCurrentProject(() => openEnvironmentFile(vrunner))
+			inCurrentProject(() => openEnvironmentFile(runtime))
 		)),
 	];
 }

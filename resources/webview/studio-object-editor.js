@@ -671,6 +671,12 @@
 			const list = state.dto[colKey];
 			const newName = suggestUniqueName(list, defaultChildPrefix(info.childKind));
 			const newItem = { name: newName, synonym: newName, comment: '', scalars: {} };
+			const addOp = {
+				op: 'add',
+				childKind: info.childKind,
+				name: newName,
+				synonym: newName,
+			};
 			if (info.childKind === 'tabularSection') {
 				newItem.attributes = [];
 			} else if (info.childKind === 'operation') {
@@ -681,14 +687,14 @@
 				newItem.fields = [];
 			} else if (info.childKind === 'cube') {
 				newItem.dimensionTables = [];
+			} else if (info.childKind === 'template') {
+				const templateType = info.templateType || 'SPREADSHEET_DOCUMENT';
+				newItem.scalars.templateType = templateType;
+				newItem.templateType = templateType;
+				addOp.templateType = templateType;
 			}
 			list.push(newItem);
-			state.childOps.push({
-				op: 'add',
-				childKind: info.childKind,
-				name: newName,
-				synonym: newName,
-			});
+			state.childOps.push(addOp);
 			state.selectedChildByCollection[colKey] = newName;
 			updateDirtyAndHistoryUi();
 			requestRecompute();
@@ -861,6 +867,19 @@
 		} else {
 			pushUndoSnapshot();
 			writePath(item, pathStr, nextVal);
+			if (childKind === 'template' && pathStr === 'scalars.templateType') {
+				item.templateType = nextVal;
+				const pendingAdd = state.childOps.find(function (op) {
+					return op.op === 'add' && op.childKind === 'template' && op.name === item.name;
+				});
+				if (pendingAdd) {
+					pendingAdd.templateType = nextVal;
+					updateDirtyAndHistoryUi();
+					requestRecompute();
+					renderWorkspace();
+					return;
+				}
+			}
 			const patch = {};
 			if (pathStr.startsWith('scalars.')) {
 				patch[pathStr.slice('scalars.'.length)] = nextVal;

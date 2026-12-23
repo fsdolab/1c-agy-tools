@@ -66,15 +66,15 @@ test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeCh
 		'src/features/pipelines/pipelineEditorProvider.ts',
 		'src/features/hooks/hooksEditorProvider.ts',
 		'src/features/profileEditor/profileEditorProvider.ts',
-		'src/features/clusters/activityPanel.ts',
-		'src/features/clusters/connectionsEditor.ts',
-		'src/features/clusters/propertiesPanel.ts',
+		'src/features/compare/compareMergePanel.ts',
 		'src/features/debug/debugEvaluatePanel.ts',
 		'src/features/debug/measureResultsPanel.ts',
 		'src/features/spreadsheet/openSpreadsheetPanel.ts',
 		'src/features/spreadsheet/spreadsheetEditorProvider.ts',
 		'src/features/artifacts/artifactPreviewProvider.ts',
 		'src/features/tools/getStartedView.ts',
+		'src/features/odata/odataStudioPanel.ts',
+		'src/features/projects/projectsStudioView.ts',
 	];
 
 	for (const relPath of requiredHosts) {
@@ -119,11 +119,14 @@ test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeCh
 });
 
 test('all themed Webview templates and CSS support Light, Dark, High-Contrast, agyThemeChanged, and strict CSP nonce', () => {
-	const chrome = readRepoFile('src/features/editors/webviewChrome.ts');
-	assert.ok(chrome.includes('color-scheme: light'), 'webviewChrome.ts must set color-scheme: light');
-	assert.ok(chrome.includes('color-scheme: dark'), 'webviewChrome.ts must set color-scheme: dark');
-	assert.ok(chrome.includes('--vscode-contrastBorder'), 'webviewChrome.ts must include HC contrastBorder rules');
-	assert.ok(chrome.includes('agyThemeChanged'), 'webviewChrome.ts must handle agyThemeChanged');
+	const chromeTs = readRepoFile('src/features/editors/webviewChrome.ts');
+	assert.ok(chromeTs.includes('export function chromeAssets'), 'webviewChrome.ts must export chromeAssets');
+	const chromeCss = readRepoFile('resources/webview/editor-chrome.css');
+	const chromeJs = readRepoFile('resources/webview/editor-chrome.js');
+	assert.ok(chromeCss.includes('color-scheme: light'), 'editor-chrome.css must set color-scheme: light');
+	assert.ok(chromeCss.includes('color-scheme: dark'), 'editor-chrome.css must set color-scheme: dark');
+	assert.ok(chromeCss.includes('--vscode-contrastBorder'), 'editor-chrome.css must include HC contrastBorder rules');
+	assert.ok(chromeJs.includes('agyThemeChanged'), 'editor-chrome.js must handle agyThemeChanged');
 
 	const surfaces: Array<{ name: string; files: string[]; requireNonceCsp?: boolean; expectedBodyBg: 'editor' | 'sidebar' }> = [
 		{
@@ -163,6 +166,12 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 			expectedBodyBg: 'editor',
 		},
 		{
+			name: 'compare-merge',
+			files: ['resources/webview/compare-merge.html', 'resources/webview/compare-merge.css', 'resources/webview/compare-merge.js', 'resources/webview/agy-studio-ui.css'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'editor',
+		},
+		{
 			name: 'query-builder',
 			files: ['resources/webview/query-builder.html', 'resources/webview/query-builder.css'],
 			requireNonceCsp: true,
@@ -186,19 +195,54 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 		},
 		{
 			name: 'agy-control-center',
-			files: ['resources/webview/agy-control-center.html'],
+			files: [
+				'resources/webview/agy-control-center.html',
+				'resources/webview/agy-control-center.css',
+				'resources/webview/agy-control-center.js',
+				'resources/webview/agy-studio-ui.css',
+			],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
 		{
-			name: 'cluster-activity',
-			files: ['resources/webview/cluster-activity.html', 'src/features/editors/webviewChrome.ts'],
+			name: 'cluster-studio',
+			files: ['resources/webview/cluster-studio.html', 'resources/webview/cluster-studio.css', 'resources/webview/cluster-studio.js', 'resources/webview/agy-studio-ui.css'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
 		{
-			name: 'cluster-properties',
-			files: ['resources/webview/cluster-properties.html', 'src/features/editors/webviewChrome.ts'],
+			name: 'cluster-sidebar',
+			files: ['resources/webview/cluster-sidebar.html', 'resources/webview/cluster-sidebar.css', 'resources/webview/cluster-sidebar.js', 'resources/webview/agy-studio-ui.css'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'sidebar',
+		},
+		{
+			name: 'ibases-studio',
+			files: ['resources/webview/ibases-studio.html', 'resources/webview/ibases-studio.css', 'resources/webview/ibases-studio.js', 'resources/webview/agy-studio-ui.css'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'sidebar',
+		},
+		{
+			name: 'pipeline-editor',
+			files: ['resources/webview/pipeline-editor.html', 'resources/webview/pipeline-editor.css', 'resources/webview/editor-chrome.css', 'resources/webview/editor-chrome.js'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'editor',
+		},
+		{
+			name: 'hooks-editor',
+			files: ['resources/webview/hooks-editor.html', 'resources/webview/hooks-editor.css', 'resources/webview/editor-chrome.css', 'resources/webview/editor-chrome.js'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'editor',
+		},
+		{
+			name: 'profile-editor',
+			files: ['resources/webview/profile-editor.html', 'resources/webview/profile-editor.css', 'resources/webview/editor-chrome.css', 'resources/webview/editor-chrome.js'],
+			requireNonceCsp: true,
+			expectedBodyBg: 'editor',
+		},
+		{
+			name: 'odata-studio',
+			files: ['resources/webview/odata-studio.html', 'resources/webview/odata-studio.css', 'resources/webview/odata-studio.js', 'resources/webview/agy-studio-ui.css'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -222,7 +266,7 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 		},
 		{
 			name: 'artifact-preview',
-			files: ['resources/webview/artifact-preview.html'],
+			files: ['resources/webview/artifact-preview.html', 'resources/webview/artifact-preview.css', 'resources/webview/artifact-preview.js'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -231,6 +275,17 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 			files: ['resources/webview/get-started.html'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
+		},
+		{
+			name: 'projects-studio',
+			files: [
+				'resources/webview/projects-studio.html',
+				'resources/webview/projects-studio.css',
+				'resources/webview/projects-studio.js',
+				'resources/webview/agy-studio-ui.css',
+			],
+			requireNonceCsp: true,
+			expectedBodyBg: 'sidebar',
 		},
 	];
 
@@ -261,26 +316,11 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 	}
 
 	const spreadsheetProvider = readRepoFile('src/features/spreadsheet/spreadsheetEditorProvider.ts');
-	assert.match(
-		spreadsheetProvider,
-		/body\{[^}]*background-color:\s*var\(--vscode-editor-background\)/,
-		'spreadsheetEditorProvider.ts messageHtml must set body background-color',
-	);
-	assert.match(spreadsheetProvider, /color-scheme:\s*light/, 'spreadsheetEditorProvider.ts messageHtml must set color-scheme: light');
-	assert.match(spreadsheetProvider, /color-scheme:\s*dark/, 'spreadsheetEditorProvider.ts messageHtml must set color-scheme: dark');
-
-	// Chrome-based HTML editors inherit color-scheme and agyThemeChanged from webviewChrome.ts
-	for (const chromeHtml of [
-		'resources/webview/pipeline-editor.html',
-		'resources/webview/hooks-editor.html',
-		'resources/webview/cluster-connections.html',
-		'resources/webview/profile-editor.html',
-	]) {
-		const html = readRepoFile(chromeHtml);
-		assert.ok(html.includes('Content-Security-Policy'), `${chromeHtml} must define CSP`);
-		assert.ok(html.includes('{{NONCE}}'), `${chromeHtml} must preserve script nonce`);
-		assert.ok(html.includes('--vscode-contrastBorder'), `${chromeHtml} must include HC contrastBorder rules`);
-	}
+	assert.ok(spreadsheetProvider.includes('agyUiCssUri'), 'spreadsheetEditorProvider.ts must wire agyUiCssUri');
+	assert.ok(spreadsheetProvider.includes('agyUiThemeHtmlAttrs'), 'spreadsheetEditorProvider.ts must set agyUiThemeHtmlAttrs');
+	assert.ok(spreadsheetProvider.includes('spreadsheet.css'), 'spreadsheetEditorProvider.ts must link spreadsheet.css');
+	assert.ok(spreadsheetProvider.includes('agy-page-body'), 'spreadsheetEditorProvider.ts messageHtml must use agy-page-body');
+	assert.equal(spreadsheetProvider.includes("'unsafe-inline'"), false, 'spreadsheetEditorProvider.ts must not use unsafe-inline');
 });
 
 test('metadata-navigator inline SVG icons use theme CSS variables instead of hardcoded hex colors', () => {
@@ -333,5 +373,143 @@ test('editorWebviews.test.ts invariants and non-webview light/dark SVG pairs rem
 	assert.ok(lightSvgs.length > 0, 'Expected metadata-tree-icons SVGs');
 	for (const file of lightSvgs) {
 		assert.ok(fs.existsSync(path.join(darkDir, file)), `Missing dark SVG pair for ${file}`);
+	}
+});
+
+test('global Studio UI, strict CSP (zero unsafe-inline), and zero innerHTML gate across all webviews and non-test src', () => {
+	const webviewDir = path.join(REPO_ROOT, 'resources', 'webview');
+	const htmlFiles = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.html'));
+	assert.ok(htmlFiles.length >= 24, `Expected >=24 webview HTML files, found ${htmlFiles.length}`);
+
+	for (const file of htmlFiles) {
+		const content = fs.readFileSync(path.join(webviewDir, file), 'utf8');
+		assert.ok(content.includes('{{AGY_UI_CSS_URI}}'), `${file} must wire {{AGY_UI_CSS_URI}}`);
+		assert.equal(content.includes("'unsafe-inline'"), false, `${file} must not contain 'unsafe-inline' in CSP`);
+	}
+
+	const hostFiles = [
+		'src/features/metadata/er/erCanvasPanel.ts',
+		'src/features/pipelines/pipelineEditorProvider.ts',
+		'src/features/hooks/hooksEditorProvider.ts',
+		'src/features/artifacts/artifactPreviewProvider.ts',
+		'src/features/clusters/clusterStudioPanel.ts',
+		'src/features/clusters/clusterStudioSidebarView.ts',
+		'src/features/ibases/ibasesStudioView.ts',
+		'src/features/spreadsheet/spreadsheetHtml.ts',
+		'src/features/spreadsheet/spreadsheetEditorProvider.ts',
+		'src/features/debug/debugEvaluatePanel.ts',
+		'src/features/debug/measureResultsPanel.ts',
+		'src/features/tools/getStartedView.ts',
+		'src/features/odata/odataStudioPanel.ts',
+		'src/features/profileEditor/profileEditorProvider.ts',
+		'src/features/projects/projectsStudioView.ts',
+	];
+	for (const relPath of hostFiles) {
+		const src = readRepoFile(relPath);
+		assert.ok(
+			src.includes('agyUiCssUri') || src.includes('AGY_UI_CSS_URI') || src.includes('chromeAssets'),
+			`${relPath} must wire agyUiCssUri / AGY_UI_CSS_URI / chromeAssets`
+		);
+		assert.ok(
+			src.includes('AGY_UI_ATTRS') || src.includes('agyUiThemeHtmlAttrs') || src.includes('AGY_UI_STYLE') || src.includes('chromeAssets'),
+			`${relPath} must wire AGY_UI_ATTRS / agyUiThemeHtmlAttrs / chromeAssets`
+		);
+		assert.equal(src.includes("'unsafe-inline'"), false, `${relPath} must not contain 'unsafe-inline'`);
+		if (relPath !== 'src/features/spreadsheet/spreadsheetHtml.ts') {
+			assert.ok(src.includes('onDidChangeAnyTheme'), `${relPath} must wire onDidChangeAnyTheme`);
+			assert.ok(src.includes('agyThemeChanged'), `${relPath} must post agyThemeChanged`);
+		}
+	}
+
+	const forbiddenDomRe = /innerHTML|outerHTML|insertAdjacentHTML/;
+	const scanDir = (dir: string, skipSubdirs: Set<string>): string[] => {
+		const hits: string[] = [];
+		for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+			const full = path.join(dir, entry.name);
+			const rel = path.relative(REPO_ROOT, full).replace(/\\/g, '/');
+			if (entry.isDirectory()) {
+				if (skipSubdirs.has(rel)) {
+					continue;
+				}
+				hits.push(...scanDir(full, skipSubdirs));
+			} else if (entry.isFile()) {
+				const content = fs.readFileSync(full, 'utf8');
+				if (forbiddenDomRe.test(content)) {
+					hits.push(rel);
+				}
+			}
+		}
+		return hits;
+	};
+
+	const srcHits = scanDir(path.join(REPO_ROOT, 'src'), new Set(['src/test', 'src/private']));
+	const webviewHits = scanDir(webviewDir, new Set());
+	assert.deepStrictEqual(srcHits, [], `Forbidden innerHTML/outerHTML/insertAdjacentHTML in src/: ${srcHits.join(', ')}`);
+	assert.deepStrictEqual(webviewHits, [], `Forbidden innerHTML/outerHTML/insertAdjacentHTML in resources/webview/: ${webviewHits.join(', ')}`);
+});
+
+test('projects-studio enforces unified flat list, 3 chips, green active accent, danger delete confirmation, hidden bar, and strict CSP', () => {
+	const html = readRepoFile('resources/webview/projects-studio.html');
+	const css = readRepoFile('resources/webview/projects-studio.css');
+	const js = readRepoFile('resources/webview/projects-studio.js');
+	const hostTs = readRepoFile('src/features/projects/projectsStudioView.ts');
+
+	// Unified flat list: uses allSolutions, no legacy section headers
+	assert.ok(js.includes('state.allSolutions'), 'projects-studio.js must render from state.allSolutions');
+	for (const legacyHeader of ['В этом окне', 'На диске', 'В ЭТОМ ОКНЕ', 'НА ДИСКЕ']) {
+		assert.equal(html.includes(legacyHeader), false, `projects-studio.html must not contain legacy header ${legacyHeader}`);
+		assert.equal(js.includes(legacyHeader), false, `projects-studio.js must not contain legacy header ${legacyHeader}`);
+	}
+
+	// Exactly 3 chips (no 'В окне (')
+	assert.ok(js.includes('Все (${state.totalCount})'), 'projects-studio.js must render Все chip');
+	assert.ok(js.includes('★ Избранные (${state.favoriteCount})'), 'projects-studio.js must render Избранные chip');
+	assert.ok(js.includes('CFE (${state.extensionCount})'), 'projects-studio.js must render CFE chip');
+	assert.equal(js.includes('В окне ('), false, 'projects-studio.js must not render В окне chip');
+
+	// No '+ В окно' / 'addToWorkspace' in webview JS
+	assert.equal(js.includes('+ В окно'), false, 'projects-studio.js must not include + В окно action');
+	assert.equal(js.includes('addToWorkspace'), false, 'projects-studio.js must not post addToWorkspace');
+
+	// Green --agy-ok active card styling + 'Активный' badge
+	assert.match(css, /\.ps-card\.is-current[\s\S]*--agy-ok/, 'projects-studio.css must style .ps-card.is-current with --agy-ok');
+	assert.ok(js.includes('Активный'), 'projects-studio.js must render Активный badge');
+	assert.ok(js.includes('hasCurrentChild'), 'projects-studio.js must distinguish hasCurrentChild from isCurrent');
+	assert.ok(js.includes('Сделать активной основную конфигурацию'), 'projects-studio.js must allow switching back from active CFE to main config');
+	assert.ok(js.includes('hasCurrentChild'), 'projects-studio.js must handle hasCurrentChild for active CFE');
+	assert.ok(
+		js.includes('Сделать активной основную конфигурацию'),
+		'projects-studio.js must allow switching back from active CFE to main configuration'
+	);
+
+	// Danger delete action & inline confirmation card
+	assert.match(css, /\.ps-ctx-item\.is-danger[\s\S]*--agy-danger/, 'projects-studio.css must style .ps-ctx-item.is-danger with --agy-danger');
+	assert.match(css, /\.ps-delete-title[\s\S]*--agy-danger/, 'projects-studio.css must style .ps-delete-title with --agy-danger');
+	assert.ok(css.includes('.ps-delete-confirm'), 'projects-studio.css must define .ps-delete-confirm');
+	assert.ok(css.includes('.ps-btn-danger'), 'projects-studio.css must define .ps-btn-danger');
+	assert.ok(js.includes('Удалить проект…'), 'projects-studio.js must include Удалить проект… menu item');
+	assert.ok(js.includes('Удалить проект из списка'), 'projects-studio.js must include inline confirmation title');
+	assert.ok(js.includes('Поместить файлы в корзину'), 'projects-studio.js must include move-to-trash checkbox label');
+
+	// Bottom #hiddenBar and restore flow
+	assert.ok(html.includes('id="hiddenBar"'), 'projects-studio.html must define #hiddenBar');
+	assert.ok(html.includes('Восстановить…'), 'projects-studio.html must include Восстановить… button');
+	assert.ok(js.includes('Скрыто проектов:'), 'projects-studio.js must render Скрыто проектов: text');
+
+	// Webview <-> Host messaging contracts
+	assert.ok(js.includes("'deleteProject'") || js.includes('"deleteProject"'), 'projects-studio.js must post deleteProject');
+	assert.ok(js.includes("'restoreHiddenProjects'") || js.includes('"restoreHiddenProjects"'), 'projects-studio.js must post restoreHiddenProjects');
+	assert.ok(hostTs.includes("case 'deleteProject':"), 'projectsStudioView.ts must handle deleteProject');
+	assert.ok(hostTs.includes("case 'restoreHiddenProjects':"), 'projectsStudioView.ts must handle restoreHiddenProjects');
+
+	// Zero innerHTML / unsafe-inline
+	for (const [label, content] of [
+		['projects-studio.html', html],
+		['projects-studio.css', css],
+		['projects-studio.js', js],
+		['projectsStudioView.ts', hostTs],
+	] as const) {
+		assert.equal(/innerHTML|outerHTML|insertAdjacentHTML/.test(content), false, `${label} must not contain innerHTML/outerHTML/insertAdjacentHTML`);
+		assert.equal(content.includes("'unsafe-inline'"), false, `${label} must not contain 'unsafe-inline'`);
 	}
 });

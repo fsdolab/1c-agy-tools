@@ -7,11 +7,14 @@ import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
 import { detectedSourceDirs } from '../../shared/sourcePaths';
-import { resolveProjectLayout } from '../../shared/projectLayout';
-import { discoverEdtSourcesAsync } from './edtFastScanner';
+import { directoryKey, resolveProjectLayout } from '../../shared/projectLayout';
+import { discoverEdtExternalFoldersAsync, discoverEdtSourcesAsync } from './edtFastScanner';
 import { buildEdtProjectMetadataTreeAsync } from './edtMetadataTree';
 import { cacheFilePath, readCachedEntry, runtimeSalt, sourceFingerprint, writeCached } from './metadataCache';
+import { resolveMetadataSolutionRoot } from './metadataSolutionRoot';
 import { WorkspaceMetadataIndexHost } from './workspaceMetadataIndexHost';
+
+export { resolveMetadataSolutionRoot } from './metadataSolutionRoot';
 
 const log = logger.scope('metadata');
 
@@ -125,9 +128,10 @@ async function detectWorkspaceFormats(projectRootAbs: string): Promise<{
 	hasEdt: boolean;
 	edtExternalFolders: string[];
 }> {
-	const [layout, edtConfigSources] = await Promise.all([
+	const [layout, edtConfigSources, discoveredExternalFolders] = await Promise.all([
 		resolveProjectLayout(projectRootAbs),
 		discoverEdtSourcesAsync(projectRootAbs),
+		discoverEdtExternalFoldersAsync(projectRootAbs),
 	]);
 	const roots = [
 		...(layout.configuration ? [layout.configuration] : []),
@@ -139,20 +143,69 @@ async function detectWorkspaceFormats(projectRootAbs: string): Promise<{
 		...layout.testProcessors,
 	];
 	const hasDesigner = roots.some((root) => root.format === 'designer');
-	const edtExternalFolders = Array.from(
-		new Set([
-			...layout.externals,
-			...layout.externals.map((d) => path.join(d, 'src')),
-			...layout.processors.filter((r) => r.format === 'edt').map((r) => r.dir),
-			...layout.reports.filter((r) => r.format === 'edt').map((r) => r.dir),
-			...layout.testProcessors.filter((r) => r.format === 'edt').map((r) => r.dir),
-		])
-	);
+	const rawExternalFolders = [
+		...discoveredExternalFolders,
+		...layout.externals,
+		...layout.externals.map((d) => path.join(d, 'src')),
+		...layout.processors.filter((r) => r.format === 'edt').map((r) => r.dir),
+		...layout.reports.filter((r) => r.format === 'edt').map((r) => r.dir),
+		...layout.testProcessors.filter((r) => r.format === 'edt').map((r) => r.dir),
+	];
+	const extFolderMap = new Map<string, string>();
+	for (const folder of rawExternalFolders) {
+		if (!folder) {
+			continue;
+		}
+		const normalized = path.normalize(path.resolve(folder));
+		const key = directoryKey(normalized);
+		if (!extFolderMap.has(key)) {
+			extFolderMap.set(key, normalized);
+		}
+	}
+	const edtExternalFolders = Array.from(extFolderMap.values());
 	const hasEdt =
 		edtConfigSources.length > 0 ||
 		edtExternalFolders.length > 0 ||
 		roots.some((root) => root.format === 'edt');
 	return { hasDesigner, hasEdt, edtExternalFolders };
+}
+
+const solutionRootMemo = new Map<string, string>();
+const memoSubscribedIndexes = new WeakSet<object>();
+
+function buildSolutionRootMemoKey(requestedAbs: string, workspaceFolders: readonly string[]): string {
+	const foldersKey = workspaceFolders.map((f) => directoryKey(f)).sort().join('\0');
+	return `${directoryKey(requestedAbs)}\0${foldersKey}`;
+}
+
+function invalidateSolutionRootMemoForRoot(targetAbs: string): void {
+	const targetKey = directoryKey(targetAbs);
+	for (const [memoKey, resolvedRoot] of solutionRootMemo.entries()) {
+		const sepIdx = memoKey.indexOf('\0');
+		const requestedKey = sepIdx >= 0 ? memoKey.slice(0, sepIdx) : memoKey;
+		if (requestedKey === targetKey || directoryKey(resolvedRoot) === targetKey) {
+			solutionRootMemo.delete(memoKey);
+		}
+	}
+}
+
+function ensureMemoDeltaInvalidation(index: {
+	onDidChangeDelta: (listener: (event: { projectRoot: string; kind: 'full' | 'delta' | 'invalidated' }) => void) => unknown;
+}): void {
+	if (memoSubscribedIndexes.has(index)) {
+		return;
+	}
+	memoSubscribedIndexes.add(index);
+	index.onDidChangeDelta((event) => {
+		if (event.kind === 'full' || event.kind === 'invalidated') {
+			invalidateSolutionRootMemoForRoot(event.projectRoot);
+		}
+	});
+}
+
+/** Очищает in-memory кэш соответствия `configRoot -> solutionRoot`. */
+export function clearMetadataSolutionRootCache(): void {
+	solutionRootMemo.clear();
 }
 
 function normalizeEdtTreeSources(tree: ProjectMetadataTreeDto): ProjectMetadataTreeDto {
@@ -199,13 +252,50 @@ export async function loadProjectMetadataTree(
 	projectRoot: string,
 	options?: LoadProjectMetadataTreeOptions
 ): Promise<ProjectMetadataTreeDto> {
-	const abs = path.normalize(path.resolve(projectRoot));
+	const requestedAbs = path.normalize(path.resolve(projectRoot));
+	const workspaceFolders = (vscode.workspace.workspaceFolders ?? [])
+		.filter((f) => f.uri.scheme === 'file')
+		.map((f) => f.uri.fsPath);
+	const memoKey = buildSolutionRootMemoKey(requestedAbs, workspaceFolders);
+	const useSupport = supportEnabled();
+
+	if (options?.forceRevalidate === true) {
+		invalidateSolutionRootMemoForRoot(requestedAbs);
+	} else {
+		const memoRoot = solutionRootMemo.get(memoKey);
+		if (memoRoot) {
+			const existingIndex = WorkspaceMetadataIndexHost.tryGet(memoRoot);
+			if (existingIndex) {
+				ensureMemoDeltaInvalidation(existingIndex);
+				const rawTree = await existingIndex.getProjectMetadataTree({
+					supportEnabled: useSupport,
+				});
+				return normalizeEdtTreeSources(rawTree);
+			}
+		}
+	}
+
+	const abs = await resolveMetadataSolutionRoot(requestedAbs, workspaceFolders);
+
+	if (options?.forceRevalidate !== true) {
+		const existingIndex = WorkspaceMetadataIndexHost.tryGet(abs);
+		if (existingIndex) {
+			solutionRootMemo.set(memoKey, abs);
+			ensureMemoDeltaInvalidation(existingIndex);
+			const rawTree = await existingIndex.getProjectMetadataTree({
+				supportEnabled: useSupport,
+			});
+			return normalizeEdtTreeSources(rawTree);
+		}
+	}
+
 	const { hasDesigner, hasEdt, edtExternalFolders } = await detectWorkspaceFormats(abs);
 
 	if (!hasEdt) {
 		if (hasDesigner) {
 			log.info('дерево метаданных: выгрузка конфигуратора без 1C:EDT (.mdo) не поддерживается');
 		}
+		solutionRootMemo.set(memoKey, abs);
 		return {
 			projectRoot: abs,
 			mainSchemaVersion: '',
@@ -214,15 +304,16 @@ export async function loadProjectMetadataTree(
 		};
 	}
 
-	const useSupport = supportEnabled();
 	try {
 		const index = await WorkspaceMetadataIndexHost.getOrCreate(context, abs, {
 			externalFolders: edtExternalFolders,
 			supportEnabled: useSupport,
 		});
+		ensureMemoDeltaInvalidation(index);
 		if (options?.forceRevalidate === true) {
 			await WorkspaceMetadataIndexHost.revalidate(abs);
 		}
+		solutionRootMemo.set(memoKey, abs);
 		const rawTree = await index.getProjectMetadataTree({
 			supportEnabled: useSupport,
 			externalFolders: edtExternalFolders,
@@ -231,6 +322,8 @@ export async function loadProjectMetadataTree(
 	} catch (err) {
 		log.warn(`индекс метаданных недоступен, откат на прямое чтение: ${err instanceof Error ? err.message : String(err)}`);
 	}
+
+	solutionRootMemo.set(memoKey, abs);
 
 	const dirs = await detectedSourceDirs(abs);
 	const cacheFile = cacheFilePath(context, 'project-metadata-tree', abs, dirs.cf);

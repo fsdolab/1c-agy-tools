@@ -33,7 +33,7 @@ describe('environments', () => {
 
 	test('окружения проекта по файлам корня, по алфавиту, с найденными файлами', () => {
 		assert.deepEqual(
-			buildEnvironments(['.env', '.env.test.local', '.env.ci', 'env.json', '.env.example', '.env.test']),
+			buildEnvironments(['.env', '.env.test.local', '.env.ci', 'package.json', '.env.example', '.env.test']),
 			[
 				{ id: 'ci', files: ['.env.ci'] },
 				{ id: 'test', files: ['.env.test', '.env.test.local'] },

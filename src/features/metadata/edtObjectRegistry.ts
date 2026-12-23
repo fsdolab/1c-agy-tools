@@ -244,6 +244,7 @@ export interface EdtChildDescriptor extends MdChildSectionSpec {
 	readonly parentKinds?: readonly string[];
 	readonly hasUuid: boolean;
 	readonly hasModules?: boolean;
+	readonly hasTemplates?: boolean;
 	readonly defaultFileKind?: 'form' | 'template' | 'none';
 }
 
@@ -846,6 +847,7 @@ export const EDT_CHILD_DESCRIPTORS: Readonly<Record<string, EdtChildDescriptor>>
 		itemTitle: 'Таблица',
 		parentKinds: ['externalDataSource'],
 		nestedCollectionKey: 'fields',
+		hasTemplates: true,
 		reorderable: true,
 		supportsCfeState: true,
 		hasUuid: true,
@@ -872,6 +874,7 @@ export const EDT_CHILD_DESCRIPTORS: Readonly<Record<string, EdtChildDescriptor>>
 		itemTitle: 'Куб',
 		parentKinds: ['externalDataSource'],
 		nestedCollectionKey: 'dimensionTables',
+		hasTemplates: true,
 		reorderable: true,
 		supportsCfeState: true,
 		hasUuid: true,
@@ -884,6 +887,7 @@ export const EDT_CHILD_DESCRIPTORS: Readonly<Record<string, EdtChildDescriptor>>
 		titleRu: 'Таблица измерений',
 		itemTitle: 'Таблица измерений',
 		parentKinds: ['externalDataSource'],
+		hasTemplates: true,
 		reorderable: true,
 		supportsCfeState: true,
 		hasUuid: true,

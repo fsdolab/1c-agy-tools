@@ -1,9 +1,9 @@
 import * as vscode from 'vscode';
 import { OneCLocator } from './oneCLocator';
+import { ProjectKinds } from './projectKinds';
 import {
 	ProjectStorage,
 	ProjectsStack,
-	ProjectsProviders,
 	getProjectsFilePath,
 } from './index';
 
@@ -11,7 +11,7 @@ export interface ProjectsBootstrap {
 	oneCLocator: OneCLocator;
 	projectStorage: ProjectStorage;
 	stack: ProjectsStack;
-	providers: ProjectsProviders;
+	kinds: ProjectKinds;
 	projectFilePath: string;
 }
 
@@ -45,13 +45,14 @@ export function registerProjectsBootstrap(
 		(k) => context.globalState.get(k),
 		(k, v) => context.globalState.update(k, v)
 	);
-	const providers = new ProjectsProviders(context, projectStorage, oneCLocator, stack);
+	const kinds = new ProjectKinds(context.globalState);
+	context.subscriptions.push(kinds);
 
 	return {
 		oneCLocator,
 		projectStorage,
 		stack,
-		providers,
+		kinds,
 		projectFilePath,
 	};
 }

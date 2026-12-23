@@ -114,3 +114,27 @@ export function validateNumbers(values: PropertyValues, sections: PropertySectio
 	}
 	return problems;
 }
+
+/**
+ * Находит поля, которые платформа не применила после сохранения.
+ */
+export function unappliedFields(
+	sections: PropertySection[],
+	requested: PropertyValues,
+	actual: PropertyValues
+): string[] {
+	const titles: string[] = [];
+	for (const section of sections) {
+		for (const field of section.fields) {
+			if (field.kind === 'readonly') {
+				continue;
+			}
+			const want = (requested[field.key] ?? '').trim();
+			const got = (actual[field.key] ?? '').trim();
+			if (want !== got) {
+				titles.push(field.title);
+			}
+		}
+	}
+	return titles;
+}

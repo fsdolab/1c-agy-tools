@@ -7,7 +7,7 @@ import { registerBslBookmarks } from '../features/editors/bslBookmarks';
 import { HooksEditorProvider } from '../features/hooks/hooksEditorProvider';
 import { ArtifactPreviewProvider } from '../features/artifacts/artifactPreviewProvider';
 import { SpreadsheetEditorProvider } from '../features/spreadsheet/spreadsheetEditorProvider';
-import { VRunnerManager } from '../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../shared/projectRuntimeContext';
 import { registerHelpAndSettingsCommands } from '../features/tools/registerHelpAndSettingsCommands';
 import { registerDebugFeature } from '../features/debug/registerDebugFeature';
 import {
@@ -32,6 +32,7 @@ import { registerPlatformServerFeature } from '../features/launch/platformServer
 import { registerDiagnosticsFeature } from '../features/diagnostics/registerDiagnosticsFeature';
 import { SourceTerminalLinkProvider } from '../features/tools/terminalLinks';
 import { registerClustersFeature } from '../features/clusters/registerClustersFeature';
+import { registerCompareFeature } from '../features/compare/registerCompareFeature';
 import { registerIbasesFeature } from '../features/ibases/registerIbasesFeature';
 import { registerAgyFeature } from '../features/agy/agyControlCenterProvider';
 import { registerRepoSyncFeature } from '../features/repoSync/repoSyncFeature';
@@ -57,12 +58,20 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	registerProjectLayoutWatch(context);
 	context.subscriptions.push(initWorkspaceProjects(context));
 
-	const { registerRuntime: registerProjectsRuntime } = registerProjectsFlow(context);
+	const {
+		registerRuntime: registerProjectsRuntime,
+		getDiskProjectRoots,
+		getFavoriteRoots,
+	} = registerProjectsFlow(context);
 
 	// Панель «1С: Администрирование» не зависит от открытого проекта: список баз
 	// и консоль кластера нужны и без исходников в рабочей области.
 	const clustersFeatureDisposables = registerClustersFeature(context);
-	const ibasesFeatureDisposables = registerIbasesFeature();
+	const ibasesFeatureDisposables = registerIbasesFeature(context, {
+		getDiskProjectRoots,
+		getFavoriteRoots,
+	});
+	const compareFeatureDisposables = registerCompareFeature(context);
 
 	registerDebugFeature(context);
 	context.subscriptions.push(ProfileEditorProvider.register(context));
@@ -75,8 +84,8 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const isProject = await detectAndSetInitialProjectContext();
 	const { metadataTreeProvider } = registerMetadataFlow(context, isProject);
 
-	// Инициализируем VRunnerManager с контекстом расширения для доступа к extensionPath
-	VRunnerManager.getInstance(context);
+	// Инициализируем ProjectRuntimeContext с контекстом расширения для доступа к extensionPath и состоянию проектов
+	ProjectRuntimeContext.getInstance(context);
 
 	const { commands, commandDisposables } = registerCoreCommands(context);
 
@@ -107,7 +116,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 	const diagnosticsFeatureDisposables = registerDiagnosticsFeature();
 	context.subscriptions.push(
 		vscode.window.registerTerminalLinkProvider(
-			new SourceTerminalLinkProvider(VRunnerManager.getInstance())
+			new SourceTerminalLinkProvider(ProjectRuntimeContext.getInstance())
 		)
 	);
 	const tasksFeatureDisposables: vscode.Disposable[] = [];
@@ -168,6 +177,7 @@ export async function bootstrapApp(context: vscode.ExtensionContext): Promise<Ag
 		...tasksFeatureDisposables,
 		...clustersFeatureDisposables,
 		...ibasesFeatureDisposables,
+		...compareFeatureDisposables,
 		...agyDisposables,
 		...repoSyncDisposables,
 		...spprDisposables,

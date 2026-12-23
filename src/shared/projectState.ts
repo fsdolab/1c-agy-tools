@@ -4,7 +4,6 @@
  */
 
 import * as vscode from 'vscode';
-import { DEFAULT_PROFILE_ID } from './envProfiles';
 import { currentRoot, projectRootKey, workspaceMemento } from './workspaceProjects';
 
 /** Начало ключей состояния проекта. */
@@ -12,12 +11,6 @@ export const PROJECT_STATE_PREFIX = '1c-agy-tools.project:';
 
 /** Начало ключей состояния окна без проекта. */
 export const WINDOW_STATE_PREFIX = '1c-agy-tools.window:';
-
-/** Id активного профиля запуска. */
-export const ACTIVE_ENV_PROFILE_STATE = 'activeEnvProfile';
-
-/** Временные параметры активного профиля запуска. */
-export const ACTIVE_ENV_OVERRIDES_STATE = 'activeEnvOverrides';
 
 /** Выбранное окружение запуска. */
 export const ACTIVE_ENVIRONMENT_STATE = 'activeEnvironment';
@@ -129,14 +122,15 @@ export function projectMemento(
 
 /** Выбор проекта для запусков, как он сохранён. */
 export interface ProjectLaunch {
-	/** Именованный профиль; у «По умолчанию» его нет */
+	/** @deprecated Устаревшее поле; не используется при запуске */
 	profile?: string;
 	/** Выбранное окружение */
 	environment?: string;
 }
 
 /**
- * Именованный профиль и окружение проекта, как они сохранены.
+ * Окружение проекта, как оно сохранено, читается без переключения
+ * текущего проекта (для списка проектов).
  *
  * @param root - Корень проекта
  */
@@ -146,9 +140,7 @@ export function readProjectLaunch(root: string): ProjectLaunch {
 		const value = memento.get<unknown>(key);
 		return typeof value === 'string' && value.length > 0 ? value : undefined;
 	};
-	const profile = named(ACTIVE_ENV_PROFILE_STATE);
 	return {
-		profile: profile === DEFAULT_PROFILE_ID ? undefined : profile,
 		environment: named(ACTIVE_ENVIRONMENT_STATE),
 	};
 }

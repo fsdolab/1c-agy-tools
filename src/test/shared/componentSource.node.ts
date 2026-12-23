@@ -18,8 +18,8 @@ import {
 describe('componentSourceCore (GitLab Releases API v4)', () => {
 	test('формирует URL списка и конкретного тега с кодированием пути проекта', () => {
 		assert.equal(
-			gitlabReleasesUrl('https://gitlab.example.com/', 'ai/agy/onec-debug-adapter'),
-			'https://gitlab.example.com/api/v4/projects/ai%2Fagy%2Fonec-debug-adapter/releases?per_page=10'
+			gitlabReleasesUrl('https://gitlab.example.com/', 'ai/agy/allure'),
+			'https://gitlab.example.com/api/v4/projects/ai%2Fagy%2Fallure/releases?per_page=10'
 		);
 		assert.equal(
 			gitlabReleasesUrl('https://gitlab.example.com', '/ai/agy/vanessa-automation.git', '1.2.043.1'),
@@ -41,7 +41,7 @@ describe('componentSourceCore (GitLab Releases API v4)', () => {
 			assets: {
 				links: [
 					{
-						name: 'onec-debug-adapter-win-x64-v1.2.3.zip',
+						name: 'vanessa-automation-1.2.043.1.zip',
 						url: 'https://gitlab.example.com/fallback.zip',
 						direct_asset_url: 'https://gitlab.example.com/direct.zip',
 					},
@@ -56,7 +56,7 @@ describe('componentSourceCore (GitLab Releases API v4)', () => {
 		assert.equal(parsed?.tag_name, 'v1.2.3');
 		assert.equal(parsed?.prerelease, false);
 		assert.deepEqual(parsed?.assets, [
-			{ name: 'onec-debug-adapter-win-x64-v1.2.3.zip', browser_download_url: 'https://gitlab.example.com/direct.zip' },
+			{ name: 'vanessa-automation-1.2.043.1.zip', browser_download_url: 'https://gitlab.example.com/direct.zip' },
 			{ name: 'only-url.zip', browser_download_url: 'https://gitlab.example.com/only-url.zip' },
 		]);
 	});
@@ -70,11 +70,15 @@ describe('componentSourceCore (GitLab Releases API v4)', () => {
 	});
 
 	test('учитывает переопределения путей проектов GitLab', () => {
-		assert.equal(resolveGitlabProjectPath('adapter', undefined, {}), DEFAULT_GITLAB_PROJECTS.adapter);
 		assert.equal(
-			resolveGitlabProjectPath('adapter', undefined, { adapter: 'custom/fork/adapter' }),
-			'custom/fork/adapter'
+			resolveGitlabProjectPath('vanessaAutomation', undefined, {}),
+			DEFAULT_GITLAB_PROJECTS.vanessaAutomation
 		);
+		assert.equal(
+			resolveGitlabProjectPath('allure', undefined, { allure: 'custom/fork/allure' }),
+			'custom/fork/allure'
+		);
+		assert.equal('adapter' in DEFAULT_GITLAB_PROJECTS, false);
 		assert.equal('jre' in DEFAULT_GITLAB_PROJECTS, false);
 		assert.equal('metadataTree' in DEFAULT_GITLAB_PROJECTS, false);
 		assert.equal('ovm' in DEFAULT_GITLAB_PROJECTS, false);

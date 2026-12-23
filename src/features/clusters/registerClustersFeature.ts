@@ -1,44 +1,43 @@
 /**
- * Подключение консоли администрирования кластера к расширению.
+ * Подключение подсистемы администрирования кластеров 1С (`1C-AGY Cluster Studio`).
  *
- * Представление «Кластеры» в панели «1С: Администрирование» активно всегда:
- * администрированием кластера занимаются и без исходников под рукой — так же,
- * как панелью «1С: Проекты».
+ * Представление «Кластеры» (`1c-agy-tools-admin-clusters`) — быстрая Studio WebviewView-панель,
+ * а все операции, привязки 2.0, таблицы, инфраструктура и свойства открываются в единой
+ * полноразмерной вкладке `Консоль кластеров 1С` (`ClusterStudioPanel`).
  */
 
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
+import { isWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { HelpAndSupportProvider } from '../projects/helpAndSupportProvider';
 import { ClustersAutoRefresh } from './autoRefresh';
 import { registerClustersCommands } from './clustersCommands';
-import { ClusterActivityPanel } from './activityPanel';
-import { PropertiesPanel } from './propertiesPanel';
-import { ClustersProvider } from './clustersProvider';
-import { ClusterConnectionsEditor } from './connectionsEditor';
 import { ClusterService } from './clusterService';
+import { ClusterStudioPanel } from './clusterStudioPanel';
+import { ClusterStudioSidebarView } from './clusterStudioSidebarView';
 import { CLUSTERS_HELP_VIEW_ID, CLUSTERS_VIEW_ID } from './constants';
 import { ConnectionStore, type SyncedMemento } from './connectionStore';
 import { ClusterCredentialStore } from './credentials';
 import { createCredentialsNotifier, type MissingCredentialsEvent } from './credentialsNotify';
-import { HelpAndSupportProvider } from '../projects/helpAndSupportProvider';
-import { initClusterIcons } from './nodes';
+import { clearRacRuntimeCache } from './engine/racRuntimeCache';
 import { RacClient } from './racClient';
+import { disposeClustersResources, RasManager } from './rasManager';
 import { affectsClustersSettings } from './settings';
+
+export { disposeClustersResources };
 
 const log = logger.scope('clusters');
 
 /**
- * Регистрирует представление «Кластеры» и его команды.
- *
- * @param context - Контекст расширения
- * @returns Подписки фичи
+ * Регистрирует Studio-панель «Кластеры», `Консоль кластеров 1С` и команды `1c-agy-tools.clusters.*`.
  */
 export function registerClustersFeature(context: vscode.ExtensionContext): vscode.Disposable[] {
-	initClusterIcons(context.extensionUri);
 	const store = new ConnectionStore(context.globalState as SyncedMemento);
+	const rasManager = new RasManager({ isTrusted: () => isWorkspaceTrusted() });
 
 	const client = new RacClient();
 	const credentials = new ClusterCredentialStore(context.globalState as SyncedMemento, context.secrets);
-	// Форма создаётся после сервиса, поэтому уведомление получает ссылку позже.
+
 	let openCredentialsForm: (event?: MissingCredentialsEvent) => Thenable<void> = () =>
 		Promise.resolve();
 	const service = new ClusterService(
@@ -48,49 +47,57 @@ export function registerClustersFeature(context: vscode.ExtensionContext): vscod
 			void openCredentialsForm(event);
 		})
 	);
-	const provider = new ClustersProvider(store, service, credentials);
 
-	const treeView = vscode.window.createTreeView(CLUSTERS_VIEW_ID, {
-		treeDataProvider: provider,
-		showCollapseAll: true,
+	const studio = new ClusterStudioPanel(
+		store,
+		credentials,
+		service,
+		context.extensionUri,
+		rasManager
+	);
+
+	const sidebarView = new ClusterStudioSidebarView(
+		store,
+		credentials,
+		service,
+		studio,
+		context.extensionUri,
+		rasManager
+	);
+
+	studio.setOnDidChangeState(() => {
+		void sidebarView.refresh({ force: false });
 	});
 
-	// Помощь и поддержка есть у остальных контейнеров расширения: список команд
-	// один и тот же, поэтому берётся общий провайдер.
+	openCredentialsForm = (event) =>
+		studio.open({
+			tab: 'credentials',
+			target: {
+				kind: 'set',
+				setKind: event?.kind.startsWith('infobase')
+					? 'infobase'
+					: event?.kind.startsWith('agent')
+						? 'agent'
+						: 'cluster',
+			},
+		});
+
+	const sidebarRegistration = vscode.window.registerWebviewViewProvider(CLUSTERS_VIEW_ID, sidebarView, {
+		webviewOptions: { retainContextWhenHidden: true },
+	});
+
 	const helpTreeView = vscode.window.createTreeView(CLUSTERS_HELP_VIEW_ID, {
 		treeDataProvider: new HelpAndSupportProvider(),
 		showCollapseAll: false,
 	});
 
-
-
-	const editor = new ClusterConnectionsEditor(store, credentials, service, provider, context.extensionUri);
-	// Причина уведомления подсказывает группу: про базы открываются наборы баз,
-	// про центральный сервер — его администраторы
-	openCredentialsForm = (event) =>
-		editor.open({
-			kind: 'set',
-			setKind: event?.kind.startsWith('infobase')
-				? 'infobase'
-				: event?.kind.startsWith('agent')
-					? 'agent'
-					: 'cluster',
-		});
-	const activity = new ClusterActivityPanel(service, provider, context.extensionUri);
-	// Одна вкладка на все объекты дерева: карточка администратора отдельна,
-	// потому что открывается и для создания, когда объекта ещё нет.
-	const objectProperties = new PropertiesPanel('1cClusterObjectProperties', context.extensionUri);
-	const adminProperties = new PropertiesPanel('1cClusterAdminProperties', context.extensionUri);
-
 	const autoRefresh = new ClustersAutoRefresh(
-		() => provider.refresh(),
-		() => treeView.visible,
-		// Автообновление меняет поведение панели, поэтому его состояние видно в
-		// её заголовке: иначе периодические обращения к серверу выглядят
-		// необъяснимыми.
-		(enabled) => {
-			treeView.description = enabled ? 'автообновление' : undefined;
-		}
+		() => {
+			void sidebarView.refresh({ force: true });
+			void studio.refresh({ force: true });
+		},
+		() => sidebarView.isVisible() || studio.isVisible(),
+		() => undefined
 	);
 	autoRefresh.apply();
 
@@ -98,36 +105,33 @@ export function registerClustersFeature(context: vscode.ExtensionContext): vscod
 		if (!affectsClustersSettings(event)) {
 			return;
 		}
+		clearRacRuntimeCache();
+		service.clearCache();
 		autoRefresh.apply();
-		// Каталог платформы влияет на каждый вызов, поэтому ветки перечитываются:
-		// иначе в дереве осталась бы картина от прежних настроек.
-		provider.refresh();
+		void sidebarView.refresh({ force: true });
+		void studio.refresh({ force: true });
 	});
 
 	const commands = registerClustersCommands({
 		store,
-		provider,
+		sidebar: sidebarView,
+		studio,
 		service,
 		credentials,
-		editor,
-		activity,
-		objectProperties,
-		adminProperties,
 		autoRefresh,
+		rasManager,
 	});
 
-	log.info(`панель кластеров готова, подключений: ${store.list().length}`);
+	log.info(`Cluster Studio готов, подключений: ${store.list().length}`);
 
 	return [
-		treeView,
+		rasManager,
+		sidebarRegistration,
+		sidebarView,
 		helpTreeView,
-		editor,
-		activity,
-		objectProperties,
-		adminProperties,
+		studio,
 		configWatcher,
 		autoRefresh,
-		provider,
 		...commands,
 	];
 }

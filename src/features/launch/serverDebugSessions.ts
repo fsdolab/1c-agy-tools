@@ -10,7 +10,7 @@ import * as vscode from 'vscode';
 import { DEBUG_TYPE } from '../debug/debugConstants';
 import { debugSourceFields } from '../debug/debugConfigurations';
 import { projectPaths } from '../../shared/projectPaths';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { runWithProject, sameProjectRoot, workspaceFolderOf } from '../../shared/workspaceProjects';
 import type { PlatformServerManager, ServerState } from './platformServerManager';
 
@@ -106,7 +106,7 @@ export class ServerDebugSessions implements vscode.Disposable {
 			name: 'Отладка 1С (автономный сервер)',
 			...debugSourceFields(
 				paths,
-				runWithProject(root, () => VRunnerManager.getInstance().getOutPath()),
+				runWithProject(root, () => ProjectRuntimeContext.getInstance().getOutPath()),
 				(relative) => path.resolve(root, relative)
 			),
 			debugServerHost: DEBUG_SERVER_HOST,

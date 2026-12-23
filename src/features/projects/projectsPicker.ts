@@ -12,6 +12,7 @@ import type { ProjectsStack } from './stack';
 import { InvocationSource } from './constants';
 import { expandHomePath, normalizePath } from './pathUtils';
 import type { ProjectKinds } from './projectKinds';
+import { readInfobaseLinksSync } from '../../shared/infobaseLinksContract';
 import { PROJECT_KIND_LABELS, type ProjectKind } from '../../shared/projectKind';
 import { sameProjectRoot } from '../../shared/workspaceProjects';
 import { workspaceProjectItems, type WorkspaceProjectPickItem } from './workspaceProjectPicker';
@@ -52,9 +53,21 @@ interface OutsideProjectEntry {
  */
 function outsideProjectItem(entry: OutsideProjectEntry, kindOf: (root: string) => ProjectKind | undefined): ProjectListItem {
 	const kind = kindOf(entry.description);
+	const linksFile = readInfobaseLinksSync(expandHomePath(entry.description));
+	const defaultLink =
+		(linksFile.defaultLinkId
+			? linksFile.links.find((item) => item.id === linksFile.defaultLinkId)
+			: undefined) ??
+		linksFile.links.find((item) => item.isDefault === true) ??
+		linksFile.links[0];
+	const parts = [
+		kind ? PROJECT_KIND_LABELS[kind] : undefined,
+		defaultLink?.name ? `🔗 ${defaultLink.name}` : undefined,
+		entry.description,
+	].filter((part): part is string => Boolean(part));
 	return {
 		label: entry.label,
-		description: kind ? `${PROJECT_KIND_LABELS[kind]} · ${entry.description}` : entry.description,
+		description: parts.join(' · '),
 		path: entry.description,
 	};
 }

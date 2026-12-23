@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8" />
+	<meta
+		http-equiv="Content-Security-Policy"
+		content="default-src 'none'; img-src {{CSP_SOURCE}} data:; style-src {{CSP_SOURCE}} 'nonce-{{NONCE}}'; script-src 'nonce-{{NONCE}}';"
+	/>
+	<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+	<title>Сравнение и объединение 1С:EDT</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}" />
+	<link rel="stylesheet" href="{{CSS_URI}}" />
+</head>
+<body
+	class="agy-page-body cm-body"
+	data-agy-style="{{AGY_UI_STYLE}}"
+	data-agy-accent="{{AGY_UI_ACCENT}}"
+	data-agy-color-kind="{{AGY_UI_COLOR_KIND}}"
+>
+	<div class="cm-shell">
+		<header class="agy-workbench-header cm-header">
+			<div class="agy-brand-group cm-brand">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24">
+						<path d="M6 3v12" />
+						<circle cx="18" cy="6" r="3" />
+						<circle cx="6" cy="18" r="3" />
+						<path d="M18 9a9 9 0 0 1-9 9" />
+					</svg>
+				</span>
+				<div class="agy-brand-titles">
+					<div class="cm-title-row">
+						<h1 class="cm-title">Сравнение и объединение проектов</h1>
+						<span id="sessionModePill" class="agy-pill is-accent">2-Way</span>
+						<span id="sessionStatsPill" class="agy-pill hidden">0 объектов</span>
+					</div>
+					<div id="sessionSourcesSubtitle" class="cm-subtitle">Выберите источники сравнения или примените пресет ERP/КА</div>
+				</div>
+			</div>
+
+			<div class="cm-header-actions">
+				<button type="button" id="toggleSetupBtn" class="ghost-btn">Параметры сравнения</button>
+				<button type="button" id="applyErpPresetBtn" class="ghost-btn" disabled title="Автоматически расставить правила объединения для обновления ERP/КА">⚡ Авто-правила обновления ERP/КА</button>
+				<button type="button" id="importSettingsBtn" class="ghost-btn" disabled title="Импорт XML настроек объединения EDT / Конфигуратора">Импорт XML</button>
+				<button type="button" id="exportSettingsBtn" class="ghost-btn" disabled title="Экспорт настроек объединения EDT Format_version=2.0">Экспорт XML</button>
+				<button type="button" id="exportHtmlBtn" class="ghost-btn" disabled title="Сохранить аудит-отчёт HTML">Отчёт HTML</button>
+				<button type="button" id="exportMdBtn" class="ghost-btn" disabled title="Сохранить аудит-отчёт Markdown">Отчёт MD</button>
+				<button type="button" id="executeMergeBtn" class="primary-btn agy-btn-primary" disabled title="Применить выбранные правила объединения к главному проекту">Выполнить объединение</button>
+			</div>
+		</header>
+
+		<section id="setupPanel" class="cm-setup-panel">
+			<div class="cm-setup-top">
+				<div class="cm-setup-presets">
+					<button type="button" id="presetErp3WayBtn" class="primary-btn agy-btn-primary">
+						Обновление конфигурации ERP/КА (3-Way)
+					</button>
+					<span class="cm-hint">Активирует 3-стороннее сравнение с общим предком, стратегию UUID → Имя и структурный разбор BSL</span>
+				</div>
+				<div class="cm-setup-run">
+					<button type="button" id="runCompareBtn" class="primary-btn agy-btn-primary">Сравнить</button>
+					<button type="button" id="cancelCompareBtn" class="ghost-btn hidden">Отменить</button>
+				</div>
+			</div>
+
+			<div class="cm-sources-grid">
+				<div class="cm-source-card" data-side="main">
+					<div class="cm-source-head">
+						<span class="cm-source-badge is-main">Главный источник (Target)</span>
+						<select id="mainKindSelect" class="cm-select" aria-label="Тип главного источника">
+							<option value="workspaceProject">Проект рабочей области</option>
+							<option value="fileSystem">Каталог (EDT / XML)</option>
+							<option value="infobase">Информационная база</option>
+							<option value="configFile">Файл конфигурации (.cf / .cfe)</option>
+							<option value="gitRef">Ветка / коммит Git</option>
+						</select>
+					</div>
+					<div class="cm-source-preset-row">
+						<select id="mainSourcePresetSelect" class="cm-select cm-source-preset" aria-label="Быстрый выбор главного источника">
+							<option value="">Быстрый выбор конфигурации или CFE…</option>
+						</select>
+					</div>
+					<div class="cm-source-row">
+						<input type="text" id="mainTargetInput" class="cm-input" placeholder="Путь к проекту EDT, каталогу, ИБ или .cf/.cfe..." />
+						<button type="button" id="mainBrowseBtn" class="ghost-btn">Обзор…</button>
+					</div>
+					<div id="mainExtraRow" class="cm-source-extra hidden">
+						<input type="text" id="mainGitRefInput" class="cm-input cm-input-sm hidden" placeholder="Git ref (HEAD, main, tag...)" />
+						<input type="text" id="mainIbUserInput" class="cm-input cm-input-sm hidden" placeholder="Пользователь ИБ" />
+						<input type="text" id="mainExtNameInput" class="cm-input cm-input-sm hidden" placeholder="Имя расширения (для CFE)" />
+					</div>
+				</div>
+
+				<div class="cm-source-card" data-side="other">
+					<div class="cm-source-head">
+						<span class="cm-source-badge is-other">Второй источник (Новый релиз / Сравниваемый)</span>
+						<select id="otherKindSelect" class="cm-select" aria-label="Тип второго источника">
+							<option value="workspaceProject">Проект рабочей области</option>
+							<option value="fileSystem">Каталог (EDT / XML)</option>
+							<option value="infobase">Информационная база</option>
+							<option value="configFile">Файл конфигурации (.cf / .cfe)</option>
+							<option value="gitRef">Ветка / коммит Git</option>
+						</select>
+					</div>
+					<div class="cm-source-preset-row">
+						<select id="otherSourcePresetSelect" class="cm-select cm-source-preset" aria-label="Быстрый выбор второго источника">
+							<option value="">Быстрый выбор конфигурации или CFE…</option>
+						</select>
+					</div>
+					<div class="cm-source-row">
+						<input type="text" id="otherTargetInput" class="cm-input" placeholder="Путь к новому релизу, каталогу, ИБ или .cf/.cfe..." />
+						<button type="button" id="otherBrowseBtn" class="ghost-btn">Обзор…</button>
+					</div>
+					<div id="otherExtraRow" class="cm-source-extra hidden">
+						<input type="text" id="otherGitRefInput" class="cm-input cm-input-sm hidden" placeholder="Git ref (HEAD, release/2.5...)" />
+						<input type="text" id="otherIbUserInput" class="cm-input cm-input-sm hidden" placeholder="Пользователь ИБ" />
+						<input type="text" id="otherExtNameInput" class="cm-input cm-input-sm hidden" placeholder="Имя расширения (для CFE)" />
+					</div>
+				</div>
+
+				<div id="ancestorCard" class="cm-source-card is-disabled" data-side="ancestor">
+					<div class="cm-source-head">
+						<span class="cm-source-badge is-ancestor">Общий предок (Базовая версия поставщика)</span>
+						<select id="ancestorKindSelect" class="cm-select" aria-label="Тип общего предка" disabled>
+							<option value="workspaceProject">Проект рабочей области</option>
+							<option value="fileSystem">Каталог (EDT / XML)</option>
+							<option value="infobase">Информационная база</option>
+							<option value="configFile">Файл конфигурации (.cf / .cfe)</option>
+							<option value="gitRef">Ветка / коммит Git</option>
+						</select>
+					</div>
+					<div class="cm-source-preset-row">
+						<select id="ancestorSourcePresetSelect" class="cm-select cm-source-preset" aria-label="Быстрый выбор общего предка" disabled>
+							<option value="">Быстрый выбор конфигурации или CFE…</option>
+						</select>
+					</div>
+					<div class="cm-source-row">
+						<input type="text" id="ancestorTargetInput" class="cm-input" placeholder="Исходная типовая конфигурация / коммит предка..." disabled />
+						<button type="button" id="ancestorBrowseBtn" class="ghost-btn" disabled>Обзор…</button>
+					</div>
+					<div id="ancestorExtraRow" class="cm-source-extra hidden">
+						<input type="text" id="ancestorGitRefInput" class="cm-input cm-input-sm hidden" placeholder="Git ref (tag/commit)" disabled />
+						<input type="text" id="ancestorIbUserInput" class="cm-input cm-input-sm hidden" placeholder="Пользователь ИБ" disabled />
+						<input type="text" id="ancestorExtNameInput" class="cm-input cm-input-sm hidden" placeholder="Имя расширения (для CFE)" disabled />
+					</div>
+				</div>
+			</div>
+
+			<div class="cm-options-bar">
+				<label class="cm-check">
+					<input type="checkbox" id="useAncestorChk" />
+					<span>Использовать общего предка</span>
+				</label>
+				<label class="cm-check">
+					<input type="checkbox" id="allowDeleteMainChk" />
+					<span>Разрешить удаление объектов главного источника</span>
+				</label>
+				<label class="cm-check">
+					<input type="checkbox" id="compareBslStructureChk" checked />
+					<span>Сравнивать модули с учетом структуры</span>
+				</label>
+				<label class="cm-check">
+					<input type="checkbox" id="readOnlyChk" />
+					<span>Только просмотр</span>
+				</label>
+
+				<label class="cm-inline-field">
+					<span>Стратегия сопоставления:</span>
+					<select id="matchingStrategySelect" class="cm-select">
+						<option value="UUID_THEN_NAME">По UUID, затем по имени (рекомендуется)</option>
+						<option value="UUID">Только по UUID</option>
+						<option value="NAME">Только по имени</option>
+					</select>
+				</label>
+
+				<div class="cm-settings-picker">
+					<label class="cm-inline-field cm-settings-field">
+						<span>Внешние настройки объединения:</span>
+						<input type="text" id="externalSettingsInput" class="cm-input cm-input-sm" placeholder="Опционально: XML файл или каталог..." />
+					</label>
+					<button type="button" id="browseSettingsFileBtn" class="ghost-btn">Файл XML…</button>
+					<button type="button" id="browseSettingsDirBtn" class="ghost-btn">Каталог…</button>
+				</div>
+			</div>
+
+			<div id="setupValidationMsg" class="cm-validation hidden" role="alert"></div>
+
+			<div id="progressWrap" class="cm-progress-wrap hidden">
+				<div class="cm-progress-track">
+					<div id="progressFill" class="cm-progress-fill"></div>
+				</div>
+				<span id="progressText" class="cm-progress-text">Подготовка…</span>
+			</div>
+		</section>
+
+		<section id="filterToolbar" class="cm-filter-toolbar">
+			<div id="filterChips" class="cm-filter-chips" role="tablist" aria-label="Фильтры сравнения ERP/КА">
+				<button type="button" class="cm-chip is-active" data-filter="DIFFS_ONLY">
+					<span>Все различия</span>
+					<span class="cm-chip-count" data-count-for="DIFFS_ONLY">0</span>
+				</button>
+				<button type="button" class="cm-chip" data-filter="TWICE_CHANGED">
+					<span>⚡ Изменённые дважды</span>
+					<span class="cm-chip-count" data-count-for="TWICE_CHANGED">0</span>
+				</button>
+				<button type="button" class="cm-chip is-danger" data-filter="CONFLICTING_CHANGES">
+					<span>🔴 Конфликты</span>
+					<span class="cm-chip-count" data-count-for="CONFLICTING_CHANGES">0</span>
+				</button>
+				<button type="button" class="cm-chip is-ok" data-filter="ONLY_OTHER_CHANGED">
+					<span>🟢 Безопасное обновление релиза</span>
+					<span class="cm-chip-count" data-count-for="ONLY_OTHER_CHANGED">0</span>
+				</button>
+				<button type="button" class="cm-chip is-info" data-filter="ONLY_MAIN_CHANGED">
+					<span>🔵 Только наши доработки</span>
+					<span class="cm-chip-count" data-count-for="ONLY_MAIN_CHANGED">0</span>
+				</button>
+			</div>
+
+			<div class="cm-filter-controls">
+				<select id="extraFilterSelect" class="cm-select" title="Дополнительный фильтр">
+					<option value="">Ещё фильтры…</option>
+					<option value="ALL">Все объекты (включая идентичные)</option>
+					<option value="TWICE_CHANGED_SAME">Изменены дважды (совпали)</option>
+					<option value="ADDED_IN_OTHER">Добавлены во втором</option>
+					<option value="DELETED_IN_OTHER">Удалены во втором</option>
+					<option value="ONLY_MAIN">Только в главном</option>
+					<option value="ONLY_OTHER">Только во втором</option>
+					<option value="SUPPORTED_CHANGED">На поддержке (🔒/🔓)</option>
+					<option value="ORDER_CHANGED">Изменён порядок</option>
+					<option value="BSL_ONLY">С отличиями в BSL-модулях</option>
+					<option value="METADATA_ONLY">С отличиями в метаданных</option>
+				</select>
+
+				<select id="subsystemFilterSelect" class="cm-select" title="Фильтр по подсистеме">
+					<option value="">Все подсистемы</option>
+				</select>
+
+				<select id="supportFilterSelect" class="cm-select" title="Фильтр по поддержке (Configuration.distr)">
+					<option value="">Любая поддержка</option>
+					<option value="locked">🔒 На замке (locked)</option>
+					<option value="editable">🔓 С разрешением (editable)</option>
+					<option value="custom">✦ Собственные (custom)</option>
+				</select>
+
+				<div class="cm-search-box">
+					<input type="search" id="searchInput" class="cm-input cm-input-sm" placeholder="Поиск (Ctrl+F)..." autocomplete="off" />
+				</div>
+
+				<span id="reviewTracker" class="agy-pill is-ok" title="Отмеченные как проверенные (ревью)">Проверено: 0 / 0</span>
+
+				<button type="button" id="pairManualBtn" class="ghost-btn" disabled title="Сопоставить объекты главного и второго источника вручную">Сопоставить…</button>
+				<button type="button" id="breakPairBtn" class="ghost-btn" disabled title="Разорвать соответствие выбранного объекта">Разорвать</button>
+			</div>
+		</section>
+
+		<main id="compareSplit" class="cm-split layout-horizontal">
+			<section id="treePane" class="cm-tree-pane" aria-label="Дерево различий объектов">
+				<div class="cm-tree-header">
+					<div class="cm-col-check" title="Проверено">✓</div>
+					<div class="cm-col-obj">Объект</div>
+					<div class="cm-col-support">Поддержка</div>
+					<div class="cm-col-status">Статус</div>
+					<div class="cm-col-side">Главный</div>
+					<div class="cm-col-side">Второй</div>
+					<div class="cm-col-side cm-col-ancestor">Предок</div>
+					<div class="cm-col-rule">Режим объединения</div>
+					<div class="cm-col-reviewed">Проверено</div>
+				</div>
+				<div id="treeViewport" class="cm-tree-viewport" tabindex="0">
+					<div id="treeSpacer" class="cm-tree-spacer">
+						<div id="treeRows" class="cm-tree-rows"></div>
+					</div>
+					<div id="treeEmptyState" class="cm-empty-state">
+						Настройте источники сравнения выше и нажмите «Сравнить».
+					</div>
+				</div>
+			</section>
+
+			<div id="splitResizer" class="cm-split-resizer" role="separator" aria-label="Изменить размер панелей"></div>
+
+			<section id="viewerPane" class="cm-viewer-pane" aria-label="Визуальное слияние Araxis Merge">
+				<div class="cm-viewer-toolbar">
+					<div class="cm-viewer-title-group">
+						<strong id="viewerObjectTitle">Выберите объект в списке</strong>
+						<select id="bslFileSelect" class="cm-select hidden" aria-label="Выбор BSL модуля объекта"></select>
+						<select id="bslSectionJump" class="cm-select hidden" aria-label="Переход к процедуре/секции"></select>
+					</div>
+
+					<div class="cm-viewer-subtabs" role="tablist">
+						<button type="button" class="cm-subtab is-active" data-subtab="bsl">Модули BSL</button>
+						<button type="button" class="cm-subtab" data-subtab="mdo">Свойства .mdo</button>
+						<button type="button" class="cm-subtab" data-subtab="rights">Права (Rights.rights)</button>
+						<button type="button" class="cm-subtab" data-subtab="predefined">Предопределённые</button>
+						<button type="button" class="cm-subtab" data-subtab="otherFiles">Прочие файлы</button>
+					</div>
+
+					<div class="cm-viewer-controls">
+						<div class="cm-layout-switcher" role="group" aria-label="Раскладка панели">
+							<button type="button" class="cm-layout-btn is-active" data-layout="horizontal" title="Дерево сверху, слияние снизу">Верх/Низ</button>
+							<button type="button" class="cm-layout-btn" data-layout="vertical" title="Дерево слева, слияние справа">Слева/Справа</button>
+							<button type="button" class="cm-layout-btn" data-layout="fullscreen" title="Визуальное слияние на весь экран">На весь экран</button>
+						</div>
+
+						<label class="cm-check cm-ancestor-toggle">
+							<input type="checkbox" id="showAncestorPaneChk" />
+							<span>Предок</span>
+						</label>
+
+						<button type="button" id="prevHunkBtn" class="ghost-btn" disabled title="Предыдущее отличие (Shift+F7)">▲ Shift+F7</button>
+						<button type="button" id="nextHunkBtn" class="ghost-btn" disabled title="Следующее отличие (F7)">▼ F7</button>
+						<button type="button" id="openVscodeDiffBtn" class="ghost-btn" disabled title="Открыть стандартный редактор Diff VS Code">Открыть в VS Code Diff</button>
+					</div>
+				</div>
+
+				<div id="viewerContent" class="cm-viewer-content">
+					<div id="bslViewContainer" class="cm-bsl-container">
+						<div id="ancestorDrawer" class="cm-ancestor-drawer hidden">
+							<div class="cm-pane-head">
+								<span>Общий предок (Ancestor)</span>
+								<span id="ancestorLineCount" class="cm-pane-meta"></span>
+							</div>
+							<div id="ancestorCodeBody" class="cm-code-pane cm-readonly-pane"></div>
+						</div>
+
+						<div id="araxisGrid" class="cm-araxis-grid">
+							<div class="cm-pane-col">
+								<div class="cm-pane-head is-main">
+									<span>Главный (Main)</span>
+									<span id="mainLineCount" class="cm-pane-meta"></span>
+								</div>
+								<div id="mainCodeScroll" class="cm-code-pane cm-readonly-pane"></div>
+							</div>
+
+							<div class="cm-ribbon-col">
+								<div class="cm-ribbon-head">⇄</div>
+								<div class="cm-ribbon-stage">
+									<svg id="ribbonLeftSvg" class="cm-ribbon-svg"></svg>
+									<div id="ribbonLeftActions" class="cm-ribbon-actions"></div>
+								</div>
+							</div>
+
+							<div class="cm-pane-col">
+								<div class="cm-pane-head is-result">
+									<span>Результат (редактируемый)</span>
+									<span id="resultDirtyBadge" class="agy-pill is-warn hidden">CUSTOM_MERGE</span>
+									<span id="resultLineCount" class="cm-pane-meta"></span>
+								</div>
+								<div class="cm-result-wrap">
+									<div id="resultHighlightBackdrop" class="cm-result-backdrop" aria-hidden="true"></div>
+									<textarea id="resultCodeEditor" class="cm-result-textarea" spellcheck="false" wrap="off" aria-label="Редактируемый результат слияния"></textarea>
+								</div>
+							</div>
+
+							<div class="cm-ribbon-col">
+								<div class="cm-ribbon-head">⇄</div>
+								<div class="cm-ribbon-stage">
+									<svg id="ribbonRightSvg" class="cm-ribbon-svg"></svg>
+									<div id="ribbonRightActions" class="cm-ribbon-actions"></div>
+								</div>
+							</div>
+
+							<div class="cm-pane-col">
+								<div class="cm-pane-head is-other">
+									<span>Второй (Other)</span>
+									<span id="otherLineCount" class="cm-pane-meta"></span>
+								</div>
+								<div id="otherCodeScroll" class="cm-code-pane cm-readonly-pane"></div>
+							</div>
+
+							<div id="bslMinimap" class="cm-minimap" title="Миникарта отличий (нажмите для перехода)"></div>
+						</div>
+					</div>
+
+					<div id="mdoTableContainer" class="cm-table-container hidden"></div>
+					<div id="rightsTableContainer" class="cm-table-container hidden"></div>
+					<div id="predefinedTableContainer" class="cm-table-container hidden"></div>
+					<div id="otherFilesContainer" class="cm-table-container hidden"></div>
+				</div>
+			</section>
+		</main>
+
+		<footer class="agy-status-bar cm-status-bar">
+			<div class="agy-status-group">
+				<span id="statusMessage">Готово к сравнению</span>
+				<span class="agy-status-sep"></span>
+				<span id="fastSkipStats">Fast-Path Skip (SHA-1): —</span>
+			</div>
+			<div class="agy-status-group">
+				<span class="agy-kbd">Ctrl+F</span><span>Поиск</span>
+				<span class="agy-kbd">F7</span><span>След. отличие</span>
+				<span class="agy-kbd">Shift+F7</span><span>Пред. отличие</span>
+			</div>
+		</footer>
+	</div>
+
+	<div id="correspondenceModal" class="cm-modal hidden" role="dialog" aria-modal="true" aria-label="Ручное сопоставление объектов">
+		<div class="cm-modal-card">
+			<div class="cm-modal-head">
+				<strong>Ручное сопоставление объектов</strong>
+				<button type="button" id="closeCorrespondenceModalBtn" class="ghost-btn">×</button>
+			</div>
+			<div class="cm-modal-body">
+				<label class="cm-modal-field">
+					<span>Объект главного источника:</span>
+					<select id="corrMainSelect" class="cm-select"></select>
+				</label>
+				<label class="cm-modal-field">
+					<span>Объект второго источника:</span>
+					<select id="corrOtherSelect" class="cm-select"></select>
+				</label>
+				<label id="corrAncestorWrap" class="cm-modal-field hidden">
+					<span>Объект предка (опционально):</span>
+					<select id="corrAncestorSelect" class="cm-select"></select>
+				</label>
+			</div>
+			<div class="cm-modal-foot">
+				<button type="button" id="cancelCorrespondenceBtn" class="ghost-btn">Отмена</button>
+				<button type="button" id="confirmCorrespondenceBtn" class="primary-btn agy-btn-primary">Сопоставить</button>
+			</div>
+		</div>
+	</div>
+
+	<script nonce="{{NONCE}}">
+		window.__COMPARE_INITIAL_DATA__ = {{INITIAL_JSON}};
+	</script>
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

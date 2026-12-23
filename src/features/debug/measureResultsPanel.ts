@@ -6,7 +6,7 @@ import {
 	type MeasureLineInput,
 	type MeasureProcedureRow,
 } from './measureProcedures';
-import { agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
+import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
 import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 
 interface MeasureRow {
@@ -41,7 +41,11 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 			'1c-agy-tools.measureResults',
 			'Замер производительности',
 			{ viewColumn: vscode.ViewColumn.Active, preserveFocus: true },
-			{ enableScripts: true, retainContextWhenHidden: true }
+			{
+				enableScripts: true,
+				retainContextWhenHidden: true,
+				localResourceRoots: [vscode.Uri.joinPath(extensionUri, 'resources', 'webview')],
+			}
 		);
 		themeSubscription?.dispose();
 		themeSubscription = onDidChangeAnyTheme((uiTheme) => {
@@ -68,7 +72,7 @@ export async function showMeasureResultsPanel(results: MeasureResults, extension
 		});
 	}
 
-	panel.webview.html = await renderHtml(extensionUri, results.totalSeconds, built.rows, built.procedures);
+	panel.webview.html = await renderHtml(panel.webview, extensionUri, results.totalSeconds, built.rows, built.procedures);
 	panel.reveal(undefined, true);
 }
 
@@ -124,6 +128,7 @@ async function buildMeasureData(results: MeasureResults): Promise<BuiltMeasureDa
 }
 
 async function renderHtml(
+	webview: vscode.Webview,
 	extensionUri: vscode.Uri,
 	totalSeconds: number,
 	rows: MeasureRow[],
@@ -136,7 +141,9 @@ async function renderHtml(
 	const nonce = randomUUID();
 	const template = await loadWebviewTemplate(extensionUri, 'measure-results.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: webview.cspSource,
 		NONCE: nonce,
+		AGY_UI_CSS_URI: agyUiCssUri(webview, extensionUri),
 		AGY_UI_ATTRS: agyUiThemeHtmlAttrs(readAgyUiThemeConfig()),
 		TOTAL: total,
 		DATA: data,

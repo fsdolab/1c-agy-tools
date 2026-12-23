@@ -1,7 +1,7 @@
 import { onDidChangeProjectLayout } from '../../shared/projectLayoutWatch';
 import { onDidChangeCurrentProject, onDidChangeProjects } from '../../shared/workspaceProjects';
 import * as vscode from 'vscode';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { TestingController, type TestingControllerOptions } from './testController';
 import { TestFrameworkAdapter } from './frameworkAdapter';
 import { VanessaAdapter } from './adapters/vanessaAdapter';
@@ -35,15 +35,15 @@ export function registerTestingFeature(params: {
 	isProjectRef: { current: boolean };
 	context?: vscode.ExtensionContext;
 }): TestingFeature {
-	const vrunner = VRunnerManager.getInstance(params.context);
-	const configureCommand = registerConfigureTestingCommand(vrunner);
+	const runtime = ProjectRuntimeContext.getInstance(params.context);
+	const configureCommand = registerConfigureTestingCommand(runtime);
 	const explorer = registerTestExplorer({
 		isProjectRef: params.isProjectRef,
 		adapters: [
-			new VanessaAdapter(vrunner, params.context),
-			new YaxunitAdapter(vrunner),
+			new VanessaAdapter(runtime, params.context),
+			new YaxunitAdapter(runtime),
 		],
-		vrunner
+		runtime
 	});
 	return {
 		disposables: [
@@ -67,12 +67,12 @@ export function registerTestingFeature(params: {
 export function registerTestExplorer(params: {
 	isProjectRef: { current: boolean };
 	adapters: TestFrameworkAdapter[];
-	vrunner: VRunnerManager;
+	runtime: ProjectRuntimeContext;
 	controllerOptions?: TestingControllerOptions;
 }): TestExplorer {
 	const controller = new TestingController(
 		params.adapters,
-		params.vrunner,
+		params.runtime,
 		params.isProjectRef,
 		params.controllerOptions
 	);

@@ -4,7 +4,7 @@
 import * as path from 'node:path';
 import { configurationScope } from '../../../shared/activeConfiguration';
 import { resolveProjectLayout } from '../../../shared/projectLayout';
-import type { VRunnerManager } from '../../../shared/vrunnerManager';
+import type { ProjectRuntimeContext } from '../../../shared/projectRuntimeContext';
 
 /**
  * Нормализует базовый каталог из настройки для использования в glob-паттерне
@@ -21,11 +21,11 @@ import type { VRunnerManager } from '../../../shared/vrunnerManager';
  * В формате конфигуратора исходники лежат по настроенным путям, в EDT -
  * соседними проектами, поэтому базы берутся из раскладки, а не из настроек.
  *
- * @param vrunner - Менеджер vrunner (корень рабочей области и пути настроек)
+ * @param runtime - Контекст проекта (корень рабочей области)
  * @returns Базы относительно корня рабочей области
  */
-export async function activeSourceGlobBases(vrunner: VRunnerManager): Promise<string[]> {
-	const workspaceRoot = vrunner.getWorkspaceRoot();
+export async function activeSourceGlobBases(runtime: ProjectRuntimeContext): Promise<string[]> {
+	const workspaceRoot = runtime.getWorkspaceRoot();
 	if (!workspaceRoot) {
 		return [];
 	}
@@ -44,11 +44,11 @@ export async function activeSourceGlobBases(vrunner: VRunnerManager): Promise<st
  * Проекты с обработками решения панели тестирования не нужны: их модули не
  * тесты, а собранный из них .epf раннер xUnit не запустит как набор.
  *
- * @param vrunner - Менеджер vrunner (корень рабочей области и пути настроек)
+ * @param runtime - Контекст проекта (корень рабочей области)
  * @returns Базы относительно корня рабочей области без повторов
  */
-export async function testProcessorGlobBases(vrunner: VRunnerManager): Promise<string[]> {
-	const workspaceRoot = vrunner.getWorkspaceRoot();
+export async function testProcessorGlobBases(runtime: ProjectRuntimeContext): Promise<string[]> {
+	const workspaceRoot = runtime.getWorkspaceRoot();
 	if (!workspaceRoot) {
 		return [];
 	}
@@ -100,12 +100,9 @@ export function directorySegments(
 
 /**
  * Есть ли в рабочей области исходники конфигурации (основной ИБ).
- *
- * Сценарии Vanessa выполняются в информационной базе: без конфигурации
- * каталог тестов отдаётся адаптеру 1bdd.
  */
-export async function hasConfigurationSources(vrunner: VRunnerManager): Promise<boolean> {
-	const workspaceRoot = vrunner.getWorkspaceRoot();
+export async function hasConfigurationSources(runtime: ProjectRuntimeContext): Promise<boolean> {
+	const workspaceRoot = runtime.getWorkspaceRoot();
 	if (!workspaceRoot) {
 		return false;
 	}

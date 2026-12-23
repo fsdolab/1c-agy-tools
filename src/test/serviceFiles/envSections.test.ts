@@ -1,106 +1,126 @@
 import * as assert from 'node:assert';
+import * as fssync from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { DEBUG_TYPE } from '../../features/debug/debugConstants';
 import {
-	ENV_OPTIONAL_SECTIONS,
-	mergeEnvSections,
-	AUTUMN_OPTIONAL_SECTIONS,
-	mergeAutumnSections,
+	LAUNCH_OPTIONAL_CONFIGURATIONS,
+	mergeLaunchConfigurations,
 } from '../../features/serviceFiles/envSections';
-import { syntaxCheckJUnitPathFromEnv } from '../../features/testing/projectTestConfig';
-import { AUTUMN_DEFAULTS } from '../../features/serviceFiles/envDefaults';
+import { buildInfobaseLinksJson, buildVscodeLaunchJson } from '../../features/serviceFiles/envJsonBuilder';
+import { INFOBASE_LINKS_DEFAULTS, VSCODE_LAUNCH_DEFAULTS } from '../../features/serviceFiles/envDefaults';
 
 suite('serviceFiles/envSections', () => {
-	const base = { $schema: 'x', default: { '--v8version': '8.3' } };
-
-	test('без выбора — только базовые ключи', () => {
-		const result = mergeEnvSections(base, []);
-		assert.deepStrictEqual(Object.keys(result), ['$schema', 'default']);
+	test('без выбора — конфигурации пусты', () => {
+		const result = mergeLaunchConfigurations({ version: '0.2.0', configurations: [] }, []);
+		assert.strictEqual(result.version, '0.2.0');
+		assert.deepStrictEqual(result.configurations, []);
 	});
 
-	test('выбранные секции добавляются по своим ключам', () => {
-		const result = mergeEnvSections(base, ['vanessa', 'syntax-check']);
-		assert.ok(result.vanessa, 'должна быть секция vanessa');
-		assert.ok(result['syntax-check'], 'должна быть секция syntax-check');
-		assert.strictEqual(result.xunit, undefined, 'невыбранная секция не добавляется');
+	test('выбранные конфигурации добавляются без дублирования и не мутируют базу', () => {
+		const base = {
+			version: '0.2.0',
+			configurations: [{ ...LAUNCH_OPTIONAL_CONFIGURATIONS[0].configuration }],
+		};
+		const result = mergeLaunchConfigurations(base, ['thinClient', 'webClient']);
+		assert.strictEqual(base.configurations.length, 1);
+		assert.strictEqual(result.configurations.length, 2);
+		assert.strictEqual(result.configurations[1].request, 'attach');
 	});
 
-	test('неизвестные id игнорируются, база не теряется', () => {
-		const result = mergeEnvSections(base, ['unknown']);
-		assert.deepStrictEqual(Object.keys(result), ['$schema', 'default']);
+	test('неизвестные id игнорируются', () => {
+		const result = mergeLaunchConfigurations({ version: '0.2.0', configurations: [] }, ['unknown']);
+		assert.deepStrictEqual(result.configurations, []);
 	});
 
-	test('каждая опция имеет id, label, непустую секцию', () => {
-		for (const option of ENV_OPTIONAL_SECTIONS) {
-			assert.ok(option.id && option.label, 'id и label заданы');
-			assert.ok(Object.keys(option.section).length > 0, `секция ${option.id} не пуста`);
+	test('buildInfobaseLinksJson и buildVscodeLaunchJson(true) возвращают валидный JSON по умолчанию', async () => {
+		assert.deepStrictEqual(JSON.parse(buildInfobaseLinksJson()), INFOBASE_LINKS_DEFAULTS);
+		const launchText = await buildVscodeLaunchJson(true);
+		assert.ok(launchText);
+		const parsed = JSON.parse(launchText) as { version: string; configurations: Record<string, unknown>[] };
+		assert.strictEqual(parsed.version, VSCODE_LAUNCH_DEFAULTS.version);
+		assert.strictEqual(parsed.configurations.length, LAUNCH_OPTIONAL_CONFIGURATIONS.length);
+		assert.strictEqual(VSCODE_LAUNCH_DEFAULTS.configurations[0].name, '1C-AGY: Отладка 1С (запуск)');
+		assert.strictEqual(LAUNCH_OPTIONAL_CONFIGURATIONS[0].configuration.name, '1C-AGY: Отладка 1С (запуск)');
+		assert.strictEqual(LAUNCH_OPTIONAL_CONFIGURATIONS[1].configuration.name, '1C-AGY: Отладка 1С (подключение)');
+	});
+
+	test('шаблоны launch.json используют тип отладчика 1c-agy-tools и актуальные атрибуты без устаревших полей', async () => {
+		const launchText = await buildVscodeLaunchJson(true);
+		assert.ok(launchText);
+		const parsed = JSON.parse(launchText) as { version: string; configurations: Record<string, unknown>[] };
+		const allConfigs: Record<string, unknown>[] = [
+			...VSCODE_LAUNCH_DEFAULTS.configurations,
+			...LAUNCH_OPTIONAL_CONFIGURATIONS.map((option) => option.configuration),
+			...parsed.configurations,
+		];
+		for (const cfg of allConfigs) {
+			assert.strictEqual(cfg.type, '1c-agy-tools');
+			assert.strictEqual(cfg.type, DEBUG_TYPE);
+			assert.strictEqual(typeof cfg.rootProject, 'string');
+			assert.ok((cfg.rootProject as string).length > 0);
+			assert.strictEqual(typeof cfg.debugServerHost, 'string');
+			assert.ok((cfg.debugServerHost as string).length > 0);
+			assert.strictEqual(typeof cfg.debugServerPort, 'number');
+			assert.ok(Array.isArray(cfg.autoAttachTypes));
+			assert.ok((cfg.autoAttachTypes as unknown[]).length > 0);
+			assert.strictEqual('clientType' in cfg, false);
+			assert.strictEqual('debugServerAddress' in cfg, false);
 		}
 	});
 
-	test('секция yaxunit есть в обоих форматах и указывает на tools/yaxunit.json', () => {
-		const env = ENV_OPTIONAL_SECTIONS.find((option) => option.id === 'yaxunit');
-		assert.ok(env, 'секция yaxunit для env.json');
-		assert.strictEqual(env.section['--command'], 'RunUnitTests=tools/yaxunit.json');
-		const result = mergeAutumnSections({ vrunner: {} }, ['yaxunit']) as {
-			vrunner: { test: { yaxunit: Record<string, unknown> } };
-		};
-		assert.strictEqual(result.vrunner.test.yaxunit['yaxunit-config'], 'tools/yaxunit.json');
-		assert.deepStrictEqual(result.vrunner.test.yaxunit['report-format'], ['junit']);
-		assert.strictEqual(result.vrunner.test.yaxunit['report-path'], 'build/out/yaxunit/junit.xml');
-		assert.deepStrictEqual(
-			Object.keys(result.vrunner.test.yaxunit),
-			['yaxunit-config', 'report-format', 'report-path', 'additional']
-		);
-	});
-
-	test('новый autumn-профиль собирает cf и cfe во временной базе', () => {
-		const vrunner = AUTUMN_DEFAULTS.vrunner;
-		assert.strictEqual(vrunner.cf.compile['temp-db'], true);
-		assert.strictEqual(vrunner.cfe.compile['temp-db'], true);
-		assert.strictEqual('decompile' in vrunner.cf, false);
-		assert.strictEqual('decompile' in vrunner.cfe, false);
-		assert.strictEqual('temp-db' in vrunner, false);
-	});
-
-	suite('autumn (v3)', () => {
-		const autumnBase = { vrunner: { ibconnection: '/F./build/ib' } };
-
-		test('без выбора — только базовый vrunner', () => {
-			const result = mergeAutumnSections(autumnBase, []) as { vrunner: Record<string, unknown> };
-			assert.deepStrictEqual(Object.keys(result.vrunner), ['ibconnection']);
-		});
-
-		test('секции вкладываются в каскад vrunner.test/validate', () => {
-			const result = mergeAutumnSections(autumnBase, ['vanessa', 'xunit', 'syntax-check']) as {
-				vrunner: { ibconnection: string; test: { vanessa: unknown; xunit: unknown }; validate: { 'syntax-check': unknown } };
-			};
-			assert.strictEqual(result.vrunner.ibconnection, '/F./build/ib', 'база не потеряна');
-			assert.ok(result.vrunner.test.vanessa, 'vrunner.test.vanessa');
-			assert.ok(result.vrunner.test.xunit, 'vrunner.test.xunit');
-			assert.ok(result.vrunner.validate['syntax-check'], 'vrunner.validate.syntax-check');
-		});
-
-		test('невыбранная секция отсутствует; база не мутируется', () => {
-			const result = mergeAutumnSections(autumnBase, ['vanessa']) as {
-				vrunner: { test: { vanessa: unknown; xunit?: unknown } };
-			};
-			assert.ok(result.vrunner.test.vanessa);
-			assert.strictEqual(result.vrunner.test.xunit, undefined);
-			assert.deepStrictEqual(Object.keys(autumnBase.vrunner), ['ibconnection'], 'исходный объект не изменён');
-		});
-
-		test('формат v3: bddrunner-path, jUnit{}/allure{}, mode без дефиса', () => {
-			const vanessa = AUTUMN_OPTIONAL_SECTIONS.find((s) => s.id === 'vanessa')!;
-			assert.ok('bddrunner-path' in vanessa.section, 'опция bddrunner-path (не pathvanessa)');
-			const xunit = AUTUMN_OPTIONAL_SECTIONS.find((s) => s.id === 'xunit')!;
-			assert.ok(String(xunit.section.reportsxunit).includes('jUnit{'), 'генератор jUnit{}');
-			const syntax = AUTUMN_OPTIONAL_SECTIONS.find((s) => s.id === 'syntax-check')!;
-			assert.ok((syntax.section.mode as string[]).every((m) => !m.startsWith('-')), 'режимы без ведущего -');
-			assert.deepStrictEqual(syntax.section.target, ['main', 'AllExtensions']);
-			assert.deepStrictEqual(syntax.section['report-format'], ['junit', 'allure'], 'отчёты парой report-format/report-path');
-			assert.strictEqual(
-				syntaxCheckJUnitPathFromEnv(mergeAutumnSections({ vrunner: {} }, ['syntax-check']), 'v3'),
-				'build/out/syntax-check/junit.xml',
-				'панель находит jUnit-отчёт созданной секции'
+	test('buildVscodeLaunchJson подставляет rootProject и extensions для Схемы Б', async () => {
+		const tmpDir = fssync.mkdtempSync(path.join(os.tmpdir(), 'svc-schemeb-'));
+		try {
+			const cfgDir = path.join(tmpDir, 'cfg', 'DEMOAI27');
+			fssync.mkdirSync(path.join(cfgDir, 'src', 'Configuration'), { recursive: true });
+			fssync.mkdirSync(path.join(cfgDir, 'DT-INF'), { recursive: true });
+			fssync.writeFileSync(
+				path.join(cfgDir, '.project'),
+				'<projectDescription><name>DEMOAI27</name><natures><nature>com._1c.g5.v8.dt.core.V8ConfigurationNature</nature></natures></projectDescription>',
+				'utf8'
 			);
-		});
+			fssync.writeFileSync(
+				path.join(cfgDir, 'DT-INF', 'PROJECT.PMF'),
+				'Manifest-Version: 1.0\nRuntime-Version: 8.3.27\n',
+				'utf8'
+			);
+			fssync.writeFileSync(
+				path.join(cfgDir, 'src', 'Configuration', 'Configuration.mdo'),
+				'<mdclass:Configuration xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass"><name>DEMOAI27</name></mdclass:Configuration>',
+				'utf8'
+			);
+
+			const extDir = path.join(tmpDir, 'cfe', 'osn', 'DEMOAI27.Osn');
+			fssync.mkdirSync(path.join(extDir, 'src', 'Configuration'), { recursive: true });
+			fssync.mkdirSync(path.join(extDir, 'DT-INF'), { recursive: true });
+			fssync.writeFileSync(
+				path.join(extDir, '.project'),
+				'<projectDescription><name>DEMOAI27.Osn</name><natures><nature>com._1c.g5.v8.dt.core.V8ExtensionNature</nature></natures></projectDescription>',
+				'utf8'
+			);
+			fssync.writeFileSync(
+				path.join(extDir, 'DT-INF', 'PROJECT.PMF'),
+				'Manifest-Version: 1.0\nRuntime-Version: 8.3.27\nBase-Project: DEMOAI27\n',
+				'utf8'
+			);
+			fssync.writeFileSync(
+				path.join(extDir, 'src', 'Configuration', 'Configuration.mdo'),
+				'<mdclass:Configuration xmlns:mdclass="http://g5.1c.ru/v8/dt/metadata/mdclass"><name>Osn</name><objectBelonging>Adopted</objectBelonging></mdclass:Configuration>',
+				'utf8'
+			);
+
+			const launchText = await buildVscodeLaunchJson(true, tmpDir);
+			assert.ok(launchText);
+			const parsed = JSON.parse(launchText) as { version: string; configurations: Record<string, unknown>[] };
+			assert.strictEqual(parsed.configurations.length, LAUNCH_OPTIONAL_CONFIGURATIONS.length);
+			for (const cfg of parsed.configurations) {
+				assert.strictEqual(cfg.type, DEBUG_TYPE);
+				assert.strictEqual(cfg.rootProject, '${workspaceFolder}/cfg/DEMOAI27');
+				assert.deepStrictEqual(cfg.extensions, ['${workspaceFolder}/cfe/osn/DEMOAI27.Osn']);
+			}
+		} finally {
+			fssync.rmSync(tmpDir, { recursive: true, force: true });
+		}
 	});
 });

@@ -1,13 +1,13 @@
 /**
- * Инициализация проекта: `packagedef` в папке рабочей области или у найденной конфигурации.
+ * Инициализация проекта: `.agt/infobase-links.json` в папке рабочей области или у найденной конфигурации.
  * @module projects/projectInitialization
  */
 
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { logger } from '../../shared/logger';
-import { looksLikeOneScriptPackage } from '../../shared/oneScriptLayout';
-import { hasProjectFile, PROJECT_FILE } from '../../shared/projectLayout';
+import { hasAgyProjectMarkersSync } from '../../shared/projectLayout';
+import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 import {
 	normalizeProjectRoot,
 	ProjectFileExistsError,
@@ -32,13 +32,6 @@ export interface InitializeChoice {
 /** Вопросы пользователю при инициализации. */
 export interface InitializeProjectUi {
 	pickDirectory(choices: readonly InitializeChoice[]): Promise<string | undefined>;
-	/**
-	 * Вид проекта в каталоге без исходного кода 1С.
-	 *
-	 * @param suggested - Каталог похож на пакет OneScript: этот вариант первый
-	 * @returns true — проект OneScript, false — проект 1С, undefined — отказ
-	 */
-	pickKind(suggested: boolean): Promise<boolean | undefined>;
 	openProjectFile(file: string): Promise<void>;
 	noFolder(): void;
 }
@@ -50,7 +43,7 @@ export interface ProjectInitializationData {
 }
 
 /**
- * Папки рабочей области и не проекты, в которых можно создать `packagedef`.
+ * Папки рабочей области и не проекты, в которых можно создать `.agt/infobase-links.json`.
  *
  * @param folders - Папки по порядку рабочей области
  * @param candidates - Не проекты окна
@@ -72,7 +65,7 @@ export function initializeChoices(
 		choices.push({
 			dir,
 			label: folder.name,
-			description: hasProjectFile(dir) ? 'уже проект' : candidate ? candidateDescription(candidate) : undefined,
+			description: hasAgyProjectMarkersSync(dir) ? 'уже проект' : candidate ? candidateDescription(candidate) : undefined,
 			detail: dir,
 		});
 	}
@@ -92,34 +85,9 @@ export function initializeChoices(
 }
 
 /**
- * Нужен ли каталогу шаблон пакета OneScript.
+ * Создаёт `.agt/infobase-links.json` и делает проект текущим.
  *
- * У проекта вид уже известен, у каталога с исходным кодом 1С это проект 1С.
- * Остальные каталоги спрашиваются; без вопросов решает похожесть на пакет OneScript.
- *
- * @param source - Проекты окна
- * @param dir - Каталог проекта
- * @param ui - Вопросы пользователю; без них решение без вопросов
- * @returns true — шаблон OneScript, undefined — пользователь отказался
- */
-async function wantsOneScript(source: WorkspaceProjectsSource, dir: string, ui?: InitializeProjectUi): Promise<boolean | undefined> {
-	const key = projectRootKey(dir);
-	const existing = (await source.listProjects()).find((project) => projectRootKey(project.root) === key);
-	if (existing) {
-		return existing.kind === 'onescript';
-	}
-	if ((await source.listCandidates()).some((candidate) => projectRootKey(candidate.root) === key)) {
-		return false;
-	}
-	const suggested = looksLikeOneScriptPackage(dir);
-	return ui ? ui.pickKind(suggested) : suggested;
-}
-
-/**
- * Создаёт `packagedef` и делает проект текущим.
- *
- * Без каталога берёт единственный вариант или спрашивает каталог. В каталоге
- * без исходного кода 1С спрашивает, какой проект создать.
+ * Без каталога берёт единственный вариант или спрашивает каталог.
  *
  * @param source - Проекты окна
  * @param target - Каталог проекта
@@ -143,20 +111,16 @@ export async function initializeProject(
 			return undefined;
 		}
 	}
-	const oneScript = await wantsOneScript(source, dir, ui);
-	if (oneScript === undefined) {
-		return undefined;
-	}
 	let root: string;
 	try {
-		root = await source.createProjectFile(dir, { oneScript });
+		root = await source.createProjectFile(dir);
 	} catch (error) {
 		if (!(error instanceof ProjectFileExistsError)) {
 			throw error;
 		}
-		root = await source.createProjectFile(dir, { overwrite: true, oneScript });
+		root = await source.createProjectFile(dir, { overwrite: true });
 	}
-	const file = path.join(normalizeProjectRoot(dir), PROJECT_FILE);
+	const file = path.join(normalizeProjectRoot(dir), AGT_INFOBASE_LINKS_REL_PATH);
 	log.info(`создан ${file}`);
 	await ui.openProjectFile(file);
 	return root;
@@ -168,20 +132,9 @@ const interactiveUi: InitializeProjectUi = {
 	async pickDirectory(choices) {
 		const picked = await vscode.window.showQuickPick(
 			choices.map((choice) => ({ label: choice.label, description: choice.description, detail: choice.detail, dir: choice.dir })),
-			{ title: INITIALIZE_TITLE, placeHolder: 'Каталог, в котором создать packagedef', matchOnDetail: true }
+			{ title: INITIALIZE_TITLE, placeHolder: 'Каталог, в котором создать .agt/infobase-links.json', matchOnDetail: true }
 		);
 		return picked?.dir;
-	},
-	async pickKind(suggested) {
-		const kinds = [
-			{ label: 'Проект 1С', description: 'Конфигурация на платформе 1С:Предприятие 8', oneScript: false },
-			{ label: 'Проект OneScript', description: 'Библиотека или программа, файлы .os', oneScript: true },
-		];
-		const picked = await vscode.window.showQuickPick(suggested ? [...kinds].reverse() : kinds, {
-			title: INITIALIZE_TITLE,
-			placeHolder: 'Какой проект создать',
-		});
-		return picked?.oneScript;
 	},
 	async openProjectFile(file) {
 		const document = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
@@ -206,8 +159,8 @@ export async function initializeProjectInteractive(
 		return await initializeProject(source, target, interactiveUi);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
-		log.error(`не удалось создать packagedef: ${message}`);
-		void vscode.window.showErrorMessage(`Не удалось создать файл packagedef: ${message}`);
+		log.error(`не удалось создать .agt/infobase-links.json: ${message}`);
+		void vscode.window.showErrorMessage(`Не удалось создать файл проекта: ${message}`);
 		return undefined;
 	}
 }
@@ -235,14 +188,14 @@ export async function initializeProjectResult(
 		dir = choices[0].dir;
 	}
 	try {
-		const root = await source.createProjectFile(dir, { oneScript: await wantsOneScript(source, dir) });
-		log.info(`создан ${path.join(normalizeProjectRoot(dir), PROJECT_FILE)}`);
+		const root = await source.createProjectFile(dir);
+		log.info(`создан ${path.join(normalizeProjectRoot(dir), AGT_INFOBASE_LINKS_REL_PATH)}`);
 		return { success: true, exitCode: 0, stdout: '', stderr: '', data: { root, current: source.selectedRoot() } };
 	} catch (error) {
 		const message =
 			error instanceof ProjectFileExistsError
-				? `Файл packagedef уже есть: ${error.file}`
-				: `Не удалось создать файл packagedef: ${error instanceof Error ? error.message : String(error)}`;
+				? `Файл проекта уже есть: ${error.file}`
+				: `Не удалось создать файл проекта: ${error instanceof Error ? error.message : String(error)}`;
 		return failure(message, { current: source.selectedRoot() });
 	}
 }

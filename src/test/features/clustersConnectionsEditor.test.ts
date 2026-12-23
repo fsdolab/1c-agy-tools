@@ -6,7 +6,7 @@ import {
 	toConnectionDraft,
 	validateConnectionDraft,
 	type ConnectionDraft,
-} from '../../features/clusters/connectionsEditor';
+} from '../../features/clusters/engine/clusterValidationCore';
 
 /** Заполненное подключение формы, от которого отталкиваются проверки. */
 function draft(overrides: Partial<ConnectionDraft> = {}): ConnectionDraft {

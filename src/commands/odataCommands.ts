@@ -14,13 +14,19 @@ import { logger } from '../shared/logger';
 import { currentRoot } from '../shared/workspaceProjects';
 import { resolveODataEndpoint } from '../shared/odataEndpoint';
 import { callOData, type ODataOutcome } from '../features/odata/odataClient';
+import { assertSafeODataTarget } from '../features/odata/odataMetadataParser';
+import { openODataStudioPanel } from '../features/odata/odataStudioPanel';
 import { parseODataMethod, serviceRootFromUrl, ODATA_METHODS, type ODataQueryOptions } from '../features/odata/odataRequest';
+import { maskSecrets } from '../features/repoSync/repoSyncCore';
 import type { CommandExecutionOptions, StructuredCommandResult } from '../shared/commandExecutionTypes';
 
 const log = logger.scope('odata');
 
 /** Идентификатор команды запроса к OData. */
 export const ODATA_QUERY_COMMAND = '1c-agy-tools.odata.query';
+
+/** Идентификатор команды открытия Studio-панели OData. */
+export const ODATA_OPEN_CONSOLE_COMMAND = '1c-agy-tools.odata.openConsole';
 
 function optionalString(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim() !== '' ? value.trim() : undefined;
@@ -45,8 +51,20 @@ function outcomeToResult(outcome: ODataOutcome): StructuredCommandResult {
  * Команды стандартного интерфейса OData.
  */
 export class ODataCommands extends BaseCommand {
-	constructor(_context?: unknown) {
+	private readonly context?: vscode.ExtensionContext;
+
+	constructor(context?: unknown) {
 		super();
+		if (context && typeof context === 'object' && 'secrets' in context && 'workspaceState' in context) {
+			this.context = context as vscode.ExtensionContext;
+		}
+	}
+
+	/**
+	 * Открывает Studio-панель «OData Studio Console».
+	 */
+	async openConsole(): Promise<void> {
+		await openODataStudioPanel(this.context);
 	}
 
 	/**
@@ -74,11 +92,18 @@ export class ODataCommands extends BaseCommand {
 			top: optionalCount(opts?.top),
 			skip: optionalCount(opts?.skip),
 		};
-		return this.runQuery({ method, resource, options, body: opts?.body, url: optionalString(opts?.url), settingsFile: opts?.settingsFile });
+		return this.runQuery({
+			method,
+			resource,
+			options,
+			body: opts?.body,
+			url: optionalString(opts?.url),
+			projectPath: optionalString(opts?.projectPath),
+		});
 	}
 
 	/**
-	 * Выполняет запрос: адрес из url или автономного сервера, учётная запись из профиля.
+	 * Выполняет запрос: адрес из url или автономного сервера, учётная запись из профиля/проекта.
 	 */
 	private async runQuery(request: {
 		method: NonNullable<ReturnType<typeof parseODataMethod>>;
@@ -86,31 +111,44 @@ export class ODataCommands extends BaseCommand {
 		options?: ODataQueryOptions;
 		body?: unknown;
 		url?: string;
-		settingsFile?: string;
+		projectPath?: string;
 	}): Promise<StructuredCommandResult> {
+		const workspaceRoot = request.projectPath ?? currentRoot() ?? this.runtime.getWorkspaceRoot();
 		let serviceRoot: string;
 		if (request.url) {
 			try {
+				assertSafeODataTarget(request.url, workspaceRoot);
 				serviceRoot = serviceRootFromUrl(request.url);
+				assertSafeODataTarget(serviceRoot, workspaceRoot);
 			} catch (error) {
 				return this.executionError((error as Error).message);
 			}
 		} else {
-			const endpoint = resolveODataEndpoint(currentRoot());
+			const endpoint = resolveODataEndpoint(workspaceRoot);
 			if ('problem' in endpoint) {
 				return this.executionError(endpoint.problem);
 			}
 			serviceRoot = endpoint.serviceRoot;
+			try {
+				assertSafeODataTarget(serviceRoot, workspaceRoot);
+			} catch (error) {
+				return this.executionError((error as Error).message);
+			}
 		}
 
-		const credentials = await this.vrunner.getIbCredentials(optionalString(request.settingsFile));
-		log.info(`${request.method} ${serviceRoot}${request.resource}${credentials.user ? `, пользователь ${credentials.user}` : ''}`);
+		let credentials: { user: string; password: string };
+		try {
+			credentials = await this.runtime.getIbCredentials(workspaceRoot);
+		} catch (error) {
+			return this.executionError((error as Error).message);
+		}
+		log.info(maskSecrets(`${request.method} ${serviceRoot}${request.resource}${credentials.user ? `, пользователь ${credentials.user}` : ''}`, [credentials.password]));
 		const outcome = await callOData(
 			{ serviceRoot, method: request.method, resource: request.resource, options: request.options, body: request.body, credentials },
 			(url, init) => fetch(url, init)
 		);
 		if (!outcome.success) {
-			log.warn(outcome.error ?? outcome.summary);
+			log.warn(maskSecrets(outcome.error ?? outcome.summary, [credentials.password]));
 		}
 		return outcomeToResult(outcome);
 	}

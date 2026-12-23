@@ -416,9 +416,20 @@ test('edtFormValidator: missing-command, missing-handler (warning), DynamicList 
 	assert.ok(warnRes.issues.every((i) => i.severity === 'warning'));
 });
 
-test('edtFormValidator: все реальные Form.form из DEMOAI27/cfg проходят без ложных error-ошибок', () => {
-	const demoCfgSrc = path.resolve(__dirname, '../../../../DEMOAI27/cfg/DEMOAI27/src');
-	if (!fs.existsSync(demoCfgSrc)) {
+test('edtFormValidator: все реальные Form.form из DEMOAI27 проходят без ложных error-ошибок', () => {
+	const envRoot = process.env.DEMOAI27_ROOT?.trim();
+	const candidates = [
+		...(envRoot
+			? [
+					path.resolve(envRoot, 'DEMOAI27', 'src'),
+					path.resolve(envRoot, 'cfg', 'DEMOAI27', 'src'),
+				]
+			: []),
+		path.resolve('d:/DEV/EDT/DEMOAI27/DEMOAI27/src'),
+		path.resolve(__dirname, '../../../../DEMOAI27/cfg/DEMOAI27/src'),
+	];
+	const demoCfgSrc = candidates.find((p) => fs.existsSync(p));
+	if (!demoCfgSrc) {
 		return;
 	}
 	const formFiles: string[] = [];

@@ -1,12 +1,17 @@
 /**
  * Локатор проектов 1С:
- * кэш в файле (globalStoragePath), загрузка при создании, сканирование через fs.readdirSync.
+ * кэш в файле (globalStoragePath), асинхронный поиск через `fs.promises.readdir`
+ * по `.project` (`V8ConfigurationNature`, `V8ExtensionNature`, `V8ExternalObjectsNature`),
+ * `DT-INF/PROJECT.PMF`, `Configuration.mdo`, `Configuration.xml` и `.agt/infobase-links.json`
+ * с автоматическим подхватом папок открытой рабочей области.
  */
 
 import * as fs from 'node:fs';
+import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 
+import { directoryKey, sameOrUnder, scanOneCProjectsAsync } from '../../shared/projectLayout';
 import { expandHomePath, expandWithGlobPatterns, updateWithPathSeparator } from './projectsPathUtils';
 
 /**
@@ -20,7 +25,6 @@ function matchIgnorePattern(pathToMatch: string, pattern: string): boolean {
 	return re.test(base) || re.test(pathToMatch);
 }
 
-const PACKAGEDEF = 'packagedef';
 const CACHE_FILENAME = 'projects_cache_1c.json';
 
 interface CacheShape {
@@ -44,21 +48,15 @@ export class OneCLocator {
 		this.initializeCfg();
 	}
 
-	private getPathDepth(p: string): number {
-		let depth = p.split(path.sep).length;
-		if (p.endsWith(path.sep)) {
-			depth--;
-		}
-		return depth;
-	}
-
-	private isMaxDepthReached(currentDepth: number, initialDepth: number): boolean {
-		return this.maxDepth > 0 && currentDepth - initialDepth > this.maxDepth;
-	}
-
 	private isFolderIgnored(folderName: string): boolean {
 		const matches = this.ignoredFolders.filter((f) => matchIgnorePattern(folderName, f));
 		return matches.length > 0;
+	}
+
+	private workspaceFolderPaths(): string[] {
+		return (vscode.workspace.workspaceFolders ?? [])
+			.filter((folder) => folder.uri.scheme === 'file')
+			.map((folder) => folder.uri.fsPath);
 	}
 
 	private refreshConfig(): void {
@@ -87,14 +85,12 @@ export class OneCLocator {
 		}
 	}
 
-	private updateCacheFile(): void {
+	private async updateCacheFile(): Promise<void> {
 		this.alreadyLocated = true;
 		try {
 			const dir = path.dirname(this.cacheFilePath);
-			if (!fs.existsSync(dir)) {
-				fs.mkdirSync(dir, { recursive: true });
-			}
-			fs.writeFileSync(
+			await fsp.mkdir(dir, { recursive: true });
+			await fsp.writeFile(
 				this.cacheFilePath,
 				JSON.stringify(
 					{
@@ -126,34 +122,16 @@ export class OneCLocator {
 		}
 	}
 
-	private scanDir(dir: string, initialDepth: number, seen: Set<string>): void {
-		let entries: fs.Dirent[];
-		try {
-			entries = fs.readdirSync(dir, { withFileTypes: true });
-		} catch {
-			return;
-		}
-		const hasPackagedef = entries.some((e) => !e.isDirectory() && e.name === PACKAGEDEF);
-		if (hasPackagedef) {
-			const norm = path.normalize(dir);
-			if (!seen.has(norm)) {
-				seen.add(norm);
-				this.projectList.push(norm);
+	private mergeUniqueProjects(paths: readonly string[]): string[] {
+		const byKey = new Map<string, string>();
+		for (const raw of paths) {
+			const normalized = path.normalize(raw);
+			const key = directoryKey(normalized);
+			if (!byKey.has(key)) {
+				byKey.set(key, normalized);
 			}
 		}
-		for (const e of entries) {
-			if (!e.isDirectory()) {
-				continue;
-			}
-			if (this.isFolderIgnored(e.name)) {
-				continue;
-			}
-			const childPath = path.join(dir, e.name);
-			if (this.isMaxDepthReached(this.getPathDepth(childPath), initialDepth)) {
-				continue;
-			}
-			this.scanDir(childPath, initialDepth, seen);
-		}
+		return [...byKey.values()].sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
 	}
 
 	public async locateProjects(): Promise<string[]> {
@@ -163,36 +141,102 @@ export class OneCLocator {
 		projectsDirList = updateWithPathSeparator(projectsDirList);
 		this.baseFolders = projectsDirList.slice();
 
-		if (projectsDirList.length === 0) {
+		const workspaceRoots = updateWithPathSeparator(this.workspaceFolderPaths());
+		const allRoots = this.mergeUniquePaths([...projectsDirList, ...workspaceRoots]);
+
+		if (allRoots.length === 0) {
 			this.projectList = [];
 			return [];
 		}
 
 		if (this.alreadyLocated && this.useCachedProjects) {
+			if (workspaceRoots.length > 0) {
+				const workspaceFound = await scanOneCProjectsAsync(workspaceRoots, {
+					maxDepth: this.maxDepth,
+					isIgnored: (name) => this.isFolderIgnored(name),
+				});
+				const merged = this.mergeUniqueProjects([...this.projectList, ...workspaceFound]);
+				if (merged.length !== this.projectList.length) {
+					this.projectList = merged;
+					await this.updateCacheFile();
+				}
+			}
 			return this.projectList;
 		}
 
-		this.projectList = [];
-		const seen = new Set<string>();
-
-		for (const projectBasePath of projectsDirList) {
-			if (!fs.existsSync(projectBasePath)) {
-				continue;
-			}
-			const stat = fs.statSync(projectBasePath);
-			if (!stat.isDirectory()) {
-				continue;
-			}
-			const initialDepth = this.getPathDepth(projectBasePath);
-			this.scanDir(projectBasePath, initialDepth, seen);
-		}
-
-		this.projectList.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }));
-		this.updateCacheFile();
+		const found = await scanOneCProjectsAsync(allRoots, {
+			maxDepth: this.maxDepth,
+			isIgnored: (name) => this.isFolderIgnored(name),
+		});
+		this.projectList = this.mergeUniqueProjects(found);
+		await this.updateCacheFile();
 		return this.projectList;
 	}
 
-	public async refreshProjects(forceRefresh: boolean): Promise<boolean> {
+	private mergeUniquePaths(paths: readonly string[]): string[] {
+		const byKey = new Map<string, string>();
+		for (const p of paths) {
+			const key = directoryKey(p);
+			if (!byKey.has(key)) {
+				byKey.set(key, p);
+			}
+		}
+		return [...byKey.values()];
+	}
+
+	public async removeProjectPath(root: string): Promise<boolean> {
+		if (!root || !root.trim()) {
+			return false;
+		}
+		const target = expandHomePath(root.trim());
+		const filtered = this.projectList.filter((p) => !sameOrUnder(p, target));
+		if (filtered.length === this.projectList.length) {
+			return false;
+		}
+		this.projectList = filtered;
+		if (this.alreadyLocated && this.useCachedProjects) {
+			await this.updateCacheFile();
+		}
+		return true;
+	}
+
+	public async restoreProjectPaths(roots: readonly string[]): Promise<boolean> {
+		if (!roots || roots.length === 0) {
+			return false;
+		}
+		const validDirs: string[] = [];
+		for (const raw of roots) {
+			if (typeof raw !== 'string' || !raw.trim()) {
+				continue;
+			}
+			const expanded = expandHomePath(raw.trim());
+			const norm = path.normalize(expanded);
+			try {
+				if (fs.existsSync(norm) && fs.statSync(norm).isDirectory()) {
+					validDirs.push(norm);
+				}
+			} catch {
+				// пропускаем недоступный или отсутствующий каталог
+			}
+		}
+		if (validDirs.length === 0) {
+			return false;
+		}
+		const merged = this.mergeUniqueProjects([...this.projectList, ...validDirs]);
+		const changed =
+			merged.length !== this.projectList.length ||
+			merged.some((item, idx) => item !== this.projectList[idx]);
+		if (!changed) {
+			return false;
+		}
+		this.projectList = merged;
+		if (this.alreadyLocated && this.useCachedProjects) {
+			await this.updateCacheFile();
+		}
+		return true;
+	}
+
+	public async refreshProjects(_forceRefresh: boolean): Promise<boolean> {
 		this.refreshConfig();
 		this.projectList = [];
 		this.deleteCacheFile();

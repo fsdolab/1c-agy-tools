@@ -1,11 +1,9 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { pickExtensions } from '../../features/extensions/extensionPicker';
 import { EXTENSION_SELECTION_STATE, projectMemento, TEST_EXTENSION_SELECTION_STATE } from '../../shared/projectState';
 import {
 	cfeStem,
-	emptySelectionSource,
 	getStoredExtensionSelection,
 	setStoredExtensionSelection,
 	filterExtensionsBySelection,
@@ -207,69 +205,5 @@ suite('extensionSelection: области выбора', () => {
 			await setStoredExtensionSelection(first, undefined);
 			await setStoredExtensionSelection(first, undefined, 'tests');
 		}
-	});
-});
-
-suite('pickExtensions: прогон без окна выбора', () => {
-	const memento = (value: unknown): vscode.Memento =>
-		({
-			get: () => value,
-			update: async () => undefined,
-			keys: () => [],
-		}) as unknown as vscode.Memento;
-
-	const first = plain('Расширение1');
-	const second = plain('Расширение2');
-
-	test('пустой запомненный выбор не останавливает прогон: берём все', async () => {
-		const picked = await pickExtensions([first, second], memento([]), { wait: true });
-
-		assert.deepStrictEqual(picked, [first, second]);
-	});
-
-	test('запомненный выбор от другого состава не оставляет прогон без расширений', async () => {
-		const picked = await pickExtensions([first], memento(['УдалённоеРасширение']), { wait: true });
-
-		assert.deepStrictEqual(picked, [first]);
-	});
-
-	test('запомненный выбор применяется, когда совпал', async () => {
-		const picked = await pickExtensions([first, second], memento(['Расширение2']), { wait: true });
-
-		assert.deepStrictEqual(picked, [second]);
-	});
-
-	test('запомненный выбор подходит расширению по любому из имён', async () => {
-		// Установка версии запоминала имя из метаданных, команды расширений путь к проекту:
-		// оба находят то же расширение
-		assert.deepStrictEqual(await pickExtensions([DEMO, TESTS], memento(['_ДемоРасширение']), { wait: true }), [DEMO]);
-		assert.deepStrictEqual(await pickExtensions([DEMO, TESTS], memento(['tests/cfe/yaxunit-test']), { wait: true }), [TESTS]);
-	});
-
-	test('явный список агента отбирает по имени каталога или из метаданных', async () => {
-		assert.deepStrictEqual(await pickExtensions([DEMO, TESTS], memento(undefined), { wait: true, extensions: ['yaxunit-test'] }), [TESTS]);
-		assert.deepStrictEqual(await pickExtensions([DEMO, TESTS], memento(undefined), { wait: true, extensions: ['Тесты', '_ДемоРасширение'] }), [DEMO, TESTS]);
-		assert.deepStrictEqual(await pickExtensions([DEMO, TESTS], memento(undefined), { wait: true, extensions: ['Нет'] }), []);
-	});
-});
-
-suite('pickExtensions: окно выбора', () => {
-	test('без отметок равно отмене и выбор не запоминает', async () => {
-		const window = vscode.window as unknown as { showQuickPick: unknown };
-		const original = window.showQuickPick;
-		const stored = new FakeMemento();
-		window.showQuickPick = async () => [];
-		try {
-			assert.strictEqual(await pickExtensions([plain('Расширение1'), plain('Расширение2')], stored), undefined);
-			assert.deepStrictEqual(stored.keys(), []);
-		} finally {
-			window.showQuickPick = original;
-		}
-	});
-
-	test('пустой итог объясняется источником списка', () => {
-		assert.strictEqual(emptySelectionSource('solution'), 'из настройки cfe.selected');
-		assert.strictEqual(emptySelectionSource('tests'), 'из настройки test.cfe.selected');
-		assert.strictEqual(emptySelectionSource('tests', { extensions: ['Нет'] }), 'из переданного списка');
 	});
 });

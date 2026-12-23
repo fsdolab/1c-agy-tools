@@ -3,6 +3,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
 import type { MdBoilerplateCliKind } from './metadataBoilerplateNames';
+import { normalizeTemplateTypeToXml, writeEdtTemplatePayload } from './edtTemplateScaffold';
 
 export type EdtRegisterKind =
 	| 'INFORMATION_REGISTER'
@@ -336,7 +337,6 @@ const EDT_OBJECT_SPECS: Record<EdtObjectKind, EdtObjectSpec> = {
 		subdir: 'CommonTemplates',
 		configTag: 'commonTemplates',
 		defaultBaseName: 'ОбщийМакет',
-		extraBody: '  <templateType>TextDocument</templateType>',
 		createTemplateFile: true,
 	},
 	COMMON_PICTURE: {
@@ -450,10 +450,16 @@ export async function suggestEdtRegisterName(
 	return suggestEdtObjectName(configurationMdoPath, kind);
 }
 
+export interface CreateEdtObjectOptions {
+	readonly templateType?: string;
+	readonly sourceFilePath?: string;
+}
+
 export async function createEdtObject(
 	configurationMdoPath: string,
 	kind: EdtObjectKind,
-	objectName: string
+	objectName: string,
+	options?: CreateEdtObjectOptions,
 ): Promise<string> {
 	const trimmed = objectName.trim();
 	if (!/^[A-Za-zА-Яа-яЁё_][A-Za-zА-Яа-яЁё0-9_]*$/.test(trimmed)) {
@@ -503,6 +509,10 @@ export async function createEdtObject(
 	if (spec.extraBody) {
 		lines.push(spec.extraBody);
 	}
+	const templateXmlType = kind === 'COMMON_TEMPLATE' ? normalizeTemplateTypeToXml(options?.templateType) : undefined;
+	if (kind === 'COMMON_TEMPLATE' && templateXmlType && templateXmlType !== 'SpreadsheetDocument') {
+		lines.push(`  <templateType>${templateXmlType}</templateType>`);
+	}
 	lines.push(`</mdclass:${spec.mdType}>`, '');
 
 	await fs.mkdir(objDir, { recursive: true });
@@ -530,7 +540,10 @@ export async function createEdtObject(
 		await fs.writeFile(path.join(objDir, 'Module.bsl'), '', 'utf8');
 	}
 	if (spec.createTemplateFile) {
-		await fs.writeFile(path.join(objDir, 'Template.txt'), '', 'utf8');
+		writeEdtTemplatePayload(objDir, {
+			templateType: templateXmlType ?? 'SpreadsheetDocument',
+			sourceFilePath: options?.sourceFilePath,
+		});
 	}
 
 	const closingTag = '</mdclass:Configuration>';

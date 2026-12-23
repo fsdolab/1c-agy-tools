@@ -1,6 +1,5 @@
 import * as assert from 'node:assert';
 import {
-	ONESCRIPT_PROJECT_DIRECTORIES,
 	PROJECT_STRUCTURE,
 	projectStructureDirectories,
 } from '../../shared/projectStructure';
@@ -24,9 +23,5 @@ suite('структура проекта: каталоги по виду про�
 	test('проект 1С без исходного кода и неизвестный вид получают только общие каталоги', () => {
 		assert.deepStrictEqual(projectStructureDirectories('onec'), projectStructureDirectories('edt'));
 		assert.deepStrictEqual(projectStructureDirectories(undefined), projectStructureDirectories('edt'));
-	});
-
-	test('OneScript получает каталоги пакета', () => {
-		assert.deepStrictEqual(projectStructureDirectories('onescript'), ONESCRIPT_PROJECT_DIRECTORIES);
 	});
 });

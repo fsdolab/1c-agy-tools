@@ -2,7 +2,6 @@ import * as assert from 'node:assert';
 import * as vscode from 'vscode';
 import { ProjectKinds } from '../../features/projects/projectKinds';
 import { projectListItems } from '../../features/projects/projectsPicker';
-import { autodetectDetail } from '../../features/projects/autodetectProvider';
 import type { ProjectKind } from '../../shared/projectKind';
 import { normalizeProjectRoot } from '../../shared/workspaceProjects';
 
@@ -26,7 +25,7 @@ suite('проекты: вид в списках', () => {
 		const checked: string[] = [];
 		const detect = async (root: string): Promise<ProjectKind | undefined> => {
 			checked.push(root);
-			return root === LIBRARY ? 'onescript' : 'designer';
+			return root === LIBRARY ? 'edt' : 'designer';
 		};
 		const kinds = new ProjectKinds(memento, detect, () => undefined);
 		let changes = 0;
@@ -38,17 +37,17 @@ suite('проекты: вид в списках', () => {
 		assert.strictEqual(kinds.kindOf(RETAIL), undefined);
 		await kinds.settled();
 
-		assert.strictEqual(kinds.kindOf(LIBRARY), 'onescript');
+		assert.strictEqual(kinds.kindOf(LIBRARY), 'edt');
 		assert.strictEqual(kinds.kindOf(RETAIL), 'designer');
 		await kinds.settled();
 		assert.deepStrictEqual(checked, [LIBRARY, RETAIL]);
 		assert.strictEqual(changes, 1);
 		kinds.dispose();
 
-		const next = new ProjectKinds(memento, async () => 'onescript', () => undefined);
+		const next = new ProjectKinds(memento, async () => 'edt', () => undefined);
 		assert.strictEqual(next.kindOf(RETAIL), 'designer');
 		await next.settled();
-		assert.strictEqual(next.kindOf(RETAIL), 'onescript');
+		assert.strictEqual(next.kindOf(RETAIL), 'edt');
 		next.dispose();
 	});
 
@@ -60,30 +59,27 @@ suite('проекты: вид в списках', () => {
 				checked.push(root);
 				return 'designer';
 			},
-			(root) => (root === LIBRARY ? 'onescript' : undefined)
+			(root) => (root === LIBRARY ? 'onec' : undefined)
 		);
 
-		assert.strictEqual(kinds.kindOf(LIBRARY), 'onescript');
+		assert.strictEqual(kinds.kindOf(LIBRARY), 'onec');
 		await kinds.settled();
 		assert.deepStrictEqual(checked, []);
 		kinds.dispose();
 	});
 
 	test('окно выбора и «Все проекты»: вид перед каталогом и после отметки окна', () => {
-		const kindOf = (root: string): ProjectKind | undefined => (root === LIBRARY ? 'onescript' : undefined);
+		const kindOf = (root: string): ProjectKind | undefined => (root === LIBRARY ? 'onec' : undefined);
 		const items = projectListItems([], [{ label: 'библиотека', description: LIBRARY }], [{ label: 'розница', description: RETAIL }], kindOf);
 
 		assert.deepStrictEqual(
 			items.map((item) => [item.label, item.description, item.path]),
 			[
 				['Избранное', undefined, ''],
-				['библиотека', `OneScript · ${LIBRARY}`, LIBRARY],
+				['библиотека', `1С · ${LIBRARY}`, LIBRARY],
 				['Все проекты', undefined, ''],
 				['розница', RETAIL, RETAIL],
 			]
 		);
-		assert.strictEqual(autodetectDetail(LIBRARY, undefined, 'w', 'onescript'), 'OneScript · w');
-		assert.strictEqual(autodetectDetail(RETAIL, undefined, undefined, 'edt'), 'EDT');
 	});
 });
-

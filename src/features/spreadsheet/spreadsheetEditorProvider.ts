@@ -47,16 +47,21 @@ export class SpreadsheetEditorProvider implements vscode.CustomReadonlyEditorPro
 		const show = async (): Promise<void> => {
 			const nonce = Math.random().toString(36).slice(2);
 			const uiTheme = readAgyUiThemeConfig();
+			const agyCss = agyUiCssUri(webview, this.context.extensionUri);
+			const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'resources', 'webview', 'spreadsheet.css')).toString();
+			const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(this.context.extensionUri, 'resources', 'webview', 'spreadsheet.js')).toString();
 			try {
 				const sheet = await readSpreadsheet(filePath);
 				webview.html = renderSpreadsheetHtml(sheet, title, nonce, spreadsheetWebviewDir(this.context.extensionUri.fsPath), {
 					uiTheme,
-					agyUiCssUri: agyUiCssUri(webview, this.context.extensionUri),
+					agyUiCssUri: agyCss,
+					cssUri,
+					jsUri,
 					cspSource: webview.cspSource,
 				});
 			} catch (error) {
 				const message = error instanceof Error ? error.message : 'Табличный документ не прочитан.';
-				webview.html = messageHtml(title, message, nonce, uiTheme);
+				webview.html = messageHtml(title, message, nonce, uiTheme, agyCss, cssUri, webview.cspSource);
 			}
 		};
 		webview.onDidReceiveMessage(async (message: { type?: string; row?: number; column?: number; text?: string; parameter?: boolean }) => {
@@ -93,15 +98,27 @@ async function readSpreadsheet(filePath: string): Promise<SpreadsheetDto> {
 	return parseMxlxDocument(buf.toString('utf8'));
 }
 
-function messageHtml(title: string, message: string, nonce: string, uiTheme = readAgyUiThemeConfig()): string {
-	const text = message.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
-	const heading = title.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+function escapeAttr(text: string): string {
+	return text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
+}
+
+function messageHtml(
+	title: string,
+	message: string,
+	nonce: string,
+	uiTheme = readAgyUiThemeConfig(),
+	agyCssUri = '',
+	cssUri = '',
+	cspSource = ''
+): string {
+	const text = escapeAttr(message);
+	const heading = escapeAttr(title);
+	const links = [
+		agyCssUri ? `<link rel="stylesheet" href="${escapeAttr(agyCssUri)}">` : '',
+		cssUri ? `<link rel="stylesheet" href="${escapeAttr(cssUri)}">` : '',
+	].filter(Boolean).join('\n');
 	return `<!DOCTYPE html><html lang="ru"><head><meta charset="UTF-8"><title>${heading}</title>
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}';">
-<style>
-body{font-family:var(--vscode-font-family);color:var(--vscode-foreground);background-color:var(--vscode-editor-background);padding:24px;}
-body.vscode-light,body.vscode-high-contrast-light{color-scheme:light;}
-body.vscode-dark,body.vscode-high-contrast:not(.vscode-high-contrast-light){color-scheme:dark;}
-</style>
-</head><body ${agyUiThemeHtmlAttrs(uiTheme)}><p>${text}</p></body></html>`;
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${cspSource}; script-src 'nonce-${nonce}';">
+${links}
+</head><body class="agy-page-body" ${agyUiThemeHtmlAttrs(uiTheme)}><div class="page"><p>${text}</p></div></body></html>`;
 }

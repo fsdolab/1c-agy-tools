@@ -11,6 +11,106 @@ import * as path from 'node:path';
 
 export type RepoSyncScope = 'ext' | 'cfg' | 'both';
 
+export interface RepoSyncExtensionEntry {
+	slug: string;
+	name: string;
+	repoUrl: string;
+	gitDir: string;
+	edtDir: string;
+	enabled: boolean;
+	isPrimary: boolean;
+}
+
+export interface DetectedRepoExtensionRef {
+	readonly slug: string;
+	readonly name: string;
+	readonly gitDirRel: string;
+	readonly projectDirRel: string;
+	readonly isPrimary: boolean;
+}
+
+/**
+ * Нормализует `slug` расширения в безопасный суффикс ключа `.env` (верхний регистр, `[A-Z0-9_]`).
+ */
+export function repoExtSlugKey(slug: string): string {
+	const cleaned = slug
+		.trim()
+		.toUpperCase()
+		.replace(/[^A-Z0-9]+/g, '_')
+		.replace(/^_+|_+$/g, '');
+	return cleaned || 'EXT';
+}
+
+/** Имя переменной `.env` для URL Хранилища 1С конкретного расширения. */
+export function repoExtUrlEnvKey(slug: string): string {
+	return `SYNC_EXT_${repoExtSlugKey(slug)}_REPO_URL`;
+}
+
+/** Имя переменной `.env` для флага включения расширения в синхронизацию 1C-REP. */
+export function repoExtEnabledEnvKey(slug: string): string {
+	return `SYNC_EXT_${repoExtSlugKey(slug)}_ENABLED`;
+}
+
+/**
+ * Проверяет, что строка подключения сервисной ИБ пуста или содержит плейсхолдер `MyBase-STR`.
+ */
+export function isPlaceholderIbConnection(ibConnection: string | undefined): boolean {
+	const trimmed = ibConnection?.trim() ?? '';
+	if (!trimmed) {
+		return true;
+	}
+	return /Ref\s*=\s*"?MyBase-STR"?/i.test(trimmed);
+}
+
+/**
+ * Собирает список настроек расширений CFE из структуры проекта и ключей `.env`.
+ */
+export function resolveRepoSyncExtensions(
+	detected: readonly DetectedRepoExtensionRef[],
+	env: Readonly<Record<string, string | undefined>>
+): RepoSyncExtensionEntry[] {
+	return detected.map((ext) => {
+		const urlKey = repoExtUrlEnvKey(ext.slug);
+		const enKey = repoExtEnabledEnvKey(ext.slug);
+		const repoUrl = (env[urlKey] ?? (ext.isPrimary ? env.SYNC_REPO_EXT_URL : '') ?? '').trim();
+		const rawEn = env[enKey];
+		const enabled =
+			rawEn !== undefined && rawEn.trim() !== ''
+				? !/^(0|false|no|off)$/i.test(rawEn.trim())
+				: Boolean(ext.isPrimary || repoUrl.length > 0);
+		return {
+			slug: ext.slug,
+			name: ext.name,
+			repoUrl,
+			gitDir: ext.gitDirRel,
+			edtDir: ext.projectDirRel,
+			enabled,
+			isPrimary: ext.isPrimary,
+		};
+	});
+}
+
+/**
+ * Сериализует список расширений CFE в плоские ключи `.env` и зеркалирует основное расширение в legacy-ключи.
+ */
+export function serializeRepoSyncExtensionsEnv(
+	extensions: readonly RepoSyncExtensionEntry[]
+): Record<string, string> {
+	const out: Record<string, string> = {};
+	for (const ext of extensions) {
+		out[repoExtUrlEnvKey(ext.slug)] = ext.repoUrl.trim();
+		out[repoExtEnabledEnvKey(ext.slug)] = ext.enabled ? 'true' : 'false';
+	}
+	const primary = extensions.find((e) => e.isPrimary) ?? extensions.find((e) => e.enabled) ?? extensions[0];
+	if (primary) {
+		out.SYNC_REPO_EXT_URL = primary.repoUrl.trim();
+		out.SYNC_REPO_EXT_NAME = primary.name.trim();
+		out.SYNC_EXT_GIT_DIR = primary.gitDir.trim();
+		out.SYNC_EXT_EDT_DIR = primary.edtDir.trim();
+	}
+	return out;
+}
+
 export interface IbConnectionOptions {
 	connectionString: string;
 	ibUser?: string;
@@ -36,6 +136,7 @@ export interface EdtImportOptions {
 	xmlDir: string;
 	edtProjectDir: string;
 	baseProjectName?: string;
+	version?: string;
 }
 
 export interface GitlabSyncConfig {
@@ -220,11 +321,64 @@ export function buildDesignerDumpXmlArgs(opts: DumpXmlOptions): string[] {
 	return args;
 }
 
+/** Результат разбора ошибки исключительной блокировки ИБ из лога `1cv8 DESIGNER`. */
+export interface ExclusiveLockAnalysis {
+	readonly isExclusiveLock: boolean;
+	readonly hasUpdateDbStage: boolean;
+	readonly blockingApps: readonly string[];
+	readonly onlyBackgroundJobs: boolean;
+	readonly hasUserSessions: boolean;
+}
+
+const EXCLUSIVE_LOCK_RE = /Ошибка исключительной блокировки|База данных заблокирована|Exclusive lock|Database is locked/i;
+const UPDATE_DB_STAGE_RE = /Обновление конфигурации базы данных|Обработка структуры базы данных|UpdateDBCfg|Database configuration update/i;
+const BACKGROUND_JOB_APP_RE = /^(?:Фоновое задание|Background job|BackgroundJob)$/i;
+
+/**
+ * Разбирает лог `/Out` от `1cv8 DESIGNER` на предмет исключительной блокировки БД
+ * и определяет, мешают ли только фоновые задания или также пользовательские сеансы.
+ */
+export function analyzeExclusiveLockFailure(logText: string): ExclusiveLockAnalysis {
+	const isExclusiveLock = EXCLUSIVE_LOCK_RE.test(logText);
+	const hasUpdateDbStage = UPDATE_DB_STAGE_RE.test(logText);
+	if (!isExclusiveLock) {
+		return {
+			isExclusiveLock: false,
+			hasUpdateDbStage,
+			blockingApps: [],
+			onlyBackgroundJobs: false,
+			hasUserSessions: false,
+		};
+	}
+	const blockingApps: string[] = [];
+	const appRe = /(?:приложение|application)\s*:\s*([^;\r\n]+)/gi;
+	let match: RegExpExecArray | null;
+	while ((match = appRe.exec(logText)) !== null) {
+		const app = match[1].trim();
+		if (app) {
+			blockingApps.push(app);
+		}
+	}
+	const onlyBackgroundJobs =
+		blockingApps.length > 0 && blockingApps.every((app) => BACKGROUND_JOB_APP_RE.test(app));
+	const hasUserSessions = blockingApps.some((app) => !BACKGROUND_JOB_APP_RE.test(app));
+	return {
+		isExclusiveLock: true,
+		hasUpdateDbStage,
+		blockingApps,
+		onlyBackgroundJobs,
+		hasUserSessions,
+	};
+}
+
 /**
  * Формирует аргументы `1cv8 DESIGNER` для загрузки XML в ИБ разработки и обновления конфигурации БД.
  */
 export function buildDesignerLoadXmlArgs(
-	opts: Omit<DumpXmlOptions, 'incremental'> & { files?: string[] }
+	opts: Omit<DumpXmlOptions, 'incremental'> & {
+		files?: string[];
+		sessionTerminate?: 'disable' | 'force';
+	}
 ): string[] {
 	const args = baseDesignerArgs(opts);
 	args.push('/LoadConfigFromFiles', opts.xmlDir);
@@ -238,10 +392,135 @@ export function buildDesignerLoadXmlArgs(
 	if (!opts.extensionName?.trim()) {
 		args.push('-Server', '-Dynamic-');
 	}
+	if (opts.sessionTerminate === 'force') {
+		args.push('-SessionTerminate', 'force');
+	}
 	if (opts.outLogPath?.trim()) {
 		args.push('/Out', opts.outLogPath.trim());
 	}
 	return args;
+}
+
+/**
+ * Формирует аргументы `1cv8 DESIGNER /UpdateDBCfg` (без повторной загрузки XML),
+ * например для безопасного повтора после исключительной блокировки БД.
+ */
+export function buildDesignerUpdateDbOnlyArgs(
+	opts: IbConnectionOptions & {
+		extensionName?: string;
+		outLogPath?: string;
+		sessionTerminate?: 'disable' | 'force';
+	}
+): string[] {
+	const args = baseDesignerArgs(opts);
+	args.push('/UpdateDBCfg');
+	if (opts.extensionName?.trim()) {
+		args.push('-Extension', opts.extensionName.trim());
+	} else {
+		args.push('-Server', '-Dynamic-');
+	}
+	if (opts.sessionTerminate === 'force') {
+		args.push('-SessionTerminate', 'force');
+	}
+	if (opts.outLogPath?.trim()) {
+		args.push('/Out', opts.outLogPath.trim());
+	}
+	return args;
+}
+
+/** Сохранённый отпечаток исходников проекта 1C:EDT для быстрого пропуска экспорта/загрузки. */
+export interface EdtFingerprintRecord {
+	readonly fingerprint: string;
+	readonly connectionKey: string;
+	readonly updatedAt: string;
+}
+
+const EDT_IGNORED_DIRS = new Set(['.git', '.settings', 'build', 'node_modules', '.metadata']);
+
+/** Канонический ключ строки подключения ИБ для инвалидации кэша при смене базы. */
+export function normalizeConnectionKey(connectionString: string): string {
+	try {
+		return parseIbConnectionArgs(connectionString).join(' ').trim().toLowerCase();
+	} catch {
+		return connectionString.trim().toLowerCase();
+	}
+}
+
+/**
+ * Вычисляет быстрый отпечаток исходников EDT (`stat`: `relPath|size|mtimeMs`, без чтения тел файлов).
+ * Выполняется за единицы миллисекунд на проектах уровня `DEMOAI27` без запуска JVM `1cedtcli`.
+ */
+export function computeEdtSourceFingerprint(edtDir: string): string {
+	if (!edtDir || !fssync.existsSync(edtDir)) {
+		return '';
+	}
+	const entries: string[] = [];
+	const pushFile = (fullPath: string): void => {
+		try {
+			const stat = fssync.statSync(fullPath);
+			if (!stat.isFile()) {
+				return;
+			}
+			const rel = path.relative(edtDir, fullPath).replace(/\\/g, '/');
+			entries.push(`${rel}|${stat.size}|${Math.trunc(stat.mtimeMs)}`);
+		} catch {
+			// skip transient/unreadable entry
+		}
+	};
+
+	const walk = (dir: string): void => {
+		let dirItems: fssync.Dirent[];
+		try {
+			dirItems = fssync.readdirSync(dir, { withFileTypes: true });
+		} catch {
+			return;
+		}
+		for (const item of dirItems) {
+			if (EDT_IGNORED_DIRS.has(item.name)) {
+				continue;
+			}
+			const full = path.join(dir, item.name);
+			if (item.isDirectory()) {
+				walk(full);
+			} else if (item.isFile()) {
+				pushFile(full);
+			}
+		}
+	};
+
+	const srcDir = path.join(edtDir, 'src');
+	if (fssync.existsSync(srcDir)) {
+		walk(srcDir);
+		const pmfPath = path.join(edtDir, 'DT-INF', 'PROJECT.PMF');
+		if (fssync.existsSync(pmfPath)) {
+			pushFile(pmfPath);
+		}
+	} else {
+		walk(edtDir);
+	}
+
+	if (entries.length === 0) {
+		return '';
+	}
+	entries.sort();
+	return crypto.createHash('sha256').update(entries.join('\n'), 'utf8').digest('hex');
+}
+
+/**
+ * Проверяет, совпадает ли текущий отпечаток исходников EDT и целевая ИБ с последним успешным обновлением.
+ */
+export function isEdtFingerprintMatch(
+	saved: Partial<EdtFingerprintRecord> | undefined,
+	currentFingerprint: string,
+	connectionString: string
+): boolean {
+	if (!saved || !currentFingerprint) {
+		return false;
+	}
+	if (saved.fingerprint !== currentFingerprint) {
+		return false;
+	}
+	return saved.connectionKey === normalizeConnectionKey(connectionString);
 }
 
 /**
@@ -278,6 +557,9 @@ export function buildEdtImportArgs(opts: EdtImportOptions): string[] {
 		'--project',
 		opts.edtProjectDir,
 	];
+	if (opts.version?.trim()) {
+		args.push('--version', opts.version.trim());
+	}
 	if (opts.baseProjectName?.trim()) {
 		args.push('--base-project-name', opts.baseProjectName.trim());
 	}
@@ -528,7 +810,8 @@ sync_from_1c_repository:
         git commit -m "chore($env:SYNC_TARGET_BRANCH): sync from 1C configuration repository"
         if ($LASTEXITCODE -ne 0) { throw "git commit failed ($LASTEXITCODE)" }
         if ($env:GIT_PUSH_TOKEN) {
-          $pushUrl = $env:CI_REPOSITORY_URL -replace '^https?://[^@]*@?', "http://gitlab-ci-token:$($env:GIT_PUSH_TOKEN)@"
+          $proto = if ($env:CI_REPOSITORY_URL -match '^(https?)://') { $Matches[1] } else { "http" }
+          $pushUrl = $env:CI_REPOSITORY_URL -replace '^https?://[^@]*@?', "$($proto)://gitlab-ci-token:$($env:GIT_PUSH_TOKEN)@"
           git push $pushUrl $env:SYNC_TARGET_BRANCH
         } else {
           git push -u origin $env:SYNC_TARGET_BRANCH

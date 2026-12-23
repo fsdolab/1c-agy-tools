@@ -2,28 +2,25 @@
  * Редактор хуков команд (custom editor поверх `.agt/hooks.json`).
  *
  * Слева команды, у которых заданы хуки, справа три раздела шагов: до команды,
- * после команды и при ошибке. Шаг - командная строка, поэтому полотно со
- * связями здесь ни к чему: ветвления у хуков нет, есть порядок.
- *
- * Каркас общий с редактором пайплайнов: список слева, панель действий сверху,
- * панель сохранения снизу. Правки живут в форме, файл меняется по кнопке.
+ * после команды и при ошибке.
  */
 
+import { randomBytes } from 'node:crypto';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
 import { onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { CommandCatalogEntry, readCommandCatalog } from '../../shared/commandCatalog';
 import { invalidateHooksCache, runHookPhaseDry } from '../../shared/commandHooks';
-import { readCommandCatalog, CommandCatalogEntry } from '../../shared/commandCatalog';
 import {
-	normalizeHooks,
-	serializeHooks,
 	HOOKS_WILDCARD,
 	HooksModel,
+	normalizeHooks,
+	serializeHooks,
 } from '../../shared/hooks/hooksModel';
-import { chromeScript, chromeStyles, saveBarHtml, CHROME_LABELS } from '../editors/webviewChrome';
+import { logger } from '../../shared/logger';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
 import { registerFormPanel } from '../editors/formPanels';
+import { chromeAssets, saveBarHtml, CHROME_LABELS } from '../editors/webviewChrome';
 
 const log = logger.scope('hooks');
 
@@ -50,17 +47,9 @@ interface EditorModel {
 }
 
 export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
-	/** Открытые формы: команда открытия просит выделить нужную команду */
 	private static readonly panels = new Set<vscode.WebviewPanel>();
-
-	/** Команда, которую нужно выделить, когда форма откроется */
 	private static pending: string | undefined;
 
-	/**
-	 * Просит форму выделить команду с хуками.
-	 *
-	 * @param commandId - Идентификатор команды расширения
-	 */
 	static revealCommand(commandId: string): void {
 		if (HooksEditorProvider.panels.size === 0) {
 			HooksEditorProvider.pending = commandId;
@@ -71,12 +60,6 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Регистрирует редактор хуков.
-	 *
-	 * @param extensionUri - Корень расширения с ресурсами webview
-	 * @returns Disposable регистрации
-	 */
 	static register(extensionUri: vscode.Uri): vscode.Disposable {
 		return vscode.window.registerCustomEditorProvider(
 			HOOKS_EDITOR_VIEW_TYPE,
@@ -87,18 +70,15 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 
 	constructor(private readonly extensionUri: vscode.Uri) {}
 
-	/**
-	 * Открывает документ формой.
-	 *
-	 * @param document - Файл хуков
-	 * @param webviewPanel - Панель редактора
-	 */
 	async resolveCustomTextEditor(
 		document: vscode.TextDocument,
 		webviewPanel: vscode.WebviewPanel
 	): Promise<void> {
-		webviewPanel.webview.options = { enableScripts: true };
-		webviewPanel.webview.html = await buildHtml(this.extensionUri);
+		webviewPanel.webview.options = {
+			enableScripts: true,
+			localResourceRoots: [vscode.Uri.joinPath(this.extensionUri, 'resources', 'webview')],
+		};
+		webviewPanel.webview.html = await buildHtml(webviewPanel.webview, this.extensionUri);
 
 		const post = (): void => {
 			void webviewPanel.webview.postMessage({ type: 'model', model: this.buildModel(document) });
@@ -124,11 +104,9 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		webviewPanel.webview.onDidReceiveMessage(async (message: WebviewMessage) => {
 			if (message.type === 'save') {
 				await this.save(document, message.data);
-				// Правка действует со следующей команды, а не после перезагрузки окна
 				invalidateHooksCache(hooksProjectRoot(document.uri));
 				void webviewPanel.webview.postMessage({ type: 'saved' });
 				post();
-				// Дерево команд показывает сохранённое: обновляем сразу, не дожидаясь наблюдателя за файлами
 				await vscode.commands.executeCommand('1c-agy-tools.tools.refresh', { silent: true });
 				return;
 			}
@@ -165,12 +143,6 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Строит модель формы по тексту документа.
-	 *
-	 * @param document - Файл хуков
-	 * @returns Модель с хуками и каталогом команд
-	 */
 	private buildModel(document: vscode.TextDocument): EditorModel {
 		const catalog = readCommandCatalog();
 		const text = document.getText().trim();
@@ -188,12 +160,6 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 		}
 	}
 
-	/**
-	 * Записывает хуки в документ и сохраняет его.
-	 *
-	 * @param document - Файл хуков
-	 * @param hooks - Новое содержимое
-	 */
 	private async save(document: vscode.TextDocument, hooks: HooksModel['hooks']): Promise<void> {
 		const next = serializeHooks(normalizeHooks({ hooks }));
 		if (next === document.getText()) {
@@ -206,12 +172,6 @@ export class HooksEditorProvider implements vscode.CustomTextEditorProvider {
 	}
 }
 
-/**
- * Спрашивает команду, на которую вешаются хуки.
- *
- * @param model - Текущая модель формы
- * @returns Идентификатор команды или undefined, если выбор отменён
- */
 async function pickCommand(model: EditorModel): Promise<string | undefined> {
 	const items: Array<vscode.QuickPickItem & { id: string }> = [
 		{
@@ -237,17 +197,24 @@ async function pickCommand(model: EditorModel): Promise<string | undefined> {
 	return picked?.id;
 }
 
-/** HTML формы: рендер модели в инлайн-скрипте, правки уходят в extension. */
-async function buildHtml(extensionUri: vscode.Uri): Promise<string> {
-	const nonce = Math.random().toString(36).slice(2);
+/** HTML формы: внешние стили и скрипты Studio UI со строгим CSP. */
+async function buildHtml(webview: vscode.Webview, extensionUri: vscode.Uri): Promise<string> {
+	const nonce = randomBytes(16).toString('base64');
+	const assets = chromeAssets(webview, extensionUri);
+	const cssUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'hooks-editor.css')).toString();
+	const jsUri = webview.asWebviewUri(vscode.Uri.joinPath(extensionUri, 'resources', 'webview', 'hooks-editor.js')).toString();
 	const template = await loadWebviewTemplate(extensionUri, 'hooks-editor.html');
 	return fillWebviewTemplate(template, {
+		CSP_SOURCE: assets.cspSource,
 		NONCE: nonce,
-		CHROME_STYLES: chromeStyles(),
+		AGY_UI_CSS_URI: assets.agyUiCssUri,
+		AGY_UI_ATTRS: assets.agyUiAttrs,
+		CHROME_CSS_URI: assets.chromeCssUri,
+		CHROME_JS_URI: assets.chromeJsUri,
+		CSS_URI: cssUri,
+		JS_URI: jsUri,
 		JSON_LABEL: CHROME_LABELS.json,
 		ADD_LABEL: CHROME_LABELS.add,
 		SAVE_BAR: saveBarHtml(),
-		CHROME_SCRIPT: chromeScript(),
-		SAVED_LABEL: JSON.stringify(CHROME_LABELS.saved),
 	});
 }

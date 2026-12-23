@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const watch = process.argv.includes('--watch');
+const isProd = process.argv.includes('--prod') || process.env.NODE_ENV === 'production';
+const sourcemap = isProd ? false : true;
 const isPublicBuild = process.env.AGY_PUBLIC_BUILD === '1';
 
 const srcTestDir = path.join(__dirname, 'src', 'test');
@@ -44,6 +46,20 @@ function cleanPrivateBuild() {
 	fs.rmSync(path.join(__dirname, 'out', 'private'), { recursive: true, force: true });
 }
 
+function cleanSourceMaps(dir) {
+	if (!fs.existsSync(dir)) {
+		return;
+	}
+	for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+		const fullPath = path.join(dir, entry.name);
+		if (entry.isDirectory()) {
+			cleanSourceMaps(fullPath);
+		} else if (entry.isFile() && entry.name.endsWith('.js.map')) {
+			fs.rmSync(fullPath, { force: true });
+		}
+	}
+}
+
 const extensionOptions = {
 	entryPoints: [path.join(__dirname, 'src', 'extension.ts')],
 	bundle: true,
@@ -52,7 +68,7 @@ const extensionOptions = {
 	format: 'cjs',
 	target: 'node20',
 	external: ['vscode'],
-	sourcemap: true,
+	sourcemap,
 	// Предпочтение CJS-сборок зависимостей для корректного бандлинга в format: 'cjs'
 	mainFields: ['main', 'module'],
 	// UMD-сборка jsonc-parser использует динамические require('./impl/…'),
@@ -69,7 +85,7 @@ const testOptions = {
 	format: 'cjs',
 	target: 'node20',
 	external: ['vscode'],
-	sourcemap: true,
+	sourcemap,
 	mainFields: ['main', 'module'],
 	alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 };
@@ -81,7 +97,18 @@ const edtScannerWorkerOptions = {
 	platform: 'node',
 	format: 'cjs',
 	target: 'node20',
-	sourcemap: true,
+	sourcemap,
+	mainFields: ['main', 'module'],
+};
+
+const compareScanWorkerOptions = {
+	entryPoints: [path.join(__dirname, 'src', 'features', 'compare', 'compareScanWorker.ts')],
+	bundle: true,
+	outfile: path.join(__dirname, 'out', 'features', 'compare', 'compareScanWorker.js'),
+	platform: 'node',
+	format: 'cjs',
+	target: 'node20',
+	sourcemap,
 	mainFields: ['main', 'module'],
 };
 
@@ -92,7 +119,7 @@ const erCanvasOptions = {
 	platform: 'browser',
 	format: 'iife',
 	target: ['es2022', 'chrome120'],
-	sourcemap: true,
+	sourcemap,
 	logLevel: 'info',
 	define: { 'process.env.NODE_ENV': '"production"' },
 	loader: { '.js': 'js' },
@@ -107,7 +134,7 @@ const privateIndexOptions = hasPrivateBsl && fs.existsSync(privateBslIndex)
 		format: 'cjs',
 		target: 'node20',
 		external: ['vscode'],
-		sourcemap: true,
+		sourcemap,
 		mainFields: ['main', 'module'],
 		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 	}
@@ -121,7 +148,7 @@ const privateWorkerOptions = hasPrivateBsl && fs.existsSync(privateBslWorker)
 		platform: 'node',
 		format: 'cjs',
 		target: 'node20',
-		sourcemap: true,
+		sourcemap,
 		mainFields: ['main', 'module'],
 	}
 	: undefined;
@@ -136,19 +163,24 @@ const privateTestsOptions = privateTestEntryPoints.length > 0
 		format: 'cjs',
 		target: 'node20',
 		external: ['vscode'],
-		sourcemap: true,
+		sourcemap,
 		mainFields: ['main', 'module'],
 		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 	}
 	: undefined;
 
 cleanPrivateBuild();
+if (isProd) {
+	cleanSourceMaps(path.join(__dirname, 'out'));
+}
 
 if (watch) {
 	const extCtx = await esbuild.context(extensionOptions);
 	await extCtx.watch();
 	const scannerWorkerCtx = await esbuild.context(edtScannerWorkerOptions);
 	await scannerWorkerCtx.watch();
+	const compareWorkerCtx = await esbuild.context(compareScanWorkerOptions);
+	await compareWorkerCtx.watch();
 	const erCtx = await esbuild.context(erCanvasOptions);
 	await erCtx.watch();
 	if (testEntryPoints.length > 0) {
@@ -166,6 +198,7 @@ if (watch) {
 } else {
 	await esbuild.build(extensionOptions);
 	await esbuild.build(edtScannerWorkerOptions);
+	await esbuild.build(compareScanWorkerOptions);
 	await esbuild.build(erCanvasOptions);
 	if (testEntryPoints.length > 0) {
 		cleanTestBuild();

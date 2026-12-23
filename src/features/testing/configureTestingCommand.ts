@@ -3,7 +3,7 @@ import * as vscode from 'vscode';
 import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as fsSync from 'node:fs';
-import { VRunnerManager } from '../../shared/vrunnerManager';
+import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { logger } from '../../shared/logger';
 import { notifyQuiet } from '../../shared/notify';
 import { DEFAULT_TESTING } from '../../shared/pathDefaults';
@@ -63,13 +63,13 @@ function configureResult(success: boolean, message: string): StructuredCommandRe
  * визард не показывается, недостающие каталоги создаются без подтверждения;
  * с `wait: true` возвращается StructuredCommandResult.
  */
-export function registerConfigureTestingCommand(vrunner: VRunnerManager): vscode.Disposable {
+export function registerConfigureTestingCommand(runtime: ProjectRuntimeContext): vscode.Disposable {
 	return vscode.commands.registerCommand('1c-agy-tools.test.configure', async (arg?: unknown) => {
 		const opts: ConfigureTestingOptions | undefined =
 			typeof arg === 'object' && arg !== null ? (arg as ConfigureTestingOptions) : undefined;
 		const wait = opts?.wait === true;
 
-		const workspaceRoot = vrunner.getWorkspaceRoot();
+		const workspaceRoot = runtime.getWorkspaceRoot();
 		const config = projectConfiguration(workspaceRoot);
 		const target = workspaceRoot
 			? configurationWriteTarget(workspaceRoot)

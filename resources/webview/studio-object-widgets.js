@@ -1138,13 +1138,18 @@
 				path: 'scalars.templateType',
 				label: 'Тип макета',
 				control: 'select',
-				clearable: true,
+				clearable: false,
 				options: [
-					{ value: 'SpreadsheetDocument', label: 'Табличный документ' },
-					{ value: 'DataCompositionSchema', label: 'Схема компоновки данных' },
-					{ value: 'TextDocument', label: 'Текстовый документ' },
-					{ value: 'HTMLDocument', label: 'HTML-документ' },
-					{ value: 'BinaryData', label: 'Двоичные данные' },
+					{ value: 'SPREADSHEET_DOCUMENT', label: 'Табличный документ' },
+					{ value: 'BINARY_DATA', label: 'Двоичные данные' },
+					{ value: 'ACTIVE_DOCUMENT', label: 'Active document' },
+					{ value: 'HTML_DOCUMENT', label: 'HTML-документ' },
+					{ value: 'TEXT_DOCUMENT', label: 'Текстовый документ' },
+					{ value: 'GEOGRAPHICAL_SCHEMA', label: 'Географическая схема' },
+					{ value: 'GRAPHICAL_SCHEMA', label: 'Графическая схема' },
+					{ value: 'DATA_COMPOSITION_SCHEMA', label: 'Схема компоновки данных' },
+					{ value: 'DATA_COMPOSITION_APPEARANCE_TEMPLATE', label: 'Макет оформления компоновки данных' },
+					{ value: 'ADD_IN', label: 'Внешняя компонента' },
 				],
 			});
 		}
@@ -1161,7 +1166,7 @@
 		if (item && item.scalars && typeof item.scalars === 'object') {
 			const known = new Set(fields.map(function (f) { return propKeyOf(f.path); }));
 			Object.keys(item.scalars).forEach(function (k) {
-				if (known.has(k) || k === 'uuid') {
+				if (known.has(k) || k === 'uuid' || k.startsWith('#') || k.startsWith('@_')) {
 					return;
 				}
 				const val = item.scalars[k];
@@ -1195,11 +1200,38 @@
 		head.appendChild(el('span', null, spec.title + ' (' + items.length + ')'));
 
 		const toolbar = el('div', 'so-md-toolbar');
+		let newTemplateTypeSelect = null;
+		if (spec.kind === 'template') {
+			newTemplateTypeSelect = el('select', 'edit-select');
+			newTemplateTypeSelect.disabled = !canMutate;
+			[
+				['SPREADSHEET_DOCUMENT', 'Табличный документ'],
+				['DATA_COMPOSITION_SCHEMA', 'СКД'],
+				['TEXT_DOCUMENT', 'Текст'],
+				['HTML_DOCUMENT', 'HTML'],
+				['BINARY_DATA', 'Двоичные данные'],
+				['ACTIVE_DOCUMENT', 'Active document'],
+				['GEOGRAPHICAL_SCHEMA', 'Геосхема'],
+				['GRAPHICAL_SCHEMA', 'Графсхема'],
+				['DATA_COMPOSITION_APPEARANCE_TEMPLATE', 'Оформление СКД'],
+				['ADD_IN', 'Внешняя компонента'],
+			].forEach(function (pair) {
+				const opt = el('option', null, pair[1]);
+				opt.value = pair[0];
+				newTemplateTypeSelect.appendChild(opt);
+			});
+			newTemplateTypeSelect.value = 'SPREADSHEET_DOCUMENT';
+			toolbar.appendChild(newTemplateTypeSelect);
+		}
 		const addBtn = el('button', 'so-mini-btn', '+ Добавить');
 		addBtn.type = 'button';
 		addBtn.disabled = !canMutate;
 		addBtn.addEventListener('click', function () {
-			ctx.onChildAction('add', { childKind: spec.kind, collectionKey: collectionKey });
+			const payload = { childKind: spec.kind, collectionKey: collectionKey };
+			if (newTemplateTypeSelect) {
+				payload.templateType = newTemplateTypeSelect.value || 'SPREADSHEET_DOCUMENT';
+			}
+			ctx.onChildAction('add', payload);
 		});
 		toolbar.appendChild(addBtn);
 		head.appendChild(toolbar);
@@ -1332,6 +1364,18 @@
 					ctx.onAction('openTemplate', { name: active.name });
 				});
 				dActions.appendChild(openTplBtn);
+				const tplTypeStr = String((active.scalars && active.scalars.templateType) || active.templateType || '').toUpperCase();
+				if (
+					(ctx.objectType === 'Report' || ctx.objectType === 'ExternalReport') &&
+					(tplTypeStr === 'DATA_COMPOSITION_SCHEMA' || tplTypeStr === 'DATACOMPOSITIONSCHEMA')
+				) {
+					const mainDcsBtn = el('button', 'ghost-btn', 'Назначить основной СКД');
+					mainDcsBtn.type = 'button';
+					mainDcsBtn.addEventListener('click', function () {
+						ctx.onAction('setMainDataCompositionSchema', { name: active.name });
+					});
+					dActions.appendChild(mainDcsBtn);
+				}
 			} else if (spec.kind === 'command') {
 				const openModBtn = el('button', 'ghost-btn', 'Модуль команды');
 				openModBtn.type = 'button';

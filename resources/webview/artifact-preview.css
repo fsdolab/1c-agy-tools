@@ -1,0 +1,114 @@
+body {
+	margin: 0;
+	padding: 24px;
+	color: var(--vscode-foreground);
+	background-color: var(--vscode-editor-background);
+	font-family: var(--vscode-font-family);
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+.ap-shell {
+	max-width: 780px;
+	margin: 0 auto;
+}
+
+.ap-card {
+	display: flex;
+	flex-direction: column;
+	gap: 18px;
+	padding: 18px 20px;
+}
+
+.ap-header {
+	padding: 10px 12px;
+}
+
+.ap-icon-slot {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 44px;
+	height: 44px;
+	flex-shrink: 0;
+	border-radius: var(--agy-radius-sm, 6px);
+	background: var(--agy-surface-2);
+	border: 1px solid var(--agy-border-subtle);
+}
+
+.ap-icon-slot img {
+	width: 32px;
+	height: 32px;
+}
+
+body.vscode-dark .ap-icon-light,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) .ap-icon-light,
+body:not(.vscode-dark):not(.vscode-high-contrast) .ap-icon-dark,
+body.vscode-high-contrast-light .ap-icon-dark {
+	display: none;
+}
+
+.ap-title {
+	margin: 0;
+	font-size: 1.35em;
+	font-weight: 700;
+	word-break: break-all;
+}
+
+.ap-kind {
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-size: 12px;
+}
+
+.ap-missing {
+	padding: 8px 12px;
+	border-radius: var(--agy-radius-xs, 4px);
+	border: 1px solid var(--agy-danger-border);
+	background: var(--agy-danger-soft);
+	color: var(--agy-danger, var(--vscode-errorForeground));
+	font-size: 12px;
+	font-weight: 600;
+}
+
+.ap-meta {
+	display: grid;
+	grid-template-columns: max-content minmax(0, 1fr);
+	gap: 8px 24px;
+	margin: 0;
+	padding: 4px 2px;
+}
+
+.ap-meta dt {
+	color: var(--agy-muted, var(--vscode-descriptionForeground));
+	font-size: 12px;
+}
+
+.ap-meta dd {
+	margin: 0;
+	word-break: break-all;
+	font-size: 12.5px;
+}
+
+.ap-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px;
+	padding-top: 6px;
+	border-top: 1px solid var(--agy-border-subtle);
+}
+
+body.vscode-high-contrast .ap-card,
+body.vscode-high-contrast .ap-icon-slot,
+body.vscode-high-contrast-light .ap-card,
+body.vscode-high-contrast-light .ap-icon-slot {
+	border-color: var(--vscode-contrastBorder, var(--agy-border));
+	box-shadow: none;
+}
