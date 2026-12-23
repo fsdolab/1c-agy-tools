@@ -80,6 +80,50 @@ suite('форма подключений к кластерам', () => {
 		const record = toConnectionDraft({ id: 'connection-3', name: 'Тест', host: 'srv', port: 1545 });
 		assert.strictEqual(record.platformVersion, '');
 	});
+
+	test('localProxy валидируется по ragentHost/ragentPort, не требуя host, и разворачивается в форму', () => {
+		assert.deepStrictEqual(
+			validateConnectionDraft(
+				draft({ host: '', port: 2046, rasMode: 'localProxy', ragentHost: 'srv-remote', ragentPort: 2040 })
+			),
+			[]
+		);
+		assert.deepStrictEqual(
+			validateConnectionDraft(
+				draft({ host: '', port: 2046, rasMode: 'localProxy', ragentHost: '', ragentPort: 0 })
+			),
+			['не задан адрес центрального сервера (ragent)', 'порт ragent должен быть числом от 1 до 65535']
+		);
+		assert.deepStrictEqual(
+			validateConnectionDraft(draft({ host: 'srv-1c', port: 1545, ragentPort: 70000 })),
+			['порт ragent должен быть числом от 1 до 65535']
+		);
+		assert.ok(isBlankConnectionDraft(draft({ name: '', host: '127.0.0.1', rasMode: 'localProxy', ragentHost: '' })));
+		assert.ok(!isBlankConnectionDraft(draft({ name: '', host: '127.0.0.1', rasMode: 'localProxy', ragentHost: 'srv-remote' })));
+		assert.deepStrictEqual(
+			toConnectionDraft({
+				id: 'connection-4',
+				name: 'KDM',
+				host: '127.0.0.1',
+				port: 2046,
+				rasMode: 'localProxy',
+				ragentHost: 'srv-remote',
+				ragentPort: 2040,
+			}),
+			{
+				id: 'connection-4',
+				name: 'KDM',
+				host: '127.0.0.1',
+				port: 2046,
+				platformVersion: '',
+				rasMode: 'localProxy',
+				ragentHost: 'srv-remote',
+				ragentPort: 2040,
+				clusterSetId: '',
+				agentSetId: '',
+			}
+		);
+	});
 });
 
 suite('форма подключений: пустые заготовки', () => {

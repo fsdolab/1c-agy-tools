@@ -327,6 +327,8 @@ html, body {
 }
 .cs-form-grid label { font-size: 12px; color: var(--agy-muted); }
 .cs-addr-row { display: grid; grid-template-columns: minmax(0, 1fr) 110px; gap: 8px; }
+.cs-port-row { display: grid; grid-template-columns: 110px auto; gap: 8px; align-items: center; }
+.cs-field-hint { grid-column: 1 / -1; font-size: 11px; color: var(--agy-muted); font-family: var(--vscode-editor-font-family, monospace); }
 .cs-btn-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 
 .cs-diag-box {

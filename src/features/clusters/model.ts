@@ -10,6 +10,9 @@
 import { EMPTY_UUID } from './constants';
 import type { RacRecord } from './racOutput';
 
+/** Режим подключения к серверу администрирования (RAS). */
+export type RasConnectionMode = 'direct' | 'localProxy';
+
 /** Подключение к серверу администрирования (хранится в настройках расширения). */
 export interface ClusterConnection {
 	/** Внутренний идентификатор подключения. */
@@ -22,6 +25,12 @@ export interface ClusterConnection {
 	port: number;
 	/** Версия платформы для выбора rac; пусто — наибольшая доступная. */
 	platformVersion?: string;
+	/** Режим подключения: 'direct' (по умолчанию) или 'localProxy' (локальный ras.exe → ragentHost:ragentPort). */
+	rasMode?: RasConnectionMode;
+	/** Адрес агента сервера 1С (ragent) для локального RAS / диагностики; в 'direct' по умолчанию равен host. */
+	ragentHost?: string;
+	/** Порт агента сервера 1С (ragent), например 1540 или 2040. */
+	ragentPort?: number;
 }
 
 /** Кластер серверов. */

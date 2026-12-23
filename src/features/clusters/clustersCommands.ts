@@ -17,7 +17,13 @@ import type { ClusterStudioOpenOptions, ClusterStudioPanel } from './clusterStud
 import type { ClusterStudioSidebarView } from './clusterStudioSidebarView';
 import type { ConnectionStore } from './connectionStore';
 import type { ClusterCredentialStore } from './credentials';
-import { DEFAULT_RAGENT_PORT, DEFAULT_RAS_PORT, extractServersFromInfobases, type RasManager } from './rasManager';
+import {
+	DEFAULT_RAGENT_PORT,
+	extractServersFromInfobases,
+	isLocalHost,
+	suggestRasPort,
+	type RasManager,
+} from './rasManager';
 import { readClustersSettings } from './settings';
 
 export interface ClustersCommandsDeps {
@@ -177,7 +183,6 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 			}
 			let ragentHost = '127.0.0.1';
 			let ragentPort = DEFAULT_RAGENT_PORT;
-			const rasPort = DEFAULT_RAS_PORT;
 			const candidates = extractServersFromInfobases(readInfobases());
 			if (candidates.length === 1) {
 				ragentHost = candidates[0].host;
@@ -186,21 +191,21 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 				const picked = await vscode.window.showQuickPick(
 					[
 						...candidates.map((c) => ({
-							label: c.host,
-							description: `ragent:${c.ragentPort}`,
+							label: `${c.host}:${c.ragentPort}`,
+							description: `ragent:${c.ragentPort} → ras:${c.rasPort}`,
 							detail: `ИБ: ${c.infobaseNames.join(', ')}`,
 							host: c.host,
 							port: c.ragentPort,
 						})),
 						{
 							label: '127.0.0.1',
-							description: `ragent:${DEFAULT_RAGENT_PORT}`,
+							description: `ragent:${DEFAULT_RAGENT_PORT} → ras:${suggestRasPort(DEFAULT_RAGENT_PORT)}`,
 							detail: 'Локальный сервер по умолчанию',
 							host: '127.0.0.1',
 							port: DEFAULT_RAGENT_PORT,
 						},
 					],
-					{ title: 'Сервер 1С для запуска локального RAS (1545)' }
+					{ title: 'Сервер 1С для запуска локального RAS' }
 				);
 				if (!picked) {
 					return;
@@ -208,6 +213,12 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 				ragentHost = picked.host;
 				ragentPort = picked.port;
 			}
+
+			const preferredRasPort = suggestRasPort(ragentPort);
+			const localTarget = isLocalHost(ragentHost);
+			const rasPort = localTarget
+				? preferredRasPort
+				: await rasManager.findFreeLocalPort(preferredRasPort, store.listLocalRasPorts());
 
 			const res = await vscode.window.withProgress(
 				{ location: vscode.ProgressLocation.Window, title: `Запускаю локальный RAS (${rasPort})` },
@@ -224,11 +235,24 @@ export function registerClustersCommands(deps: ClustersCommandsDeps): vscode.Dis
 				void vscode.window.showErrorMessage(res.message);
 				return;
 			}
-			if (!store.findByAddress(ragentHost, rasPort)) {
+			if (localTarget) {
+				if (!store.findByAddress('127.0.0.1', rasPort) && !store.findByAddress('localhost', rasPort)) {
+					await store.add({
+						name: ragentPort === DEFAULT_RAGENT_PORT ? 'localhost' : `localhost (:${ragentPort})`,
+						host: '127.0.0.1',
+						port: rasPort,
+						ragentHost: '127.0.0.1',
+						ragentPort,
+					});
+				}
+			} else if (!store.findByRagent(ragentHost, ragentPort)) {
 				await store.add({
-					name: ragentHost,
-					host: ragentHost === '127.0.0.1' ? 'localhost' : ragentHost,
+					name: `${ragentHost}:${ragentPort} (лок. RAS)`,
+					host: '127.0.0.1',
 					port: rasPort,
+					rasMode: 'localProxy',
+					ragentHost,
+					ragentPort,
 				});
 			}
 			service.clearCache();

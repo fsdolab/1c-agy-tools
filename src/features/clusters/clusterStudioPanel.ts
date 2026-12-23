@@ -87,6 +87,7 @@ import {
 	type InfobaseState,
 	type ManagerInfo,
 	type ProcessInfo,
+	type RasConnectionMode,
 	type ServerInfo,
 } from './model';
 import {
@@ -101,12 +102,18 @@ import {
 	type PropertyValues,
 } from './propertiesForm';
 import { formatRacDate, type InfobaseDropMode } from './racArgs';
-import { describeRacNotFound, findRac, listRacVersions } from './racLocator';
+import { describeRacNotFound, findRac, findRas, listRacVersions } from './racLocator';
 import {
 	DEFAULT_RAGENT_PORT,
 	DEFAULT_RAS_PORT,
+	evaluateConnectionRasStatus,
 	extractServersFromInfobases,
+	inferRagentPort,
+	isLikelyRagentPort,
+	isLocalHost,
 	probeTcpPort,
+	resolveConnectionEndpoints,
+	suggestRasPort,
 	type DiagnosticStepResult,
 	type RasManager,
 	type RasOwnershipStatus,
@@ -205,8 +212,9 @@ type StudioIncomingMessage =
 	| { type: 'deleteConnection'; id: string }
 	| { type: 'checkConnection'; data: ConnectionDraft }
 	| { type: 'importServersFromV8i' }
-	| { type: 'startLocalRas'; connectionId?: string; host?: string; port?: number; platformVersion?: string }
+	| { type: 'startLocalRas'; connectionId?: string; host?: string; port?: number; rasMode?: RasConnectionMode; ragentHost?: string; ragentPort?: number; platformVersion?: string }
 	| { type: 'stopLocalRas'; port?: number }
+	| { type: 'suggestFreeRasPort'; preferredPort?: number; excludeConnectionId?: string }
 	| { type: 'saveSet'; data: CredentialSetDraft }
 	| { type: 'deleteSet'; id: string }
 	| { type: 'checkSet'; data: CredentialSetDraft }
@@ -248,6 +256,7 @@ export class ClusterStudioPanel {
 	private cachedClustersByConn = new Map<string, ClusterInfo[]>();
 	private cachedInfobasesByCluster = new Map<string, InfobaseInfo[]>();
 	private rasStatusByConn = new Map<string, RasOwnershipStatus>();
+	private rasConflictByConn = new Map<string, string>();
 	private inspector: ActiveInspectorState | undefined;
 	private bindingDrawerSetId: string | undefined;
 	private onDidChangeState: () => void = () => undefined;
@@ -308,8 +317,11 @@ export class ClusterStudioPanel {
 
 		// Разрешаем контекст открытия
 		if (options.hostHint && !options.connectionId) {
+			const hint = options.hostHint.trim().toLowerCase();
 			const match = this.store.list().find(
-				(c) => c.host.trim().toLowerCase() === options.hostHint!.trim().toLowerCase()
+				(c) =>
+					c.host.trim().toLowerCase() === hint ||
+					(c.ragentHost?.trim().toLowerCase() ?? '') === hint
 			);
 			if (match) {
 				this.activeConnectionId = match.id;
@@ -414,27 +426,54 @@ export class ClusterStudioPanel {
 		}
 		const conns = this.store.list();
 		const map = await this.rasManager.getPortStatusesBatch(
-			conns.map((c) => ({ host: c.host, port: c.port }))
+			conns.map((c) => {
+				const ep = resolveConnectionEndpoints(c);
+				return { host: ep.rasHost, port: ep.rasPort };
+			})
 		);
 		this.rasStatusByConn.clear();
+		this.rasConflictByConn.clear();
 		for (const conn of conns) {
-			const key = `${conn.host.trim().toLowerCase()}:${conn.port}`;
-			const status = map.get(key) ?? 'stopped';
-			this.rasStatusByConn.set(conn.id, status);
+			const ep = resolveConnectionEndpoints(conn);
+			const key = `${ep.rasHost.trim().toLowerCase()}:${ep.rasPort}`;
+			const rawStatus = map.get(key) ?? 'stopped';
+			const evaluation = evaluateConnectionRasStatus(conn, rawStatus, this.rasManager);
+			this.rasStatusByConn.set(conn.id, evaluation.status);
+			if (evaluation.conflict) {
+				this.rasConflictByConn.set(conn.id, evaluation.conflict);
+			}
 		}
 	}
 
 	private async buildBaseStatePayload(): Promise<Record<string, unknown>> {
 		await this.refreshRasStatuses();
 		const conns = this.store.list();
-		const connections: Array<ConnectionDraft & { rasStatus: RasOwnershipStatus; clusterCount: number }> = conns.map((c) => ({
-			...toConnectionDraft(c),
-			clusterSetId: this.credentials.boundConnectionSet(c.id, 'cluster')?.id ?? '',
-			agentSetId: this.credentials.boundConnectionSet(c.id, 'agent')?.id ?? '',
-			defaultInfobaseSetId: this.credentials.boundDefaultInfobaseSet(c.id, undefined)?.id ?? '',
-			rasStatus: this.rasStatusByConn.get(c.id) ?? 'stopped',
-			clusterCount: (this.cachedClustersByConn.get(c.id) ?? []).length,
-		}));
+		const connections: Array<
+			ConnectionDraft & {
+				rasMode: RasConnectionMode;
+				ragentHost: string;
+				ragentPort: number;
+				isLocalRas: boolean;
+				rasConflict: string;
+				rasStatus: RasOwnershipStatus;
+				clusterCount: number;
+			}
+		> = conns.map((c) => {
+			const ep = resolveConnectionEndpoints(c);
+			return {
+				...toConnectionDraft(c),
+				rasMode: ep.rasMode,
+				ragentHost: ep.ragentHost,
+				ragentPort: ep.ragentPort,
+				isLocalRas: ep.isLocalRas,
+				rasConflict: this.rasConflictByConn.get(c.id) ?? '',
+				clusterSetId: this.credentials.boundConnectionSet(c.id, 'cluster')?.id ?? '',
+				agentSetId: this.credentials.boundConnectionSet(c.id, 'agent')?.id ?? '',
+				defaultInfobaseSetId: this.credentials.boundDefaultInfobaseSet(c.id, undefined)?.id ?? '',
+				rasStatus: this.rasStatusByConn.get(c.id) ?? 'stopped',
+				clusterCount: (this.cachedClustersByConn.get(c.id) ?? []).length,
+			};
+		});
 
 		const sets: Array<CredentialSetDraft & { bindingCount: number }> = [];
 		const ibBindings = this.credentials.listBindings();
@@ -491,6 +530,7 @@ export class ClusterStudioPanel {
 			rasOwnedPorts: conns
 				.map((c) => c.port)
 				.filter((p, i, arr) => arr.indexOf(p) === i && this.rasManager?.isOwnedPort(p)),
+			ownedRasList: this.rasManager?.listOwned() ?? [],
 		};
 	}
 
@@ -707,7 +747,11 @@ export class ClusterStudioPanel {
 		if (!conn) {
 			return;
 		}
-		const subtitle = `${conn.name} · ${conn.host}:${conn.port}`;
+		const ep = resolveConnectionEndpoints(conn);
+		const subtitle =
+			ep.rasMode === 'localProxy'
+				? `${conn.name} · 127.0.0.1:${ep.rasPort} → ${ep.ragentHost}:${ep.ragentPort}`
+				: `${conn.name} · ${ep.rasHost}:${ep.rasPort}`;
 		let key = '';
 		let title = '';
 		let sections: PropertySection[] = [];
@@ -1423,6 +1467,9 @@ export class ClusterStudioPanel {
 			case 'stopLocalRas':
 				await this.handleStopLocalRas(msg.port);
 				return;
+			case 'suggestFreeRasPort':
+				await this.handleSuggestFreeRasPort(msg);
+				return;
 			case 'saveSet':
 				await this.saveSet(msg.data);
 				return;
@@ -1486,11 +1533,19 @@ export class ClusterStudioPanel {
 			this.post({ type: 'connectionSaveResult', ok: false, message: problems.join('; ') });
 			return;
 		}
+		const isLocalProxy = draft.rasMode === 'localProxy';
 		const input = {
 			name: draft.name.trim(),
-			host: draft.host.trim(),
+			host: isLocalProxy ? '127.0.0.1' : draft.host.trim(),
 			port: Number(draft.port),
 			platformVersion: draft.platformVersion.trim() || undefined,
+			rasMode: isLocalProxy ? ('localProxy' as const) : undefined,
+			ragentHost: isLocalProxy ? (draft.ragentHost ?? '').trim() : undefined,
+			ragentPort: isLocalProxy
+				? Number(draft.ragentPort) || DEFAULT_RAGENT_PORT
+				: draft.ragentPort
+					? Number(draft.ragentPort)
+					: undefined,
 		};
 		const saved = draft.id && this.store.get(draft.id)
 			? await this.store.update(draft.id, input)
@@ -1522,47 +1577,94 @@ export class ClusterStudioPanel {
 			this.post({ type: 'diagResult', ok: false, message: problems.join('; '), steps: [] });
 			return;
 		}
+		const isLocalProxy = draft.rasMode === 'localProxy';
 		const conn: ClusterConnection = {
 			id: draft.id || 'draft',
 			name: draft.name.trim(),
-			host: draft.host.trim(),
+			host: isLocalProxy ? '127.0.0.1' : draft.host.trim(),
 			port: Number(draft.port),
 			platformVersion: draft.platformVersion.trim() || undefined,
+			...(isLocalProxy ? { rasMode: 'localProxy' as const } : {}),
+			...(draft.ragentHost?.trim() ? { ragentHost: draft.ragentHost.trim() } : {}),
+			...(typeof draft.ragentPort === 'number' && draft.ragentPort >= 1 && draft.ragentPort <= 65535
+				? { ragentPort: draft.ragentPort }
+				: {}),
 		};
+		const ep = resolveConnectionEndpoints(conn);
 		const roots = projectPlatformRoots();
 		const racLookup = findRac(roots, conn.platformVersion);
+		const rasLookup = ep.isLocalRas ? findRas(roots, conn.platformVersion) : undefined;
+		const step1Ok = Boolean(racLookup.binary) && (!isLocalProxy || Boolean(rasLookup?.binary));
+		const step1Detail = (() => {
+			if (!racLookup.binary) {
+				return describeRacNotFound(racLookup);
+			}
+			if (isLocalProxy && !rasLookup?.binary) {
+				return `rac: ${racLookup.binary}; ras не найден (проверьте каталог установки платформы или версию)`;
+			}
+			return rasLookup?.binary
+				? `rac: ${racLookup.binary}; ras: ${rasLookup.binary}`
+				: racLookup.binary;
+		})();
 
 		// Параллельные TCP-зонды вместо последовательного ожидания
 		const [ragentOk, rasOk] = await Promise.all([
-			probeTcpPort(conn.host, DEFAULT_RAGENT_PORT, 500),
-			probeTcpPort(conn.host, conn.port, 500),
+			probeTcpPort(ep.ragentHost, ep.ragentPort, 500),
+			probeTcpPort(ep.rasHost, ep.rasPort, 500),
 		]);
+		const rawRasStatus: RasOwnershipStatus = rasOk
+			? (this.rasManager?.isOwnedPort(ep.rasPort) && ep.isLocalRas ? 'owned' : 'external')
+			: 'stopped';
+		const rasEval = evaluateConnectionRasStatus(conn, rawRasStatus, this.rasManager);
 		const steps: DiagnosticStepResult[] = [
 			{
 				step: 1,
-				name: 'Поиск rac',
-				ok: Boolean(racLookup.binary),
-				detail: racLookup.binary ? racLookup.binary : describeRacNotFound(racLookup),
+				name: isLocalProxy ? 'Поиск rac и ras' : 'Поиск rac',
+				ok: step1Ok,
+				detail: step1Detail,
 			},
 			{
 				step: 2,
-				name: `TCP ragent (${conn.host}:${DEFAULT_RAGENT_PORT})`,
+				name: `TCP ragent (${ep.ragentHost}:${ep.ragentPort})`,
 				ok: ragentOk,
 				detail: ragentOk ? 'порт доступен' : 'недоступен (возможно, нестандартный порт или служба остановлена)',
 			},
 			{
 				step: 3,
-				name: `TCP ras (${conn.host}:${conn.port})`,
-				ok: rasOk,
-				detail: rasOk ? 'порт отвечает' : 'не отвечает — запустите локальный RAS',
+				name: `TCP ras (${ep.rasHost}:${ep.rasPort})`,
+				ok: rasOk && !rasEval.conflict,
+				detail: rasEval.conflict
+					? rasEval.conflict
+					: rasOk
+						? 'порт отвечает'
+						: 'не отвечает — запустите локальный RAS',
 			},
 		];
 
+		if (rasEval.conflict) {
+			const suggested = this.rasManager
+				? await this.rasManager.findFreeLocalPort(
+					Math.max(ep.rasPort + 1, DEFAULT_RAS_PORT),
+					this.store.listLocalRasPorts(draft.id || undefined)
+				)
+				: ep.rasPort + 1;
+			const msg = `${rasEval.conflict} Рекомендуемый свободный порт: ${suggested}.`;
+			steps[2] = { ...steps[2], detail: msg };
+			this.post({ type: 'diagResult', ok: false, message: msg, steps });
+			return;
+		}
+
 		if (!rasOk) {
+			let message = `RAS (${ep.rasHost}:${ep.rasPort}) не отвечает. Нажмите «Запустить локальный RAS».`;
+			if (ep.isLocalRas) {
+				message = `Локальный RAS (${ep.rasHost}:${ep.rasPort} → ${ep.ragentHost}:${ep.ragentPort}) не запущен. Нажмите «▶ Запустить локальный RAS».`;
+			} else if (ragentOk) {
+				message = `Удалённый RAS (${ep.rasHost}:${ep.rasPort}) не отвечает, но ragent (${ep.ragentHost}:${ep.ragentPort}) доступен! Переключите режим на «Локальный RAS-прокси» или нажмите «▶ Локальный RAS-прокси».`;
+			}
 			this.post({
 				type: 'diagResult',
 				ok: false,
-				message: `RAS (${conn.host}:${conn.port}) не отвечает. Нажмите «Запустить локальный RAS».`,
+				message,
 				steps,
 			});
 			return;
@@ -1570,21 +1672,28 @@ export class ClusterStudioPanel {
 
 		this.service.invalidateConnection(conn);
 		const checkRes = await this.service.checkConnection(conn);
+		let step4Detail = checkRes.ok
+			? `кластеров: ${checkRes.value.clusters.length}${checkRes.value.adminChecked ? '; администратор принят' : ''}`
+			: checkRes.failure.message;
+		let finalMessage = checkRes.ok
+			? `Подключение успешно: кластеров ${checkRes.value.clusters.length}`
+			: checkRes.failure.message;
+		if (!checkRes.ok && ep.rasMode === 'direct' && isLikelyRagentPort(ep.rasPort)) {
+			const hint = `Порт ${ep.rasPort} похож на порт ragent (агента сервера), а не RAS. Укажите порт RAS (например, ${suggestRasPort(ep.rasPort)}) или переключите режим на «Локальный RAS-прокси» к ${ep.rasHost}:${ep.rasPort}.`;
+			step4Detail = `${step4Detail} — ${hint}`;
+			finalMessage = hint;
+		}
 		steps.push({
 			step: 4,
 			name: 'rac cluster list',
 			ok: checkRes.ok,
-			detail: checkRes.ok
-				? `кластеров: ${checkRes.value.clusters.length}${checkRes.value.adminChecked ? '; администратор принят' : ''}`
-				: checkRes.failure.message,
+			detail: step4Detail,
 		});
 
 		this.post({
 			type: 'diagResult',
 			ok: checkRes.ok,
-			message: checkRes.ok
-				? `Подключение успешно: кластеров ${checkRes.value.clusters.length}`
-				: checkRes.failure.message,
+			message: finalMessage,
 			steps,
 		});
 	}
@@ -1597,7 +1706,7 @@ export class ClusterStudioPanel {
 		}
 		const picked = await vscode.window.showQuickPick(
 			candidates.map((c) => ({
-				label: c.host,
+				label: `${c.host}:${c.ragentPort}`,
 				description: `ragent:${c.ragentPort} → ras:${c.rasPort}`,
 				detail: `ИБ: ${c.infobaseNames.join(', ')}`,
 				candidate: c,
@@ -1607,41 +1716,138 @@ export class ClusterStudioPanel {
 		if (!picked) {
 			return;
 		}
-		const existing = this.store.findByAddress(picked.candidate.host, picked.candidate.rasPort);
+		const c = picked.candidate;
+		const existing = this.store.findByRagent(c.host, c.ragentPort) ?? this.store.findByAddress(c.host, c.rasPort);
 		if (existing) {
 			this.activeConnectionId = existing.id;
 			await this.pushBaseState();
 			this.post({ type: 'toast', ok: true, message: `Сервер уже добавлен: ${existing.name}` });
 			return;
 		}
-		const created = await this.store.add({
-			name: picked.candidate.host,
-			host: picked.candidate.host,
-			port: picked.candidate.rasPort,
-		});
+		let created: ClusterConnection;
+		if (isLocalHost(c.host)) {
+			created = await this.store.add({
+				name: c.ragentPort === DEFAULT_RAGENT_PORT ? c.host : `${c.host} (:${c.ragentPort})`,
+				host: c.host,
+				port: c.rasPort,
+				ragentHost: c.host,
+				ragentPort: c.ragentPort,
+			});
+		} else {
+			const remoteRasOk = await probeTcpPort(c.host, c.rasPort, 400);
+			if (remoteRasOk) {
+				created = await this.store.add({
+					name: c.ragentPort === DEFAULT_RAGENT_PORT ? c.host : `${c.host}:${c.ragentPort}`,
+					host: c.host,
+					port: c.rasPort,
+					ragentPort: c.ragentPort,
+				});
+			} else {
+				const freePort = this.rasManager
+					? await this.rasManager.findFreeLocalPort(c.rasPort, this.store.listLocalRasPorts())
+					: c.rasPort;
+				created = await this.store.add({
+					name: `${c.host}:${c.ragentPort}`,
+					host: '127.0.0.1',
+					port: freePort,
+					rasMode: 'localProxy',
+					ragentHost: c.host,
+					ragentPort: c.ragentPort,
+				});
+			}
+		}
 		this.activeConnectionId = created.id;
 		this.notifyStateChanged();
 		await this.pushBaseState();
-		this.post({ type: 'toast', ok: true, message: `Добавлено подключение: ${created.name}` });
+		const modeNote = created.rasMode === 'localProxy' ? ` (локальный RAS-прокси :${created.port})` : '';
+		this.post({ type: 'toast', ok: true, message: `Добавлено подключение: ${created.name}${modeNote}` });
 	}
 
-	private async handleStartLocalRas(msg: { connectionId?: string; host?: string; port?: number; platformVersion?: string }): Promise<void> {
+	private async handleSuggestFreeRasPort(msg: { preferredPort?: number; excludeConnectionId?: string }): Promise<void> {
+		const reserved = this.store.listLocalRasPorts(msg.excludeConnectionId);
+		const preferred = msg.preferredPort && msg.preferredPort >= 1024 ? msg.preferredPort : DEFAULT_RAS_PORT;
+		const port = this.rasManager ? await this.rasManager.findFreeLocalPort(preferred, reserved) : preferred;
+		this.post({ type: 'freeRasPortSuggested', port });
+	}
+
+	private async handleStartLocalRas(msg: {
+		connectionId?: string;
+		host?: string;
+		port?: number;
+		rasMode?: RasConnectionMode;
+		ragentHost?: string;
+		ragentPort?: number;
+		platformVersion?: string;
+	}): Promise<void> {
 		if (!this.rasManager) {
 			this.post({ type: 'toast', ok: false, message: 'Менеджер локального RAS недоступен.' });
 			return;
 		}
 		const conn = msg.connectionId ? this.store.get(msg.connectionId) : undefined;
-		const rasPort = msg.port ?? conn?.port ?? DEFAULT_RAS_PORT;
-		const ragentHost = (msg.host ?? conn?.host ?? '127.0.0.1').trim() || '127.0.0.1';
+		const effectiveMode: RasConnectionMode = msg.rasMode ?? conn?.rasMode ?? 'direct';
+		const targetHost = (msg.host ?? conn?.host ?? '127.0.0.1').trim() || '127.0.0.1';
+		const targetPort = msg.port ?? conn?.port ?? DEFAULT_RAS_PORT;
+		const requestedVersion = msg.platformVersion?.trim() || conn?.platformVersion || undefined;
+
+		let rasPort: number;
+		let ragentHost: string;
+		let ragentPort: number;
+		let updatedConn = conn;
+		let convertedDraftToProxy = false;
+
+		if (effectiveMode !== 'localProxy' && !isLocalHost(targetHost)) {
+			// Автоматически переводим удалённое direct-подключение в управляемый локальный RAS-прокси
+			ragentHost = targetHost;
+			ragentPort = isLikelyRagentPort(targetPort)
+				? targetPort
+				: (msg.ragentPort ?? conn?.ragentPort ?? inferRagentPort(targetPort));
+			const preferredRasPort = suggestRasPort(ragentPort);
+			rasPort = await this.rasManager.findFreeLocalPort(preferredRasPort, this.store.listLocalRasPorts(conn?.id));
+			if (conn) {
+				updatedConn = await this.store.update(conn.id, {
+					name: conn.name,
+					host: '127.0.0.1',
+					port: rasPort,
+					platformVersion: requestedVersion,
+					rasMode: 'localProxy',
+					ragentHost,
+					ragentPort,
+				}) ?? conn;
+			} else {
+				convertedDraftToProxy = true;
+			}
+		} else {
+			const ep = resolveConnectionEndpoints({
+				host: targetHost,
+				port: targetPort,
+				rasMode: effectiveMode,
+				ragentHost: msg.ragentHost ?? conn?.ragentHost,
+				ragentPort: msg.ragentPort ?? conn?.ragentPort,
+			});
+			rasPort = ep.rasPort;
+			ragentHost = ep.ragentHost;
+			ragentPort = ep.ragentPort;
+		}
+
 		const res = await this.rasManager.startLocalRas({
 			ragentHost,
-			ragentPort: DEFAULT_RAGENT_PORT,
+			ragentPort,
 			rasPort,
 			platformRoots: projectPlatformRoots(),
-			requestedVersion: msg.platformVersion || conn?.platformVersion || undefined,
+			requestedVersion,
 		});
-		if (conn) {
-			this.service.invalidateConnection(conn);
+		if (convertedDraftToProxy && res.ok) {
+			this.post({
+				type: 'draftProxyReady',
+				rasMode: 'localProxy',
+				host: '127.0.0.1',
+				port: rasPort,
+				ragentHost,
+				ragentPort,
+			});
+		}
+		if (updatedConn) {
+			this.service.invalidateConnection(updatedConn);
 		} else {
 			this.service.clearCache();
 		}

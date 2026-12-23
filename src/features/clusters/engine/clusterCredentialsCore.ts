@@ -417,7 +417,14 @@ export function buildBindingCandidates(params: {
 			defaultInfobaseSetId: connDefaultSet?.id,
 			defaultInfobaseSetName: connDefaultSet?.name,
 			clusters,
-			v8iHints: getV8iHints(conn.host).sort((a, b) => a.localeCompare(b, 'ru')),
+			v8iHints: [
+				...new Set([
+					...getV8iHints(conn.host),
+					...(conn.ragentHost && conn.ragentHost.trim().toLowerCase() !== conn.host.trim().toLowerCase()
+						? getV8iHints(conn.ragentHost)
+						: []),
+				]),
+			].sort((a, b) => a.localeCompare(b, 'ru')),
 		};
 	});
 }

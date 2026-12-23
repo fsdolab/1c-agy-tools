@@ -5,6 +5,27 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.106] - 2026-12-23
+
+### Добавлено и исправлено (`PUBLIC_MIT`) — Консоль кластеров 1С: локальный RAS-прокси, нестандартные порты `ragent` и мульти-версионность (8.3 + 8.5)
+- **Режим «Локальный RAS-прокси → ragent» (`model.ts`, `rasManager.ts`, `connectionStore.ts`, `clusterValidationCore.ts`):**
+  - В `ClusterConnection` добавлены опциональные поля `rasMode` (`'direct' | 'localProxy'`), `ragentHost` и `ragentPort` (100% обратная совместимость со старыми подключениями).
+  - Добавлены чистые хелперы маршрутизации и портов (`isLocalHost`, `suggestRasPort`, `inferRagentPort`, `isLikelyRagentPort`, `resolveConnectionEndpoints`, `isSameRagentTarget`, `findFreeLocalRasPort`, `evaluateConnectionRasStatus`).
+  - `extractServersFromInfobases` теперь предлагает порт RAS по порту `ragent` (`1540 → 1545`, `1640 → 1645`, `2040 → 2045`).
+- **Параллельная работа нескольких локальных RAS и защита от конфликтов портов (`rasManager.ts`):**
+  - Поддерживается одновременный запуск и управление несколькими локальными `ras.exe` разных версий (например, 1С 8.3 на `:1545 → :1540`, 1С 8.5 на `:2045 → :2040` и прокси к удалённому `srv-1c:2040` на свободном `:2046`).
+  - `RasManager.startLocalRas` больше не переиспользует молча занятый порт для другого `ragentHost:ragentPort` или другой `platformVersion`, а также не подменяет внешнюю локальную службу RAS прокси к удалённому серверу.
+  - В `RasPidRecord` и `OwnedRasInfo` сохраняется `platformVersion`; добавлены `getOwnedInfo`, `listOwned`, `getForeignPidInfo` и `findFreeLocalPort`.
+- **Исправления хост-логики, диагностики и импорта из `ibases.v8i` (`clusterStudioPanel.ts`, `clusterStudioSidebarView.ts`, `clustersCommands.ts`):**
+  - Исправлен жёстко зашитый `ragentPort: 1540` при запуске локального RAS и в шаге 2 диагностики.
+  - Исправлен баг в команде `1c-agy-tools.clusters.startLocalRas`, сохранявшей удалённый `host` вместо `127.0.0.1` при запуске локального RAS для удалённого сервера из `ibases.v8i`.
+  - В 4-шаговой диагностике добавлены проверка наличия `ras` в режиме `localProxy`, обнаружение конфликтов портов с рекомендацией свободного порта и подсказка, если в режиме `direct` указан порт `ragent` (`1540`, `2040`, …).
+  - При импорте из `ibases.v8i` удалённые серверы без открытого удалённого RAS автоматически добавляются в режиме `localProxy` на свободном локальном порту.
+- **UI консоли и боковой панели (`cluster-studio.js`, `cluster-studio.css`, `cluster-sidebar.js`):**
+  - Во вкладке **«5. Подключения и RAS»** добавлены переключатель режима (`Прямой RAS` / `Локальный RAS-прокси → ragent`), поля `ragentHost`/`ragentPort`, кнопка **`Подобрать`** для выбора свободного локального порта, подсказка с командой `ras cluster --port=...`, отображение конфликтов портов и явный запуск `▶ Локальный RAS-прокси` для удалённых серверов.
+  - В боковой панели **«Кластеры»** отображается маршрут прокси (`127.0.0.1:<port> → <ragentHost>:<ragentPort>`), нестандартный порт `ragent` и статус `Конфликт`.
+- **Тесты:** расширены `rasManager.node.ts`, `clustersConnectionStore.test.ts`, `clustersConnectionsEditor.test.ts` и `clusterStudioContracts.node.ts`.
+
 ## [0.9.105] - 2026-12-23
 
 ### Исправлено (`PUBLIC_MIT`) — кроссплатформенная совместимость Linux CI

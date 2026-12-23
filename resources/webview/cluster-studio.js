@@ -152,6 +152,38 @@ function setActiveTab(tab, subTab) {
 	}
 }
 
+function inferRagentPort(rasPort) {
+	const p = Number(rasPort);
+	if (Number.isInteger(p) && p >= 1005 && p <= 65535 && p % 100 === 45) { return p - 5; }
+	return 1540;
+}
+
+function suggestRasPort(ragentPort) {
+	const p = Number(ragentPort);
+	if (Number.isInteger(p) && p >= 1000 && p <= 65530 && p % 100 === 40) { return p + 5; }
+	return state.defaultPort || 1545;
+}
+
+function isLikelyRagentPort(port) {
+	const p = Number(port);
+	return Number.isInteger(p) && p >= 1000 && p <= 65535 && p % 100 === 40;
+}
+
+function isLocalHost(host) {
+	const norm = String(host || '').trim().toLowerCase();
+	return norm === 'localhost' || norm === '127.0.0.1' || norm === '::1' || norm === '[::1]';
+}
+
+function formatConnAddress(c) {
+	if (c.rasMode === 'localProxy') {
+		return '127.0.0.1:' + c.port + ' → ' + (c.ragentHost || c.host) + ':' + (c.ragentPort || inferRagentPort(c.port));
+	}
+	if (c.ragentPort && Number(c.ragentPort) !== 1540) {
+		return c.host + ':' + c.port + ' · ragent :' + c.ragentPort;
+	}
+	return c.host + ':' + c.port;
+}
+
 function renderHeader() {
 	const connSel = document.getElementById('ctxConnection');
 	connSel.replaceChildren();
@@ -161,7 +193,7 @@ function renderHeader() {
 		connSel.appendChild(opt);
 	} else {
 		for (const c of state.connections) {
-			const opt = el('option', '', c.name + ' (' + c.host + ':' + c.port + ')');
+			const opt = el('option', '', c.name + ' (' + formatConnAddress(c) + ')');
 			opt.value = c.id;
 			opt.selected = c.id === state.activeConnectionId;
 			connSel.appendChild(opt);
@@ -703,12 +735,15 @@ function renderConnectionsTab() {
 	list.replaceChildren();
 	for (const c of state.connections) {
 		const card = el('div', 'cs-list-card' + (c.id === state.selectedConnId ? ' is-active' : ''));
-		const dotClass = c.rasStatus === 'owned' ? 'is-ok' : c.rasStatus === 'external' ? 'is-info' : 'is-fail';
+		const dotClass = c.rasConflict ? 'is-fail' : c.rasStatus === 'owned' ? 'is-ok' : c.rasStatus === 'external' ? 'is-info' : 'is-fail';
 		card.appendChild(el('span', 'cs-dot ' + dotClass));
 		const meta = el('div', 'cs-list-meta');
 		meta.appendChild(el('div', 'cs-list-title', c.name));
-		meta.appendChild(el('div', 'cs-list-sub', c.host + ':' + c.port));
+		meta.appendChild(el('div', 'cs-list-sub', formatConnAddress(c)));
 		card.appendChild(meta);
+		if (c.rasConflict) {
+			card.appendChild(el('span', 'cs-pill is-danger', 'Конфликт порта'));
+		}
 		card.addEventListener('click', () => {
 			state.selectedConnId = c.id;
 			state.connDraft = Object.assign({}, c);
@@ -725,11 +760,16 @@ function renderConnectionsTab() {
 		return;
 	}
 	const d = state.connDraft;
+	const savedConn = state.connections.find((c) => c.id === d.id);
+	const rasStatus = savedConn?.rasStatus;
+	const rasConflict = savedConn?.rasConflict || '';
+	const isProxy = d.rasMode === 'localProxy';
+
 	const card = el('div', 'cs-card');
 	const head = el('div', 'cs-card-head');
-	head.appendChild(el('h3', '', d.id ? 'Подключение: ' + (d.name || d.host) : 'Новое подключение к RAS'));
-	const rasStatus = state.connections.find((c) => c.id === d.id)?.rasStatus;
-	if (rasStatus === 'owned') { head.appendChild(el('span', 'cs-pill is-ok', 'RAS локальный')); }
+	head.appendChild(el('h3', '', d.id ? 'Подключение: ' + (d.name || d.ragentHost || d.host) : 'Новое подключение к RAS'));
+	if (rasConflict) { head.appendChild(el('span', 'cs-pill is-danger', 'Конфликт порта')); }
+	else if (rasStatus === 'owned') { head.appendChild(el('span', 'cs-pill is-ok', 'RAS локальный')); }
 	else if (rasStatus === 'external') { head.appendChild(el('span', 'cs-pill is-info', 'RAS подключён')); }
 	else if (d.id) { head.appendChild(el('span', 'cs-pill is-danger', 'Не отвечает')); }
 	card.appendChild(head);
@@ -739,13 +779,85 @@ function renderConnectionsTab() {
 	nameInp.addEventListener('input', () => { d.name = nameInp.value; });
 	grid.append(...makeField('Название', nameInp));
 
-	const addrWrap = el('div', 'cs-addr-row');
-	const hostInp = el('input', 'cs-input'); hostInp.type = 'text'; hostInp.value = d.host || ''; hostInp.placeholder = '127.0.0.1';
-	hostInp.addEventListener('input', () => { d.host = hostInp.value; });
-	const portInp = el('input', 'cs-input'); portInp.type = 'number'; portInp.value = String(d.port || state.defaultPort);
-	portInp.addEventListener('input', () => { d.port = Number(portInp.value) || state.defaultPort; });
-	addrWrap.append(hostInp, portInp);
-	grid.append(...makeField('Адрес и порт RAS', addrWrap));
+	const modeGroup = el('div', 'cs-seg-group');
+	const directBtn = el('button', 'cs-seg' + (!isProxy ? ' is-active' : ''), 'Прямой RAS');
+	directBtn.type = 'button';
+	directBtn.addEventListener('click', () => {
+		if (d.rasMode !== 'localProxy') { return; }
+		d.rasMode = 'direct';
+		if (d.ragentHost) { d.host = d.ragentHost; }
+		renderConnectionsTab();
+	});
+	const proxyBtn = el('button', 'cs-seg' + (isProxy ? ' is-active' : ''), 'Локальный RAS-прокси → ragent');
+	proxyBtn.type = 'button';
+	proxyBtn.addEventListener('click', () => {
+		if (d.rasMode === 'localProxy') { return; }
+		d.rasMode = 'localProxy';
+		if (!d.ragentHost && d.host) { d.ragentHost = d.host; }
+		if (isLikelyRagentPort(d.port)) {
+			d.ragentPort = Number(d.port);
+			d.port = suggestRasPort(d.port);
+			post({ type: 'suggestFreeRasPort', preferredPort: d.port, excludeConnectionId: d.id });
+		} else {
+			d.ragentPort = d.ragentPort || inferRagentPort(d.port || state.defaultPort);
+			if (d.ragentHost && !isLocalHost(d.ragentHost)) {
+				post({ type: 'suggestFreeRasPort', preferredPort: d.port || state.defaultPort, excludeConnectionId: d.id });
+			}
+		}
+		d.host = '127.0.0.1';
+		renderConnectionsTab();
+	});
+	modeGroup.append(directBtn, proxyBtn);
+	grid.append(...makeField('Режим подключения', modeGroup));
+
+	if (isProxy) {
+		const ragentWrap = el('div', 'cs-addr-row');
+		const ragentHostInp = el('input', 'cs-input'); ragentHostInp.type = 'text'; ragentHostInp.value = d.ragentHost || ''; ragentHostInp.placeholder = 'srv-1c.example.local';
+		const ragentPortInp = el('input', 'cs-input'); ragentPortInp.type = 'number'; ragentPortInp.value = String(d.ragentPort || inferRagentPort(d.port || state.defaultPort)); ragentPortInp.placeholder = '2040';
+		const proxyHint = el('div', 'cs-field-hint');
+		const updateProxyHint = () => {
+			const rh = (d.ragentHost || '').trim() || '<ragentHost>';
+			const rp = d.ragentPort || inferRagentPort(d.port || state.defaultPort);
+			const lp = d.port || state.defaultPort;
+			proxyHint.textContent = 'ras cluster --port=' + lp + ' ' + rh + ':' + rp + '  →  rac к 127.0.0.1:' + lp;
+		};
+		ragentHostInp.addEventListener('input', () => { d.ragentHost = ragentHostInp.value; updateProxyHint(); });
+		ragentPortInp.addEventListener('input', () => { d.ragentPort = Number(ragentPortInp.value) || 0; updateProxyHint(); });
+		ragentWrap.append(ragentHostInp, ragentPortInp);
+		grid.append(...makeField('Центральный сервер (ragent)', ragentWrap));
+
+		const portWrap = el('div', 'cs-port-row');
+		const portInp = el('input', 'cs-input'); portInp.type = 'number'; portInp.value = String(d.port || state.defaultPort);
+		portInp.addEventListener('input', () => { d.port = Number(portInp.value) || state.defaultPort; updateProxyHint(); });
+		const pickPortBtn = el('button', 'cs-btn', 'Подобрать');
+		pickPortBtn.type = 'button';
+		pickPortBtn.addEventListener('click', () => {
+			post({ type: 'suggestFreeRasPort', preferredPort: d.port || state.defaultPort, excludeConnectionId: d.id });
+		});
+		portWrap.append(portInp, pickPortBtn);
+		grid.append(...makeField('Локальный порт RAS (127.0.0.1)', portWrap));
+
+		updateProxyHint();
+		grid.appendChild(proxyHint);
+	} else {
+		const addrWrap = el('div', 'cs-addr-row');
+		const hostInp = el('input', 'cs-input'); hostInp.type = 'text'; hostInp.value = d.host || ''; hostInp.placeholder = '127.0.0.1';
+		hostInp.addEventListener('input', () => { d.host = hostInp.value; });
+		const portInp = el('input', 'cs-input'); portInp.type = 'number'; portInp.value = String(d.port || state.defaultPort);
+		const ragentPortInp = el('input', 'cs-input'); ragentPortInp.type = 'number';
+		ragentPortInp.value = d.ragentPort ? String(d.ragentPort) : '';
+		ragentPortInp.placeholder = 'Авто (' + inferRagentPort(d.port || state.defaultPort) + ')';
+		portInp.addEventListener('input', () => {
+			d.port = Number(portInp.value) || state.defaultPort;
+			ragentPortInp.placeholder = 'Авто (' + inferRagentPort(d.port) + ')';
+		});
+		ragentPortInp.addEventListener('input', () => {
+			d.ragentPort = ragentPortInp.value.trim() ? Number(ragentPortInp.value) : undefined;
+		});
+		addrWrap.append(hostInp, portInp);
+		grid.append(...makeField('Адрес и порт RAS', addrWrap));
+		grid.append(...makeField('Порт ragent (опц.)', ragentPortInp));
+	}
 
 	const verInp = el('input', 'cs-input'); verInp.type = 'text'; verInp.value = d.platformVersion || ''; verInp.placeholder = state.versions[0] ? 'Авто (' + state.versions[0] + ')' : '8.3.27';
 	verInp.setAttribute('list', 'csPlatformVersions');
@@ -755,6 +867,18 @@ function renderConnectionsTab() {
 	grid.append(...makeField('Версия платформы (опц.)', verInp));
 	card.appendChild(grid);
 	card.appendChild(dl);
+
+	if (rasConflict) {
+		const warnBox = el('div', 'cs-diag-box');
+		warnBox.appendChild(el('div', 'cs-diag-fail', rasConflict));
+		const fixBtn = el('button', 'cs-btn', 'Подобрать свободный порт');
+		fixBtn.type = 'button';
+		fixBtn.addEventListener('click', () => {
+			post({ type: 'suggestFreeRasPort', preferredPort: (d.port || state.defaultPort) + 1, excludeConnectionId: d.id });
+		});
+		warnBox.appendChild(fixBtn);
+		card.appendChild(warnBox);
+	}
 
 	// Direct access roles card right on the server!
 	const accCard = el('div', 'cs-card');
@@ -786,10 +910,27 @@ function renderConnectionsTab() {
 		renderConnectionsTab();
 		post({ type: 'checkConnection', data: d });
 	});
-	const rasBtn = el('button', 'cs-btn', rasStatus === 'owned' ? '■ Остановить локальный RAS' : '▶ Запустить локальный RAS');
+	const isLocalTarget = isProxy || isLocalHost(d.host);
+	const rasBtnLabel = rasStatus === 'owned'
+		? '■ Остановить локальный RAS'
+		: isLocalTarget
+			? '▶ Запустить локальный RAS'
+			: '▶ Локальный RAS-прокси';
+	const rasBtn = el('button', 'cs-btn', rasBtnLabel);
 	rasBtn.addEventListener('click', () => {
 		if (rasStatus === 'owned') { post({ type: 'stopLocalRas', port: d.port }); }
-		else { post({ type: 'startLocalRas', connectionId: d.id, host: d.host, port: d.port, platformVersion: d.platformVersion }); }
+		else {
+			post({
+				type: 'startLocalRas',
+				connectionId: d.id,
+				host: d.host,
+				port: d.port,
+				rasMode: d.rasMode || 'direct',
+				ragentHost: d.ragentHost,
+				ragentPort: d.ragentPort,
+				platformVersion: d.platformVersion,
+			});
+		}
 	});
 	btnRow.append(saveBtn, checkBtn, rasBtn);
 	if (d.id) {
@@ -1240,7 +1381,7 @@ document.getElementById('autoRefreshSelect').addEventListener('change', (e) => {
 document.getElementById('btnRefreshAll').addEventListener('click', () => post({ type: 'refreshAll', force: true }));
 document.getElementById('btnAddServerTop').addEventListener('click', () => {
 	state.selectedConnId = '';
-	state.connDraft = { id: '', name: '', host: '127.0.0.1', port: state.defaultPort, platformVersion: '', clusterSetId: '', agentSetId: '', defaultInfobaseSetId: '' };
+	state.connDraft = { id: '', name: '', host: '127.0.0.1', port: state.defaultPort, rasMode: 'direct', ragentHost: '', ragentPort: undefined, platformVersion: '', clusterSetId: '', agentSetId: '', defaultInfobaseSetId: '' };
 	state.diagResult = null;
 	setActiveTab('connections');
 	renderConnectionsTab();
@@ -1300,7 +1441,7 @@ document.getElementById('btnClCsv').addEventListener('click', () => {
 // Tab 5 controls
 document.getElementById('btnNewConnection').addEventListener('click', () => {
 	state.selectedConnId = '';
-	state.connDraft = { id: '', name: '', host: '127.0.0.1', port: state.defaultPort, platformVersion: '', clusterSetId: '', agentSetId: '', defaultInfobaseSetId: '' };
+	state.connDraft = { id: '', name: '', host: '127.0.0.1', port: state.defaultPort, rasMode: 'direct', ragentHost: '', ragentPort: undefined, platformVersion: '', clusterSetId: '', agentSetId: '', defaultInfobaseSetId: '' };
 	state.diagResult = null;
 	renderConnectionsTab();
 });
@@ -1458,6 +1599,24 @@ window.addEventListener('message', (event) => {
 	if (msg.type === 'diagResult') {
 		state.diagResult = { ok: msg.ok, message: msg.message, steps: msg.steps || [] };
 		renderConnectionsTab();
+		return;
+	}
+	if (msg.type === 'freeRasPortSuggested') {
+		if (state.connDraft && typeof msg.port === 'number') {
+			state.connDraft.port = msg.port;
+			renderConnectionsTab();
+		}
+		return;
+	}
+	if (msg.type === 'draftProxyReady') {
+		if (state.connDraft) {
+			state.connDraft.rasMode = msg.rasMode || 'localProxy';
+			state.connDraft.host = msg.host || '127.0.0.1';
+			state.connDraft.port = msg.port;
+			state.connDraft.ragentHost = msg.ragentHost;
+			state.connDraft.ragentPort = msg.ragentPort;
+			renderConnectionsTab();
+		}
 		return;
 	}
 	if (msg.type === 'setSaveResult') {

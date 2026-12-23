@@ -24,12 +24,175 @@ import {
 	resolvePlatformBinaryInRoots,
 } from '../../shared/platformBinary';
 import { decodeProcessOutput } from '../../shared/processOutput';
+import type { ClusterConnection, RasConnectionMode } from './model';
 
 export const DEFAULT_RAGENT_PORT = 1540;
 export const DEFAULT_RAS_PORT = 1545;
 export const DEFAULT_TCP_PROBE_TIMEOUT_MS = 600;
 
 export type RasOwnershipStatus = 'owned' | 'external' | 'stopped';
+
+export interface ResolvedConnectionEndpoints {
+	readonly rasMode: RasConnectionMode;
+	readonly rasHost: string;
+	readonly rasPort: number;
+	readonly ragentHost: string;
+	readonly ragentPort: number;
+	readonly isLocalRas: boolean;
+}
+
+export interface OwnedRasInfo {
+	readonly port: number;
+	readonly pid: number;
+	readonly ragentHost: string;
+	readonly ragentPort: number;
+	readonly platformVersion?: string;
+}
+
+export interface ConnectionRasEvaluation {
+	readonly status: RasOwnershipStatus;
+	readonly conflict?: string;
+	readonly ownedTarget?: string;
+}
+
+/** True, если хост указывает на локальную машину (`localhost`, `127.0.0.1`, `::1`). */
+export function isLocalHost(host: string): boolean {
+	const norm = host.trim().toLowerCase();
+	return norm === 'localhost' || norm === '127.0.0.1' || norm === '::1' || norm === '[::1]';
+}
+
+/** Приводит хост к каноническому виду для сравнения (локальные адреса → `127.0.0.1`). */
+export function normalizeHostForCompare(host: string): string {
+	const norm = host.trim().toLowerCase();
+	return isLocalHost(norm) ? '127.0.0.1' : norm;
+}
+
+/** Подбирает типовой порт RAS по порту ragent (`1540→1545`, `1640→1645`, `2040→2045`). */
+export function suggestRasPort(ragentPort: number): number {
+	if (Number.isInteger(ragentPort) && ragentPort >= 1000 && ragentPort <= 65530 && ragentPort % 100 === 40) {
+		return ragentPort + 5;
+	}
+	return DEFAULT_RAS_PORT;
+}
+
+/** Выводит типовой порт ragent по порту RAS (`1545→1540`, `1645→1640`, `2045→2040`). */
+export function inferRagentPort(rasPort: number): number {
+	if (Number.isInteger(rasPort) && rasPort >= 1005 && rasPort <= 65535 && rasPort % 100 === 45) {
+		return rasPort - 5;
+	}
+	return DEFAULT_RAGENT_PORT;
+}
+
+/** True, если порт похож на порт агента сервера `ragent` (`1540`, `1640`, `2040`, …). */
+export function isLikelyRagentPort(port: number): boolean {
+	return Number.isInteger(port) && port >= 1000 && port <= 65535 && port % 100 === 40;
+}
+
+/** Вычисляет фактические адреса RAS и ragent с учётом режима `direct` / `localProxy`. */
+export function resolveConnectionEndpoints(
+	conn: Pick<ClusterConnection, 'host' | 'port' | 'rasMode' | 'ragentHost' | 'ragentPort'>
+): ResolvedConnectionEndpoints {
+	const rasMode: RasConnectionMode = conn.rasMode === 'localProxy' ? 'localProxy' : 'direct';
+	const rasPort = conn.port;
+	const rasHost = rasMode === 'localProxy' ? '127.0.0.1' : conn.host.trim();
+	const ragentHost = conn.ragentHost?.trim() || conn.host.trim() || '127.0.0.1';
+	const ragentPort =
+		typeof conn.ragentPort === 'number' &&
+		Number.isInteger(conn.ragentPort) &&
+		conn.ragentPort >= 1 &&
+		conn.ragentPort <= 65535
+			? conn.ragentPort
+			: inferRagentPort(rasPort);
+	const isLocalRas = rasMode === 'localProxy' || isLocalHost(rasHost);
+	return { rasMode, rasHost, rasPort, ragentHost, ragentPort, isLocalRas };
+}
+
+/** True, если два описания указывают на один и тот же `ragentHost:ragentPort`. */
+export function isSameRagentTarget(
+	a: { readonly ragentHost: string; readonly ragentPort: number },
+	b: { readonly ragentHost: string; readonly ragentPort: number }
+): boolean {
+	return (
+		normalizeHostForCompare(a.ragentHost) === normalizeHostForCompare(b.ragentHost) &&
+		a.ragentPort === b.ragentPort
+	);
+}
+
+/**
+ * Подбирает первый свободный локальный порт для `ras.exe`, начиная с `preferredPort`,
+ * пропуская `reservedPorts` и занятые TCP-порты на `127.0.0.1`.
+ */
+export async function findFreeLocalRasPort(
+	preferredPort: number,
+	reservedPorts: ReadonlySet<number> = new Set(),
+	probePort: (host: string, port: number, timeoutMs?: number) => Promise<boolean> = probeTcpPort,
+	maxScan = 64
+): Promise<number> {
+	let start = Number.isInteger(preferredPort) && preferredPort >= 1 && preferredPort <= 65535
+		? preferredPort
+		: DEFAULT_RAS_PORT;
+	const checked = new Set<number>();
+	for (let offset = 0; offset <= maxScan; offset++) {
+		let candidate = start + offset;
+		if (candidate > 65535) {
+			start = 1546 - offset;
+			candidate = 1546;
+		}
+		if (candidate < 1 || candidate > 65535 || checked.has(candidate)) {
+			continue;
+		}
+		checked.add(candidate);
+		if (reservedPorts.has(candidate)) {
+			continue;
+		}
+		const busy = await probePort('127.0.0.1', candidate, 250);
+		if (!busy) {
+			return candidate;
+		}
+	}
+	return start;
+}
+
+/**
+ * Оценивает реальный статус RAS для подключения с учётом конфликтов портов
+ * (например, когда на локальном `2045` уже висит RAS другого сервера/платформы).
+ */
+export function evaluateConnectionRasStatus(
+	conn: Pick<ClusterConnection, 'host' | 'port' | 'rasMode' | 'ragentHost' | 'ragentPort'>,
+	rawStatus: RasOwnershipStatus,
+	rasManager?: Pick<RasManager, 'getOwnedInfo' | 'getForeignPidInfo'>
+): ConnectionRasEvaluation {
+	const ep = resolveConnectionEndpoints(conn);
+	if (ep.isLocalRas) {
+		const owned = rasManager?.getOwnedInfo(ep.rasPort);
+		if (owned) {
+			if (isSameRagentTarget(owned, ep)) {
+				return { status: 'owned', ownedTarget: `${owned.ragentHost}:${owned.ragentPort}` };
+			}
+			return {
+				status: 'stopped',
+				conflict: `Локальный порт ${ep.rasPort} занят RAS для ${owned.ragentHost}:${owned.ragentPort} (PID ${owned.pid}). Подберите другой свободный локальный порт.`,
+			};
+		}
+		if (rawStatus === 'external' && ep.rasMode === 'localProxy' && !isLocalHost(ep.ragentHost)) {
+			const foreign = rasManager?.getForeignPidInfo(ep.rasPort);
+			if (foreign) {
+				if (isSameRagentTarget(foreign, ep)) {
+					return { status: 'external', ownedTarget: `${foreign.ragentHost}:${foreign.ragentPort}` };
+				}
+				return {
+					status: 'stopped',
+					conflict: `Локальный порт ${ep.rasPort} занят RAS другого окна для ${foreign.ragentHost}:${foreign.ragentPort} (PID ${foreign.pid}). Подберите свободный локальный порт.`,
+				};
+			}
+			return {
+				status: 'stopped',
+				conflict: `Локальный порт ${ep.rasPort} занят внешним процессом (вероятно, локальной службой RAS 1С). Подберите другой свободный локальный порт для прокси к ${ep.ragentHost}:${ep.ragentPort}.`,
+			};
+		}
+	}
+	return { status: rawStatus };
+}
 
 export interface InfobaseServerCandidate {
 	readonly host: string;
@@ -43,6 +206,7 @@ export interface RasPidRecord {
 	readonly port: number;
 	readonly ragentHost: string;
 	readonly ragentPort: number;
+	readonly platformVersion?: string;
 	readonly ownerPid: number;
 	readonly startedAt: string;
 }
@@ -151,7 +315,7 @@ export function extractServersFromInfobases(entries: readonly InfobaseEntry[]): 
 		.map((item) => ({
 			host: item.host,
 			ragentPort: item.ragentPort,
-			rasPort: DEFAULT_RAS_PORT,
+			rasPort: suggestRasPort(item.ragentPort),
 			infobaseNames: [...item.names].sort((a, b) => a.localeCompare(b, 'ru')),
 		}))
 		.sort((a, b) => a.host.localeCompare(b.host, 'ru') || a.ragentPort - b.ragentPort);
@@ -215,6 +379,9 @@ function readPidRecord(pidFile: string): RasPidRecord | undefined {
 				port: parsed.port,
 				ragentHost: typeof parsed.ragentHost === 'string' ? parsed.ragentHost : '127.0.0.1',
 				ragentPort: typeof parsed.ragentPort === 'number' ? parsed.ragentPort : DEFAULT_RAGENT_PORT,
+				...(typeof parsed.platformVersion === 'string' && parsed.platformVersion.trim()
+					? { platformVersion: parsed.platformVersion.trim() }
+					: {}),
 				ownerPid: parsed.ownerPid,
 				startedAt: typeof parsed.startedAt === 'string' ? parsed.startedAt : '',
 			};
@@ -254,6 +421,7 @@ interface OwnedRasProcess {
 	readonly pidFile: string;
 	readonly ragentHost: string;
 	readonly ragentPort: number;
+	readonly platformVersion?: string;
 	exited: boolean;
 }
 
@@ -306,7 +474,7 @@ export class RasManager {
 
 	/** Возвращает последний известный статус `ras` для `host:port`. */
 	getCachedStatus(host: string, port: number): RasOwnershipStatus | undefined {
-		if (this.isOwnedPort(port) && this.isLocalHost(host)) {
+		if (this.isOwnedPort(port) && isLocalHost(host)) {
 			return 'owned';
 		}
 		return this.statusCache.get(`${host.trim().toLowerCase()}:${port}`);
@@ -318,9 +486,49 @@ export class RasManager {
 		return Boolean(owned && !owned.exited && this.isPidAlive(owned.pid));
 	}
 
-	private isLocalHost(host: string): boolean {
-		const norm = host.trim().toLowerCase();
-		return norm === 'localhost' || norm === '127.0.0.1' || norm === '::1' || norm === '[::1]';
+	/** Сведения об управляемом процессе `ras` на указанном порту, если он жив. */
+	getOwnedInfo(port: number): OwnedRasInfo | undefined {
+		const owned = this.ownedByPort.get(port);
+		if (!owned || owned.exited || !this.isPidAlive(owned.pid)) {
+			return undefined;
+		}
+		return {
+			port: owned.port,
+			pid: owned.pid,
+			ragentHost: owned.ragentHost,
+			ragentPort: owned.ragentPort,
+			...(owned.platformVersion ? { platformVersion: owned.platformVersion } : {}),
+		};
+	}
+
+	/** Список всех живых управляемых процессов `ras`. */
+	listOwned(): OwnedRasInfo[] {
+		const result: OwnedRasInfo[] = [];
+		for (const port of this.ownedByPort.keys()) {
+			const info = this.getOwnedInfo(port);
+			if (info) {
+				result.push(info);
+			}
+		}
+		return result.sort((a, b) => a.port - b.port);
+	}
+
+	/** Живой PID-файл процесса `ras`, запущенного другим окном VS Code на этом порту. */
+	getForeignPidInfo(port: number): RasPidRecord | undefined {
+		const record = readPidRecord(pidFilePathForPort(port, this.pidBaseDir));
+		if (record && record.ownerPid !== process.pid && this.isPidAlive(record.pid)) {
+			return record;
+		}
+		return undefined;
+	}
+
+	/** Подбирает свободный локальный порт для `ras`, исключая `reservedPorts` и собственные занятые порты. */
+	findFreeLocalPort(preferredPort: number, reservedPorts: ReadonlySet<number> = new Set()): Promise<number> {
+		const combined = new Set<number>(reservedPorts);
+		for (const owned of this.listOwned()) {
+			combined.add(owned.port);
+		}
+		return findFreeLocalRasPort(preferredPort, combined, this.probePort);
 	}
 
 	/**
@@ -328,7 +536,7 @@ export class RasManager {
 	 */
 	async getPortStatus(host: string, port: number): Promise<RasOwnershipStatus> {
 		const key = `${host.trim().toLowerCase()}:${port}`;
-		if (this.isLocalHost(host) && this.isOwnedPort(port)) {
+		if (isLocalHost(host) && this.isOwnedPort(port)) {
 			this.statusCache.set(key, 'owned');
 			return 'owned';
 		}
@@ -379,8 +587,25 @@ export class RasManager {
 		}
 
 		// 1. Проверяем собственный живой процесс на этом порту
+		const requestedVersion = options.requestedVersion?.trim() || undefined;
 		const existing = this.ownedByPort.get(rasPort);
 		if (existing && !existing.exited && this.isPidAlive(existing.pid)) {
+			const sameTarget = isSameRagentTarget(existing, { ragentHost, ragentPort });
+			const versionConflict = Boolean(
+				requestedVersion && existing.platformVersion && requestedVersion !== existing.platformVersion
+			);
+			if (!sameTarget || versionConflict) {
+				const reason = !sameTarget
+					? `для ${existing.ragentHost}:${existing.ragentPort}`
+					: `версии ${existing.platformVersion}`;
+				return {
+					ok: false,
+					status: 'owned',
+					port: rasPort,
+					pid: existing.pid,
+					message: `Локальный порт ${rasPort} уже занят управляемым RAS ${reason} (PID ${existing.pid}). Укажите другой локальный порт или остановите текущий процесс.`,
+				};
+			}
 			this.statusCache.set(`127.0.0.1:${rasPort}`, 'owned');
 			this.statusCache.set(`localhost:${rasPort}`, 'owned');
 			return {
@@ -389,7 +614,7 @@ export class RasManager {
 				port: rasPort,
 				pid: existing.pid,
 				reused: true,
-				message: `Локальный RAS уже запущен расширением на порту ${rasPort} (PID ${existing.pid}).`,
+				message: `Локальный RAS уже запущен расширением на порту ${rasPort} → ${existing.ragentHost}:${existing.ragentPort} (PID ${existing.pid}).`,
 			};
 		}
 
@@ -402,7 +627,15 @@ export class RasManager {
 			this.isPidAlive(foreignPidRecord.pid);
 
 		const alreadyListening = await this.probePort('127.0.0.1', rasPort, DEFAULT_TCP_PROBE_TIMEOUT_MS);
-		if (alreadyListening || foreignAlive) {
+		if (foreignAlive && foreignPidRecord) {
+			if (!isSameRagentTarget(foreignPidRecord, { ragentHost, ragentPort })) {
+				return {
+					ok: false,
+					status: 'external',
+					port: rasPort,
+					message: `Локальный порт ${rasPort} занят RAS другого окна для ${foreignPidRecord.ragentHost}:${foreignPidRecord.ragentPort} (PID ${foreignPidRecord.pid}). Выберите другой свободный локальный порт.`,
+				};
+			}
 			this.statusCache.set(`127.0.0.1:${rasPort}`, 'external');
 			this.statusCache.set(`localhost:${rasPort}`, 'external');
 			return {
@@ -410,9 +643,26 @@ export class RasManager {
 				status: 'external',
 				port: rasPort,
 				reused: true,
-				message: foreignAlive
-					? `Локальный RAS (PID ${foreignPidRecord?.pid}) уже запущен в другом окне на порту ${rasPort} — подключено без перехвата.`
-					: `Порт ${rasPort} уже слушается внешним процессом RAS — подключено в режиме чтения.`,
+				message: `Локальный RAS (PID ${foreignPidRecord.pid}) уже запущен в другом окне на порту ${rasPort} → ${foreignPidRecord.ragentHost}:${foreignPidRecord.ragentPort} — подключено без перехвата.`,
+			};
+		}
+		if (alreadyListening) {
+			if (!isLocalHost(ragentHost)) {
+				return {
+					ok: false,
+					status: 'external',
+					port: rasPort,
+					message: `Локальный порт ${rasPort} уже занят внешним процессом (например, локальной службой RAS 1С). Выберите другой свободный локальный порт для прокси к ${ragentHost}:${ragentPort}.`,
+				};
+			}
+			this.statusCache.set(`127.0.0.1:${rasPort}`, 'external');
+			this.statusCache.set(`localhost:${rasPort}`, 'external');
+			return {
+				ok: true,
+				status: 'external',
+				port: rasPort,
+				reused: true,
+				message: `Порт ${rasPort} уже слушается внешним процессом RAS — подключено в режиме чтения.`,
 			};
 		}
 
@@ -420,14 +670,15 @@ export class RasManager {
 		removePidFileIfOwned(pidFile);
 
 		// 3. Ищем бинарь ras
-		const rasBin = this.resolveRas(options.platformRoots, options.requestedVersion);
+		const rasBin = this.resolveRas(options.platformRoots, requestedVersion);
 		if (!rasBin) {
 			const exeName = platformBinaryFileName('ras', process.platform);
+			const versionSuffix = requestedVersion ? ` (версия ${requestedVersion})` : '';
 			return {
 				ok: false,
 				status: 'stopped',
 				port: rasPort,
-				message: `Исполняемый файл ${exeName} не найден. Укажите каталог установки платформы в настройке ${PLATFORM_PATH_SETTING_TITLE}.`,
+				message: `Исполняемый файл ${exeName}${versionSuffix} не найден. Укажите каталог установки платформы в настройке ${PLATFORM_PATH_SETTING_TITLE}.`,
 			};
 		}
 
@@ -459,6 +710,7 @@ export class RasManager {
 			pidFile,
 			ragentHost,
 			ragentPort,
+			...(requestedVersion ? { platformVersion: requestedVersion } : {}),
 			exited: false,
 		};
 		this.ownedByPort.set(rasPort, owned);
@@ -469,6 +721,7 @@ export class RasManager {
 				port: rasPort,
 				ragentHost,
 				ragentPort,
+				...(requestedVersion ? { platformVersion: requestedVersion } : {}),
 				ownerPid: process.pid,
 				startedAt: new Date().toISOString(),
 			});

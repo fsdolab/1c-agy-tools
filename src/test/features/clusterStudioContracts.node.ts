@@ -113,3 +113,16 @@ test('Консоль кластеров 1С: фильтры по ИБ и сох�
 	assert.equal(resolveDraftCredentialPassword('', undefined), '');
 	assert.equal(resolveDraftCredentialPassword(undefined, undefined), '');
 });
+
+test('Консоль кластеров 1С: контракт режима localProxy и автоподбора свободного порта RAS', () => {
+	const panel = read(path.join('src', 'features', 'clusters', 'clusterStudioPanel.ts'));
+	const js = read(path.join(WEBVIEW, 'cluster-studio.js'));
+	const sidebarJs = read(path.join(WEBVIEW, 'cluster-sidebar.js'));
+
+	assert.ok(panel.includes('suggestFreeRasPort'), 'host должен обрабатывать suggestFreeRasPort');
+	assert.ok(panel.includes('freeRasPortSuggested'), 'host должен отправлять freeRasPortSuggested');
+	assert.ok(panel.includes('draftProxyReady'), 'host должен отправлять draftProxyReady');
+	assert.ok(js.includes('localProxy') && js.includes('suggestFreeRasPort') && js.includes('freeRasPortSuggested'));
+	assert.ok(js.includes('draftProxyReady'));
+	assert.ok(sidebarJs.includes('localProxy'));
+});

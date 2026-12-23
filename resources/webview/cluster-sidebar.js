@@ -68,7 +68,8 @@ function render() {
 
 	const q = searchText.trim().toLowerCase();
 	for (const srv of servers) {
-		const matchesServer = !q || (srv.name + ' ' + srv.host + ':' + srv.port).toLowerCase().includes(q);
+		const searchTarget = (srv.name + ' ' + srv.host + ':' + srv.port + ' ' + (srv.ragentHost || '') + ':' + (srv.ragentPort || '')).toLowerCase();
+		const matchesServer = !q || searchTarget.includes(q);
 		const matchingClusters = srv.clusters.filter((cl) => {
 			if (!q || matchesServer) { return true; }
 			if ((cl.name + ' ' + cl.address).toLowerCase().includes(q)) { return true; }
@@ -79,14 +80,19 @@ function render() {
 		const card = el('div', 'clb-card');
 		const head = el('div', 'clb-card-head');
 		const chev = el('span', 'clb-chev', srv.expanded ? '▾' : '▸');
-		const dotClass = srv.status === 'owned' ? 'is-ok' : srv.status === 'external' ? 'is-info' : 'is-fail';
+		const dotClass = srv.rasConflict ? 'is-fail' : srv.status === 'owned' ? 'is-ok' : srv.status === 'external' ? 'is-info' : 'is-fail';
 		const dot = el('span', 'clb-dot ' + dotClass);
 		const meta = el('div', 'clb-meta');
 		meta.appendChild(el('div', 'clb-title', srv.name));
-		meta.appendChild(el('div', 'clb-sub', srv.host + ':' + srv.port));
+		const subAddr = srv.rasMode === 'localProxy'
+			? '127.0.0.1:' + srv.port + ' → ' + srv.ragentHost + ':' + srv.ragentPort
+			: (srv.ragentPort && Number(srv.ragentPort) !== 1540
+				? srv.host + ':' + srv.port + ' (ragent :' + srv.ragentPort + ')'
+				: srv.host + ':' + srv.port);
+		meta.appendChild(el('div', 'clb-sub', subAddr));
 
-		const pillClass = srv.status === 'owned' ? 'is-ok' : srv.status === 'external' ? 'is-info' : 'is-fail';
-		const pillText = srv.status === 'owned' ? 'RAS лок.' : srv.status === 'external' ? 'RAS' : 'Оффлайн';
+		const pillClass = srv.rasConflict ? 'is-fail' : srv.status === 'owned' ? 'is-ok' : srv.status === 'external' ? 'is-info' : 'is-fail';
+		const pillText = srv.rasConflict ? 'Конфликт' : srv.status === 'owned' ? 'RAS лок.' : srv.status === 'external' ? 'RAS' : 'Оффлайн';
 		const pill = el('span', 'clb-pill ' + pillClass, pillText);
 
 		head.append(chev, dot, meta, pill);
@@ -110,7 +116,8 @@ function render() {
 		// 1-клик запуск RAS прямо на оффлайн-карточке!
 		if (srv.status === 'stopped') {
 			const bar = el('div', 'clb-inline-bar');
-			const startBtn = el('button', 'clb-btn clb-btn-sm clb-btn-primary', '▶ Запустить RAS');
+			const startLabel = (!srv.isLocal && srv.rasMode !== 'localProxy') ? '▶ Лок. RAS-прокси' : '▶ Запустить RAS';
+			const startBtn = el('button', 'clb-btn clb-btn-sm clb-btn-primary', startLabel);
 			startBtn.addEventListener('click', (e) => {
 				e.stopPropagation();
 				post({ type: 'startLocalRas', connectionId: srv.id });
@@ -141,6 +148,8 @@ function render() {
 
 		if (srv.error) {
 			card.appendChild(el('div', 'clb-err', srv.error));
+		} else if (srv.rasConflict) {
+			card.appendChild(el('div', 'clb-err', srv.rasConflict));
 		}
 
 		if (srv.expanded && matchingClusters.length > 0) {

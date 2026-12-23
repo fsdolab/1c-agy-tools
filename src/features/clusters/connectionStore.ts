@@ -11,7 +11,8 @@
 
 import type * as vscode from 'vscode';
 import { CONNECTIONS_STATE_KEY, DEFAULT_RAS_PORT, SYNCED_STATE_KEYS } from './constants';
-import type { ClusterConnection } from './model';
+import type { ClusterConnection, RasConnectionMode } from './model';
+import { isLocalHost, isSameRagentTarget, resolveConnectionEndpoints } from './rasManager';
 
 /** Глобальное состояние: у него, в отличие от рабочего, есть синхронизация. */
 export type SyncedMemento = vscode.Memento & {
@@ -24,6 +25,9 @@ export interface ConnectionInput {
 	host: string;
 	port: number;
 	platformVersion?: string;
+	rasMode?: RasConnectionMode;
+	ragentHost?: string;
+	ragentPort?: number;
 }
 
 /**
@@ -85,10 +89,24 @@ export function normalizeStoredConnection(
 	raw: Partial<ClusterConnection>,
 	index: number
 ): ClusterConnection | undefined {
-	const host = typeof raw.host === 'string' ? raw.host.trim() : '';
-	if (host === '') {
+	const rawHost = typeof raw.host === 'string' ? raw.host.trim() : '';
+	const isLocalProxy = raw.rasMode === 'localProxy';
+	const rawRagentHost = typeof raw.ragentHost === 'string' ? raw.ragentHost.trim() : '';
+	const host = isLocalProxy ? '127.0.0.1' : rawHost;
+	if (!isLocalProxy && host === '') {
 		return undefined;
 	}
+	const ragentHost = rawRagentHost || (isLocalProxy && rawHost && !isLocalHost(rawHost) ? rawHost : '');
+	if (isLocalProxy && ragentHost === '' && rawHost === '') {
+		return undefined;
+	}
+	const ragentPort =
+		typeof raw.ragentPort === 'number' &&
+		Number.isInteger(raw.ragentPort) &&
+		raw.ragentPort >= 1 &&
+		raw.ragentPort <= 65535
+			? raw.ragentPort
+			: undefined;
 	const port = typeof raw.port === 'number' && raw.port >= 1 && raw.port <= 65535 ? raw.port : DEFAULT_RAS_PORT;
 	const id = typeof raw.id === 'string' && raw.id.trim() !== '' ? raw.id : `connection-${index + 1}`;
 	const name = typeof raw.name === 'string' && raw.name.trim() !== '' ? raw.name.trim() : `${host}:${port}`;
@@ -101,6 +119,9 @@ export function normalizeStoredConnection(
 			typeof raw.platformVersion === 'string' && raw.platformVersion.trim() !== ''
 				? raw.platformVersion.trim()
 				: undefined,
+		...(isLocalProxy ? { rasMode: 'localProxy' as const } : {}),
+		...(ragentHost ? { ragentHost } : {}),
+		...(ragentPort !== undefined ? { ragentPort } : {}),
 	};
 }
 
@@ -140,6 +161,28 @@ export class ConnectionStore {
 		);
 	}
 
+	/** Подключение, обслуживающее указанный `ragentHost:ragentPort`. */
+	findByRagent(ragentHost: string, ragentPort: number): ClusterConnection | undefined {
+		return this.items.find((item) =>
+			isSameRagentTarget(resolveConnectionEndpoints(item), { ragentHost, ragentPort })
+		);
+	}
+
+	/** Множество локальных портов RAS, занятых сохранёнными подключениями. */
+	listLocalRasPorts(excludeId?: string): Set<number> {
+		const ports = new Set<number>();
+		for (const item of this.items) {
+			if (excludeId && item.id === excludeId) {
+				continue;
+			}
+			const ep = resolveConnectionEndpoints(item);
+			if (ep.isLocalRas) {
+				ports.add(ep.rasPort);
+			}
+		}
+		return ports;
+	}
+
 	/** Есть ли хотя бы одно подключение. */
 	isEmpty(): boolean {
 		return this.items.length === 0;
@@ -152,12 +195,24 @@ export class ConnectionStore {
 	 * @returns Созданное подключение
 	 */
 	async add(input: ConnectionInput): Promise<ClusterConnection> {
+		const isLocalProxy = input.rasMode === 'localProxy';
+		const ragentHost = input.ragentHost?.trim() || undefined;
+		const ragentPort =
+			typeof input.ragentPort === 'number' &&
+			Number.isInteger(input.ragentPort) &&
+			input.ragentPort >= 1 &&
+			input.ragentPort <= 65535
+				? input.ragentPort
+				: undefined;
 		const connection: ClusterConnection = {
 			id: this.nextId(),
 			name: input.name,
-			host: input.host,
+			host: isLocalProxy ? '127.0.0.1' : input.host,
 			port: input.port,
 			platformVersion: input.platformVersion || undefined,
+			...(isLocalProxy ? { rasMode: 'localProxy' as const } : {}),
+			...(ragentHost ? { ragentHost } : {}),
+			...(ragentPort !== undefined ? { ragentPort } : {}),
 		};
 		this.items.push(connection);
 		await this.save();
@@ -176,10 +231,34 @@ export class ConnectionStore {
 		if (!connection) {
 			return undefined;
 		}
+		const isLocalProxy = input.rasMode === 'localProxy';
+		const ragentHost = input.ragentHost?.trim() || undefined;
+		const ragentPort =
+			typeof input.ragentPort === 'number' &&
+			Number.isInteger(input.ragentPort) &&
+			input.ragentPort >= 1 &&
+			input.ragentPort <= 65535
+				? input.ragentPort
+				: undefined;
 		connection.name = input.name;
-		connection.host = input.host;
+		connection.host = isLocalProxy ? '127.0.0.1' : input.host;
 		connection.port = input.port;
 		connection.platformVersion = input.platformVersion || undefined;
+		if (isLocalProxy) {
+			connection.rasMode = 'localProxy';
+		} else {
+			delete connection.rasMode;
+		}
+		if (ragentHost) {
+			connection.ragentHost = ragentHost;
+		} else {
+			delete connection.ragentHost;
+		}
+		if (ragentPort !== undefined) {
+			connection.ragentPort = ragentPort;
+		} else {
+			delete connection.ragentPort;
+		}
 		await this.save();
 		return connection;
 	}

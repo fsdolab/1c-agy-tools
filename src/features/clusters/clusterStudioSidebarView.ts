@@ -30,7 +30,14 @@ import type { ClusterInfo, InfobaseInfo } from './model';
 import {
 	DEFAULT_RAGENT_PORT,
 	DEFAULT_RAS_PORT,
+	evaluateConnectionRasStatus,
 	extractServersFromInfobases,
+	inferRagentPort,
+	isLikelyRagentPort,
+	isLocalHost,
+	probeTcpPort,
+	resolveConnectionEndpoints,
+	suggestRasPort,
 	type RasManager,
 	type RasOwnershipStatus,
 } from './rasManager';
@@ -55,6 +62,7 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 	private readonly infobasesByCluster = new Map<string, InfobaseInfo[]>();
 	private readonly errorsByConn = new Map<string, string>();
 	private readonly statusByConn = new Map<string, RasOwnershipStatus>();
+	private readonly conflictByConn = new Map<string, string>();
 
 	constructor(
 		private readonly store: ConnectionStore,
@@ -119,12 +127,22 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 		// Параллельные быстрые TCP-зонды (максимум ~500 мс на все серверы!)
 		if (this.rasManager && conns.length > 0) {
 			const map = await this.rasManager.getPortStatusesBatch(
-				conns.map((c) => ({ host: c.host, port: c.port }))
+				conns.map((c) => {
+					const ep = resolveConnectionEndpoints(c);
+					return { host: ep.rasHost, port: ep.rasPort };
+				})
 			);
 			this.statusByConn.clear();
+			this.conflictByConn.clear();
 			for (const conn of conns) {
-				const key = `${conn.host.trim().toLowerCase()}:${conn.port}`;
-				this.statusByConn.set(conn.id, map.get(key) ?? 'stopped');
+				const ep = resolveConnectionEndpoints(conn);
+				const key = `${ep.rasHost.trim().toLowerCase()}:${ep.rasPort}`;
+				const rawStatus = map.get(key) ?? 'stopped';
+				const evaluation = evaluateConnectionRasStatus(conn, rawStatus, this.rasManager);
+				this.statusByConn.set(conn.id, evaluation.status);
+				if (evaluation.conflict) {
+					this.conflictByConn.set(conn.id, evaluation.conflict);
+				}
 			}
 		}
 
@@ -161,7 +179,18 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 		}
 		this.errorsByConn.delete(connectionId);
 		this.clustersByConn.set(connectionId, res.value);
-		this.statusByConn.set(connectionId, this.rasManager?.isOwnedPort(conn.port) ? 'owned' : 'external');
+		const ep = resolveConnectionEndpoints(conn);
+		const evalRes = evaluateConnectionRasStatus(
+			conn,
+			this.rasManager?.isOwnedPort(ep.rasPort) && ep.isLocalRas ? 'owned' : 'external',
+			this.rasManager
+		);
+		this.statusByConn.set(connectionId, evalRes.status);
+		if (evalRes.conflict) {
+			this.conflictByConn.set(connectionId, evalRes.conflict);
+		} else {
+			this.conflictByConn.delete(connectionId);
+		}
 	}
 
 	private async loadClusterInfobases(connectionId: string, clusterId: string, force: boolean): Promise<void> {
@@ -178,8 +207,9 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 	private pushState(): void {
 		const conns = this.store.list();
 		const servers = conns.map((conn) => {
-			const status = this.statusByConn.get(conn.id) ?? this.rasManager?.getCachedStatus(conn.host, conn.port) ?? 'stopped';
-			const isLocal = isLocalHost(conn.host);
+			const ep = resolveConnectionEndpoints(conn);
+			const status = this.statusByConn.get(conn.id) ?? this.rasManager?.getCachedStatus(ep.rasHost, ep.rasPort) ?? 'stopped';
+			const isLocal = ep.isLocalRas;
 			const clusters = (this.clustersByConn.get(conn.id) ?? []).map((cl) => {
 				const clKey = `${conn.id}::${cl.id}`;
 				const infobases = (this.infobasesByCluster.get(clKey) ?? []).map((ib) => {
@@ -203,8 +233,12 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 			return {
 				id: conn.id,
 				name: conn.name,
-				host: conn.host,
-				port: conn.port,
+				host: ep.rasHost,
+				port: ep.rasPort,
+				rasMode: ep.rasMode,
+				ragentHost: ep.ragentHost,
+				ragentPort: ep.ragentPort,
+				rasConflict: this.conflictByConn.get(conn.id) ?? '',
 				status,
 				isLocal,
 				expanded: this.expandedConnections.has(conn.id),
@@ -273,10 +307,41 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 				}
 				let added = 0;
 				for (const c of candidates) {
-					if (!this.store.findByAddress(c.host, c.rasPort)) {
-						await this.store.add({ name: c.host, host: c.host, port: c.rasPort });
-						added += 1;
+					if (this.store.findByRagent(c.host, c.ragentPort) || this.store.findByAddress(c.host, c.rasPort)) {
+						continue;
 					}
+					if (isLocalHost(c.host)) {
+						await this.store.add({
+							name: c.ragentPort === DEFAULT_RAGENT_PORT ? c.host : `${c.host} (:${c.ragentPort})`,
+							host: c.host,
+							port: c.rasPort,
+							ragentHost: c.host,
+							ragentPort: c.ragentPort,
+						});
+					} else {
+						const remoteRasOk = await probeTcpPort(c.host, c.rasPort, 400);
+						if (remoteRasOk) {
+							await this.store.add({
+								name: c.ragentPort === DEFAULT_RAGENT_PORT ? c.host : `${c.host}:${c.ragentPort}`,
+								host: c.host,
+								port: c.rasPort,
+								ragentPort: c.ragentPort,
+							});
+						} else {
+							const freePort = this.rasManager
+								? await this.rasManager.findFreeLocalPort(c.rasPort, this.store.listLocalRasPorts())
+								: c.rasPort;
+							await this.store.add({
+								name: `${c.host}:${c.ragentPort}`,
+								host: '127.0.0.1',
+								port: freePort,
+								rasMode: 'localProxy',
+								ragentHost: c.host,
+								ragentPort: c.ragentPort,
+							});
+						}
+					}
+					added += 1;
 				}
 				notifyQuiet(added > 0 ? `Добавлено серверов из ibases.v8i: ${added}` : 'Все серверы из ibases.v8i уже добавлены.');
 				await this.refresh({ force: false });
@@ -311,29 +376,59 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 					return;
 				}
 				const conn = msg.connectionId ? this.store.get(msg.connectionId) : undefined;
-				const ragentHost = conn?.host ?? '127.0.0.1';
-				const rasPort = conn?.port ?? DEFAULT_RAS_PORT;
+				let ragentHost = '127.0.0.1';
+				let ragentPort = DEFAULT_RAGENT_PORT;
+				let rasPort = DEFAULT_RAS_PORT;
+				let updatedConn = conn;
+				if (conn) {
+					const ep = resolveConnectionEndpoints(conn);
+					if (ep.rasMode !== 'localProxy' && !isLocalHost(ep.rasHost)) {
+						ragentHost = ep.rasHost;
+						ragentPort = isLikelyRagentPort(ep.rasPort)
+							? ep.rasPort
+							: (conn.ragentPort ?? inferRagentPort(ep.rasPort));
+						rasPort = await this.rasManager.findFreeLocalPort(
+							suggestRasPort(ragentPort),
+							this.store.listLocalRasPorts(conn.id)
+						);
+						updatedConn = await this.store.update(conn.id, {
+							name: conn.name,
+							host: '127.0.0.1',
+							port: rasPort,
+							platformVersion: conn.platformVersion,
+							rasMode: 'localProxy',
+							ragentHost,
+							ragentPort,
+						}) ?? conn;
+					} else {
+						ragentHost = ep.ragentHost;
+						ragentPort = ep.ragentPort;
+						rasPort = ep.rasPort;
+					}
+				}
 				const res = await this.rasManager.startLocalRas({
 					ragentHost,
-					ragentPort: DEFAULT_RAGENT_PORT,
+					ragentPort,
 					rasPort,
 					platformRoots: projectPlatformRoots(),
-					requestedVersion: conn?.platformVersion ?? projectPlatformVersion(),
+					requestedVersion: updatedConn?.platformVersion ?? projectPlatformVersion(),
 				});
 				if (!res.ok) {
 					void vscode.window.showErrorMessage(res.message);
 					return;
 				}
-				if (conn) {
-					this.service.invalidateConnection(conn);
-					this.expandedConnections.add(conn.id);
+				if (updatedConn) {
+					this.service.invalidateConnection(updatedConn);
+					this.expandedConnections.add(updatedConn.id);
 				} else {
 					this.service.clearCache();
 					if (!this.store.findByAddress(ragentHost, rasPort)) {
 						const created = await this.store.add({
 							name: ragentHost,
-							host: ragentHost,
+							host: '127.0.0.1',
 							port: rasPort,
+							ragentHost,
+							ragentPort,
 						});
 						this.expandedConnections.add(created.id);
 					}
@@ -359,11 +454,6 @@ export class ClusterStudioSidebarView implements vscode.WebviewViewProvider, vsc
 			}
 		}
 	}
-}
-
-function isLocalHost(host: string): boolean {
-	const norm = host.trim().toLowerCase();
-	return norm === 'localhost' || norm === '127.0.0.1' || norm === '::1' || norm === '[::1]';
 }
 
 async function buildHtml(webview: vscode.Webview, extensionUri: vscode.Uri): Promise<string> {

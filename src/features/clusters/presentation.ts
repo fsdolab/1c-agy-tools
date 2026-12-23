@@ -19,7 +19,7 @@ import type {
 	ServerInfo,
 	SessionInfo,
 } from './model';
-import type { RasOwnershipStatus } from './rasManager';
+import { DEFAULT_RAGENT_PORT, resolveConnectionEndpoints, type RasOwnershipStatus } from './rasManager';
 
 /** Подпись узла: заголовок и уточнение справа. */
 export interface NodePresentation {
@@ -122,14 +122,23 @@ export function connectionPresentation(
 	connection: ClusterConnection,
 	rasStatus?: RasOwnershipStatus
 ): NodePresentation {
-	const address = `${connection.host}:${connection.port}`;
+	const ep = resolveConnectionEndpoints(connection);
+	const address =
+		ep.rasMode === 'localProxy'
+			? `127.0.0.1:${ep.rasPort} → ${ep.ragentHost}:${ep.ragentPort}`
+			: `${ep.rasHost}:${ep.rasPort}`;
 	const statusLabel =
 		rasStatus === 'owned'
 			? 'локальный RAS (запущен расширением)'
 			: rasStatus === 'external'
 				? 'RAS подключён'
 				: undefined;
-	const tooltip = [connection.name, `Сервер администрирования: ${address}`];
+	const tooltip = [connection.name, `Сервер администрирования: ${ep.rasHost}:${ep.rasPort}`];
+	if (ep.rasMode === 'localProxy') {
+		tooltip.push(`Режим: локальный RAS-прокси → ${ep.ragentHost}:${ep.ragentPort}`);
+	} else if (connection.ragentPort !== undefined && ep.ragentPort !== DEFAULT_RAGENT_PORT) {
+		tooltip.push(`Агент сервера (ragent): ${ep.ragentHost}:${ep.ragentPort}`);
+	}
 	if (statusLabel) {
 		tooltip.push(`Статус RAS: ${statusLabel}`);
 	}

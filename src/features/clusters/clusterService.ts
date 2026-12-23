@@ -88,6 +88,7 @@ import {
 	type ServerInfo,
 	type SessionInfo,
 } from './model';
+import { resolveConnectionEndpoints } from './rasManager';
 import { attributeAuthFailure, type RacAuthRole, type RacFailure, type RacRecord } from './racOutput';
 
 /** Итог проверки подключения. */
@@ -154,9 +155,12 @@ export class ClusterService {
 	}
 
 	/** Инвалидирует кэш подключения (и negative health cache транспорта). */
-	invalidateConnection(connection: Pick<ClusterConnection, 'id' | 'host' | 'port'>): void {
+	invalidateConnection(
+		connection: Pick<ClusterConnection, 'id' | 'host' | 'port' | 'rasMode' | 'ragentHost' | 'ragentPort'>
+	): void {
+		const ep = resolveConnectionEndpoints(connection);
 		this.snapshotCache.invalidateConnection(connection.id);
-		this.client.invalidateHostHealth?.(connection.host, connection.port);
+		this.client.invalidateHostHealth?.(ep.rasHost, ep.rasPort);
 	}
 
 	/** Инвалидирует кэш одного кластера. */
@@ -182,8 +186,9 @@ export class ClusterService {
 	 * @returns Адрес и учётные данные администраторов кластера и агента
 	 */
 	private async scope(connection: ClusterConnection): Promise<RacScope> {
+		const ep = resolveConnectionEndpoints(connection);
 		return {
-			address: racAddress(connection.host, connection.port),
+			address: racAddress(ep.rasHost, ep.rasPort),
 			cluster: await this.credentials.resolveRole('cluster', connection.id),
 			agent: await this.credentials.resolveRole('agent', connection.id),
 		};
@@ -241,8 +246,9 @@ export class ClusterService {
 		connection: ClusterConnection,
 		clusterId: string
 	): Promise<ClusterScope> {
+		const ep = resolveConnectionEndpoints(connection);
 		return {
-			address: racAddress(connection.host, connection.port),
+			address: racAddress(ep.rasHost, ep.rasPort),
 			// Внутри кластера набор ищется точнее: сначала привязка к кластеру
 			cluster: await this.credentials.resolveClusterAdmin(connection.id, clusterId),
 			agent: await this.credentials.resolveRole('agent', connection.id),
@@ -387,9 +393,10 @@ export class ClusterService {
 		connection: ClusterConnection,
 		clusterAuth?: RacCredentials
 	): Promise<ServiceResult<ConnectionCheck>> {
+		const ep = resolveConnectionEndpoints(connection);
 		const resolved = clusterAuth ?? (await this.credentials.resolveRole('cluster', connection.id));
 		const scope: RacScope = {
-			address: racAddress(connection.host, connection.port),
+			address: racAddress(ep.rasHost, ep.rasPort),
 			cluster: resolved,
 		};
 
@@ -431,9 +438,10 @@ export class ClusterService {
 		clusterId: string,
 		clusterAuth: RacCredentials
 	): Promise<ServiceResult<void>> {
+		const ep = resolveConnectionEndpoints(connection);
 		const result = await this.client.run(
 			buildInfobaseListArgs({
-				address: racAddress(connection.host, connection.port),
+				address: racAddress(ep.rasHost, ep.rasPort),
 				cluster: clusterAuth,
 				clusterId,
 			}),
@@ -457,8 +465,9 @@ export class ClusterService {
 		connection: ClusterConnection,
 		agentAuth: RacCredentials
 	): Promise<ServiceResult<void>> {
+		const ep = resolveConnectionEndpoints(connection);
 		const scope: RacScope = {
-			address: racAddress(connection.host, connection.port),
+			address: racAddress(ep.rasHost, ep.rasPort),
 			agent: agentAuth,
 		};
 		const result = await this.client.run(buildAgentAdminListArgs(scope), {

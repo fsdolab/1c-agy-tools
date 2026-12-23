@@ -5,7 +5,7 @@
  */
 
 import type { CredentialRole, CredentialSet } from '../credentials';
-import type { ClusterConnection } from '../model';
+import type { ClusterConnection, RasConnectionMode } from '../model';
 
 /** Подключение в форме. */
 export interface ConnectionDraft {
@@ -15,6 +15,12 @@ export interface ConnectionDraft {
 	host: string;
 	port: number;
 	platformVersion: string;
+	/** Режим подключения: 'direct' или 'localProxy'. */
+	rasMode?: RasConnectionMode;
+	/** Адрес центрального сервера (ragent) для localProxy или диагностики. */
+	ragentHost?: string;
+	/** Порт центрального сервера (ragent), например 1540 или 2040. */
+	ragentPort?: number;
 	/** Набор администратора кластера для этого подключения; пусто — не задан. */
 	clusterSetId: string;
 	/** Набор администратора центрального сервера; пусто — не задан. */
@@ -53,6 +59,9 @@ export interface EditorTarget {
 
 /** Пустая заготовка подключения: ещё не начали заполнять. */
 export function isBlankConnectionDraft(draft: ConnectionDraft): boolean {
+	if (draft.rasMode === 'localProxy') {
+		return draft.name.trim() === '' && (draft.ragentHost ?? '').trim() === '';
+	}
 	return draft.name.trim() === '' && draft.host.trim() === '';
 }
 
@@ -67,8 +76,28 @@ export function validateConnectionDraft(draft: ConnectionDraft): string[] {
 	if (draft.name.trim() === '') {
 		problems.push('не задано название');
 	}
-	if (draft.host.trim() === '') {
-		problems.push('не задан адрес сервера администрирования');
+	if (draft.rasMode === 'localProxy') {
+		if ((draft.ragentHost ?? '').trim() === '') {
+			problems.push('не задан адрес центрального сервера (ragent)');
+		}
+		if (
+			typeof draft.ragentPort !== 'number' ||
+			!Number.isInteger(draft.ragentPort) ||
+			draft.ragentPort < 1 ||
+			draft.ragentPort > 65535
+		) {
+			problems.push('порт ragent должен быть числом от 1 до 65535');
+		}
+	} else {
+		if (draft.host.trim() === '') {
+			problems.push('не задан адрес сервера администрирования');
+		}
+		if (
+			draft.ragentPort !== undefined &&
+			(!Number.isInteger(draft.ragentPort) || draft.ragentPort < 1 || draft.ragentPort > 65535)
+		) {
+			problems.push('порт ragent должен быть числом от 1 до 65535');
+		}
 	}
 	if (!Number.isInteger(draft.port) || draft.port < 1 || draft.port > 65535) {
 		problems.push('порт должен быть числом от 1 до 65535');
@@ -87,6 +116,9 @@ export function toConnectionDraft(connection: ClusterConnection): ConnectionDraf
 		host: connection.host,
 		port: connection.port,
 		platformVersion: connection.platformVersion ?? '',
+		...(connection.rasMode ? { rasMode: connection.rasMode } : {}),
+		...(connection.ragentHost ? { ragentHost: connection.ragentHost } : {}),
+		...(connection.ragentPort !== undefined ? { ragentPort: connection.ragentPort } : {}),
 		clusterSetId: '',
 		agentSetId: '',
 	};

@@ -175,4 +175,45 @@ suite('подключения к кластерам: хранилище', () => 
 
 		assert.strictEqual(storeOn(state).isEmpty(), true);
 	});
+
+	test('localProxy сохраняет rasMode/ragentHost/ragentPort, нормализует host в 127.0.0.1 и ищется через findByRagent', async () => {
+		const state = new FakeMemento();
+		const store = storeOn(state);
+		const local83 = await store.add({ name: 'Local 8.3', host: '127.0.0.1', port: 1545 });
+		const local85 = await store.add({
+			name: 'Local 8.5',
+			host: 'localhost',
+			port: 2045,
+			ragentHost: 'localhost',
+			ragentPort: 2040,
+		});
+		const proxy = await store.add({
+			name: 'KDM 2040',
+			host: 'srv-remote',
+			port: 2046,
+			rasMode: 'localProxy',
+			ragentHost: 'srv-remote',
+			ragentPort: 2040,
+		});
+
+		assert.strictEqual(proxy.host, '127.0.0.1');
+		assert.strictEqual(proxy.rasMode, 'localProxy');
+		assert.strictEqual(proxy.ragentHost, 'srv-remote');
+		assert.strictEqual(proxy.ragentPort, 2040);
+
+		const reopened = storeOn(state);
+		assert.strictEqual(reopened.findByRagent('srv-remote', 2040)?.id, proxy.id);
+		assert.strictEqual(reopened.findByRagent('127.0.0.1', 2040)?.id, local85.id);
+		assert.deepStrictEqual([...reopened.listLocalRasPorts()].sort((a, b) => a - b), [1545, 2045, 2046]);
+		assert.deepStrictEqual([...reopened.listLocalRasPorts(proxy.id)].sort((a, b) => a - b), [1545, 2045]);
+
+		// При переключении обратно на direct служебные поля localProxy очищаются
+		await reopened.update(proxy.id, { name: 'KDM Direct', host: 'srv-remote', port: 2045 });
+		const updated = reopened.get(proxy.id);
+		assert.strictEqual(updated?.host, 'srv-remote');
+		assert.strictEqual(updated?.rasMode, undefined);
+		assert.strictEqual(updated?.ragentHost, undefined);
+		assert.strictEqual(updated?.ragentPort, undefined);
+		assert.strictEqual(local83.id, 'connection-1');
+	});
 });
