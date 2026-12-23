@@ -19,7 +19,8 @@ coverage/
 *.test.d.ts
 
 # Временные файлы
-**/.agt/
+/.agt/
+resources/**/.agt/
 *.log
 *.tmp
 *.cache

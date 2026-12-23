@@ -104,7 +104,7 @@ export interface IbSimpleCredentials {
 }
 
 function foldKey(value: string): string {
-	return process.platform === 'win32' ? value.toLowerCase() : value;
+	return value.toLowerCase();
 }
 
 /**

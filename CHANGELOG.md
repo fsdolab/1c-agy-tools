@@ -5,6 +5,13 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.105] - 2026-12-23
+
+### Исправлено (`PUBLIC_MIT`) — кроссплатформенная совместимость Linux CI
+- **Дедупликация имён расширений и проектов (`src/features/ibases/infobaseExtensionsCore.ts`):** `foldKey` теперь выполняет регистронезависимую нормализацию на всех ОС (имена расширений 1С и проектов EDT регистронезависимы на Linux/macOS/Windows), устранены падения `infobaseExtensionsCore.node.ts` в `ubuntu-latest`.
+- **Классификация корней Windows-диска на Linux (`src/features/projects/projectRemovalCore.ts`):** `validateProjectTrashTarget` теперь распознаёт `C:\` и `C:/` как `filesystem_root` (а не `not_absolute`) и на POSIX-платформах.
+- **Тестовые фикстуры `workspaceProjects` (`.gitignore`):** добавлены 17 маркеров `src/test/fixtures/workspaceProjects/**/.agt/infobase-links.json`, правила `.gitignore` сужены до `/.agt/` и `resources/**/.agt/`.
+
 ## [0.9.104] - 2026-12-23
 
 ### Удалено и упрощено (`PUBLIC_MIT`) — 4 волны полной очистки донорского наследия

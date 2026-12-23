@@ -203,8 +203,8 @@ export function validateProjectTrashTarget(
 
 	// 2. not_absolute (включая drive-relative вида 'C:foo')
 	const isWindowsDriveRelative = /^[a-zA-Z]:[^\\/]/.test(trimmed);
-	const isWindowsDriveOnly = /^[a-zA-Z]:$/.test(trimmed);
-	if (isWindowsDriveRelative || (!isWindowsDriveOnly && !path.isAbsolute(trimmed))) {
+	const isWindowsDriveRoot = /^[a-zA-Z]:[\\/]*$/.test(trimmed);
+	if (isWindowsDriveRelative || (!isWindowsDriveRoot && !path.isAbsolute(trimmed))) {
 		return {
 			ok: false,
 			reason: 'not_absolute',
