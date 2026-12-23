@@ -73,6 +73,7 @@ export interface NativeProcessResult {
 	readonly output: string;
 	readonly timedOut: boolean;
 	readonly cancelled: boolean;
+	readonly durationMs?: number;
 }
 
 function killTree(pid: number | undefined): void {
@@ -114,8 +115,9 @@ export function runNativeProcess(options: {
 	const secrets = options.secretsToMask ?? [];
 
 	return new Promise<NativeProcessResult>((resolve) => {
+		const startedAt = Date.now();
 		if (options.token?.isCancellationRequested) {
-			resolve({ ok: false, exitCode: -1, output: '', timedOut: false, cancelled: true });
+			resolve({ ok: false, exitCode: -1, output: '', timedOut: false, cancelled: true, durationMs: 0 });
 			return;
 		}
 
@@ -153,7 +155,7 @@ export function runNativeProcess(options: {
 			let fileLog = '';
 			if (options.outLogPath && fssync.existsSync(options.outLogPath)) {
 				try {
-					fileLog = decodeProcessOutput(fssync.readFileSync(options.outLogPath));
+					fileLog = decodeProcessOutput(fssync.readFileSync(options.outLogPath)).replace(/^\uFEFF/, '').trim();
 				} catch {
 					// ignore
 				}
@@ -175,6 +177,7 @@ export function runNativeProcess(options: {
 				output,
 				timedOut,
 				cancelled,
+				durationMs: Date.now() - startedAt,
 			});
 		};
 

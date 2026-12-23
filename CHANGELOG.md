@@ -5,6 +5,16 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.107] - 2026-12-23
+
+### Исправлено и улучшено (`PUBLIC_MIT`)
+- **Надёжная выгрузка крупных конфигураций (ERP / КА) в мастере создания проекта из ИБ (`infobaseExtensionsCore.ts`, `infobaseNativeOps.ts`, `createProjectFromInfobase.ts`):**
+  - Добавлен `HEAVY_IB_DUMP_TIMEOUT_MS = 3_600_000` (60 мин вместо 10 мин для `DumpConfigToFiles` и `-AllExtensions`; при большем `1c-agy-tools.edt.timeoutSeconds` берётся максимум).
+  - Добавлен `resolveStagingBaseDir` и `createShortStagingRoot`: временный XML-стейджинг перенесён из `%TEMP%` (диск `C:`) в короткий каталог `._agytmp_*` рядом с целевой рабочей областью (`c`, `ea`, `e0`, `cfg.log`, `ea.log`), чтобы избежать нехватки места на системном диске и лимита Windows `MAX_PATH` 260 символов (с автоматическим fallback на `os.tmpdir()`).
+  - В `runNativeProcess` добавлен `durationMs` и очистка ведущего UTF-8 BOM (`\uFEFF`) при чтении `/Out`-лога (3-байтовый пустой лог больше не маскирует отсутствие текста).
+  - Добавлены `formatElapsedDuration`, 5-секундный `onTick` прогресса с прошедшим временем и `formatDumpConfigFailure` (+ `countFilesFast` на сбое): при отмене, таймауте или пустом логе выводится точный код возврата, длительность, бинарник, каталог выгрузки, число успевших выгрузиться файлов и типовые причины для крупных ИБ.
+- **Тесты (`PUBLIC_MIT`):** в `infobaseExtensionsCore.node.ts` добавлены проверки `resolveStagingBaseDir`, `formatElapsedDuration` и всех веток `formatDumpConfigFailure`.
+
 ## [0.9.106] - 2026-12-23
 
 ### Добавлено и исправлено (`PUBLIC_MIT`) — Консоль кластеров 1С: локальный RAS-прокси, нестандартные порты `ragent` и мульти-версионность (8.3 + 8.5)

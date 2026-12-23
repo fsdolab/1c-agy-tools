@@ -49,12 +49,16 @@ import {
 } from './edtWorkspaceLayout';
 import { generateIgnoreFileContent, parseAndMergeDotEnv } from '../agy/agyCore';
 import {
+	HEAVY_IB_DUMP_TIMEOUT_MS,
 	buildDesignerDumpAllExtensionsArgs,
 	buildDesignerListExtensionsArgs,
 	buildIbcmdListExtensionsArgs,
 	extensionListCacheKey,
 	findDumpedExtensionDir,
+	formatDumpConfigFailure,
+	formatElapsedDuration,
 	parseInfobaseExtensionsOutput,
+	resolveStagingBaseDir,
 	toEdtShortRuntimeVersion,
 	type EdtExtensionsImportPlan,
 	type ExtensionImportSpec,
@@ -65,7 +69,6 @@ import {
 	upsertInfobaseLink,
 } from './infobaseLinksStore';
 import {
-	DEFAULT_IB_OP_TIMEOUT_MS,
 	prepareNativeEdtCli,
 	resolveOrPromptIbCredentials,
 	resolvePlatformBinaryForIb,
@@ -568,6 +571,51 @@ async function pickWorkspaceModeAndDirs(
 	};
 }
 
+/**
+ * Создаёт короткий каталог XML-стейджинга рядом с целевой рабочей областью
+ * (тот же диск и меньше глубина пути против Windows MAX_PATH 260), с fallback на `os.tmpdir()`.
+ */
+async function createShortStagingRoot(workspaceDir: string, fallbackPrefix: string): Promise<string> {
+	const preferredBase = resolveStagingBaseDir(workspaceDir, os.tmpdir());
+	try {
+		await fs.mkdir(preferredBase, { recursive: true });
+		return await fs.mkdtemp(path.join(preferredBase, '._agytmp_'));
+	} catch (err) {
+		log.warn(
+			`не удалось создать временный каталог в «${preferredBase}», использую системный temp: ${err instanceof Error ? err.message : String(err)}`
+		);
+		return await fs.mkdtemp(path.join(os.tmpdir(), fallbackPrefix));
+	}
+}
+
+/**
+ * Быстро подсчитывает количество выгруженных файлов (используется только для диагностики сбоя).
+ */
+async function countFilesFast(dir: string, limit = 50_000): Promise<number> {
+	let count = 0;
+	const stack: string[] = [dir];
+	while (stack.length > 0 && count < limit) {
+		const current = stack.pop()!;
+		let entries: fssync.Dirent[];
+		try {
+			entries = await fs.readdir(current, { withFileTypes: true });
+		} catch {
+			continue;
+		}
+		for (const entry of entries) {
+			if (entry.isDirectory()) {
+				stack.push(path.join(current, entry.name));
+			} else if (entry.isFile()) {
+				count += 1;
+				if (count >= limit) {
+					break;
+				}
+			}
+		}
+	}
+	return count;
+}
+
 async function exportXmlFromIb(options: {
 	readonly entry: Pick<InfobaseEntry, 'name' | 'connect' | 'version'>;
 	readonly creds: IbCredentials;
@@ -576,8 +624,11 @@ async function exportXmlFromIb(options: {
 	readonly platformVersion?: string;
 	readonly preferIbcmd?: boolean;
 	readonly logPath: string;
+	readonly timeoutMs?: number;
 	readonly token?: vscode.CancellationToken;
+	readonly onTick?: (elapsedMs: number) => void;
 }): Promise<{ ok: boolean; error?: string; cancelled?: boolean }> {
+	const timeoutMs = options.timeoutMs ?? HEAVY_IB_DUMP_TIMEOUT_MS;
 	const requestedVersion = options.platformVersion?.trim() || options.entry.version;
 	const fileDbDir = extractFileIbDirectory(options.entry.connect);
 	const ibcmdBin =
@@ -585,72 +636,98 @@ async function exportXmlFromIb(options: {
 			? resolvePlatformBinaryForIb('ibcmd', requestedVersion, undefined, options.platformVersion)
 			: undefined;
 
-	if (ibcmdBin && fileDbDir) {
-		const res = await runNativeProcess({
-			binary: ibcmdBin,
-			args: buildIbcmdExportXmlArgs({
-				dbPath: fileDbDir,
-				xmlDir: options.xmlDir,
-				creds: options.creds,
-				extensionName: options.extensionName,
-			}),
-			timeoutMs: DEFAULT_IB_OP_TIMEOUT_MS,
+	const startedAt = Date.now();
+	const tickTimer = options.onTick
+		? setInterval(() => options.onTick?.(Date.now() - startedAt), 5_000)
+		: undefined;
+	try {
+		if (ibcmdBin && fileDbDir) {
+			const res = await runNativeProcess({
+				binary: ibcmdBin,
+				args: buildIbcmdExportXmlArgs({
+					dbPath: fileDbDir,
+					xmlDir: options.xmlDir,
+					creds: options.creds,
+					extensionName: options.extensionName,
+				}),
+				timeoutMs,
+				token: options.token,
+				secretsToMask: [options.creds.password],
+			});
+			if (res.ok) {
+				return { ok: true };
+			}
+			if (res.cancelled) {
+				return { ok: false, cancelled: true, error: 'Операция отменена пользователем.' };
+			}
+			log.warn(`ibcmd config export не удался (код ${res.exitCode}), пробую 1cv8 DESIGNER: ${res.output}`);
+		}
+
+		const bin1cv8 = resolvePlatformBinaryForIb('1cv8', requestedVersion, undefined, options.platformVersion);
+		if (!bin1cv8) {
+			return {
+				ok: false,
+				error: `Не найден 1cv8. Укажите каталог установки платформы в настройке ${PLATFORM_PATH_SETTING_TITLE}.`,
+			};
+		}
+
+		const ibArgs = parseIbConnectionArgs(options.entry.connect);
+		if (ibArgs.length === 0) {
+			return { ok: false, error: `Некорректная строка подключения: ${options.entry.connect}` };
+		}
+
+		const args = ['DESIGNER', '/DisableStartupDialogs', '/DisableStartupMessages', '/DisableSplash', ...ibArgs];
+		if (options.creds.user) {
+			args.push('/N', options.creds.user);
+			if (options.creds.password) {
+				args.push('/P', options.creds.password);
+			}
+		}
+		args.push('/DumpConfigToFiles', options.xmlDir);
+		if (options.extensionName?.trim()) {
+			args.push('-Extension', options.extensionName.trim());
+		}
+		args.push('/Out', options.logPath);
+
+		const res = await run1cv8WithVersionRetry({
+			binary: bin1cv8,
+			args,
+			timeoutMs,
 			token: options.token,
+			outLogPath: options.logPath,
 			secretsToMask: [options.creds.password],
 		});
-		if (res.ok) {
-			return { ok: true };
+		if (!res.ok) {
+			const dumpedFileCount = res.cancelled ? 0 : await countFilesFast(options.xmlDir);
+			const error = formatDumpConfigFailure({
+				operation: options.extensionName
+					? `1cv8 DumpConfigToFiles (-Extension ${options.extensionName})`
+					: '1cv8 DumpConfigToFiles',
+				exitCode: res.exitCode,
+				timedOut: res.timedOut,
+				cancelled: res.cancelled,
+				output: res.output,
+				durationMs: res.durationMs ?? Date.now() - startedAt,
+				timeoutMs,
+				binary: bin1cv8,
+				xmlDir: options.xmlDir,
+				dumpedFileCount,
+			});
+			if (!res.cancelled) {
+				log.warn(`Сбой выгрузки XML из ИБ «${options.entry.name}»: ${error}`);
+			}
+			return {
+				ok: false,
+				cancelled: res.cancelled,
+				error,
+			};
 		}
-		if (res.cancelled) {
-			return { ok: false, cancelled: true, error: 'Операция отменена пользователем.' };
-		}
-		log.warn(`ibcmd config export не удался (код ${res.exitCode}), пробую 1cv8 DESIGNER: ${res.output}`);
-	}
-
-	const bin1cv8 = resolvePlatformBinaryForIb('1cv8', requestedVersion, undefined, options.platformVersion);
-	if (!bin1cv8) {
-		return {
-			ok: false,
-			error: `Не найден 1cv8. Укажите каталог установки платформы в настройке ${PLATFORM_PATH_SETTING_TITLE}.`,
-		};
-	}
-
-	const ibArgs = parseIbConnectionArgs(options.entry.connect);
-	if (ibArgs.length === 0) {
-		return { ok: false, error: `Некорректная строка подключения: ${options.entry.connect}` };
-	}
-
-	const args = ['DESIGNER', '/DisableStartupDialogs', '/DisableStartupMessages', '/DisableSplash', ...ibArgs];
-	if (options.creds.user) {
-		args.push('/N', options.creds.user);
-		if (options.creds.password) {
-			args.push('/P', options.creds.password);
+		return { ok: true };
+	} finally {
+		if (tickTimer) {
+			clearInterval(tickTimer);
 		}
 	}
-	args.push('/DumpConfigToFiles', options.xmlDir);
-	if (options.extensionName?.trim()) {
-		args.push('-Extension', options.extensionName.trim());
-	}
-	args.push('/Out', options.logPath);
-
-	const res = await run1cv8WithVersionRetry({
-		binary: bin1cv8,
-		args,
-		timeoutMs: DEFAULT_IB_OP_TIMEOUT_MS,
-		token: options.token,
-		outLogPath: options.logPath,
-		secretsToMask: [options.creds.password],
-	});
-	if (!res.ok) {
-		return {
-			ok: false,
-			cancelled: res.cancelled,
-			error: res.cancelled
-				? 'Операция отменена пользователем.'
-				: res.output || `1cv8 DumpConfigToFiles завершился с кодом ${res.exitCode}.`,
-		};
-	}
-	return { ok: true };
 }
 
 async function dumpAllExtensionsBatchFromIb(options: {
@@ -659,8 +736,11 @@ async function dumpAllExtensionsBatchFromIb(options: {
 	readonly dumpDir: string;
 	readonly platformVersion?: string;
 	readonly logPath: string;
+	readonly timeoutMs?: number;
 	readonly token?: vscode.CancellationToken;
+	readonly onTick?: (elapsedMs: number) => void;
 }): Promise<{ ok: boolean; dirs: string[]; error?: string; cancelled?: boolean }> {
+	const timeoutMs = options.timeoutMs ?? HEAVY_IB_DUMP_TIMEOUT_MS;
 	const requestedVersion = options.platformVersion?.trim() || options.entry.version;
 	const bin1cv8 = resolvePlatformBinaryForIb('1cv8', requestedVersion, undefined, options.platformVersion);
 	if (!bin1cv8) {
@@ -671,37 +751,61 @@ async function dumpAllExtensionsBatchFromIb(options: {
 		};
 	}
 	await fs.mkdir(options.dumpDir, { recursive: true });
-	const res = await run1cv8WithVersionRetry({
-		binary: bin1cv8,
-		args: buildDesignerDumpAllExtensionsArgs({
-			connect: options.entry.connect,
-			creds: options.creds,
-			dumpDir: options.dumpDir,
-			outLogPath: options.logPath,
-		}),
-		timeoutMs: DEFAULT_IB_OP_TIMEOUT_MS,
-		token: options.token,
-		outLogPath: options.logPath,
-		secretsToMask: [options.creds.password],
-	});
-	if (!res.ok) {
-		return {
-			ok: false,
-			dirs: [],
-			cancelled: res.cancelled,
-			error: res.cancelled
-				? 'Операция отменена пользователем.'
-				: res.output || `1cv8 /DumpConfigToFiles -AllExtensions завершился с кодом ${res.exitCode}.`,
-		};
-	}
+	const startedAt = Date.now();
+	const tickTimer = options.onTick
+		? setInterval(() => options.onTick?.(Date.now() - startedAt), 5_000)
+		: undefined;
 	try {
-		const entries = await fs.readdir(options.dumpDir, { withFileTypes: true });
-		return {
-			ok: true,
-			dirs: entries.filter((e) => e.isDirectory()).map((e) => e.name),
-		};
-	} catch (err) {
-		return { ok: false, dirs: [], error: err instanceof Error ? err.message : String(err) };
+		const res = await run1cv8WithVersionRetry({
+			binary: bin1cv8,
+			args: buildDesignerDumpAllExtensionsArgs({
+				connect: options.entry.connect,
+				creds: options.creds,
+				dumpDir: options.dumpDir,
+				outLogPath: options.logPath,
+			}),
+			timeoutMs,
+			token: options.token,
+			outLogPath: options.logPath,
+			secretsToMask: [options.creds.password],
+		});
+		if (!res.ok) {
+			const dumpedFileCount = res.cancelled ? 0 : await countFilesFast(options.dumpDir);
+			const error = formatDumpConfigFailure({
+				operation: '1cv8 DumpConfigToFiles (-AllExtensions)',
+				exitCode: res.exitCode,
+				timedOut: res.timedOut,
+				cancelled: res.cancelled,
+				output: res.output,
+				durationMs: res.durationMs ?? Date.now() - startedAt,
+				timeoutMs,
+				binary: bin1cv8,
+				xmlDir: options.dumpDir,
+				dumpedFileCount,
+			});
+			if (!res.cancelled) {
+				log.warn(`Сбой пакетной выгрузки расширений из ИБ «${options.entry.name}»: ${error}`);
+			}
+			return {
+				ok: false,
+				dirs: [],
+				cancelled: res.cancelled,
+				error,
+			};
+		}
+		try {
+			const entries = await fs.readdir(options.dumpDir, { withFileTypes: true });
+			return {
+				ok: true,
+				dirs: entries.filter((e) => e.isDirectory()).map((e) => e.name),
+			};
+		} catch (err) {
+			return { ok: false, dirs: [], error: err instanceof Error ? err.message : String(err) };
+		}
+	} finally {
+		if (tickTimer) {
+			clearInterval(tickTimer);
+		}
 	}
 }
 
@@ -949,8 +1053,9 @@ export async function executeCreateProjectFromInfobase(
 	}
 
 	const edtRuntimeVersion = toEdtShortRuntimeVersion(request.platformVersion);
-	const stagingRoot = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-create-edt-'));
-	const xmlCfgDir = path.join(stagingRoot, 'xml-cfg');
+	const dumpTimeoutMs = Math.max(HEAVY_IB_DUMP_TIMEOUT_MS, edt.timeoutMs);
+	const stagingRoot = await createShortStagingRoot(plan.workspaceDir, '1c-agy-create-edt-');
+	const xmlCfgDir = path.join(stagingRoot, 'c');
 	await fs.mkdir(xmlCfgDir, { recursive: true });
 	await fs.mkdir(plan.workspaceDir, { recursive: true });
 
@@ -997,8 +1102,11 @@ export async function executeCreateProjectFromInfobase(
 			xmlDir: xmlCfgDir,
 			platformVersion: request.platformVersion,
 			preferIbcmd: request.preferIbcmd,
-			logPath: path.join(stagingRoot, 'dump-cfg.log'),
+			logPath: path.join(stagingRoot, 'cfg.log'),
+			timeoutMs: dumpTimeoutMs,
 			token: request.token,
+			onTick: (elapsedMs) =>
+				report('dump-cfg', `Выгрузка основной конфигурации ИБ в XML… (прошло ${formatElapsedDuration(elapsedMs)})`, 18),
 		});
 		if (!cfgDump.ok) {
 			return {
@@ -1046,14 +1154,21 @@ export async function executeCreateProjectFromInfobase(
 		const fileDbDir = extractFileIbDirectory(request.entry.connect);
 		if (plan.extensions.length >= 2 && !(fileDbDir && request.preferIbcmd)) {
 			report('dump-ext', `Пакетная выгрузка расширений ИБ (${plan.extensions.length} шт.)…`, 60);
-			const candidateDumpDir = path.join(stagingRoot, 'xml-ext-all');
+			const candidateDumpDir = path.join(stagingRoot, 'ea');
 			const batchRes = await dumpAllExtensionsBatchFromIb({
 				entry: request.entry,
 				creds: request.creds,
 				dumpDir: candidateDumpDir,
 				platformVersion: request.platformVersion,
-				logPath: path.join(stagingRoot, 'dump-ext-all.log'),
+				logPath: path.join(stagingRoot, 'ea.log'),
+				timeoutMs: dumpTimeoutMs,
 				token: request.token,
+				onTick: (elapsedMs) =>
+					report(
+						'dump-ext',
+						`Пакетная выгрузка расширений ИБ (${plan.extensions.length} шт.)… (прошло ${formatElapsedDuration(elapsedMs)})`,
+						60
+					),
 			});
 			if (batchRes.cancelled) {
 				return { ok: false, cancelled: true, importedExtensions, failedExtensions };
@@ -1076,7 +1191,7 @@ export async function executeCreateProjectFromInfobase(
 
 			let xmlExtDir = batchDumpDir ? findDumpedExtensionDir(batchDumpDir, ext.extName, batchDumpSubdirs) : undefined;
 			if (!xmlExtDir) {
-				xmlExtDir = path.join(stagingRoot, `xml-ext-${ext.extName.replace(/[^\w.-]+/g, '_')}`);
+				xmlExtDir = path.join(stagingRoot, `e${i}`);
 				await fs.mkdir(xmlExtDir, { recursive: true });
 				const extDump = await exportXmlFromIb({
 					entry: request.entry,
@@ -1085,8 +1200,15 @@ export async function executeCreateProjectFromInfobase(
 					extensionName: ext.extName,
 					platformVersion: request.platformVersion,
 					preferIbcmd: request.preferIbcmd,
-					logPath: path.join(stagingRoot, `dump-ext-${ext.extName.replace(/[^\w.-]+/g, '_')}.log`),
+					logPath: path.join(stagingRoot, `e${i}.log`),
+					timeoutMs: dumpTimeoutMs,
 					token: request.token,
+					onTick: (elapsedMs) =>
+						report(
+							'import-ext',
+							`Выгрузка расширения «${ext.extName}»… (прошло ${formatElapsedDuration(elapsedMs)})`,
+							pct
+						),
 				});
 				if (!extDump.ok) {
 					if (extDump.cancelled) {
@@ -1242,7 +1364,8 @@ export async function executeImportExtensionsFromInfobase(
 	}
 
 	const edtRuntimeVersion = toEdtShortRuntimeVersion(plan.runtimeVersion || request.platformVersion);
-	const stagingRoot = await fs.mkdtemp(path.join(os.tmpdir(), '1c-agy-import-ext-'));
+	const dumpTimeoutMs = Math.max(HEAVY_IB_DUMP_TIMEOUT_MS, edt.timeoutMs);
+	const stagingRoot = await createShortStagingRoot(plan.baseSolutionRoot || plan.edtWorkspaceDir, '1c-agy-import-ext-');
 	await fs.mkdir(plan.edtWorkspaceDir, { recursive: true });
 	await fs.mkdir(plan.targetExtensionsDir, { recursive: true });
 
@@ -1283,14 +1406,21 @@ export async function executeImportExtensionsFromInfobase(
 		const fileDbDir = extractFileIbDirectory(request.entry.connect);
 		if (plan.extensions.length >= 2 && !(fileDbDir && request.preferIbcmd)) {
 			report('dump-ext', `Пакетная выгрузка расширений ИБ (${plan.extensions.length} шт.)…`, 25);
-			const candidateDumpDir = path.join(stagingRoot, 'xml-ext-all');
+			const candidateDumpDir = path.join(stagingRoot, 'ea');
 			const batchRes = await dumpAllExtensionsBatchFromIb({
 				entry: request.entry,
 				creds: request.creds,
 				dumpDir: candidateDumpDir,
 				platformVersion: request.platformVersion,
-				logPath: path.join(stagingRoot, 'dump-ext-all.log'),
+				logPath: path.join(stagingRoot, 'ea.log'),
+				timeoutMs: dumpTimeoutMs,
 				token: request.token,
+				onTick: (elapsedMs) =>
+					report(
+						'dump-ext',
+						`Пакетная выгрузка расширений ИБ (${plan.extensions.length} шт.)… (прошло ${formatElapsedDuration(elapsedMs)})`,
+						25
+					),
 			});
 			if (batchRes.cancelled) {
 				return { ok: false, cancelled: true, importedExtensions, failedExtensions };
@@ -1312,7 +1442,7 @@ export async function executeImportExtensionsFromInfobase(
 			let xmlExtDir = batchDumpDir ? findDumpedExtensionDir(batchDumpDir, ext.extName, batchDumpSubdirs) : undefined;
 			if (!xmlExtDir) {
 				report('dump-ext', `Выгрузка расширения «${ext.extName}» из ИБ…`, Math.round(basePct));
-				xmlExtDir = path.join(stagingRoot, `xml-ext-${ext.extName.replace(/[^\w.-]+/g, '_')}`);
+				xmlExtDir = path.join(stagingRoot, `e${i}`);
 				await fs.mkdir(xmlExtDir, { recursive: true });
 				const extDump = await exportXmlFromIb({
 					entry: request.entry,
@@ -1321,8 +1451,15 @@ export async function executeImportExtensionsFromInfobase(
 					extensionName: ext.extName,
 					platformVersion: request.platformVersion,
 					preferIbcmd: request.preferIbcmd,
-					logPath: path.join(stagingRoot, `dump-ext-${ext.extName.replace(/[^\w.-]+/g, '_')}.log`),
+					logPath: path.join(stagingRoot, `e${i}.log`),
+					timeoutMs: dumpTimeoutMs,
 					token: request.token,
+					onTick: (elapsedMs) =>
+						report(
+							'dump-ext',
+							`Выгрузка расширения «${ext.extName}» из ИБ… (прошло ${formatElapsedDuration(elapsedMs)})`,
+							Math.round(basePct)
+						),
 				});
 				if (!extDump.ok) {
 					if (extDump.cancelled) {

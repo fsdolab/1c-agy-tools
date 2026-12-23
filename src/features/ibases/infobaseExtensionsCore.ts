@@ -728,3 +728,82 @@ export function extensionListCacheKey(connect: string, platformVersion?: string)
 	const normConnect = connect.trim().replace(/\s+/g, ' ').toLowerCase();
 	return `${normConnect}|${(platformVersion ?? '').trim().toLowerCase()}`;
 }
+
+/** Таймаут по умолчанию для тяжёлых выгрузок конфигурации (ERP/КА): 60 минут. */
+export const HEAVY_IB_DUMP_TIMEOUT_MS = 3_600_000;
+
+/**
+ * Выбирает базовый каталог для временного XML-стейджинга:
+ * родительский каталог целевой рабочей области (на том же диске, с коротким путём,
+ * чтобы не исчерпывать системный диск C: и не упираться в лимит MAX_PATH 260 на Windows).
+ */
+export function resolveStagingBaseDir(workspaceDir: string, fallbackTmpDir: string): string {
+	const trimmed = workspaceDir?.trim();
+	if (!trimmed) {
+		return fallbackTmpDir;
+	}
+	const resolved = path.resolve(trimmed);
+	const parent = path.dirname(resolved);
+	if (!parent || parent === resolved) {
+		return resolved;
+	}
+	return parent;
+}
+
+/**
+ * Форматирует длительность в человекочитаемый вид (`45 с`, `3 мин 15 с`).
+ */
+export function formatElapsedDuration(ms: number): string {
+	const totalSec = Math.max(0, Math.floor(ms / 1000));
+	const minutes = Math.floor(totalSec / 60);
+	const seconds = totalSec % 60;
+	if (minutes === 0) {
+		return `${seconds} с`;
+	}
+	return `${minutes} мин ${seconds} с`;
+}
+
+export interface DumpFailureDiagnostics {
+	readonly operation: string;
+	readonly exitCode: number;
+	readonly timedOut: boolean;
+	readonly cancelled: boolean;
+	readonly output: string;
+	readonly durationMs: number;
+	readonly timeoutMs: number;
+	readonly binary: string;
+	readonly xmlDir: string;
+	readonly dumpedFileCount?: number;
+}
+
+/**
+ * Формирует подробное диагностическое сообщение при сбое выгрузки XML из ИБ
+ * (отмена, таймаут, непустой лог 1С или пустой BOM-лог).
+ */
+export function formatDumpConfigFailure(params: DumpFailureDiagnostics): string {
+	if (params.cancelled) {
+		return 'Операция отменена пользователем.';
+	}
+	const elapsed = formatElapsedDuration(params.durationMs);
+	const filesNote =
+		typeof params.dumpedFileCount === 'number' && params.dumpedFileCount > 0
+			? ` Успело выгрузиться файлов: ${params.dumpedFileCount}.`
+			: '';
+	if (params.timedOut) {
+		const limitMin = Math.max(1, Math.round(params.timeoutMs / 60_000));
+		return `${params.operation} превысила лимит ожидания (${limitMin} мин, прошло ${elapsed}).${filesNote} Увеличьте настройку «1c-agy-tools.edt.timeoutSeconds» для крупных конфигураций (ERP/КА).`;
+	}
+	const cleanedOutput = params.output.replace(/^\uFEFF/, '').trim();
+	if (cleanedOutput) {
+		return cleanedOutput;
+	}
+	return [
+		`${params.operation} завершилась с кодом ${params.exitCode} (прошло ${elapsed}), лог 1С пуст.`,
+		filesNote.trim(),
+		`Бинарник: ${params.binary}.`,
+		`Каталог выгрузки: ${params.xmlDir}.`,
+		'Возможные причины для крупных ИБ (ERP/КА): нехватка свободного места на диске, превышение лимита длины пути Windows (260 символов), нехватка памяти/аварийное завершение 1cv8, неверные учётные данные/права администратора или отсутствие клиентской лицензии 1С.',
+	]
+		.filter(Boolean)
+		.join(' ');
+}

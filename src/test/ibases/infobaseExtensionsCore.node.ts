@@ -9,6 +9,7 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import {
+	HEAVY_IB_DUMP_TIMEOUT_MS,
 	INDEPENDENT_EXTENSIONS_WARNING,
 	buildDesignerDumpAllExtensionsArgs,
 	buildDesignerListExtensionsArgs,
@@ -17,12 +18,15 @@ import {
 	defaultExtensionProjectName,
 	extensionListCacheKey,
 	findDumpedExtensionDir,
+	formatDumpConfigFailure,
+	formatElapsedDuration,
 	isNonEmptyOrProjectDirectory,
 	parseInfobaseExtensionsOutput,
 	planEdtExtensionsImport,
 	reclassifyExtensionRows,
 	recomputeExtensionProjectNames,
 	resolveExtensionTargetLayout,
+	resolveStagingBaseDir,
 	toEdtShortRuntimeVersion,
 	validateImportForm,
 	type BaseProjectOption,
@@ -350,5 +354,81 @@ describe('infobaseExtensionsCore (pure Node)', () => {
 			}),
 			true
 		);
+	});
+
+	test('resolveStagingBaseDir, formatElapsedDuration и formatDumpConfigFailure (ERP/крупные ИБ)', () => {
+		assert.equal(HEAVY_IB_DUMP_TIMEOUT_MS, 3_600_000);
+		assert.equal(resolveStagingBaseDir('', '/fallback'), '/fallback');
+		const wsDir = path.resolve('/work/ERP_Project');
+		assert.equal(resolveStagingBaseDir(wsDir, '/fallback'), path.dirname(wsDir));
+
+		assert.equal(formatElapsedDuration(0), '0 с');
+		assert.equal(formatElapsedDuration(45_900), '45 с');
+		assert.equal(formatElapsedDuration(195_000), '3 мин 15 с');
+
+		assert.equal(
+			formatDumpConfigFailure({
+				operation: '1cv8 DumpConfigToFiles',
+				exitCode: -1,
+				timedOut: false,
+				cancelled: true,
+				output: '',
+				durationMs: 12_000,
+				timeoutMs: 3_600_000,
+				binary: '1cv8.exe',
+				xmlDir: 'D:\\._agytmp_1\\c',
+			}),
+			'Операция отменена пользователем.'
+		);
+
+		const timedOutMsg = formatDumpConfigFailure({
+			operation: '1cv8 DumpConfigToFiles',
+			exitCode: -1,
+			timedOut: true,
+			cancelled: false,
+			output: '',
+			durationMs: 600_000,
+			timeoutMs: 600_000,
+			binary: '1cv8.exe',
+			xmlDir: 'D:\\._agytmp_1\\c',
+			dumpedFileCount: 1234,
+		});
+		assert.match(timedOutMsg, /превысила лимит ожидания \(10 мин, прошло 10 мин 0 с\)/);
+		assert.match(timedOutMsg, /1234/);
+		assert.match(timedOutMsg, /edt\.timeoutSeconds/);
+
+		assert.equal(
+			formatDumpConfigFailure({
+				operation: '1cv8 DumpConfigToFiles',
+				exitCode: 1,
+				timedOut: false,
+				cancelled: false,
+				output: '\uFEFFОшибка аутентификации\r\n',
+				durationMs: 4_000,
+				timeoutMs: 3_600_000,
+				binary: '1cv8.exe',
+				xmlDir: 'D:\\._agytmp_1\\c',
+			}),
+			'Ошибка аутентификации'
+		);
+
+		const emptyLogMsg = formatDumpConfigFailure({
+			operation: '1cv8 DumpConfigToFiles',
+			exitCode: 1,
+			timedOut: false,
+			cancelled: false,
+			output: '\uFEFF   ',
+			durationMs: 125_000,
+			timeoutMs: 3_600_000,
+			binary: 'C:\\Program Files\\1cv8\\8.3.27\\bin\\1cv8.exe',
+			xmlDir: 'D:\\._agytmp_1\\c',
+			dumpedFileCount: 879,
+		});
+		assert.match(emptyLogMsg, /кодом 1/);
+		assert.match(emptyLogMsg, /2 мин 5 с/);
+		assert.match(emptyLogMsg, /879/);
+		assert.match(emptyLogMsg, /8\.3\.27\\bin\\1cv8\.exe/);
+		assert.match(emptyLogMsg, /\._agytmp_1\\c/);
+		assert.match(emptyLogMsg, /260 символов/);
 	});
 });
