@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ZipFile } from 'yazl';
-import { extractZip, safeEntryPath } from '../../shared/zipExtract';
+import { extractZip, safeEntryPath } from '../../shared/runtime/componentDownloaderCore';
 
 interface ArchiveEntry {
 	name: string;

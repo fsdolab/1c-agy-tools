@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import type { ErEdge, ErGraph, ErNode, ErRelationKind } from './er/erTypes';
+import type { ErEdge, ErGraph, ErNode, ErRelationKind } from './erModel';
 import { buildEdtProjectMetadataTree, ProjectMetadataTreeDto } from './edtMetadataTree';
 import { parseMdoXml } from './edtMdoParser';
 import { parseRoleRightsXml } from './roleRightsXml';

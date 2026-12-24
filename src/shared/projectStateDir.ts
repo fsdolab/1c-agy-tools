@@ -12,6 +12,10 @@ export const AGT_METADATA_INDEX_REL_DIR = `${PROJECT_STATE_DIR}/metadata-index`;
 export const AGT_METADATA_INDEX_V1_REL_DIR = `${AGT_METADATA_INDEX_REL_DIR}/v1`;
 export const AGT_INFOBASE_LINKS_REL_PATH = `${PROJECT_STATE_DIR}/infobase-links.json`;
 
+const SCHEMAS_BASE_URL = 'https://raw.githubusercontent.com/fsdolab/1c-agy-tools/main/resources/schemas';
+export const HOOKS_SCHEMA = `${SCHEMAS_BASE_URL}/hooks.schema.json`;
+export const PIPELINES_SCHEMA = `${SCHEMAS_BASE_URL}/pipelines.schema.json`;
+
 /** Собирает абсолютный путь внутри `<projectRoot>/.agt/...`. */
 export function projectStatePath(projectRoot: string, ...segments: string[]): string {
 	return path.join(projectRoot, PROJECT_STATE_DIR, ...segments);

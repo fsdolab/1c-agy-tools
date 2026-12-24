@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import type { ProjectArtifacts } from '../../features/artifacts/artifactsScanner';
-import { ProjectArtifactsTreeDataProvider } from '../../features/artifacts/projectArtifactsView';
+import type { ProjectArtifacts } from '../../features/artifacts/artifactsCore';
+import { ProjectArtifactsTreeDataProvider } from '../../features/artifacts/artifactsTreeProvider';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 suite('артефакты: панель', () => {

@@ -11,7 +11,7 @@ import {
 	listPlatformVersionsInRoots,
 	resolvePlatformBinaryInRoots,
 	type PlatformTool,
-} from '../../../shared/platformBinary';
+} from '../../../shared/runtime/platformLocator';
 
 export const DEFAULT_RUNTIME_CACHE_TTL_MS = 30_000;
 

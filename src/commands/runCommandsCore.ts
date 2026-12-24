@@ -6,7 +6,7 @@
 
 import { assertSafeDevIbConnection } from '../features/configuration/incrementalSyncCore';
 import { parseIbConnectionArgs } from '../features/repoSync/repoSyncCore';
-import type { ProgramCall } from '../shared/cancellableProcess';
+import type { ProgramCall } from '../shared/runtime/processExecutor';
 import { parseAdditionalCliArgs } from '../shared/yaxunitDirectCore';
 
 export interface Native1cRunInput {

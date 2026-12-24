@@ -6,7 +6,7 @@ import {
 	projectRelativePath,
 	searchExcludeGlob,
 	splitGlobBase,
-} from '../../features/artifacts/projectScan';
+} from '../../features/artifacts/artifactsCore';
 
 /** Проект с подпроектом и зависимостями. */
 const PROJECT = path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/проект');

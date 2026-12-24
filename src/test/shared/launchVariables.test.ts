@@ -6,7 +6,7 @@ import {
 	parseGitHead,
 	branchDirNameFromHead,
 	substituteGitBranch,
-} from '../../shared/launchVariables';
+} from '../../shared/runtime/envConfigStore';
 
 suite('launchVariables', () => {
 	test('containsGitBranchVariable: только точное имя переменной', () => {

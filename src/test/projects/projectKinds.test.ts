@@ -1,9 +1,8 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { ProjectKinds } from '../../features/projects/projectKinds';
-import { projectListItems } from '../../features/projects/projectsPicker';
-import type { ProjectKind } from '../../shared/projectKind';
-import { normalizeProjectRoot } from '../../shared/workspaceProjects';
+import { ProjectKinds } from '../../features/projects/projectRegistryStore';
+import type { ProjectKind } from '../../shared/workspace/layoutScanner';
+import { normalizeProjectRoot } from '../../shared/workspace/projectDiscovery';
 
 function memoryMemento(initial: Record<string, unknown> = {}): vscode.Memento {
 	const values = new Map<string, unknown>(Object.entries(initial));
@@ -66,20 +65,5 @@ suite('проекты: вид в списках', () => {
 		await kinds.settled();
 		assert.deepStrictEqual(checked, []);
 		kinds.dispose();
-	});
-
-	test('окно выбора и «Все проекты»: вид перед каталогом и после отметки окна', () => {
-		const kindOf = (root: string): ProjectKind | undefined => (root === LIBRARY ? 'onec' : undefined);
-		const items = projectListItems([], [{ label: 'библиотека', description: LIBRARY }], [{ label: 'розница', description: RETAIL }], kindOf);
-
-		assert.deepStrictEqual(
-			items.map((item) => [item.label, item.description, item.path]),
-			[
-				['Избранное', undefined, ''],
-				['библиотека', `1С · ${LIBRARY}`, LIBRARY],
-				['Все проекты', undefined, ''],
-				['розница', RETAIL, RETAIL],
-			]
-		);
 	});
 });

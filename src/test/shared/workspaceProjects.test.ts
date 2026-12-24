@@ -3,7 +3,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { DEFAULT_TESTING } from '../../shared/pathDefaults';
+import { DEFAULT_TESTING } from '../../shared/runtime/conventions';
 import {
 	invalidateProjectLayout,
 	invalidateProjectLayoutsAffectedBy,
@@ -14,9 +14,24 @@ import {
 	setLayoutExclusions,
 	setTestsDirectory,
 	type SourceRoot,
-} from '../../shared/projectLayout';
-import { changesConfigurations, type ProjectLayoutChange } from '../../shared/projectLayoutWatch';
+} from '../../shared/workspace/layoutScanner';
+import { changesConfigurations, type ProjectLayoutChange } from '../../shared/workspace/projectContextAdapter';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
+import {
+	ProjectFileExistsError,
+	deepestProject,
+	defaultProjectPaths,
+	detectWorkspaceProjects,
+	nestedWorkspaceFolders,
+	normalizeProjectRoot,
+	projectTargetDir,
+	resolveCurrentRoot,
+	sameProjectRoot,
+	scanRootsOf,
+	type CurrentProjectChange,
+	type WorkspaceFolderRef,
+	type WorkspaceProject,
+} from '../../shared/workspace/projectDiscovery';
 import {
 	CURRENT_PROJECT_KEY,
 	DETECTING_CONTEXT,
@@ -24,25 +39,12 @@ import {
 	IS_1C_PROJECT_CONTEXT,
 	MULTIPLE_PROJECTS_CONTEXT,
 	PROJECT_KIND_CONTEXT,
-	ProjectFileExistsError,
 	WorkspaceProjects,
-	deepestProject,
-	defaultProjectPaths,
-	detectWorkspaceProjects,
-	nestedWorkspaceFolders,
-	normalizeProjectRoot,
 	projectDisplayName,
 	projectOverride,
-	projectTargetDir,
-	resolveCurrentRoot,
 	runWithProject,
-	sameProjectRoot,
-	scanRootsOf,
 	workspaceFolderOf,
-	type CurrentProjectChange,
-	type WorkspaceFolderRef,
-	type WorkspaceProject,
-} from '../../shared/workspaceProjects';
+} from '../../shared/workspace/activeProjectState';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/workspaceProjects');
 const at = (...parts: string[]) => normalizeProjectRoot(path.join(FIXTURES, ...parts));

@@ -3,14 +3,16 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { AdapterRunPlan } from '../../features/testing/frameworkAdapter';
-import { YaxunitAdapter } from '../../features/testing/adapters/yaxunitAdapter';
-import { TestingController } from '../../features/testing/testController';
-import { invalidateProjectLayout } from '../../shared/projectLayout';
+import {
+	TestingController,
+	type AdapterRunPlan,
+} from '../../features/testing/vscodeTestController';
+import { YaxunitAdapter } from '../../features/testing/yaxunitNativeRunner';
+import { invalidateProjectLayout } from '../../shared/workspace/layoutScanner';
 import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { testingRuntime } from '../fixtures/helpers/testingRuntime';
-import type { ProjectScanRoot } from '../../shared/workspaceProjects';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import type { ProjectScanRoot } from '../../shared/workspace/projectDiscovery';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 const PROJECT = fixturePath('yaxunit', 'project');

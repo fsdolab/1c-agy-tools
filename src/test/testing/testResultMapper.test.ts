@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import { mapResults, KnownCase } from '../../features/testing/testResultMapper';
-import { JUnitCase } from '../../features/testing/parsers/junitParser';
+import { mapResults, KnownCase } from '../../features/testing/core/testResultCorrelator';
+import { JUnitCase } from '../../features/testing/core/reportParsers';
 
 function junitCase(name: string, status: JUnitCase['status'] = 'passed', extra?: Partial<JUnitCase>): JUnitCase {
 	return { suiteName: 'S', className: 'C', name, status, ...extra };

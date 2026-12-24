@@ -7,7 +7,7 @@ import {
 	readInfobases,
 	readPlatformText,
 	startupDirectory,
-} from '../../shared/infobaseList';
+} from '../../shared/runtime/platformLocator';
 
 const FIXTURES = path.join(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'infobases');
 

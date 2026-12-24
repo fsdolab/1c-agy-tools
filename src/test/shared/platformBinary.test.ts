@@ -13,7 +13,7 @@ import {
 	resolvePlatformBinary,
 	defaultPlatformBasePaths,
 	platformArchDir,
-} from '../../shared/platformBinary';
+} from '../../shared/runtime/platformLocator';
 
 suite('platformBinary', () => {
 	test('is1cVersionDir: только каталоги версий', () => {

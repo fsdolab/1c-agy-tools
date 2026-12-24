@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { edtProjectName } from '../../features/edt/edtRunner';
+import { edtProjectName } from '../../features/edt/edtCliEngine';
 
 /** Каталог проекта с описанием Eclipse. */
 function project(name?: string): string {
@@ -17,22 +17,22 @@ function project(name?: string): string {
 }
 
 suite('имя проекта EDT', () => {
-	test('берётся из .project, а не из имени каталога', () => {
+	test('берётся из .project, а не из имени каталога', async () => {
 		const dir = project('УчетАрхитектора-02-04');
 
-		assert.strictEqual(edtProjectName(dir), 'УчетАрхитектора-02-04');
-		assert.notStrictEqual(edtProjectName(dir), path.basename(dir));
+		assert.strictEqual(await edtProjectName(dir), 'УчетАрхитектора-02-04');
+		assert.notStrictEqual(await edtProjectName(dir), path.basename(dir));
 	});
 
-	test('без .project остаётся имя каталога', () => {
+	test('без .project остаётся имя каталога', async () => {
 		const dir = project();
 
-		assert.strictEqual(edtProjectName(dir), path.basename(dir));
+		assert.strictEqual(await edtProjectName(dir), path.basename(dir));
 	});
 
-	test('пустое имя в описании не подменяет каталог', () => {
+	test('пустое имя в описании не подменяет каталог', async () => {
 		const dir = project('   ');
 
-		assert.strictEqual(edtProjectName(dir), path.basename(dir));
+		assert.strictEqual(await edtProjectName(dir), path.basename(dir));
 	});
 });

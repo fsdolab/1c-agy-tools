@@ -1,8 +1,8 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { isGithubRateLimit } from '../../shared/githubToken';
-import { isCommandExposedToMcp } from '../../shared/mcpCommandPolicy';
+import { isGithubRateLimit } from '../../shared/runtime/componentDownloader';
+import { isCommandExposedToPipeline } from '../../shared/pipelineCommandCatalog';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 
@@ -31,13 +31,13 @@ suite('токен GitHub', () => {
 		assert.strictEqual(declared.get(FORGET_TOKEN), 'Забыть токен GitHub');
 	});
 
-	test('агенту команды токена не отдаются: секрет вводит человек', () => {
-		assert.strictEqual(isCommandExposedToMcp(SET_TOKEN), false);
-		assert.strictEqual(isCommandExposedToMcp(FORGET_TOKEN), false);
+	test('команды токена не попадают в каталог автоматизации: секрет вводит человек', () => {
+		assert.strictEqual(isCommandExposedToPipeline(SET_TOKEN), false);
+		assert.strictEqual(isCommandExposedToPipeline(FORGET_TOKEN), false);
 	});
 
 	test('заданное вручную идёт перед сессией GitHub', () => {
-		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'githubReleaseLoader.ts'), 'utf8');
+		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'runtime', 'componentDownloader.ts'), 'utf8');
 		const order = [
 			'githubTokenFromStore()',
 			'AGY_GITHUB_TOKEN',
@@ -52,22 +52,22 @@ suite('токен GitHub', () => {
 	});
 
 	test('сессия запрашивается без прав: релизы публичные', () => {
-		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'githubToken.ts'), 'utf8');
+		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'runtime', 'componentDownloader.ts'), 'utf8');
 		assert.ok(source.includes("getSession('github', []"), 'у сессии не должно быть запрошенных scope');
 	});
 
 	test('на активации сессия читается молча, без окна входа', () => {
-		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'githubToken.ts'), 'utf8');
+		const source = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'runtime', 'componentDownloader.ts'), 'utf8');
 		assert.ok(source.includes('readGithubSession(true)'), 'при инициализации вход предлагать нельзя');
 	});
 
 	test('активация не ждёт сессию GitHub, её ждут запросы к GitHub', () => {
-		const token = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'githubToken.ts'), 'utf8');
+		const token = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'runtime', 'componentDownloader.ts'), 'utf8');
 		const initStart = token.indexOf('export async function initGithubToken');
 		// Смена сессий позже читается с ожиданием: это уже не активация
 		const init = token.slice(initStart, token.indexOf('context.subscriptions.push', initStart));
 		assert.ok(!init.includes('await readGithubSession'), 'провайдер GitHub поднимается секундами, панели ждали бы его');
-		const loader = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'githubReleaseLoader.ts'), 'utf8');
+		const loader = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'shared', 'runtime', 'componentDownloader.ts'), 'utf8');
 		assert.strictEqual(loader.match(/githubHeaders\(await requestToken\(token\)\)/g)?.length, 2);
 	});
 });

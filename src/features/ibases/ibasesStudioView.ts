@@ -21,10 +21,10 @@ import {
 	readInfobasesWithOrigin,
 	type InfobaseEntry,
 	type InfobaseEntryWithOrigin,
-} from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot } from '../../shared/workspaceProjects';
+} from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
 import {
 	detectDevInfobaseFromEnv,
 	readInfobaseLinksSync,
@@ -34,8 +34,11 @@ import { linkEntryToInfobaseLike } from './infobaseNativeOps';
 import {
 	buildIbasesStudioSnapshot,
 	type IbaseStudioFilter,
+	type InfobaseCommandNode,
 } from './ibasesStudioModel';
-import { IbaseItem } from './nodes';
+
+/** Идентификатор Studio-представления списка информационных баз. */
+export const IBASES_VIEW_ID = '1c-agy-tools-admin-infobases';
 
 const log = logger.scope('ibases');
 
@@ -157,16 +160,20 @@ export class IbasesStudioViewProvider implements vscode.WebviewViewProvider, vsc
 		void this.view?.webview.postMessage(payload);
 	}
 
-	private buildIbaseItem(connect: string, section: 'pinned' | 'all' = 'all'): IbaseItem | undefined {
+	private buildCommandNode(
+		connect: string,
+		section: 'pinned' | 'all' = 'all'
+	): InfobaseCommandNode | undefined {
 		const norm = connect.trim().toLowerCase();
 		const link = this.links.find((l) => l.connect.trim().toLowerCase() === norm);
-		const entry = this.entries.find((e) => e.connect.trim().toLowerCase() === norm)
-			?? (link ? linkEntryToInfobaseLike(link) : undefined);
+		const entry =
+			this.entries.find((e) => e.connect.trim().toLowerCase() === norm) ??
+			(link ? linkEntryToInfobaseLike(link) : undefined);
 		if (!entry) {
 			return undefined;
 		}
 		const readOnly = 'readOnly' in entry ? Boolean(entry.readOnly) : false;
-		return new IbaseItem(entry, { link, readOnly, section });
+		return { entry, link, readOnly, section };
 	}
 
 	private async handleMessage(msg: StudioMessage): Promise<void> {
@@ -192,7 +199,7 @@ export class IbasesStudioViewProvider implements vscode.WebviewViewProvider, vsc
 				return;
 			case 'runItemCommand':
 				if (msg.command && msg.connect) {
-					const item = this.buildIbaseItem(msg.connect, msg.section ?? 'all');
+					const item = this.buildCommandNode(msg.connect, msg.section ?? 'all');
 					if (item) {
 						await vscode.commands.executeCommand(msg.command, item);
 					}

@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import {
 	PROJECT_STRUCTURE,
 	projectStructureDirectories,
-} from '../../shared/projectStructure';
+} from '../../shared/workspace/layoutScanner';
 
 function underDump(dir: string): boolean {
 	return ['src', 'tests'].some((root) => dir === root || dir.startsWith(`${root}/`));

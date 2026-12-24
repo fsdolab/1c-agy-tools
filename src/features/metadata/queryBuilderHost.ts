@@ -7,7 +7,7 @@
 import { randomBytes } from 'node:crypto';
 import * as vscode from 'vscode';
 import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { fillWebviewTemplate, loadWebviewTemplateWithFragments } from '../../shared/webviewTemplate';
+import { fillWebviewTemplate, loadWebviewTemplateWithFragments } from '../../shared/studio/webviewTemplate';
 import { type BslQueryResultKind, type BslQueryWizardMode } from './bslQueryWizard';
 import { listEdtQueryDbCatalog, readEdtQueryTableFields, type EdtQueryDbCategory } from './edtFormTypeCatalog';
 import {

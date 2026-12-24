@@ -4,7 +4,7 @@ import {
 	toAdminForm,
 	toAdminRegistration,
 	validateAdminForm,
-} from '../../features/clusters/adminProperties';
+} from '../../features/clusters/engine/clusterSchemaRegistry';
 
 /** Администратор в том виде, в каком его отдаёт платформа. */
 const ADMIN = {

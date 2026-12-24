@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import { isInfobaseRejection } from '../../features/clusters/engine/clusterCredentialsCore';
-import { describeRacFailure } from '../../features/clusters/racOutput';
+import { describeRacFailure } from '../../features/clusters/engine/racProtocol';
 
 suite('выбор набора для базы', () => {
 	test('повторный выбор предлагается только на отказ самой базы', () => {

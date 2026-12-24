@@ -4,8 +4,8 @@
  */
 
 import * as vscode from 'vscode';
-import { projectConfiguration } from './projectConfiguration';
-import { currentRoot } from './workspaceProjects';
+import { projectConfiguration } from './workspace/projectContextAdapter';
+import { currentRoot } from './workspace/activeProjectState';
 import {
 	type ComponentId,
 	type ComponentSourceKind,

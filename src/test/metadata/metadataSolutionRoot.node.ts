@@ -173,13 +173,13 @@ const {
 	clearMetadataSolutionRootCache,
 	loadProjectMetadataTree,
 	resolveMetadataSolutionRoot,
-} = require('../../features/metadata/metadataTreeService') as typeof import('../../features/metadata/metadataTreeService');
-const { MetadataTreeDataProvider } = require('../../features/metadata/metadataTreeView') as typeof import('../../features/metadata/metadataTreeView');
+} = require('../../features/metadata/metadataCatalogTree') as typeof import('../../features/metadata/metadataCatalogTree');
+const { MetadataTreeDataProvider } = require('../../features/metadata/metadataNavigatorController') as typeof import('../../features/metadata/metadataNavigatorController');
 const { WorkspaceMetadataIndex } = require('../../features/metadata/workspaceMetadataIndex') as typeof import('../../features/metadata/workspaceMetadataIndex');
 const { WorkspaceMetadataIndexHost } = require('../../features/metadata/workspaceMetadataIndexHost') as typeof import('../../features/metadata/workspaceMetadataIndexHost');
-const { invalidateProjectLayout } = require('../../shared/projectLayout') as typeof import('../../shared/projectLayout');
+const { invalidateProjectLayout } = require('../../shared/workspace/layoutScanner') as typeof import('../../shared/workspace/layoutScanner');
 const { AGT_INFOBASE_LINKS_REL_PATH } = require('../../shared/projectStateDir') as typeof import('../../shared/projectStateDir');
-const { initWorkspaceProjects, refreshProjects } = require('../../shared/workspaceProjects') as typeof import('../../shared/workspaceProjects');
+const { initWorkspaceProjects, refreshProjects } = require('../../shared/workspace/workspaceProjectRegistry') as typeof import('../../shared/workspace/workspaceProjectRegistry');
 const { createMockExtensionContext } = require('../fixtures/mocks/vscodeMocks') as typeof import('../fixtures/mocks/vscodeMocks');
 
 function writeFileEnsureDir(filePath: string, content: string): void {

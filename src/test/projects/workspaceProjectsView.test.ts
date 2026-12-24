@@ -2,21 +2,18 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import * as vscode from 'vscode';
-import { normalizeProjectRoot, type ProjectCandidate } from '../../shared/workspaceProjects';
+import { normalizeProjectRoot, type ProjectCandidate } from '../../shared/workspace/projectDiscovery';
 import {
+	bindProjectDescription,
 	buildCompareOpenArgs,
+	candidateDescription,
+	initializeChoices,
+	listProjectsResult,
 	resolveCompareTargetsFromSelection,
 	type WorkspaceProjectsNode,
-} from '../../features/projects/workspaceProjectCommands';
-import { candidateDescription } from '../../features/projects/projectPresentation';
-import { bindProjectDescription } from '../../features/projects/projectViewDescription';
-import { projectPickItems } from '../../features/projects/workspaceProjectPicker';
-import { initializeChoices } from '../../features/projects/projectInitialization';
-import { listProjectsResult } from '../../features/projects/projectList';
+} from '../../features/projects/projectRegistryStore';
 import {
 	at,
-	copyFixtures,
 	createCandidateFolder,
 	detectedProjects,
 	FIXTURES,
@@ -27,7 +24,7 @@ import {
 	type ProjectsFixture,
 } from './workspaceProjectsFixture';
 
-suite('проекты: окно выбора и описание видов', () => {
+suite('проекты: описание видов, инициализация и кандидаты', () => {
 	let tmpDir: string;
 	let projectRoot: string;
 	let subProjectRoot: string;
@@ -36,7 +33,7 @@ suite('проекты: окно выбора и описание видов', ()
 
 	setup(async () => {
 		resetLayout();
-		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-projects-picker-'));
+		tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'workspace-projects-view-'));
 		projectRoot = normalizeProjectRoot(path.join(tmpDir, 'проект'));
 		fs.cpSync(path.join(FIXTURES, 'проект'), projectRoot, { recursive: true });
 		subProjectRoot = normalizeProjectRoot(path.join(projectRoot, 'src', 'cfe', 'подпроект'));
@@ -51,48 +48,6 @@ suite('проекты: окно выбора и описание видов', ()
 		fs.rmSync(tmpDir, { recursive: true, force: true });
 	});
 
-	test('окно выбора: проекты по корневым проектам с отметкой текущего, не проекты за разделителем', () => {
-		const items = projectPickItems(fixture.source.snapshotNow(), projectRoot);
-
-		assert.deepStrictEqual(
-			items.map((item) => [item.label, item.description, (item.iconPath as vscode.ThemeIcon | undefined)?.id, item.kind]),
-			[
-				['проект', undefined, undefined, vscode.QuickPickItemKind.Separator],
-				['проект', 'текущий · Конфигуратор · Основная', 'check', undefined],
-				['подпроект', 'src/cfe/подпроект · Конфигуратор · Подпроект', 'file-submodule', undefined],
-				['две-конфигурации', undefined, undefined, vscode.QuickPickItemKind.Separator],
-				['две-конфигурации', 'Конфигуратор · Первая', 'repo', undefined],
-				['Не проекты', undefined, undefined, vscode.QuickPickItemKind.Separator],
-				['кандидат', 'dump · Конфигуратор · БезПроекта', 'folder', undefined],
-				['поставка', 'вторая конфигурация · Конфигуратор · Вторая', 'warning', undefined],
-				['учёт', 'вторая конфигурация · EDT · Учёт', 'warning', undefined],
-			]
-		);
-		assert.deepStrictEqual(items.filter((item) => item.detail !== undefined), []);
-	});
-
-	test('окно выбора с одним корневым проектом: без разделителя, пути подпроектов от корневого проекта', async () => {
-		const copy = copyFixtures('розница');
-		const [retailRoot] = copy.roots;
-		const retail = await detectedProjects([retailRoot]);
-		try {
-			const items = projectPickItems(retail.source.snapshotNow(), normalizeProjectRoot(path.join(retailRoot, 'src', 'cfe', 'метрики')));
-
-			assert.deepStrictEqual(
-				items.map((item) => [item.label, item.description, (item.iconPath as vscode.ThemeIcon | undefined)?.id, item.kind]),
-				[
-					['розница', 'Конфигуратор · Розница', 'repo', undefined],
-					['менеджер-пакетов', 'src/cfe/менеджер-пакетов · Конфигуратор · БазаМенеджераПакетов', 'file-submodule', undefined],
-					['метрики', 'текущий · src/cfe/метрики · Конфигуратор · БазаМетрик', 'check', undefined],
-					['экспорт', 'src/cfe/метрики/src/cfe/экспорт · Конфигуратор · БазаЭкспорта', 'file-submodule', undefined],
-				]
-			);
-		} finally {
-			retail.instance.dispose();
-			copy.dispose();
-		}
-	});
-
 	test('описание вида следует за текущим проектом, когда проектов несколько', async () => {
 		const view: { description?: string } = {};
 		const binding = bindProjectDescription(view, fixture.source);
@@ -103,25 +58,22 @@ suite('проекты: окно выбора и описание видов', ()
 		binding.dispose();
 	});
 
-	test('совпадающие имена не проектов различаются в окне выбора, вариантах инициализации и списке', async () => {
+	test('совпадающие имена не проектов различаются в вариантах инициализации и списке', async () => {
 		const copy = sameNamedCandidates();
 		const local = await detectedProjects(copy.roots);
 		try {
-			const [first, , x, y] = copy.roots;
+			const [, , x, y] = copy.roots;
 
-			const candidates = projectPickItems(local.source.snapshotNow(), first)
-				.filter((item) => item.pick?.kind === 'candidate')
-				.map((item) => item.label);
-			assert.deepStrictEqual(candidates, [
+			const expectedCandidates = [
 				'поставка (первая)',
 				'учёт (первая)',
 				'поставка (вторая)',
 				'учёт (вторая)',
 				`кандидат (${x})`,
 				`кандидат (${y})`,
-			]);
+			];
 
-			const extraChoices = initializeChoices(local.folders, await local.source.listCandidates())
+			const extraChoices = (await initializeChoices(local.folders, await local.source.listCandidates()))
 				.filter((choice) => !copy.roots.includes(choice.dir))
 				.map((choice) => choice.label);
 			assert.deepStrictEqual(extraChoices, ['поставка (первая)', 'учёт (первая)', 'поставка (вторая)', 'учёт (вторая)']);
@@ -129,7 +81,7 @@ suite('проекты: окно выбора и описание видов', ()
 			const list = await listProjectsResult(local.source, () => ({}));
 			assert.deepStrictEqual(
 				list.data.candidates.map((candidate) => candidate.name),
-				candidates
+				expectedCandidates
 			);
 		} finally {
 			local.instance.dispose();

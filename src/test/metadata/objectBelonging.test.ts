@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { composeAdoptedSvg, composeBadgeSvg, isAdopted } from '../../features/metadata/objectBelonging';
+import { composeAdoptedSvg, composeBadgeSvg, isAdopted } from '../../features/metadata/edtObjectBelonging';
 
 /** Пиктограмма с указанным холстом. */
 function icon(viewBox: string): string {

@@ -13,14 +13,14 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { globSync } from 'glob';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import { defaultExecutorCandidates } from '../../shared/elementScriptCore';
 import { bundledSbslScriptPath, resolveProjectElementExecutor, runElementScript } from '../../shared/elementScriptRunner';
-import { logger } from '../../shared/logger';
+import { logger } from '../../shared/runtime/structuredLogger';
 import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { notifyQuiet } from '../../shared/notify';
-import { configurationWriteTarget } from '../../shared/configurationWriteTarget';
-import { projectConfiguration } from '../../shared/projectConfiguration';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { configurationWriteTarget } from '../../shared/workspace/projectContextAdapter';
+import { projectConfiguration } from '../../shared/workspace/projectContextAdapter';
 import { resolveAgyVenvDir, resolveConfiguredFileOrDir } from '../../shared/sharedStorageCore';
 import {
 	cachedVanessaAutomationPath,
@@ -30,8 +30,13 @@ import {
 	downloadVanessaExt,
 	PINNED_VANESSA_TAG,
 } from '../../shared/vanessaComponent';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot, onDidChangeCurrentProject, openFolderInCurrentWindowClean, projectOf } from '../../shared/workspaceProjects';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import {
+	currentRoot,
+	onDidChangeCurrentProject,
+	projectOf,
+} from '../../shared/workspace/activeProjectState';
+import { openFolderInCurrentWindowClean } from '../../shared/workspace/projectContextAdapter';
 import { readSpprSettings } from '../sppr/spprFeature';
 import { RepoSyncService, type RepoSyncSettings } from '../repoSync/repoSyncFeature';
 import {

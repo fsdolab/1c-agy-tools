@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { attachesToServer } from '../../features/launch/serverDebugSessions';
+import { attachesToServer } from '../../features/launch/ibsrvEngine';
 import { DEBUG_TYPE } from '../../features/debug/debugConstants';
 
 suite('отладка через автономный сервер', () => {

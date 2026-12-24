@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
-import { parseJUnitXml } from '../../features/testing/parsers/junitParser';
+import { parseJUnitXml } from '../../features/testing/core/reportParsers';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
 suite('junitParser', () => {

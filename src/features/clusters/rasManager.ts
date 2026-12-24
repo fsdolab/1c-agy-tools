@@ -17,14 +17,14 @@ import * as fs from 'node:fs';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parseServerConnectAddress, type InfobaseEntry } from '../../shared/infobaseList';
+import { parseServerConnectAddress, type InfobaseEntry } from '../../shared/runtime/platformLocator';
 import {
 	PLATFORM_PATH_SETTING_TITLE,
 	platformBinaryFileName,
 	resolvePlatformBinaryInRoots,
-} from '../../shared/platformBinary';
-import { decodeProcessOutput } from '../../shared/processOutput';
-import type { ClusterConnection, RasConnectionMode } from './model';
+} from '../../shared/runtime/platformLocator';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
+import type { ClusterConnection, RasConnectionMode } from './engine/clusterDomainModel';
 
 export const DEFAULT_RAGENT_PORT = 1540;
 export const DEFAULT_RAS_PORT = 1545;

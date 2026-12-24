@@ -3,15 +3,14 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import {
+	MetadataNavigatorController,
 	MetadataSourceTreeItem,
-	MetadataTreeDataProvider,
 	metadataCommandRoot,
 	metadataCommandTarget,
-} from '../../features/metadata/metadataTreeView';
-import { MetadataFilterViewProvider, type FilterSelection } from '../../features/metadata/metadataFilterView';
-import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
-import { CONVENTIONAL_PATHS } from '../../shared/projectPaths';
-import { currentRoot, runWithProject } from '../../shared/workspaceProjects';
+} from '../../features/metadata/metadataNavigatorController';
+import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataCatalogTree';
+import { CONVENTIONAL_PATHS } from '../../shared/workspace/layoutScanner';
+import { currentRoot, runWithProject } from '../../shared/workspace/activeProjectState';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const FIRST = path.join(os.tmpdir(), 'metadata-project-switch', 'учёт');
@@ -29,8 +28,8 @@ function treeOf(root: string): ProjectMetadataTreeDto {
 }
 
 /** Дерево, прочитанное из первого проекта, с основной конфигурацией в выгрузке. */
-function providerShowingFirst(): { provider: MetadataTreeDataProvider; internals: ProviderInternals } {
-	const provider = new MetadataTreeDataProvider(createMockExtensionContext());
+function providerShowingFirst(): { provider: MetadataNavigatorController; internals: ProviderInternals } {
+	const provider = new MetadataNavigatorController(createMockExtensionContext());
 	const internals = provider as unknown as ProviderInternals;
 	internals._workspaceRoot = FIRST;
 	internals._dto = treeOf(FIRST);
@@ -131,27 +130,5 @@ suite('метаданные: смена проекта', () => {
 			otherProject: subProject,
 		});
 		assert.strictEqual(await provider.locateFile(path.join(FIRST, 'src', 'cf', 'Catalogs', 'Нет.xml'), FIRST), undefined);
-	});
-
-	test('сброс отбора при смене проекта применяется сразу и отменяет отложенное применение', async () => {
-		const selections: FilterSelection[] = [];
-		const filter = new MetadataFilterViewProvider(
-			createMockExtensionContext(),
-			{} as MetadataTreeDataProvider,
-			(selection) => selections.push(selection)
-		);
-		(filter as unknown as { onMessage(message: unknown): void }).onMessage({
-			type: 'toggle',
-			key: path.join(FIRST, 'src', 'cf', 'Subsystems', 'Продажи.xml'),
-			checked: true,
-		});
-
-		filter.resetForProject();
-
-		assert.strictEqual(selections.length, 1);
-		assert.strictEqual(selections[0].checkedPaths.size, 0);
-		assert.deepStrictEqual(filter.roots, []);
-		await new Promise((resolve) => setTimeout(resolve, 500));
-		assert.strictEqual(selections.length, 1, 'флажок прежнего проекта не применился после сброса');
 	});
 });

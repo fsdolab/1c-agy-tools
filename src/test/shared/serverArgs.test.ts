@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { buildServerArgs } from '../../features/launch/platformServerManager';
-import type { ServerArgsSettings } from '../../features/launch/platformServerManager';
+import { buildServerArgs } from '../../features/launch/ibsrvEngine';
+import type { ServerArgsSettings } from '../../features/launch/ibsrvEngine';
 
 const DATA_DIR = 'C:/proj/build/ibsrv';
 const CONFIG_PATH = 'C:/proj/build/ibsrv/publication.yaml';

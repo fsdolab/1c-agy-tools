@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { createPlatformTask, PLATFORM_TASK_SOURCE, PLATFORM_TASK_TYPE, taskProjectRoot, TaskOutputChain } from '../../features/tasks/platformTask';
-import { buildPipelineTask } from '../../features/pipelines/pipelineTaskProvider';
-import { currentRoot, workspaceFolderOf } from '../../shared/workspaceProjects';
+import { buildPipelineTask } from '../../features/pipelines/pipelineTaskRunner';
+import { currentRoot, workspaceFolderOf } from '../../shared/workspace/activeProjectState';
 import { createMockWorkspaceFolder } from '../fixtures/mocks/vscodeMocks';
 
 const FIXTURES = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'workspaceProjects');

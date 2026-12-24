@@ -10,7 +10,7 @@
  */
 
 import { probeTcpPort } from '../rasManager';
-import type { RacFailure, RacRecord } from '../racOutput';
+import type { RacFailure, RacRecord } from './racProtocol';
 import {
 	defaultRacRuntimeCache,
 	selectFallbackRacVersions,

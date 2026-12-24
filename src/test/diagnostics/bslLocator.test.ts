@@ -3,7 +3,7 @@ import {
 	extractQuotedIdentifier,
 	findIdentifierOffsets,
 	LineMap,
-} from '../../features/diagnostics/bslLocator';
+} from '../../features/diagnostics/syntaxCheckEngine';
 
 suite('bslLocator', () => {
 	test('extractQuotedIdentifier берёт идентификатор из кавычек', () => {

@@ -7,13 +7,16 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
 import {
+	ProcessOutputDecoder,
 	childExit,
+	decodeProcessOutput,
+	executeProcess,
 	pidSignalSender,
 	settlesWithin,
 	signalUntilExit,
 	waitProcessGone,
 	type StopSignal,
-} from '../../shared/processTermination';
+} from '../../shared/runtime/processExecutor';
 
 const posix = { skip: process.platform === 'win32' };
 
@@ -178,5 +181,72 @@ describe('childExit', () => {
 		await new Promise((resolve) => child.once('exit', resolve));
 
 		assert.equal(await settlesWithin(childExit(child), 100), true);
+	});
+});
+
+describe('executeProcess', () => {
+	test('поддерживает AbortSignal и жизненный цикл onCancel -> onCancelled -> onExit', async () => {
+		const controller = new AbortController();
+		const events: string[] = [];
+		const running = executeProcess(
+			{ file: process.execPath, args: ['-e', 'setTimeout(() => {}, 20000)'] },
+			{
+				signal: controller.signal,
+				onCancel: () => {
+					events.push('onCancel');
+				},
+				onCancelled: () => {
+					events.push('onCancelled');
+				},
+				onExit: () => {
+					events.push('onExit');
+				},
+			}
+		);
+		setTimeout(() => controller.abort(), 150);
+
+		const result = await running;
+		assert.equal(result.cancelled, true);
+		assert.equal(result.success, false);
+		assert.deepEqual(events, ['onCancel', 'onCancelled', 'onExit']);
+	});
+
+	test('опциональный timeoutMs при срабатывании завершает зависший процесс', async () => {
+		const result = await executeProcess(
+			{ file: process.execPath, args: ['-e', 'setTimeout(() => {}, 20000)'] },
+			{ timeoutMs: 150 }
+		);
+		assert.equal(result.success, false);
+		assert.equal(result.cancelled, false);
+	});
+
+	test('кольцевой буфер ограничивает накопленный хвост stdout/stderr заданным пределом (4 МБ по умолчанию)', async () => {
+		const chunk = 'A'.repeat(1024);
+		const streamed: number[] = [];
+		const result = await executeProcess(
+			{
+				file: process.execPath,
+				args: ['-e', 'const s = "A".repeat(1024); for (let i = 0; i < 64; i++) process.stdout.write(s + i + "\\n");'],
+			},
+			{
+				maxOutputBytes: 4096,
+				onOutput: (text) => streamed.push(text.length),
+			}
+		);
+		assert.equal(result.success, true);
+		assert.ok(streamed.reduce((a, b) => a + b, 0) > chunk.length * 10);
+		assert.ok(result.stdout.length <= 4096, `ожидался хвост <= 4096, получено ${result.stdout.length}`);
+		assert.ok(result.stdout.endsWith('63\n'));
+	});
+
+	test('ProcessOutputDecoder снимает UTF-16LE BOM и декодирует кириллицу', () => {
+		const bom = Buffer.from([0xff, 0xfe]);
+		const payload = Buffer.from('Проверка BOM', 'utf16le');
+		const full = Buffer.concat([bom, payload]);
+		assert.equal(decodeProcessOutput(full), 'Проверка BOM');
+
+		const decoder = new ProcessOutputDecoder();
+		const text = decoder.push(full.subarray(0, 3)) + decoder.push(full.subarray(3)) + decoder.flush();
+		assert.equal(text, 'Проверка BOM');
 	});
 });

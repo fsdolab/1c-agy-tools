@@ -17,12 +17,12 @@ import * as fsSync from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
-import { directoryKey, sameOrUnder } from '../../shared/projectLayout';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { directoryKey, sameOrUnder } from '../../shared/workspace/layoutScanner';
 import { AGT_METADATA_INDEX_V1_REL_DIR } from '../../shared/projectStateDir';
 import type { CommandsIndexSnapshot } from '../../shared/metadataIndexContract';
-import { isWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { onDidChangeMetadataFiles } from './metadataFileChanges';
+import { isWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
+import { onDidChangeMetadataFiles } from './metadataFileSync';
 import { WorkspaceMetadataIndex } from './workspaceMetadataIndex';
 
 const log = logger.scope('metadata-index');

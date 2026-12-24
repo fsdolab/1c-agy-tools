@@ -36,7 +36,7 @@ interface NameEntry {
 /** Пары «идентификатор - заголовок» из commandNames.ts. */
 function commandNameEntries(): NameEntry[] {
 	const source = fs.readFileSync(
-		path.join(EXTENSION_ROOT, 'src/features/tools/commandNames.ts'),
+		path.join(EXTENSION_ROOT, 'src/features/tools/toolsModel.ts'),
 		'utf8'
 	);
 	const entries: NameEntry[] = [];

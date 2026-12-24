@@ -1,16 +1,16 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { findRac, listRacVersions } from '../../features/clusters/racLocator';
-import { resolveDebugPlatform } from '../../features/debug/debugConfigurations';
-import { findCestart } from '../../features/ibases/cestart';
-import { cestartConfigValues, readPlatformText } from '../../shared/infobaseList';
+import { findRac, listRacVersions } from '../../features/clusters/engine/racBinaryLocator';
+import { resolveDebugPlatform } from '../../features/debug/native/core/debugLaunchConfig';
+import { findCestart } from '../../features/ibases/platformLauncher';
+import { cestartConfigValues, readPlatformText } from '../../shared/runtime/platformLocator';
 import {
 	cestartConfigFiles,
 	describePlatformInstallations,
 	platformInstallRoots,
 	resolvePlatformVersionInRoots,
-} from '../../shared/platformBinary';
-import { uniquePaths } from '../../shared/installPaths';
+} from '../../shared/runtime/platformLocator';
+import { uniquePaths } from '../../shared/runtime/platformLocator';
 
 const FIXTURES = path.join(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'installations');
 const WINDOWS = path.join(FIXTURES, 'windows');

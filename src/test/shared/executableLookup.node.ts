@@ -6,7 +6,7 @@ import { before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { findExecutable } from '../../shared/executableLookup';
+import { findExecutable } from '../../shared/runtime/processExecutor';
 
 const ENGINES = path.resolve(__dirname, '../../../src/test/fixtures/onescriptEngines');
 const SCD = path.join(ENGINES, 'scd', 'bin');

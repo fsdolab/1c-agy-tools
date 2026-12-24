@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { createPlatformTaskTerminal } from '../../features/tasks/platformTask';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 import {
 	finishMessage,
 	formatDuration,
@@ -13,7 +13,7 @@ import {
 	soundCommand,
 	withGroupedFinishSignals,
 	type TaskFinishOutcome,
-} from '../../features/tasks/taskFinishSignal';
+} from '../../features/tasks/taskSignalManager';
 
 suite('taskFinishSignal', () => {
 	test('режим «только ошибки» молчит на успехе', () => {

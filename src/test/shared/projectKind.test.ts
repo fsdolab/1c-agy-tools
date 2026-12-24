@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { detectProjectKind, isOneCProjectKind, projectKindOf } from '../../shared/projectKind';
-import type { ProjectLayout, SourceRoot } from '../../shared/projectLayout';
+import { detectProjectKind, isOneCProjectKind, projectKindOf } from '../../shared/workspace/layoutScanner';
+import type { ProjectLayout, SourceRoot } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/workspaceProjects');

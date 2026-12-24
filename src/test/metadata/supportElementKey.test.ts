@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import { childSupportElementKey } from '../../features/metadata/metadataChildMutations';
-import { childNodeSupport } from '../../features/metadata/metadataTreeView';
+import { childSupportElementKey } from '../../features/metadata/edtChildMutationSpec';
+import { childNodeSupport } from '../../features/metadata/metadataNodeModels';
 
 suite('Ключ правила поддержки узла состава', () => {
 	test('ключ собирается из общей части операций вида', () => {

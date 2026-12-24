@@ -1,14 +1,11 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { invalidateProjectLayout, setLayoutBoundaries, setLayoutExclusions } from '../../shared/projectLayout';
+import { invalidateProjectLayout, setLayoutBoundaries, setLayoutExclusions } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
-import {
-	normalizeProjectRoot,
-	WorkspaceProjects,
-	type WorkspaceFolderRef,
-} from '../../shared/workspaceProjects';
-import { instanceProjectsSource, type WorkspaceProjectsSource } from '../../features/projects/workspaceProjectsSource';
+import { normalizeProjectRoot, type WorkspaceFolderRef } from '../../shared/workspace/projectDiscovery';
+import { WorkspaceProjects } from '../../shared/workspace/activeProjectState';
+import { instanceProjectsSource, type WorkspaceProjectsSource } from '../../features/projects/projectRegistryStore';
 
 export const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/workspaceProjects');
 

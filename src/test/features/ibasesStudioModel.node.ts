@@ -6,7 +6,7 @@ import {
 	extractServerTarget,
 } from '../../features/ibases/ibasesStudioModel';
 import type { InfobaseLinkEntry } from '../../shared/infobaseLinksContract';
-import type { InfobaseEntryWithOrigin } from '../../shared/infobaseList';
+import type { InfobaseEntryWithOrigin } from '../../shared/runtime/platformLocator';
 
 const ENTRIES: InfobaseEntryWithOrigin[] = [
 	{

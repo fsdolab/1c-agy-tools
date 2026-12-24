@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import * as fssync from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { findExecutable } from './executableLookup';
+import { findExecutable } from './runtime/processExecutor';
 
 /** Параметры запуска скрипта Языка 1С:Элемент (.sbsl). */
 export interface ElementScriptOptions {

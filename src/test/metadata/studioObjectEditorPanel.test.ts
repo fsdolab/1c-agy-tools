@@ -14,8 +14,8 @@ import { STUDIO_OBJECT_EDITOR_VIEW_TYPE } from '../../features/metadata/studioOb
 import {
 	classifyTemplateContent,
 	findTemplateContent,
-	templateMenuToken,
-} from '../../features/spreadsheet/templateContent';
+	templateMenuTokenAsync,
+} from '../../features/spreadsheet/spreadsheetTemplateCatalog';
 
 const REPO_ROOT = path.resolve(__dirname, '../../..');
 
@@ -210,15 +210,15 @@ suite('edtObjectAdapter: загрузка объектов, Configuration.mdo, �
 
 			assert.strictEqual(await findTemplateContent(catMdo, 'ПечатьЭТ'), mxlxFile);
 			assert.strictEqual(await classifyTemplateContent(mxlxFile), 'spreadsheet');
-			assert.strictEqual(templateMenuToken(catMdo, 'ПечатьЭТ'), 'mdSpreadsheet');
+			assert.strictEqual(await templateMenuTokenAsync(catMdo, 'ПечатьЭТ'), 'mdSpreadsheet');
 
 			assert.strictEqual(await findTemplateContent(catMdo, 'ДвоичныйМакет'), mxlFile);
 			assert.strictEqual(await classifyTemplateContent(mxlFile), 'binary');
-			assert.strictEqual(templateMenuToken(catMdo, 'ДвоичныйМакет'), undefined);
+			assert.strictEqual(await templateMenuTokenAsync(catMdo, 'ДвоичныйМакет'), undefined);
 
 			assert.strictEqual(await findTemplateContent(catMdo, 'ОсновнаяСхема'), dcsFile);
 			assert.strictEqual(await classifyTemplateContent(dcsFile), 'dcs');
-			assert.strictEqual(templateMenuToken(catMdo, 'ОсновнаяСхема'), 'mdDcs');
+			assert.strictEqual(await templateMenuTokenAsync(catMdo, 'ОсновнаяСхема'), 'mdDcs');
 		} finally {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}

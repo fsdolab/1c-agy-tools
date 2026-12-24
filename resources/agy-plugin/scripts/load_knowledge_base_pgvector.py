@@ -103,10 +103,31 @@ IDENTIFIER_RE = re.compile(
 )
 
 
-def _get_embedding_model():
+def _load_embedding_model():
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    try:
+        from transformers.utils import logging as hf_logging  # type: ignore
+        hf_logging.disable_progress_bar()
+    except Exception:
+        pass
     from sentence_transformers import SentenceTransformer
+
+    model_name = (os.getenv("RAG_EMBEDDING_MODEL") or "intfloat/multilingual-e5-large").strip()
+    if not model_name:
+        model_name = "intfloat/multilingual-e5-large"
+    offline_only = (os.getenv("HF_HUB_OFFLINE") or "").strip().lower() in {"1", "true", "yes"}
+    try:
+        return SentenceTransformer(model_name, local_files_only=True)
+    except Exception:
+        if offline_only:
+            raise
+        return SentenceTransformer(model_name)
+
+
+def _get_embedding_model():
     if not hasattr(_get_embedding_model, "_model"):
-        _get_embedding_model._model = SentenceTransformer("intfloat/multilingual-e5-large")
+        _get_embedding_model._model = _load_embedding_model()
     return _get_embedding_model._model
 
 

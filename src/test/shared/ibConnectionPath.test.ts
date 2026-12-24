@@ -4,7 +4,7 @@ import {
 	resolveFileIbAbsolutePath,
 	resolveFileIbConnectionString,
 	quoteFileIbConnection,
-} from '../../shared/ibConnectionPath';
+} from '../../shared/runtime/conventions';
 
 suite('ibConnectionPath', () => {
 	const workspaceRoot = path.join('C:', 'projects', 'my-app');

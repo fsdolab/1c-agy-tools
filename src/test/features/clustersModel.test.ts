@@ -21,8 +21,8 @@ import {
 	type ProcessInfo,
 	type ServerInfo,
 	type SessionInfo,
-} from '../../features/clusters/model';
-import { parseRacRecord, parseRacRecords } from '../../features/clusters/racOutput';
+} from '../../features/clusters/engine/clusterDomainModel';
+import { parseRacRecord, parseRacRecords } from '../../features/clusters/engine/racProtocol';
 
 suite('объекты кластера: признаки', () => {
 	test('yes и on означают включённый признак', () => {

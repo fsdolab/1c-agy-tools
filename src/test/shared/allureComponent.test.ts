@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import * as fs from 'node:fs';
-import { findAllureBinary } from '../../shared/allureComponent';
+import { findAllureBinary } from '../../shared/runtime/componentDownloader';
 
 /** Раскладка распакованного релиза Allure во временном каталоге. */
 function makeRelease(binaryName: string): string {

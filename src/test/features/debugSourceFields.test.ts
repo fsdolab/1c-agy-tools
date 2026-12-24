@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { debugSourceFields } from '../../features/debug/debugConfigurations';
-import { projectPaths } from '../../shared/projectPaths';
+import { debugSourceFields } from '../../features/debug/native/core/debugLaunchConfig';
+import { projectPaths } from '../../shared/workspace/layoutScanner';
 
 const DESIGNER = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout/designer');
 

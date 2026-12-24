@@ -4,8 +4,8 @@
  * Чистый Node-модуль без импорта `vscode`.
  */
 
-import type { CredentialRole, CredentialSet } from '../credentials';
-import type { ClusterConnection, RasConnectionMode } from '../model';
+import type { CredentialRole, CredentialSet } from './clusterCredentialsCore';
+import type { ClusterConnection, RasConnectionMode } from './clusterDomainModel';
 
 /** Подключение в форме. */
 export interface ConnectionDraft {

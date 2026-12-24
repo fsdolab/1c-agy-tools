@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataTreeView';
-import { METADATA_EXPANDED_SOURCES_STATE, projectMemento } from '../../shared/projectState';
+import { MetadataSourceTreeItem, MetadataTreeDataProvider } from '../../features/metadata/metadataNavigatorController';
+import { METADATA_EXPANDED_SOURCES_STATE, projectMemento } from '../../shared/workspace/activeProjectState';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 /** Корень проекта, которого больше ни один тест не касается: состояние проектов общее на весь файл. */

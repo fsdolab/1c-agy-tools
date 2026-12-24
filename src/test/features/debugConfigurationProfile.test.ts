@@ -9,11 +9,11 @@ import {
 	normalizeDebugConnectionString,
 	resolveDebugPlatform,
 	resolveDebugPreLaunchUpdateMode,
-} from '../../features/debug/debugConfigurations';
+} from '../../features/debug/native/core/debugLaunchConfig';
 import { DEBUG_TYPE } from '../../features/debug/debugConstants';
-import { projectPlatformRoots } from '../../shared/platformSettings';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
 import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const PROJECT = path.join(EXTENSION_ROOT, 'src', 'test', 'fixtures', 'workspaceScan', 'проект');

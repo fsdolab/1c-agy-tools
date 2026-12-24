@@ -1,15 +1,13 @@
 import * as assert from 'node:assert';
 import {
+	SERVER_SECTIONS,
+	buildServerChange,
 	formatCardValue,
 	readonlySections,
 	toReadonlyValues,
-} from '../../features/clusters/objectCards';
-import {
-	SERVER_SECTIONS,
-	buildServerChange,
 	toServerForm,
 	validateServerForm,
-} from '../../features/clusters/serverProperties';
+} from '../../features/clusters/engine/clusterSchemaRegistry';
 
 suite('карточки объектов: значения', () => {
 	test('объём переводится в понятные единицы, ноль остаётся нулём', () => {

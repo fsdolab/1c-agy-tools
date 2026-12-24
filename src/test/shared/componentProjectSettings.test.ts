@@ -3,10 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ensureAllure } from '../../shared/allureComponent';
-import { edtWorkspaceDir, readEdtSettings } from '../../features/edt/edtRunner';
-import { projectPlatformRoots } from '../../shared/platformSettings';
-import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
+import { ensureAllure } from '../../shared/runtime/componentDownloader';
+import { edtWorkspaceDir, readEdtSettings } from '../../features/edt/edtCliEngine';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;
 

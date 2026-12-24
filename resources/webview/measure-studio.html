@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+	<meta charset="UTF-8">
+	<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src {{CSP_SOURCE}}; script-src 'nonce-{{NONCE}}';">
+	<meta name="viewport" content="width=device-width, initial-scale=1.0">
+	<title>Замер производительности 1С</title>
+	<link rel="stylesheet" href="{{AGY_UI_CSS_URI}}">
+	<link rel="stylesheet" href="{{CSS_URI}}">
+</head>
+<body class="agy-page-body measure-body" {{AGY_UI_ATTRS}}>
+	<div class="measure-shell">
+		<header class="agy-workbench-header measure-header">
+			<div class="agy-brand-group">
+				<span class="agy-brand-icon" aria-hidden="true">
+					<svg class="agy-ico agy-ico-lg" viewBox="0 0 24 24">
+						<circle cx="12" cy="13" r="8" />
+						<path d="M12 9v4l2.5 2.5" />
+						<path d="M9 2h6" />
+					</svg>
+				</span>
+				<div class="agy-brand-titles">
+					<div class="measure-title-row">
+						<h1 class="measure-title">Замер производительности</h1>
+						<span class="agy-pill is-accent" id="totalPill">Всего: —</span>
+						<span class="agy-pill" id="counter"></span>
+					</div>
+					<div class="measure-subtitle">Двойной клик по строке открывает модуль .bsl на нужной строке</div>
+				</div>
+			</div>
+
+			<div class="measure-controls">
+				<div class="measure-tabs" role="tablist" aria-label="Режим отображения замера">
+					<button type="button" class="tab-btn active" data-tab="lines" role="tab" aria-selected="true">Строки</button>
+					<button type="button" class="tab-btn" data-tab="procedures" role="tab" aria-selected="false">Процедуры</button>
+				</div>
+				<input id="filter" class="measure-filter" type="search" placeholder="Фильтр по модулю, процедуре или коду…" autocomplete="off">
+			</div>
+		</header>
+
+		<main class="measure-table-wrap">
+			<table id="linesTable" class="measure-table">
+				<thead>
+					<tr>
+						<th data-key="module">Модуль <span class="dir"></span></th>
+						<th data-key="line" class="num">Строка <span class="dir"></span></th>
+						<th data-key="code">Код <span class="dir"></span></th>
+						<th data-key="count" class="num">Кол-во <span class="dir"></span></th>
+						<th data-key="ms" class="num">Время, мс <span class="dir"></span></th>
+						<th data-key="ownMs" class="num">Без вложенных, мс <span class="dir"></span></th>
+						<th data-key="percent" class="num">% <span class="dir"></span></th>
+						<th data-key="server">Сервер <span class="dir"></span></th>
+					</tr>
+				</thead>
+				<tbody id="linesBody"></tbody>
+			</table>
+
+			<table id="procsTable" class="measure-table hidden">
+				<thead>
+					<tr>
+						<th data-key="module">Модуль <span class="dir"></span></th>
+						<th data-key="procedure">Процедура / функция <span class="dir"></span></th>
+						<th data-key="line" class="num">Строка <span class="dir"></span></th>
+						<th data-key="count" class="num">Вызовов <span class="dir"></span></th>
+						<th data-key="ms" class="num">Время, мс <span class="dir"></span></th>
+						<th data-key="ownMs" class="num">Без вложенных, мс <span class="dir"></span></th>
+						<th data-key="percent" class="num">% <span class="dir"></span></th>
+						<th data-key="serverCalls" class="num">Серверных вызовов <span class="dir"></span></th>
+					</tr>
+				</thead>
+				<tbody id="procsBody"></tbody>
+			</table>
+
+			<div id="emptyState" class="measure-empty hidden">Нет данных, подходящих под фильтр.</div>
+		</main>
+	</div>
+
+	<script nonce="{{NONCE}}" src="{{JS_URI}}"></script>
+</body>
+</html>

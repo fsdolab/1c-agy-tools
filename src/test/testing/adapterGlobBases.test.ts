@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { activeSourceGlobBases, testProcessorGlobBases } from '../../features/testing/adapters/adapterUtils';
-import { invalidateProjectLayout } from '../../shared/projectLayout';
+import { activeSourceGlobBases, testProcessorGlobBases } from '../../features/testing/vscodeTestController';
+import { invalidateProjectLayout } from '../../shared/workspace/layoutScanner';
 import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 
 /** Рабочая область с проектами EDT. */

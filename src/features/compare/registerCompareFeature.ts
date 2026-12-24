@@ -17,9 +17,9 @@ import { promisify } from 'node:util';
 import * as vscode from 'vscode';
 import { COMPARE_OPEN_COMMAND, type CompareOpenArgs } from '../../shared/compareCommandContract';
 import { readInfobaseLinksSync } from '../../shared/infobaseLinksContract';
-import { readInfobases } from '../../shared/infobaseList';
-import { currentRoot, listProjects } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { readInfobases } from '../../shared/runtime/platformLocator';
+import { currentRoot, listProjects } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
 import {
 	assertSafeDevIbConnection,
 	parseAllowedDbs,

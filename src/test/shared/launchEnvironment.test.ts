@@ -3,8 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { runWithLaunchSelection } from '../../shared/launchSelection';
-import { outsideProject } from '../../shared/workspaceProjects';
+import { runWithLaunchSelection } from '../../shared/runtime/executionContracts';
+import { outsideProject } from '../../shared/workspace/activeProjectState';
 
 const INHERITED = 'ONECPT_ENVIRONMENT_TEST_INHERITED';
 

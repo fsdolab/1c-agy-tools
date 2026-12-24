@@ -11,7 +11,7 @@
  */
 
 import * as crypto from 'node:crypto';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import {
 	normalizeLinkEntry,
 	parseInfobaseLinksJson,

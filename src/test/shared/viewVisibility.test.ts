@@ -17,10 +17,8 @@ const IS_PROJECT = '1c-agy-tools.is1CProject == true';
 const ALWAYS_AVAILABLE = new Map<string, string>([
 	['1c-agy-tools-quick-actions', 'панель быстрого доступа AGY Фабрики доступна всегда для первичной настройки'],
 	['1c-agy-tools-projects-studio', 'панель проектов работает без открытого проекта'],
-	['1c-agy-tools-projects-help', 'панель проектов работает без открытого проекта'],
 	['1c-agy-tools-admin-clusters', 'администрирование кластера не зависит от рабочей области'],
 	['1c-agy-tools-admin-infobases', 'список информационных баз платформы не зависит от рабочей области'],
-	['1c-agy-tools-admin-help', 'панель администрирования не зависит от рабочей области'],
 	['1c-agy-tools-debug-targets', 'показывается по состоянию отладки'],
 ]);
 

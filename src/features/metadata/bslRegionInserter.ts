@@ -10,7 +10,7 @@
  * @module bslRegionInserter
  */
 
-import { declaresMethod } from '../../shared/bslDeclaration';
+import { declaresMethod } from '../../shared/runtime/conventions';
 
 export type BslHandlerExecutionMode =
 	| 'atClient'

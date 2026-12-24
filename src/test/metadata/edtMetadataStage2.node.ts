@@ -24,7 +24,7 @@ NodeModule._load = function patchedLoad(request: string, parent: unknown, isMain
 };
 
 const { createEdtObject } = require('../../features/metadata/edtRegisterBuilder') as typeof import('../../features/metadata/edtRegisterBuilder');
-const { extractAdoptedDependencies, findMissingAdoptedReferences } = require('../../features/metadata/objectBelonging') as typeof import('../../features/metadata/objectBelonging');
+const { extractAdoptedDependencies, findMissingAdoptedReferences } = require('../../features/metadata/edtObjectBelonging') as typeof import('../../features/metadata/edtObjectBelonging');
 
 test('createEdtObject: заполняет дефолтные свойства Catalog и AccumulationRegister по EDT Initializer', async () => {
 	const tmp = await fs.mkdtemp(path.join(os.tmpdir(), 'edt-stage2-'));

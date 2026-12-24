@@ -10,7 +10,6 @@ import {
 	normalizeAgyUiTheme,
 	normalizeAgyVisualStyle,
 	normalizeFormLayoutPreset,
-	normalizeMetadataNavigatorMode,
 } from '../../shared/agyUiThemeCore';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..', '..');
@@ -24,7 +23,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 		visualStyle: 'agy-studio',
 		accentTheme: 'teal-indigo',
 		formLayoutPreset: 'studio',
-		metadataNavigatorMode: 'studio',
 	});
 
 	assert.equal(normalizeAgyVisualStyle('classic'), 'classic');
@@ -40,12 +38,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 	assert.equal(normalizeFormLayoutPreset('studio'), 'studio');
 	assert.equal(normalizeFormLayoutPreset(null), 'studio');
 
-	assert.equal(normalizeMetadataNavigatorMode('native'), 'native');
-	assert.equal(normalizeMetadataNavigatorMode('studio'), 'studio');
-	assert.equal(normalizeMetadataNavigatorMode('invalid'), 'studio');
-	assert.equal(normalizeMetadataNavigatorMode(undefined), 'studio');
-	assert.equal(normalizeMetadataNavigatorMode(null), 'studio');
-
 	assert.deepEqual(normalizeAgyUiTheme(), DEFAULT_AGY_UI_THEME);
 	assert.deepEqual(
 		normalizeAgyUiTheme({
@@ -57,32 +49,6 @@ test('agyUiThemeCore normalizes theme options and preserves defaults', () => {
 			visualStyle: 'classic',
 			accentTheme: 'amber-1c',
 			formLayoutPreset: 'edt-classic',
-			metadataNavigatorMode: 'studio',
-		},
-	);
-	assert.deepEqual(
-		normalizeAgyUiTheme({
-			visualStyle: 'classic',
-			accentTheme: 'amber-1c',
-			formLayoutPreset: 'edt-classic',
-			metadataNavigatorMode: 'native',
-		}),
-		{
-			visualStyle: 'classic',
-			accentTheme: 'amber-1c',
-			formLayoutPreset: 'edt-classic',
-			metadataNavigatorMode: 'native',
-		},
-	);
-	assert.deepEqual(
-		normalizeAgyUiTheme({
-			metadataNavigatorMode: 'native',
-		}),
-		{
-			visualStyle: 'agy-studio',
-			accentTheme: 'teal-indigo',
-			formLayoutPreset: 'studio',
-			metadataNavigatorMode: 'native',
 		},
 	);
 });
@@ -153,9 +119,7 @@ test('package.json declares Studio UI settings and preserves VS Code ^1.107.0 en
 
 	assert.equal(props['1c-agy-tools.formEditor.layoutPreset']?.default, 'studio');
 	assert.deepEqual(props['1c-agy-tools.formEditor.layoutPreset']?.enum, ['studio', 'edt-classic']);
-
-	assert.equal(props['1c-agy-tools.metadata.navigatorMode']?.default, 'studio');
-	assert.deepEqual(props['1c-agy-tools.metadata.navigatorMode']?.enum, ['studio', 'native']);
+	assert.equal(props['1c-agy-tools.metadata.navigatorMode'], undefined, 'Legacy navigatorMode setting must be removed');
 	assert.deepEqual(
 		Object.keys(props).filter((k) => k.startsWith('1c-agy-tools.ui.')).sort(),
 		['1c-agy-tools.ui.accentTheme', '1c-agy-tools.ui.visualStyle'],
@@ -165,7 +129,10 @@ test('package.json declares Studio UI settings and preserves VS Code ^1.107.0 en
 	const navigatorView = metadataViews.find((v) => v.id === '1c-agy-tools-metadata-navigator');
 	assert.ok(navigatorView, 'Expected 1c-agy-tools-metadata-navigator view in package.json');
 	assert.equal(navigatorView.type, 'webview');
-	assert.match(navigatorView.when ?? '', /navigatorMode\s*!=\s*'native'/);
+	assert.equal(navigatorView.when, '1c-agy-tools.is1CProject == true');
+	for (const legacyId of ['1c-agy-tools-metadata-search', '1c-agy-tools-metadata-filters', '1c-agy-tools-metadata-tree']) {
+		assert.equal(metadataViews.some((v) => v.id === legacyId), false, `Legacy view ${legacyId} must be removed`);
+	}
 
 	const hasPropsContainer = (pkg.contributes?.viewsContainers?.activitybar ?? []).some(
 		(c) => c.id?.endsWith('-properties'),
@@ -191,7 +158,7 @@ test('agy-studio-ui.css and studio-object-editor.css define theme tokens and hea
 	}
 });
 
-test('all 9 webview HTML templates wire Studio UI stylesheet and theme attributes', () => {
+test('all 7 webview HTML templates wire Studio UI stylesheet and theme attributes', () => {
 	const htmlFiles = [
 		'resources/webview/form-viewer.html',
 		'resources/webview/dcs-editor.html',
@@ -200,8 +167,6 @@ test('all 9 webview HTML templates wire Studio UI stylesheet and theme attribute
 		'resources/webview/role-rights.html',
 		'resources/webview/predefined-editor.html',
 		'resources/webview/metadata-navigator.html',
-		'resources/webview/metadata-search.html',
-		'resources/webview/metadata-filters.html',
 	];
 
 	for (const relPath of htmlFiles) {

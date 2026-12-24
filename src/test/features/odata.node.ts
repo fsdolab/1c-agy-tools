@@ -4,6 +4,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as http from 'node:http';
 import {
 	buildODataUrl,
 	entitySetOf,
@@ -12,8 +13,15 @@ import {
 	parseODataError,
 	parseODataMethod,
 	serviceRootFromUrl,
-} from '../../features/odata/odataRequest';
-import { callOData, declaresBody, type FetchLike } from '../../features/odata/odataClient';
+} from '../../features/odata/odataQueryBuilder';
+import {
+	callOData,
+	declaresBody,
+	destroyODataKeepAliveAgents,
+	getODataKeepAliveAgents,
+	ODATA_RESPONSE_BYTE_CAP,
+	type FetchLike,
+} from '../../features/odata/odataHttpEngine';
 import {
 	buildCompositionRequest,
 	compositionData,
@@ -27,7 +35,7 @@ import {
 	processorSourceFiles,
 	processorSourceHash,
 	PROCESSOR_NAME,
-} from '../../features/odata/odataComposition';
+} from '../../features/odata/odataSchemaNavigator';
 
 const ROOT = 'http://localhost:8314/ib/odata/standard.odata/';
 
@@ -61,7 +69,7 @@ function fakeFetch(
 	};
 }
 
-describe('odataRequest: адрес публикации', () => {
+describe('odataQueryBuilder: адрес публикации', () => {
 	test('корень публикации дополняется путём интерфейса', () => {
 		assert.equal(serviceRootFromUrl('http://localhost:8314/ib'), ROOT);
 		assert.equal(serviceRootFromUrl('http://localhost:8314/ib/'), ROOT);
@@ -79,7 +87,7 @@ describe('odataRequest: адрес публикации', () => {
 	});
 });
 
-describe('odataRequest: запрос', () => {
+describe('odataQueryBuilder: запрос', () => {
 	test('метод: по умолчанию GET, регистр не важен, прочие отклоняются', () => {
 		assert.equal(parseODataMethod(undefined), 'GET');
 		assert.equal(parseODataMethod('patch'), 'PATCH');
@@ -120,7 +128,7 @@ describe('odataRequest: запрос', () => {
 	});
 });
 
-describe('odataRequest: ответ', () => {
+describe('odataQueryBuilder: ответ', () => {
 	test('ошибка платформы из JSON и XML', () => {
 		assert.equal(
 			parseODataError('﻿{"odata.error":{"code":"9","message":{"lang":"ru","value":"Неправильный тип"}}}'),
@@ -153,7 +161,7 @@ describe('odataRequest: ответ', () => {
 	});
 });
 
-describe('odataClient', () => {
+describe('odataHttpEngine', () => {
 	test('успешная выборка: тело, код и учётная запись в заголовке', async () => {
 		const calls: Array<{ url: string; init: Parameters<FetchLike>[1] }> = [];
 		const outcome = await callOData(
@@ -375,9 +383,143 @@ describe('odataClient', () => {
 		assert.match(outcome.error ?? '', /не отвечает: ECONNREFUSED/);
 		assert.match(outcome.error ?? '', /url/);
 	});
+
+	test('встроенный барьер DEMOAI27-STR блокирует запрос до обращения к сети', async () => {
+		const calls: Array<{ url: string; init: Parameters<FetchLike>[1] }> = [];
+		const outcome = await callOData(
+			{ serviceRoot: 'http://127.0.0.1/DEMOAI27-STR/odata/standard.odata/', method: 'GET', resource: 'Catalog_X' },
+			fakeFetch({ 'http://127.0.0.1/': { status: 200, body: '{}' } }, calls)
+		);
+		assert.equal(outcome.success, false);
+		assert.match(outcome.error ?? '', /-STR/);
+		assert.equal(calls.length, 0);
+	});
+
+	test('потоковый лимит 256 КБ останавливает чтение обычного ответа с детерминированной ошибкой', async () => {
+		let cancelled = false;
+		let chunksRead = 0;
+		const streamingOverCap: FetchLike = async () => {
+			const chunk = new Uint8Array(64 * 1024).fill(0x61); // 64 KB per chunk
+			const body = new ReadableStream<Uint8Array>({
+				pull(controller) {
+					chunksRead++;
+					controller.enqueue(chunk);
+					if (chunksRead >= 10) {
+						controller.close();
+					}
+				},
+				cancel() {
+					cancelled = true;
+				},
+			});
+			return {
+				status: 200,
+				statusText: 'OK',
+				ok: true,
+				headers: { get: (name: string) => (name.toLowerCase() === 'transfer-encoding' ? 'chunked' : 'application/json') },
+				body,
+				text: async () => '',
+			};
+		};
+		const outcome = await callOData({ serviceRoot: ROOT, method: 'GET', resource: 'Catalog_X' }, streamingOverCap);
+		assert.equal(outcome.success, false);
+		assert.equal(outcome.status, 200);
+		assert.equal(cancelled, true);
+		assert.ok(chunksRead <= 6 && chunksRead < 10, `expected early cancel, read ${chunksRead} chunks`);
+		assert.match(outcome.error ?? '', /Response body exceeded limit/);
+
+		// Также проверяется fallback по text() при отсутствии ReadableStream
+		const oversizedJson = JSON.stringify({ value: [{ text: 'x'.repeat(ODATA_RESPONSE_BYTE_CAP + 1024) }] });
+		const fallbackOutcome = await callOData(
+			{ serviceRoot: ROOT, method: 'GET', resource: 'Catalog_X' },
+			fakeFetch({ [ROOT]: { status: 200, body: oversizedJson } })
+		);
+		assert.equal(fallbackOutcome.success, false);
+		assert.match(fallbackOutcome.error ?? '', /Response body exceeded limit/);
+	});
+
+	test('$metadata освобождена от лимита 256 КБ и допускает многомегабайтные схемы', async () => {
+		const types = '<EntityType Name="T"><Property Name="P" Type="Edm.String"/></EntityType>'.repeat(5_000);
+		const xml = `<edmx:Edmx><edmx:DataServices><Schema>${types}<EntityContainer><EntitySet EntityType="a" Name="Catalog_Большой"/></EntityContainer></Schema></edmx:DataServices></edmx:Edmx>`;
+		assert.ok(Buffer.byteLength(xml, 'utf8') > ODATA_RESPONSE_BYTE_CAP);
+		const fetchImpl = fakeFetch({ [ROOT]: { status: 200, body: xml, contentType: 'application/xml' } });
+
+		const agentOutcome = await callOData({ serviceRoot: ROOT, method: 'GET', resource: '$metadata' }, fetchImpl);
+		assert.equal(agentOutcome.success, true, agentOutcome.error ?? '');
+		assert.deepEqual(agentOutcome.data, { entitySets: ['Catalog_Большой'] });
+
+		const fullOutcome = await callOData({ serviceRoot: ROOT, method: 'GET', resource: '$metadata', fullBody: true }, fetchImpl);
+		assert.equal(fullOutcome.success, true, fullOutcome.error ?? '');
+		assert.ok(metadataHasEntitySet(String(fullOutcome.data), 'Catalog_Большой'));
+	});
+
+	test('Keep-Alive транспорт по умолчанию переиспользует сокет и поддерживает AbortSignal', async () => {
+		const agents = getODataKeepAliveAgents();
+		const httpAgent = agents.httpAgent as http.Agent & { keepAlive?: boolean };
+		const httpsAgent = agents.httpsAgent as http.Agent & { keepAlive?: boolean };
+		assert.equal(httpAgent.keepAlive, true);
+		assert.equal(httpAgent.maxSockets, 6);
+		assert.equal(httpsAgent.keepAlive, true);
+		assert.equal(httpsAgent.maxSockets, 6);
+
+		let connections = 0;
+		const seenConnectionHeaders: string[] = [];
+		const server = http.createServer((req, res) => {
+			seenConnectionHeaders.push(String(req.headers.connection ?? ''));
+			if (req.url?.includes('slow')) {
+				setTimeout(() => {
+					if (!res.destroyed) {
+						res.writeHead(200, { 'Content-Type': 'application/json' });
+						res.end('{"value":[]}');
+					}
+				}, 5_000);
+				return;
+			}
+			const payload = JSON.stringify({ value: [{ ok: true }] });
+			res.writeHead(200, {
+				'Content-Type': 'application/json',
+				'Content-Length': String(Buffer.byteLength(payload)),
+			});
+			res.end(payload);
+		});
+		server.on('connection', () => {
+			connections++;
+		});
+
+		await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+		try {
+			const address = server.address();
+			assert.ok(address && typeof address === 'object');
+			const baseRoot = `http://127.0.0.1:${address.port}/ib/odata/standard.odata/`;
+
+			const first = await callOData({ serviceRoot: baseRoot, method: 'GET', resource: 'Catalog_A', options: { top: 1 } });
+			const second = await callOData({ serviceRoot: baseRoot, method: 'GET', resource: 'Catalog_B', options: { top: 1 } });
+			assert.equal(first.success, true, first.error ?? '');
+			assert.equal(second.success, true, second.error ?? '');
+			assert.equal(connections, 1);
+			assert.ok(seenConnectionHeaders.every((h) => h.toLowerCase() === 'keep-alive'));
+
+			const controller = new AbortController();
+			const slowPromise = callOData({
+				serviceRoot: baseRoot,
+				method: 'GET',
+				resource: 'Catalog_slow',
+				options: { top: 1 },
+				signal: controller.signal,
+			});
+			setTimeout(() => controller.abort(), 30);
+			const cancelledOutcome = await slowPromise;
+			assert.equal(cancelledOutcome.success, false);
+			assert.match(cancelledOutcome.error ?? '', /отменён/);
+		} finally {
+			destroyODataKeepAliveAgents();
+			server.closeAllConnections?.();
+			await new Promise<void>((resolve) => server.close(() => resolve()));
+		}
+	});
 });
 
-describe('odataComposition', () => {
+describe('odataSchemaNavigator', () => {
 	test('полное имя: кандидаты в обоих вариантах языка', () => {
 		assert.deepEqual(compositionTarget('Справочник.Номенклатура').candidates, ['Справочник.Номенклатура', 'Catalog.Номенклатура']);
 		assert.deepEqual(compositionTarget('catalog.Номенклатура.ТабличнаяЧасть.Товары').candidates, [
@@ -492,6 +634,16 @@ describe('odataComposition', () => {
 		const xml = '<EnumType Name="ВидыТоваров" UnderlyingType="Edm.Int32"><Member Name="Товар"/></EnumType>' +
 			'<EntitySet Name="Catalog_Товары" EntityType="a"/>';
 		assert.deepEqual([...metadataComposition(xml)].sort(), ['Catalog_Товары', 'Enum_ВидыТоваров']);
+	});
+
+	test('fast-xml-parser разбирает фрагменты с произвольным порядком атрибутов, пространствами имён и несколькими корнями', () => {
+		const fragment =
+			'<edm:EntitySet EntityType="StandardODATA.Catalog_Первый" Name="Catalog_Первый"/>' +
+			'<edm:EntitySet xmlns:edm="http://example" EntityType="StandardODATA.Document_Второй" Name="Document_Второй"/>' +
+			'<edm:EnumType UnderlyingType="Edm.Int32" Name="Состояния"/>';
+		assert.deepEqual([...metadataEntitySets(fragment)], ['Catalog_Первый', 'Document_Второй']);
+		assert.deepEqual([...metadataComposition(fragment)].sort(), ['Catalog_Первый', 'Document_Второй', 'Enum_Состояния']);
+		assert.equal(metadataHasEntitySet(fragment, 'Document_Второй'), true);
 	});
 
 	test('ответ обработки с BOM', () => {

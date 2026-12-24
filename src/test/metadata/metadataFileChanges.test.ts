@@ -8,7 +8,7 @@ import {
 	notifyMetadataFilesChanged,
 	watchMetadataFile,
 	type MetadataFileWatch,
-} from '../../features/metadata/metadataFileChanges';
+} from '../../features/metadata/metadataFileSync';
 
 /** Описание объекта, которое показывает панель. */
 const FIXTURE = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout/designer/src/cf/Catalogs/Валюты.xml');

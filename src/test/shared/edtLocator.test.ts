@@ -13,7 +13,7 @@ import {
 	findEdtInstallations,
 	pickEdtInstallation,
 	productsRootFromPreferences,
-} from '../../shared/edtLocator';
+} from '../../shared/runtime/edtInstallLocator';
 
 /** Каталог с установками EDT: имя каталога, наличие исполняемого файла. */
 function installations(layout: { name: string; withCli: boolean; nested?: boolean }[]): string {

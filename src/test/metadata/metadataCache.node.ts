@@ -52,7 +52,7 @@ NodeModule._load = function patchedLoad(request: string, parent: unknown, isMain
 	return originalLoad.call(this, request, parent, isMain);
 };
 
-const { invalidateProjectLayout, setLayoutExclusions } = require('../../shared/projectLayout') as typeof import('../../shared/projectLayout');
+const { invalidateProjectLayout, setLayoutExclusions } = require('../../shared/workspace/layoutScanner') as typeof import('../../shared/workspace/layoutScanner');
 const {
 	EDT_METADATA_CACHE_SALT,
 	cachedByFiles,

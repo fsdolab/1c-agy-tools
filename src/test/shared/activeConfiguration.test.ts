@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { configurationScope } from '../../shared/activeConfiguration';
-import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
+import { configurationScope } from '../../shared/workspace/layoutScanner';
+import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures');

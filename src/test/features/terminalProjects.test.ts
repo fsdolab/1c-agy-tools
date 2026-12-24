@@ -9,7 +9,7 @@ import {
 	reusableTerminal,
 	taskTerminalName,
 	terminalProjectRoot,
-} from '../../features/tasks/terminalProjects';
+} from '../../features/tasks/taskSignalManager';
 
 function fakeTerminal(name: string, cwd?: string, env?: Record<string, string>): vscode.Terminal {
 	return { name, creationOptions: cwd === undefined ? {} : { cwd, env } } as unknown as vscode.Terminal;

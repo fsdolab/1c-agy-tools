@@ -3,7 +3,7 @@ import {
 	describeHookEntry,
 	normalizeHooks,
 	serializeHooks,
-} from '../../shared/hooks/hooksModel';
+} from '../../shared/hooks/hooksEngine';
 
 suite('модель хуков', () => {
 	test('короткая запись приводится к списку шагов', () => {

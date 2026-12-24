@@ -15,15 +15,15 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
+import { logger } from '../../shared/runtime/structuredLogger';
 import { agyUiCssUri, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { registerFormPanel } from '../editors/formPanels';
+import { registerFormPanel } from '../../shared/studio/studioPanelRegistry';
 import {
 	metadataFileVersion,
 	notifyMetadataFilesChanged,
 	watchMetadataFile,
 	type MetadataFileWatch,
-} from './metadataFileChanges';
+} from './metadataFileSync';
 import {
 	parseConfiguratorObjectMeta,
 	parseConfiguratorPredefinedXml,

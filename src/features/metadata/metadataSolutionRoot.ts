@@ -9,7 +9,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
-import { directoryKey, readEdtProjectMetadata } from '../../shared/projectLayout';
+import { directoryKey, readEdtProjectMetadata } from '../../shared/workspace/layoutScanner';
 import {
 	discoverEdtExternalFoldersAsync,
 	discoverEdtSourcesAsync,

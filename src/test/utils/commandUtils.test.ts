@@ -9,7 +9,7 @@ import {
 	joinCommands,
 	quoteExecutable,
 	type ShellType
-} from '../../utils/commandUtils';
+} from '../../shared/runtime/shellCommandBuilder';
 
 suite('commandUtils', () => {
 	// Установка кодировки (chcp/[Console]::OutputEncoding) добавляется только на Windows

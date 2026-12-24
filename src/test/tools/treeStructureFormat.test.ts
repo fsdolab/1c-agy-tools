@@ -8,7 +8,7 @@ import {
 	groupVisibleFor,
 	mergeFavorites,
 	treeTraitsOf,
-} from '../../features/tools/treeStructure';
+} from '../../features/tools/toolsModel';
 
 const group = (sectionType: string) => {
 	const found = TREE_GROUPS.find((item) => item.sectionType === sectionType);
@@ -77,7 +77,7 @@ suite('дерево команд под формат исходников', () =
 suite('дерево команд под вид проекта', () => {
 	const traits = treeTraitsOf('edt');
 	const visibleGroups = (t: ReturnType<typeof treeTraitsOf>) =>
-		TREE_GROUPS.filter((item) => item.sectionType !== 'helpAndSupport' && groupVisibleFor(item, t)).map((item) => item.sectionType);
+		TREE_GROUPS.filter((item) => groupVisibleFor(item, t)).map((item) => item.sectionType);
 
 	test('у проекта 1С (EDT/Конфигуратор/AGY) видны все группы платформы, тестов и AGY', () => {
 		const onec = visibleGroups(traits);

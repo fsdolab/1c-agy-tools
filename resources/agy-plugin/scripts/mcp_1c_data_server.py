@@ -16,6 +16,7 @@ except ImportError:
 
 
 _LOADED_ENV_PATH: Path | None = None
+_DOTENV_INJECTED_VALUES: dict[str, str] = {}
 
 
 def _parse_dotenv_lines(path: Path) -> list[tuple[str, str]]:
@@ -163,9 +164,17 @@ def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]
                 merged[key] = val
 
     for key, val in os.environ.items():
+        if key in _DOTENV_INJECTED_VALUES and _DOTENV_INJECTED_VALUES[key] == val and key in merged:
+            continue
         merged[key] = val
 
     return merged, loaded_path
+
+
+def _set_dotenv_env(key: str, val: str) -> None:
+    if key not in os.environ or key in _DOTENV_INJECTED_VALUES:
+        _DOTENV_INJECTED_VALUES[key] = val
+    os.environ[key] = val
 
 
 def load_local_dotenv(override: bool = True) -> None:
@@ -189,14 +198,11 @@ def load_local_dotenv(override: bool = True) -> None:
             for key, val in entries:
                 primary_keys.add(key)
                 if override or key not in os.environ:
-                    os.environ[key] = val
+                    _set_dotenv_env(key, val)
         else:
             for key, val in entries:
                 if key not in primary_keys and key not in os.environ:
-                    os.environ[key] = val
-
-
-load_local_dotenv(override=False)
+                    _set_dotenv_env(key, val)
 
 mcp = FastMCP("1c-data-connector")
 
@@ -413,12 +419,14 @@ class OneCAnonymizer:
 _SESSION = AnonymizationSession()
 
 
-def _is_anonymize_enabled() -> bool:
-    return os.getenv("DATA_IB_ANONYMIZE", "false").strip().lower() in ("1", "true", "yes", "on")
+def _is_anonymize_enabled(env: dict[str, str] | None = None) -> bool:
+    src = env if env is not None else os.environ
+    return (src.get("DATA_IB_ANONYMIZE") or "false").strip().lower() in ("1", "true", "yes", "on")
 
 
-def _get_anonymizer() -> OneCAnonymizer:
-    use_ner = os.getenv("DATA_IB_ANONYMIZE_NER", "false").strip().lower() in ("1", "true", "yes", "on")
+def _get_anonymizer(env: dict[str, str] | None = None) -> OneCAnonymizer:
+    src = env if env is not None else os.environ
+    use_ner = (src.get("DATA_IB_ANONYMIZE_NER") or "false").strip().lower() in ("1", "true", "yes", "on")
     if not hasattr(_get_anonymizer, "_inst") or _get_anonymizer._inst.use_ner != use_ner:
         _get_anonymizer._inst = OneCAnonymizer(use_ner=use_ner)
     return _get_anonymizer._inst
@@ -435,8 +443,9 @@ class DataConnectorNotConfiguredError(Exception):
         self.message = message
 
 
-def _is_data_connector_enabled() -> bool:
-    raw = (os.getenv("DATA_1C_ENABLED") or "true").strip().lower()
+def _is_data_connector_enabled(env: dict[str, str] | None = None) -> bool:
+    src = env if env is not None else os.environ
+    raw = (src.get("DATA_1C_ENABLED") or "true").strip().lower()
     return raw not in {"0", "false", "no", "off", "disabled"}
 
 
@@ -533,10 +542,16 @@ def _call_1c(
         raise RuntimeError(f"Не удалось подключиться к 1С ({url}): {e.reason}") from e
 
 
-def _maybe_anonymize_result(data: dict[str, Any]) -> dict[str, Any]:
-    if not _is_anonymize_enabled():
+def _maybe_anonymize_result(
+    data: dict[str, Any],
+    workspace_root: str = "",
+    env: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    if env is None:
+        env, _ = _resolve_env(workspace_root)
+    if not _is_anonymize_enabled(env):
         return data
-    anon = _get_anonymizer()
+    anon = _get_anonymizer(env)
     if "rows" in data:
         anon.anonymize_query_result(data, _SESSION)
     if "header" in data and isinstance(data["header"], dict):
@@ -651,7 +666,7 @@ def onec_data_query(
         "offset": offset,
     }
     data = _call_1c("POST", "query", payload=payload, workspace_root=workspace_root)
-    return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
+    return json.dumps(_maybe_anonymize_result(data, workspace_root=workspace_root), ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
@@ -676,7 +691,7 @@ def onec_data_execute_query(
         "offset": offset,
     }
     data = _call_1c("POST", "execute", payload=payload, workspace_root=workspace_root)
-    return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
+    return json.dumps(_maybe_anonymize_result(data, workspace_root=workspace_root), ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
@@ -700,7 +715,7 @@ def onec_data_document_movements(
         "limit": limit,
     }
     data = _call_1c("POST", "movements", payload=payload, workspace_root=workspace_root)
-    return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
+    return json.dumps(_maybe_anonymize_result(data, workspace_root=workspace_root), ensure_ascii=False, indent=2)
 
 
 @mcp.tool()
@@ -729,7 +744,7 @@ def onec_data_event_log(
         "limit": limit,
     }
     data = _call_1c("POST", "eventlog", payload=payload, workspace_root=workspace_root)
-    return json.dumps(_maybe_anonymize_result(data), ensure_ascii=False, indent=2)
+    return json.dumps(_maybe_anonymize_result(data, workspace_root=workspace_root), ensure_ascii=False, indent=2)
 
 
 @mcp.tool()

@@ -9,11 +9,20 @@ import * as path from 'node:path';
 import {
 	addHiddenRoot,
 	classifyTrashDeleteError,
+	findEdtWorkspaceRootForProject,
 	hiddenRootKey,
+	isClosedEdtProjectDeleteError,
+	isEdtProjectMissingError,
 	isHiddenRoot,
+	materializeMinimalEdtProjectStub,
 	normalizeHiddenRoot,
 	normalizeHiddenRoots,
+	parseEclipseDotLocation,
 	removeHiddenRoot,
+	resolveEdtExtensionMetadataRegistrationDir,
+	resolveEmptySchemeBSlugParent,
+	resolveRegisteredEdtProjectLocation,
+	validateExtensionRemovalTarget,
 	validateProjectTrashTarget,
 } from '../../features/projects/projectRemovalCore';
 
@@ -350,5 +359,221 @@ describe('projectRemovalCore (pure Node)', () => {
 		assert.equal(unknown.kind, 'unknown');
 		assert.equal(unknown.recommendPermanentDelete, true);
 		assert.ok(unknown.reasonRu.includes('Some unexpected disk error'));
+	});
+
+	test('findEdtWorkspaceRootForProject, resolveEdtExtensionMetadataRegistrationDir, resolveEmptySchemeBSlugParent и validateExtensionRemovalTarget', () => {
+		withTempDir((tmp) => {
+			const wsRoot = path.join(tmp, 'FSD');
+			const metaDir = path.join(wsRoot, '.metadata');
+			const cfgDir = path.join(wsRoot, 'cfg', 'FSD');
+			const slugDir = path.join(wsRoot, 'cfe', 'fsd');
+			const extDir = path.join(slugDir, 'FSD.ФСД');
+			const outsideDir = path.join(tmp, 'OTHER');
+
+			fs.mkdirSync(metaDir, { recursive: true });
+			fs.mkdirSync(cfgDir, { recursive: true });
+			fs.mkdirSync(extDir, { recursive: true });
+			fs.mkdirSync(outsideDir, { recursive: true });
+
+			assert.equal(findEdtWorkspaceRootForProject(extDir), path.resolve(wsRoot));
+			assert.equal(findEdtWorkspaceRootForProject(extDir, cfgDir), path.resolve(wsRoot));
+			assert.equal(findEdtWorkspaceRootForProject(outsideDir), undefined);
+
+			const regDir = resolveEdtExtensionMetadataRegistrationDir(wsRoot, 'FSD.ФСД');
+			assert.equal(
+				regDir,
+				path.join(path.resolve(wsRoot), '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects', 'FSD.ФСД')
+			);
+			assert.equal(resolveEdtExtensionMetadataRegistrationDir(wsRoot, '../evil'), undefined);
+			assert.equal(resolveEdtExtensionMetadataRegistrationDir(wsRoot, 'a/b'), undefined);
+			assert.equal(resolveEdtExtensionMetadataRegistrationDir(wsRoot, ''), undefined);
+
+			// Непустой slug-каталог не удаляется
+			assert.equal(resolveEmptySchemeBSlugParent(extDir, wsRoot), undefined);
+			fs.rmSync(extDir, { recursive: true, force: true });
+			assert.equal(resolveEmptySchemeBSlugParent(extDir, wsRoot), path.resolve(slugDir));
+
+			// Восстанавливаем для validateExtensionRemovalTarget
+			fs.mkdirSync(extDir, { recursive: true });
+			assert.equal(
+				validateExtensionRemovalTarget({ extRoot: extDir, solutionRoot: wsRoot, configRoot: cfgDir }).ok,
+				true
+			);
+			assert.equal(
+				validateExtensionRemovalTarget({ extRoot: wsRoot, solutionRoot: wsRoot, configRoot: cfgDir }).ok,
+				false
+			);
+			assert.equal(
+				validateExtensionRemovalTarget({ extRoot: cfgDir, solutionRoot: wsRoot, configRoot: cfgDir }).ok,
+				false
+			);
+			assert.equal(
+				validateExtensionRemovalTarget({ extRoot: outsideDir, solutionRoot: wsRoot, configRoot: cfgDir }).ok,
+				false
+			);
+		});
+	});
+
+	const ECLIPSE_BEGIN = Buffer.from([
+		0x40, 0xb1, 0x8b, 0x81, 0x23, 0xbc, 0x00, 0x14, 0x1a, 0x25, 0x96, 0xe7, 0xa3, 0x93, 0xbe, 0x1e,
+	]);
+	const ECLIPSE_END = Buffer.from([
+		0xc0, 0x58, 0xfb, 0xf3, 0x23, 0xbc, 0x00, 0x14, 0x1a, 0x51, 0xf3, 0x8c, 0x7b, 0xbb, 0x77, 0xc6,
+	]);
+	function encodeEclipseLocation(utfString: string, trailer: Buffer = Buffer.alloc(0)): Buffer {
+		const strBuf = Buffer.from(utfString, 'utf8');
+		const lenBuf = Buffer.alloc(2);
+		lenBuf.writeUInt16BE(strBuf.length, 0);
+		return Buffer.concat([ECLIPSE_BEGIN, lenBuf, strBuf, trailer, ECLIPSE_END]);
+	}
+
+	test('parseEclipseDotLocation parses URI//file:, Cyrillic, POSIX, raw OS paths, multi-chunk, and rejects malformed/empty', () => {
+		if (process.platform === 'win32') {
+			assert.equal(
+				parseEclipseDotLocation(encodeEclipseLocation('URI//file:/D:/DEV/EDT/FSD/FSD.%D0%A4%D0%A1%D0%94')),
+				'D:\\DEV\\EDT\\FSD\\FSD.ФСД'
+			);
+			assert.equal(
+				parseEclipseDotLocation(encodeEclipseLocation('URI//file:///D:/DEV/EDT/FSD/cfe/fsd/FSD.%D0%A4%D0%A1%D0%94')),
+				'D:\\DEV\\EDT\\FSD\\cfe\\fsd\\FSD.ФСД'
+			);
+		}
+		assert.equal(
+			parseEclipseDotLocation(encodeEclipseLocation('URI//file:///home/dev/ws/FSD.%D0%A4%D0%A1%D0%94')),
+			'/home/dev/ws/FSD.ФСД'
+		);
+		assert.equal(
+			parseEclipseDotLocation(encodeEclipseLocation('D:\\DEV\\EDT\\FSD\\FSD.ФСД')),
+			'D:\\DEV\\EDT\\FSD\\FSD.ФСД'
+		);
+		assert.equal(parseEclipseDotLocation(encodeEclipseLocation('')), undefined);
+		assert.equal(parseEclipseDotLocation(Buffer.alloc(0)), undefined);
+		assert.equal(parseEclipseDotLocation(Buffer.from('garbage')), undefined);
+		assert.equal(parseEclipseDotLocation(Buffer.concat([ECLIPSE_BEGIN, Buffer.from([0x00, 0x50, 0x41]), ECLIPSE_END])), undefined);
+		assert.equal(parseEclipseDotLocation(encodeEclipseLocation('URI//http://example.com/proj')), undefined);
+
+		// Multi-chunk recovery (SafeChunkyInputStream.refineChunk): последний BEGIN_CHUNK перед END_CHUNK
+		const stale = encodeEclipseLocation('URI//file:///old/stale').subarray(0, 20);
+		const fresh = encodeEclipseLocation('URI//file:///fresh/path');
+		assert.equal(parseEclipseDotLocation(Buffer.concat([stale, fresh])), '/fresh/path');
+	});
+
+	test('resolveRegisteredEdtProjectLocation checks .location, .location.bak, then falls back to workspace/projectName', () => {
+		withTempDir((tmp) => {
+			const ws = path.join(tmp, 'WS');
+			const reg = resolveEdtExtensionMetadataRegistrationDir(ws, 'FSD.ФСД');
+			assert.ok(reg);
+			fs.mkdirSync(reg, { recursive: true });
+
+			// Fallback без .location
+			assert.equal(
+				resolveRegisteredEdtProjectLocation(ws, 'FSD.ФСД'),
+				path.join(path.resolve(ws), 'FSD.ФСД')
+			);
+
+			const targetPath = path.join(tmp, 'custom', 'FSD.ФСД');
+			const fileUri =
+				process.platform === 'win32'
+					? `URI//file:/${targetPath.replace(/\\/g, '/')}`
+					: `URI//file://${targetPath}`;
+
+			// .location.bak
+			fs.writeFileSync(path.join(reg, '.location.bak'), encodeEclipseLocation(fileUri));
+			assert.equal(resolveRegisteredEdtProjectLocation(ws, 'FSD.ФСД'), path.resolve(targetPath));
+
+			// .location имеет приоритет над .location.bak
+			const primaryPath = path.join(tmp, 'primary', 'FSD.ФСД');
+			const primaryUri =
+				process.platform === 'win32'
+					? `URI//file:/${primaryPath.replace(/\\/g, '/')}`
+					: `URI//file://${primaryPath}`;
+			fs.writeFileSync(path.join(reg, '.location'), encodeEclipseLocation(primaryUri));
+			assert.equal(resolveRegisteredEdtProjectLocation(ws, 'FSD.ФСД'), path.resolve(primaryPath));
+		});
+	});
+
+	test('isClosedEdtProjectDeleteError and isEdtProjectMissingError classify 1cedtcli output', () => {
+		assert.equal(
+			isClosedEdtProjectDeleteError('edtsh: org.eclipse.core.internal.resources.ResourceException: Проект "FSD.ФСД" не открыт.'),
+			true
+		);
+		assert.equal(isClosedEdtProjectDeleteError('ResourceException: Project "Demo" is not open.'), true);
+		assert.equal(isClosedEdtProjectDeleteError('DT project "Demo" not correctly started'), true);
+		assert.equal(isClosedEdtProjectDeleteError('Some other error'), false);
+
+		assert.equal(isEdtProjectMissingError('Project does not exist'), true);
+		assert.equal(isEdtProjectMissingError('Project not found: FSD.ФСД'), true);
+		assert.equal(isEdtProjectMissingError('Не найдено проекта FSD.ФСД'), true);
+		assert.equal(isEdtProjectMissingError('Проект "FSD.ФСД" не существует.'), true);
+		assert.equal(isEdtProjectMissingError('Проект "FSD.ФСД" не открыт.'), false);
+	});
+
+	test('materializeMinimalEdtProjectStub creates standalone stub, cleans up safely, preserves existing files, and guards workspace root', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-stub-test-'));
+		try {
+			const ws = path.join(tmp, 'WS');
+			const missingProj = path.join(ws, 'FSD.ФСД');
+			fs.mkdirSync(ws, { recursive: true });
+
+			// Защита: нельзя создавать заглушку в самом workspace или родителе workspace
+			const onWs = await materializeMinimalEdtProjectStub({
+				targetDir: ws,
+				workspaceDir: ws,
+				projectName: 'WS',
+			});
+			assert.equal(onWs.created, false);
+			const onParent = await materializeMinimalEdtProjectStub({
+				targetDir: tmp,
+				workspaceDir: ws,
+				projectName: 'TMP',
+			});
+			assert.equal(onParent.created, false);
+
+			// Полное создание и удаление отсутствующего каталога
+			const stub = await materializeMinimalEdtProjectStub({
+				targetDir: missingProj,
+				workspaceDir: ws,
+				projectName: 'A&B<C>',
+				runtimeVersion: '8.3.27',
+			});
+			assert.equal(stub.created, true);
+			const dotProj = fs.readFileSync(path.join(missingProj, '.project'), 'utf8');
+			assert.ok(dotProj.includes('<name>A&amp;B&lt;C&gt;</name>'));
+			assert.ok(dotProj.includes('com._1c.g5.v8.dt.core.V8ConfigurationNature'));
+			const pmf = fs.readFileSync(path.join(missingProj, 'DT-INF', 'PROJECT.PMF'), 'utf8');
+			assert.ok(pmf.includes('Runtime-Version: 8.3.27'));
+			assert.ok(!pmf.includes('Base-Project'));
+			assert.ok(fs.existsSync(path.join(missingProj, 'src', 'Configuration', 'Configuration.mdo')));
+
+			await stub.cleanup();
+			await stub.cleanup(); // idempotent
+			assert.equal(fs.existsSync(missingProj), false);
+
+			// Частичное создание: существующие файлы не перезаписываются и не удаляются при cleanup
+			const partialProj = path.join(ws, 'Partial');
+			fs.mkdirSync(partialProj, { recursive: true });
+			const userFile = path.join(partialProj, 'keep.txt');
+			fs.writeFileSync(userFile, 'user-data', 'utf8');
+			const existingPmfDir = path.join(partialProj, 'DT-INF');
+			fs.mkdirSync(existingPmfDir, { recursive: true });
+			const existingPmf = path.join(existingPmfDir, 'PROJECT.PMF');
+			fs.writeFileSync(existingPmf, 'Manifest-Version: 1.0\nRuntime-Version: 8.5.1\n', 'utf8');
+
+			const partialStub = await materializeMinimalEdtProjectStub({
+				targetDir: partialProj,
+				workspaceDir: ws,
+				projectName: 'Partial',
+			});
+			assert.equal(partialStub.created, true);
+			assert.ok(fs.readFileSync(existingPmf, 'utf8').includes('8.5.1'));
+
+			await partialStub.cleanup();
+			assert.equal(fs.existsSync(userFile), true);
+			assert.equal(fs.existsSync(existingPmf), true);
+			assert.equal(fs.existsSync(path.join(partialProj, '.project')), false);
+			assert.equal(fs.existsSync(path.join(partialProj, 'src')), false);
+		} finally {
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 });

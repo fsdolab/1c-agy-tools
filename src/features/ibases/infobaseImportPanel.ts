@@ -26,20 +26,20 @@ import {
 	type AgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
 import { COMPARE_OPEN_COMMAND, type CompareOpenArgs } from '../../shared/compareCommandContract';
-import { readInfobases, type InfobaseEntry } from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { listPlatformVersionsInRoots } from '../../shared/platformBinary';
-import { projectPlatformRoots } from '../../shared/platformSettings';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot, listProjects, openFolderInCurrentWindowClean } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { readInfobases, type InfobaseEntry } from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { listPlatformVersionsInRoots } from '../../shared/runtime/platformLocator';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { currentRoot, listProjects } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted, openFolderInCurrentWindowClean } from '../../shared/workspace/projectContextAdapter';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 import {
 	edtEditorTaskDefinition,
-	isProjectRegistered,
+	listRegisteredProjects,
 	readEdtSettings,
 	resolveEdt,
-} from '../edt/edtRunner';
+} from '../edt/edtCliEngine';
 import { buildProjectSolutionsModel } from '../projects/projectSolutionsModel';
 import { createPlatformTask } from '../tasks/platformTask';
 import {
@@ -57,8 +57,10 @@ import {
 } from './edtWorkspaceLayout';
 import {
 	classifyExtensionRows,
+	detectBaseProjectDeploymentLayout,
 	isNonEmptyOrProjectDirectory,
 	planEdtExtensionsImport,
+	readProjectLayoutFromEnvFile,
 	reclassifyExtensionRows,
 	resolveExtensionTargetLayout,
 	toEdtShortRuntimeVersion,
@@ -250,6 +252,7 @@ class InfobaseImportStudioPanel {
 	private activeRunCts?: vscode.CancellationTokenSource;
 	private uiTheme: AgyUiThemeConfig = readAgyUiThemeConfig();
 	private disposed = false;
+	private readonly registeredProjectsByWs = new Map<string, Set<string>>();
 
 	constructor(options: InfobaseImportPanelOpenOptions) {
 		this.context = options.context;
@@ -372,8 +375,54 @@ class InfobaseImportStudioPanel {
 		}
 		this.infobases = this.readInfobaseDtos();
 		this.baseProjects = await this.loadBaseProjectOptions();
+		await this.refreshRegisteredProjectsCache();
 		this.reclassifyCurrentRows(false);
 		this.postFullState();
+	}
+
+	private normalizeWsKey(wsDir: string): string {
+		const resolved = path.resolve(wsDir).replace(/[\\/]+$/, '');
+		return process.platform === 'win32' ? resolved.toLowerCase() : resolved;
+	}
+
+	private currentTargetWorkspaceDirs(): string[] {
+		const dirs = new Set<string>();
+		if (this.mode === 'configuration') {
+			const ws = this.computeConfigWorkspaceDir();
+			if (ws) {
+				dirs.add(path.resolve(ws));
+			}
+		} else {
+			const bp = this.getSelectedBaseProject();
+			const layout = resolveExtensionTargetLayout(bp, this.customTargetDir);
+			if (layout.edtWorkspaceDir) {
+				dirs.add(path.resolve(layout.edtWorkspaceDir));
+			}
+		}
+		for (const bp of this.baseProjects) {
+			if (bp.edtWorkspaceDir) {
+				dirs.add(path.resolve(bp.edtWorkspaceDir));
+			}
+		}
+		return [...dirs];
+	}
+
+	private async refreshRegisteredProjectsCache(): Promise<void> {
+		const dirs = this.currentTargetWorkspaceDirs();
+		const entries = await Promise.all(
+			dirs.map(async (dir) => [this.normalizeWsKey(dir), await listRegisteredProjects(dir)] as const)
+		);
+		this.registeredProjectsByWs.clear();
+		for (const [key, set] of entries) {
+			this.registeredProjectsByWs.set(key, set);
+		}
+	}
+
+	private isProjectRegisteredCached(wsDir: string, projName: string): boolean {
+		if (!wsDir || !projName) {
+			return false;
+		}
+		return Boolean(this.registeredProjectsByWs.get(this.normalizeWsKey(wsDir))?.has(projName));
 	}
 
 	private async loadCatalogs(options?: InfobaseImportPanelOpenOptions): Promise<void> {
@@ -462,6 +511,7 @@ class InfobaseImportStudioPanel {
 				this.baseDir = path.dirname(path.resolve(active));
 			}
 		}
+		await this.refreshRegisteredProjectsCache();
 	}
 
 	private readInfobaseDtos(): InfobaseDto[] {
@@ -505,7 +555,15 @@ class InfobaseImportStudioPanel {
 			const hasCfeDir =
 				fssync.existsSync(path.join(solutionRoot, 'cfe')) &&
 				fssync.statSync(path.join(solutionRoot, 'cfe')).isDirectory();
-			const defaultExtensionsDir = hasCfeDir ? path.join(solutionRoot, 'cfe') : edtWorkspaceDir;
+			const envProjectLayout = readProjectLayoutFromEnvFile(solutionRoot);
+			const deploymentLayout = detectBaseProjectDeploymentLayout({
+				solutionRoot,
+				configRoot,
+				hasCfeDir,
+				envProjectLayout,
+			});
+			const defaultExtensionsDir =
+				deploymentLayout === 'grouped' ? path.join(solutionRoot, 'cfe') : edtWorkspaceDir;
 			const edtProjectName = (sol.edtProjectName || sol.name || path.basename(configRoot)).trim();
 
 			options.push({
@@ -517,6 +575,7 @@ class InfobaseImportStudioPanel {
 				edtWorkspaceDir,
 				defaultExtensionsDir,
 				hasCfeDir,
+				deploymentLayout,
 				runtimeVersion: toEdtShortRuntimeVersion(sol.runtimeVersion),
 				linkedInfobaseName: sol.linkedInfobase?.name,
 				linkedInfobaseConnect: sol.linkedInfobase?.connect,
@@ -737,19 +796,28 @@ class InfobaseImportStudioPanel {
 		const layout =
 			this.mode === 'extensions'
 				? resolveExtensionTargetLayout(bp, this.customTargetDir)
-				: { edtWorkspaceDir: this.computeConfigWorkspaceDir(), targetExtensionsDir: this.computeConfigWorkspaceDir() };
+				: {
+						edtWorkspaceDir: this.computeConfigWorkspaceDir(),
+						targetExtensionsDir:
+							this.computeConfigWorkspaceDir() && this.deploymentLayout === 'grouped'
+								? path.join(this.computeConfigWorkspaceDir(), 'cfe')
+								: this.computeConfigWorkspaceDir(),
+						deploymentLayout: this.deploymentLayout,
+					};
 
+		await this.refreshRegisteredProjectsCache();
 		const rawRows = classifyExtensionRows({
 			ibExtensions: res.extensions,
 			mode: this.mode,
 			basePrefix: this.currentPrefix(),
+			deploymentLayout: layout.deploymentLayout,
 			existingExtensionNames: bp?.existingExtensionNames,
 			existingExtensionProjectNames: bp?.existingExtensionProjectNames,
 			targetExtensionsDir: layout.targetExtensionsDir,
 			edtWorkspaceDir: layout.edtWorkspaceDir,
 			prevRows: this.extensionRows,
 			dirExists: dirExistsSync,
-			isRegistered: (wsDir, projName) => Boolean(wsDir && isProjectRegistered(wsDir, projName)),
+			isRegistered: (wsDir, projName) => this.isProjectRegisteredCached(wsDir, projName),
 		});
 		const usedSlugs = new Set<string>();
 		const hasExistingPrimary = rawRows.some((r) => r.isPrimary);
@@ -785,17 +853,25 @@ class InfobaseImportStudioPanel {
 		const layout =
 			this.mode === 'extensions'
 				? resolveExtensionTargetLayout(bp, this.customTargetDir)
-				: { edtWorkspaceDir: this.computeConfigWorkspaceDir(), targetExtensionsDir: this.computeConfigWorkspaceDir() };
+				: {
+						edtWorkspaceDir: this.computeConfigWorkspaceDir(),
+						targetExtensionsDir:
+							this.computeConfigWorkspaceDir() && this.deploymentLayout === 'grouped'
+								? path.join(this.computeConfigWorkspaceDir(), 'cfe')
+								: this.computeConfigWorkspaceDir(),
+						deploymentLayout: this.deploymentLayout,
+					};
 
 		this.extensionRows = reclassifyExtensionRows({
 			rows: this.extensionRows,
 			basePrefix: this.currentPrefix(),
+			deploymentLayout: layout.deploymentLayout,
 			existingExtensionNames: bp?.existingExtensionNames,
 			existingExtensionProjectNames: bp?.existingExtensionProjectNames,
 			targetExtensionsDir: layout.targetExtensionsDir,
 			edtWorkspaceDir: layout.edtWorkspaceDir,
 			dirExists: dirExistsSync,
-			isRegistered: (wsDir, projName) => Boolean(wsDir && isProjectRegistered(wsDir, projName)),
+			isRegistered: (wsDir, projName) => this.isProjectRegisteredCached(wsDir, projName),
 			resetCheckedByStatus,
 		});
 	}
@@ -803,6 +879,10 @@ class InfobaseImportStudioPanel {
 	private buildValidation() {
 		const ib = this.getSelectedInfobase();
 		const bp = this.mode === 'extensions' ? this.getSelectedBaseProject() : undefined;
+		const layout =
+			this.mode === 'extensions'
+				? resolveExtensionTargetLayout(bp, this.customTargetDir)
+				: undefined;
 		const wsCandidate =
 			this.mode === 'configuration'
 				? this.workspaceMode === 'existingWorkspace'
@@ -819,6 +899,7 @@ class InfobaseImportStudioPanel {
 			checkInfobaseSafety: checkSafetyMessage,
 			projectName: this.projectName,
 			workspaceMode: this.workspaceMode,
+			deploymentLayout: this.mode === 'extensions' ? layout?.deploymentLayout : this.deploymentLayout,
 			baseDir: this.baseDir,
 			isFlatWorkspaceRoot,
 			baseProject: bp,
@@ -826,7 +907,7 @@ class InfobaseImportStudioPanel {
 			extensions: this.extensionRows,
 			allowOverwrite: this.allowOverwrite,
 			dirExists: dirExistsSync,
-			isRegistered: (wsDir, projName) => Boolean(wsDir && isProjectRegistered(wsDir, projName)),
+			isRegistered: (wsDir, projName) => this.isProjectRegisteredCached(wsDir, projName),
 		});
 	}
 
@@ -837,7 +918,11 @@ class InfobaseImportStudioPanel {
 				? resolveExtensionTargetLayout(bp, this.customTargetDir)
 				: {
 						edtWorkspaceDir: this.computeConfigWorkspaceDir(),
-						targetExtensionsDir: this.computeConfigWorkspaceDir(),
+						targetExtensionsDir:
+							this.computeConfigWorkspaceDir() && this.deploymentLayout === 'grouped'
+								? path.join(this.computeConfigWorkspaceDir(), 'cfe')
+								: this.computeConfigWorkspaceDir(),
+						deploymentLayout: this.deploymentLayout,
 						baseProjectName: undefined,
 					};
 		const validation =
@@ -870,6 +955,7 @@ class InfobaseImportStudioPanel {
 			customTargetDir: this.customTargetDir,
 			resolvedWorkspaceDir: layout.edtWorkspaceDir,
 			resolvedExtensionsDir: layout.targetExtensionsDir,
+			resolvedDeploymentLayout: layout.deploymentLayout,
 			resolvedBaseProjectName: layout.baseProjectName ?? '',
 			showInitWsHint,
 			bindInfobaseAfterImport: this.bindInfobaseAfterImport,
@@ -930,6 +1016,7 @@ class InfobaseImportStudioPanel {
 							}
 						}
 					}
+					await this.refreshRegisteredProjectsCache();
 					this.reclassifyCurrentRows(this.mode === 'extensions');
 					this.postFullState();
 				}
@@ -938,6 +1025,7 @@ class InfobaseImportStudioPanel {
 			case 'refreshInfobases': {
 				this.infobases = this.readInfobaseDtos();
 				this.baseProjects = await this.loadBaseProjectOptions();
+				await this.refreshRegisteredProjectsCache();
 				this.postFullState();
 				return;
 			}
@@ -972,6 +1060,7 @@ class InfobaseImportStudioPanel {
 				this.extensionRows = [];
 				this.extensionsLoadError = '';
 				this.extensionsMeta = '';
+				await this.refreshRegisteredProjectsCache();
 				this.reclassifyCurrentRows(false);
 				await this.autoLoadCredentialsAndExtensions();
 				return;
@@ -991,6 +1080,7 @@ class InfobaseImportStudioPanel {
 						if (matched && matched.id !== this.selectedInfobaseId) {
 							this.selectedInfobaseId = matched.id;
 							this.extensionRows = [];
+							await this.refreshRegisteredProjectsCache();
 							this.reclassifyCurrentRows(true);
 							await this.autoLoadCredentialsAndExtensions();
 							return;
@@ -999,15 +1089,17 @@ class InfobaseImportStudioPanel {
 				} else {
 					this.customTargetDir = this.baseDir;
 				}
+				await this.refreshRegisteredProjectsCache();
 				this.reclassifyCurrentRows(true);
 				this.postFullState();
 				return;
 			}
 			case 'updateField': {
+				let needsLayoutRefresh = false;
 				if (typeof msg.projectName === 'string') {
 					this.projectName = msg.projectName;
 					this.allowOverwrite = false;
-					this.reclassifyCurrentRows(false);
+					needsLayoutRefresh = true;
 				}
 				if (typeof msg.platformVersion === 'string') {
 					this.platformVersion = msg.platformVersion;
@@ -1015,20 +1107,25 @@ class InfobaseImportStudioPanel {
 				if (msg.workspaceMode === 'newWorkspace' || msg.workspaceMode === 'existingWorkspace') {
 					this.workspaceMode = msg.workspaceMode;
 					this.allowOverwrite = false;
-					this.reclassifyCurrentRows(false);
+					needsLayoutRefresh = true;
 				}
 				if (msg.deploymentLayout === 'grouped' || msg.deploymentLayout === 'flat') {
 					this.deploymentLayout = msg.deploymentLayout;
 					this.allowOverwrite = false;
+					needsLayoutRefresh = true;
 				}
 				if (typeof msg.baseDir === 'string') {
 					this.baseDir = msg.baseDir;
 					this.allowOverwrite = false;
-					this.reclassifyCurrentRows(false);
+					needsLayoutRefresh = true;
 				}
 				if (typeof msg.customTargetDir === 'string') {
 					this.customTargetDir = msg.customTargetDir;
 					this.allowOverwrite = false;
+					needsLayoutRefresh = true;
+				}
+				if (needsLayoutRefresh) {
+					await this.refreshRegisteredProjectsCache();
 					this.reclassifyCurrentRows(false);
 				}
 				if (typeof msg.bindInfobaseAfterImport === 'boolean') {
@@ -1075,6 +1172,7 @@ class InfobaseImportStudioPanel {
 				}
 				this.allowOverwrite = false;
 				this.lastResult = undefined;
+				await this.refreshRegisteredProjectsCache();
 				this.reclassifyCurrentRows(false);
 				this.postFullState();
 				return;
@@ -1108,6 +1206,7 @@ class InfobaseImportStudioPanel {
 				);
 				this.allowOverwrite = false;
 				this.lastResult = undefined;
+				await this.refreshRegisteredProjectsCache();
 				this.reclassifyCurrentRows(false);
 				this.postFullState();
 				return;
@@ -1119,6 +1218,8 @@ class InfobaseImportStudioPanel {
 					r.extName.toLowerCase() === extName.toLowerCase() ? { ...r, slug: nextVal } : r
 				);
 				this.lastResult = undefined;
+				await this.refreshRegisteredProjectsCache();
+				this.reclassifyCurrentRows(false);
 				this.postFullState();
 				return;
 			}
@@ -1167,24 +1268,34 @@ class InfobaseImportStudioPanel {
 					const layout =
 						this.mode === 'extensions'
 							? resolveExtensionTargetLayout(bp, this.customTargetDir)
-							: { edtWorkspaceDir: this.computeConfigWorkspaceDir(), targetExtensionsDir: this.computeConfigWorkspaceDir() };
+							: {
+									edtWorkspaceDir: this.computeConfigWorkspaceDir(),
+									targetExtensionsDir:
+										this.computeConfigWorkspaceDir() && this.deploymentLayout === 'grouped'
+											? path.join(this.computeConfigWorkspaceDir(), 'cfe')
+											: this.computeConfigWorkspaceDir(),
+									deploymentLayout: this.deploymentLayout,
+								};
 					const newRow: InfobaseExtensionRow = {
 						extName,
 						projectName: this.currentPrefix() ? `${this.currentPrefix()}.${extName}` : extName,
 						checked: true,
 						manualProjectName: false,
+						slug: suggestExtensionSlug(extName),
 						status: 'new',
 						manualEntry: true,
 					};
+					await this.refreshRegisteredProjectsCache();
 					this.extensionRows = reclassifyExtensionRows({
 						rows: [...this.extensionRows, newRow],
 						basePrefix: this.currentPrefix(),
+						deploymentLayout: layout.deploymentLayout,
 						existingExtensionNames: bp?.existingExtensionNames,
 						existingExtensionProjectNames: bp?.existingExtensionProjectNames,
 						targetExtensionsDir: layout.targetExtensionsDir,
 						edtWorkspaceDir: layout.edtWorkspaceDir,
 						dirExists: dirExistsSync,
-						isRegistered: (wsDir, projName) => Boolean(wsDir && isProjectRegistered(wsDir, projName)),
+						isRegistered: (wsDir, projName) => this.isProjectRegisteredCached(wsDir, projName),
 					});
 				}
 				this.postFullState();
@@ -1362,6 +1473,7 @@ class InfobaseImportStudioPanel {
 					};
 					this.onImportCompleted?.();
 					this.baseProjects = await this.loadBaseProjectOptions();
+					await this.refreshRegisteredProjectsCache();
 					this.reclassifyCurrentRows(false);
 				} else {
 					this.lastResult = {

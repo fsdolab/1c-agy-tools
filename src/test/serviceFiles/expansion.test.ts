@@ -3,10 +3,10 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { ServiceFilesTreeProvider } from '../../features/serviceFiles/serviceFilesTree';
+import { ServiceFilesTreeProvider } from '../../features/serviceFiles/serviceFilesTreeProvider';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/projectState';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { SERVICE_FILES_EXPANDED_GROUPS_STATE, projectMemento } from '../../shared/workspace/activeProjectState';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 function projectRoot(name: string): string {
 	const root = path.join(os.tmpdir(), 'service-files-expansion', name);

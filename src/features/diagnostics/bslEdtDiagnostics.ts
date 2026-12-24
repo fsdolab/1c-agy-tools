@@ -1,7 +1,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { findMissingAdoptedReferences } from '../metadata/objectBelonging';
+import { findMissingAdoptedReferences } from '../metadata/edtObjectBelonging';
 
 export type BslEdtIssueSeverity = 'error' | 'warning';
 

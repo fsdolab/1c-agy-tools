@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import { routeReportCases } from '../../features/testing/batchRouter';
-import { JUnitCase } from '../../features/testing/parsers/junitParser';
+import { routeReportCases } from '../../features/testing/core/testResultCorrelator';
+import { JUnitCase } from '../../features/testing/core/reportParsers';
 
 function makeCase(partial: Partial<JUnitCase> & { name: string }): JUnitCase {
 	return {

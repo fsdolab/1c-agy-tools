@@ -6,7 +6,11 @@ import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { renderSpreadsheetHtml, type SpreadsheetDto } from '../../features/spreadsheet/spreadsheetHtml';
+import {
+	renderSpreadsheetHtml,
+	renderSpreadsheetHtmlAsync,
+	type SpreadsheetDto,
+} from '../../features/spreadsheet/spreadsheetStudioHtml';
 
 const webviewDir = path.resolve(__dirname, '../../../resources/webview');
 const sheet = JSON.parse(
@@ -27,5 +31,11 @@ describe('табличный документ', () => {
 		assert.doesNotMatch(html, /<h1>/);
 		assert.equal(html.split('<thead>').length - 1, 1);
 		assert.match(html, /nonce-nonce/);
+	});
+
+	test('renderSpreadsheetHtmlAsync даёт идентичный результат без sync_fs', async () => {
+		const syncHtml = renderSpreadsheetHtml(sheet, 'Накладная', 'nonce', webviewDir);
+		const asyncHtml = await renderSpreadsheetHtmlAsync(sheet, 'Накладная', 'nonce', webviewDir);
+		assert.equal(asyncHtml, syncHtml);
 	});
 });

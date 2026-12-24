@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { revealOpenPanel, trackOpenPanel } from '../../features/editors/openPanels';
+import { revealOpenPanel, trackOpenPanel } from '../../shared/studio/studioPanelRegistry';
 
 /** Вкладка-заглушка: реестру нужны только reveal и onDidDispose. */
 function fakePanel(): { panel: vscode.WebviewPanel; revealed: () => number; dispose: () => void } {

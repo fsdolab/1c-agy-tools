@@ -9,10 +9,10 @@ import {
 	PlatformServerManager,
 	STOP_DATA_DIR_HOLDER_ACTION,
 	dataDirHolderQuestion,
-} from '../../features/launch/platformServerManager';
-import { processAlive } from '../../shared/cacheDir';
-import { DATA_LOCK_FILE, findDataDirHolder } from '../../shared/ibsrvDataLock';
-import { waitProcessGone } from '../../shared/processTermination';
+} from '../../features/launch/ibsrvEngine';
+import { processAlive } from '../../shared/runtime/componentDownloaderCore';
+import { DATA_LOCK_FILE, findDataDirHolder } from '../../features/launch/ibsrvCore';
+import { waitProcessGone } from '../../shared/runtime/processExecutor';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 

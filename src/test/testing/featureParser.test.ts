@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { parseFeatureFile } from '../../features/testing/parsers/featureParser';
+import { parseFeatureFile } from '../../features/testing/core/gherkinScanner';
 
 suite('featureParser', () => {
 	test('разбирает русский feature-файл с функционалом и сценариями', () => {

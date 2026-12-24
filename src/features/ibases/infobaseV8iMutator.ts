@@ -23,8 +23,8 @@ import {
 	parseInfobaseList,
 	readPlatformText,
 	startupDirectory,
-} from '../../shared/infobaseList';
-import { decodeProcessOutput } from '../../shared/processOutput';
+} from '../../shared/runtime/platformLocator';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
 import { maskSecrets } from '../repoSync/repoSyncCore';
 import { assertSafeInfobaseOperation } from './infobaseLinksStore';
 

@@ -27,11 +27,12 @@ import {
 } from '../../shared/agyUiTheme';
 import type { CompareOpenArgs, CompareOpenSourceArg } from '../../shared/compareCommandContract';
 import { infobaseSecretKey } from '../../shared/infobaseLinksContract';
-import { readInfobases } from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot, listProjects, type WorkspaceProject } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { readInfobases } from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { type WorkspaceProject } from '../../shared/workspace/projectDiscovery';
+import { currentRoot, listProjects } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
 import { assertSafeDevIbConnection, parseAllowedDbs, parseProtectedIbPatterns } from '../configuration/incrementalSyncCore';
 import {
 	assertSafeInfobaseOperation,
@@ -40,7 +41,7 @@ import {
 	resolveInfobasePassword,
 	storeInfobasePassword,
 } from '../ibases/infobaseLinksStore';
-import { OneCLocator } from '../projects/oneCLocator';
+import { OneCLocator } from '../projects/projectRegistryStore';
 import {
 	applyErpUpgradePreset,
 	breakCorrespondence,

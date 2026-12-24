@@ -4,7 +4,7 @@ import {
 	formatEnvironmentSummary,
 	formatToolLine,
 	type EnvironmentSummary,
-} from '../../shared/environmentSummary';
+} from '../../shared/runtime/environmentDiagnostics';
 
 function sampleSummary(overrides: Partial<EnvironmentSummary> = {}): EnvironmentSummary {
 	return {

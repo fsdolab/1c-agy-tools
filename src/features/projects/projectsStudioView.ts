@@ -10,7 +10,6 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import * as fssync from 'node:fs';
 import * as fsPromises from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
@@ -21,30 +20,42 @@ import {
 	type AgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
 import { COMPARE_OPEN_COMMAND } from '../../shared/compareCommandContract';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { invalidateProjectLayoutsForRemoval } from '../../shared/projectLayout';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { invalidateProjectLayoutsForRemoval } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 import {
 	EDT_NOT_FOUND_MESSAGE,
+	detachProjectReliable,
 	edtEditorTaskDefinition,
 	readEdtSettings,
 	resolveEdt,
-} from '../edt/edtRunner';
-import { createPlatformTask } from '../tasks/platformTask';
-import type { ProjectsViewRefreshTarget } from './commands';
+} from '../edt/edtCliEngine';
+import { createPlatformTask, TaskOutputChain } from '../tasks/platformTask';
 import { MIGRATE_FLAT_EDT_PROJECT_COMMAND } from './flatEdtMigrationCommand';
-import { expandHomePath } from './index';
-import type { OneCLocator } from './oneCLocator';
-import type { ProjectKinds } from './projectKinds';
+import {
+	buildCompareOpenArgs,
+	expandHomePath,
+	showStatusBar,
+	type CompareProjectTarget,
+	type OneCLocator,
+	type ProjectKinds,
+	type ProjectsStack,
+	type ProjectStorage,
+	type WorkspaceProjectsSource,
+} from './projectRegistryStore';
+import type { ProjectsViewRefreshTarget } from './projectsHost';
 import {
 	addHiddenRoot,
 	classifyTrashDeleteError,
+	findEdtWorkspaceRootForProject,
 	normalizeHiddenRoots,
 	removeHiddenRoot,
+	resolveEmptySchemeBSlugParent,
+	validateExtensionRemovalTarget,
 	validateProjectTrashTarget,
 } from './projectRemovalCore';
 import { disposeWorkspaceMetadataIndexForRoot } from '../metadata/workspaceMetadataIndexHost';
@@ -56,11 +67,6 @@ import {
 	type ProjectSolutionGroup,
 	type SolutionsModelSnapshot,
 } from './projectSolutionsModel';
-import type { ProjectsStack } from './stack';
-import { showStatusBar } from './statusBar';
-import type { ProjectStorage } from './storage';
-import { buildCompareOpenArgs, type CompareProjectTarget } from './workspaceProjectCommands';
-import type { WorkspaceProjectsSource } from './workspaceProjectsSource';
 
 const log = logger.scope('projects');
 
@@ -106,13 +112,18 @@ function asNonEmptyString(value: unknown): string | undefined {
 	return typeof value === 'string' && value.trim().length > 0 ? value.trim() : undefined;
 }
 
-function resolveEdtWorkspaceDirectory(solutionRoot: string, configRoot?: string): string {
+async function resolveEdtWorkspaceDirectory(solutionRoot: string, configRoot?: string): Promise<string> {
 	const resolvedSolution = path.resolve(solutionRoot);
 	const resolvedConfig = path.resolve(configRoot || solutionRoot);
 	if (sameSolutionPath(resolvedSolution, resolvedConfig)) {
 		const parentDir = path.dirname(resolvedConfig);
-		if (parentDir !== resolvedConfig && fssync.existsSync(path.join(parentDir, '.metadata'))) {
-			return parentDir;
+		if (parentDir !== resolvedConfig) {
+			const hasMetadata = await fsPromises
+				.access(path.join(parentDir, '.metadata'))
+				.then(() => true, () => false);
+			if (hasMetadata) {
+				return parentDir;
+			}
 		}
 	}
 	return resolvedSolution;
@@ -337,7 +348,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 					return;
 				}
 				const name = asNonEmptyString(msg.name) ?? path.basename(solutionRoot) ?? solutionRoot;
-				this.handleToggleFavorite(solutionRoot, configRoot, name);
+				await this.handleToggleFavorite(solutionRoot, configRoot, name);
 				return;
 			}
 			case 'linkInfobase': {
@@ -443,6 +454,17 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 				await this.handleDeleteProject({ solutionRoot, configRoot, name, moveToTrash });
 				return;
 			}
+			case 'deleteExtension': {
+				const solutionRoot = asNonEmptyString(msg.solutionRoot);
+				const extRoot = asNonEmptyString(msg.targetRoot);
+				if (!solutionRoot || !extRoot) {
+					return;
+				}
+				const configRoot = asNonEmptyString(msg.configRoot) ?? solutionRoot;
+				const name = asNonEmptyString(msg.name) ?? (path.basename(extRoot) || extRoot);
+				await this.handleDeleteExtension({ solutionRoot, configRoot, extRoot, name });
+				return;
+			}
 			case 'restoreHiddenProjects': {
 				const roots = Array.isArray(msg.roots)
 					? msg.roots.map((item) => asNonEmptyString(item)).filter((item): item is string => Boolean(item))
@@ -508,7 +530,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 		}
 	}
 
-	private removeMatchingFavorites(predicate: (expandedRoot: string) => boolean): RemovedFavoriteEntry[] {
+	private async removeMatchingFavorites(predicate: (expandedRoot: string) => boolean): Promise<RemovedFavoriteEntry[]> {
 		const candidateNames = new Set<string>();
 		for (const entry of this.projectStorage.entries()) {
 			candidateNames.add(entry.label);
@@ -537,12 +559,12 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 			this.stack.remove(proj.name);
 		}
 		if (removed.length > 0) {
-			this.projectStorage.save();
+			await this.projectStorage.saveAsync();
 		}
 		return removed;
 	}
 
-	private restoreFavorites(entries: readonly RemovedFavoriteEntry[]): void {
+	private async restoreFavorites(entries: readonly RemovedFavoriteEntry[]): Promise<void> {
 		let changed = false;
 		for (const snap of entries) {
 			if (this.projectStorage.exists(snap.name)) {
@@ -557,7 +579,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 			changed = true;
 		}
 		if (changed) {
-			this.projectStorage.save();
+			await this.projectStorage.saveAsync();
 		}
 	}
 
@@ -620,7 +642,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 				: [solutionRoot, configRoot];
 			await this.setHiddenRoots(addHiddenRoot(this.getHiddenRoots(), ...rootsToHide));
 
-			const removedFavorites = this.removeMatchingFavorites(
+			const removedFavorites = await this.removeMatchingFavorites(
 				(exp) => sameSolutionPath(exp, solutionRoot) || sameSolutionPath(exp, configRoot)
 			);
 
@@ -642,7 +664,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 						removeHiddenRoot(this.getHiddenRoots(), rootsToHide, { removeNested: true })
 					);
 					await this.locator.restoreProjectPaths(rootsToHide);
-					this.restoreFavorites(removedFavorites);
+					await this.restoreFavorites(removedFavorites);
 					showStatusBar(this.projectStorage, this.locator);
 					await this.refresh();
 				});
@@ -817,7 +839,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 		invalidateProjectLayoutsForRemoval(solutionRoot);
 		await this.source.refresh();
 
-		this.removeMatchingFavorites((exp) => isSameOrUnderPath(exp, solutionRoot));
+		await this.removeMatchingFavorites((exp) => isSameOrUnderPath(exp, solutionRoot));
 		await this.locator.removeProjectPath(solutionRoot);
 		if (!sameSolutionPath(solutionRoot, configRoot)) {
 			await this.locator.removeProjectPath(configRoot);
@@ -832,6 +854,124 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 			deletedPermanently
 				? `Проект «${name}» удалён с диска (без корзины).`
 				: `Проект «${name}» перемещён в корзину.`
+		);
+	}
+
+	private async handleDeleteExtension(params: {
+		readonly solutionRoot: string;
+		readonly configRoot: string;
+		readonly extRoot: string;
+		readonly name: string;
+	}): Promise<void> {
+		const { solutionRoot, configRoot, extRoot, name } = params;
+		if (!ensureWorkspaceTrusted('удаление расширения CFE')) {
+			return;
+		}
+		const check = validateExtensionRemovalTarget({ extRoot, solutionRoot, configRoot });
+		if (!check.ok || !check.normalizedRoot) {
+			void vscode.window.showErrorMessage(
+				check.message ?? 'Удаление расширения заблокировано проверкой безопасности.'
+			);
+			return;
+		}
+
+		const selected = this.source.selectedRoot();
+		if (selected && (sameSolutionPath(selected, extRoot) || isStrictlyUnderPath(selected, extRoot))) {
+			const mainTarget = solutionRoot || configRoot;
+			await vscode.commands.executeCommand('1c-agy-tools.projects.open', mainTarget, path.basename(mainTarget));
+		}
+
+		disposeWorkspaceMetadataIndexForRoot(extRoot);
+		clearProjectSolutionsModelCache();
+		invalidateProjectLayoutsForRemoval(extRoot);
+
+		const wsDir = findEdtWorkspaceRootForProject(extRoot, solutionRoot);
+		if (wsDir) {
+			await detachProjectReliable(extRoot, wsDir, wsDir, new TaskOutputChain(true));
+		}
+
+		const targetUri = vscode.Uri.file(check.normalizedRoot);
+		const tryDeleteToTrash = async (): Promise<unknown | undefined> => {
+			try {
+				await vscode.workspace.fs.delete(targetUri, { recursive: true, useTrash: true });
+				return undefined;
+			} catch (err) {
+				return err;
+			}
+		};
+
+		let deletedPermanently = false;
+		let deleteErr = await tryDeleteToTrash();
+		if (deleteErr !== undefined) {
+			await new Promise((resolve) => setTimeout(resolve, 350));
+			deleteErr = await tryDeleteToTrash();
+		}
+
+		while (deleteErr !== undefined) {
+			const rawMessage = deleteErr instanceof Error ? deleteErr.message : String(deleteErr);
+			const diagnosis = classifyTrashDeleteError(rawMessage);
+			log.warn(`ошибка перемещения расширения «${check.normalizedRoot}» в корзину: ${rawMessage} (${diagnosis.kind})`);
+
+			const action = await vscode.window.showErrorMessage(
+				`Не удалось переместить расширение «${name}» в корзину: ${diagnosis.reasonRu}. ${diagnosis.hintRu}`,
+				'Повторить в корзину',
+				'Удалить навсегда (без корзины)',
+				'Показать в проводнике'
+			);
+			if (action === 'Повторить в корзину') {
+				disposeWorkspaceMetadataIndexForRoot(extRoot);
+				await new Promise((resolve) => setTimeout(resolve, 250));
+				deleteErr = await tryDeleteToTrash();
+				continue;
+			}
+			if (action === 'Удалить навсегда (без корзины)') {
+				const confirm = await vscode.window.showWarningMessage(
+					`Удалить каталог расширения «${check.normalizedRoot}» безвозвратно (минуя корзину ОС)? Это действие нельзя отменить.`,
+					{ modal: true },
+					'Удалить навсегда'
+				);
+				if (confirm !== 'Удалить навсегда') {
+					return;
+				}
+				try {
+					await fsPromises.rm(check.normalizedRoot, {
+						recursive: true,
+						force: true,
+						maxRetries: 4,
+						retryDelay: 200,
+					});
+					deletedPermanently = true;
+					deleteErr = undefined;
+					break;
+				} catch (rmErr) {
+					const rmMessage = rmErr instanceof Error ? rmErr.message : String(rmErr);
+					log.error(`ошибка безвозвратного удаления расширения «${check.normalizedRoot}»: ${rmMessage}`);
+					void vscode.window.showErrorMessage(
+						`Не удалось удалить расширение «${name}» без корзины: ${rmMessage}`
+					);
+					return;
+				}
+			}
+			if (action === 'Показать в проводнике') {
+				await vscode.commands.executeCommand('revealFileInOS', targetUri);
+			}
+			return;
+		}
+
+		const emptySlugDir = resolveEmptySchemeBSlugParent(check.normalizedRoot, solutionRoot);
+		if (emptySlugDir) {
+			await fsPromises.rmdir(emptySlugDir).catch(() => undefined);
+		}
+
+		clearProjectSolutionsModelCache();
+		invalidateProjectLayoutsForRemoval(extRoot);
+		await this.source.refresh();
+		await this.refresh();
+		void Promise.resolve(vscode.commands.executeCommand('1c-agy-tools.metadata.refresh')).catch(() => undefined);
+		notifyQuiet(
+			deletedPermanently
+				? `Расширение «${name}» удалено с диска и отвязано от .metadata/.`
+				: `Расширение «${name}» отвязано от .metadata/ и перемещено в корзину.`
 		);
 	}
 
@@ -940,7 +1080,7 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 		}
 	}
 
-	private handleToggleFavorite(solutionRoot: string, configRoot: string | undefined, name: string): void {
+	private async handleToggleFavorite(solutionRoot: string, configRoot: string | undefined, name: string): Promise<void> {
 		const existing =
 			this.projectStorage.existsWithRootPath(solutionRoot, true) ??
 			(configRoot ? this.projectStorage.existsWithRootPath(configRoot, true) : undefined);
@@ -958,16 +1098,16 @@ export class ProjectsStudioViewProvider implements vscode.WebviewViewProvider, v
 			this.stack.push(uniqueName);
 			this.projectStorage.add(uniqueName, solutionRoot);
 		}
-		this.projectStorage.save();
+		await this.projectStorage.saveAsync();
 		showStatusBar(this.projectStorage, this.locator);
-		this.scheduleRefresh();
+		await this.refresh();
 	}
 
 	private async handleOpenInEdt(solutionRoot: string, configRoot?: string): Promise<void> {
 		if (!ensureWorkspaceTrusted('запуск 1С:EDT')) {
 			return;
 		}
-		const workspaceDir = resolveEdtWorkspaceDirectory(solutionRoot, configRoot);
+		const workspaceDir = await resolveEdtWorkspaceDirectory(solutionRoot, configRoot);
 		const installation = resolveEdt(readEdtSettings(configRoot || solutionRoot));
 		if (!installation) {
 			void vscode.window.showErrorMessage(EDT_NOT_FOUND_MESSAGE);

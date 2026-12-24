@@ -1,10 +1,14 @@
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runCancellableCommand, type CommandRun, type ProcessCommand } from '../../shared/cancellableProcess';
-import { logger } from '../../shared/logger';
-import { currentRoot, deepestProject, projectOf, workspaceFolderOf } from '../../shared/workspaceProjects';
-import { signalTaskFinished } from './taskFinishSignal';
-import { rememberTaskProject } from './terminalProjects';
+import { runCancellableCommand, type CommandRun, type ProcessCommand } from '../../shared/runtime/vscodeProcessRunner';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { deepestProject } from '../../shared/workspace/projectDiscovery';
+import {
+	currentRoot,
+	projectOf,
+	workspaceFolderOf,
+} from '../../shared/workspace/activeProjectState';
+import { rememberTaskProject, signalTaskFinished } from './taskSignalManager';
 
 const log = logger.scope('platform-task');
 

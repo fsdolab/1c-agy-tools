@@ -4,8 +4,8 @@ import {
 	normalizeStoredConnection,
 	parseRasAddress,
 	parseRasPort,
-} from '../../features/clusters/connectionStore';
-import { CONNECTIONS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/constants';
+} from '../../features/clusters/engine/clusterConnectionStore';
+import { CONNECTIONS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/engine/clusterDomainModel';
 
 suite('подключения к кластерам: разбор ввода', () => {
 	test('адрес без порта получает порт платформы', () => {

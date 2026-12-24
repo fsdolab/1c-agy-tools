@@ -5,7 +5,7 @@ import {
 	buildServerUrls,
 	buildHttpServiceUrl,
 	parseServerConfigParams,
-} from '../../shared/ibsrvPublication';
+} from '../../features/launch/ibsrvCore';
 
 suite('ibsrvPublication', () => {
 	test('normalizeHttpBase: снимает слэши', () => {
@@ -178,6 +178,18 @@ suite('ibsrvPublication', () => {
 			base: undefined,
 			distributeLicenses: undefined,
 			odata: undefined,
+		});
+	});
+
+	test('parseServerConfigParams: снимает кавычки со строковых YAML-значений', () => {
+		const yaml = 'server:\n  address: "localhost"\n  port: 8314\ndatabase:\n  path: "C:\\Мои проекты\\ib"\nhttp:\n  - base: "/ib"\n    odata:\n      publish: true\n';
+		assert.deepStrictEqual(parseServerConfigParams(yaml), {
+			host: 'localhost',
+			port: 8314,
+			dbPath: 'C:\\Мои проекты\\ib',
+			base: '/ib',
+			distributeLicenses: undefined,
+			odata: true,
 		});
 	});
 });

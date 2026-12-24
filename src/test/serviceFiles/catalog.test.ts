@@ -6,7 +6,7 @@ import {
 	pathIsNotable,
 	rowsOf,
 	sortServiceRows,
-} from '../../features/serviceFiles/catalog';
+} from '../../features/serviceFiles/serviceFilesCatalog';
 
 suite('служебные файлы: поиск по имени', () => {
 	test('узнаёт файлы сборки и не заходит в исходники и каталоги сборки', () => {

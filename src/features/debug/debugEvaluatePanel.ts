@@ -12,10 +12,10 @@
 
 import { randomUUID } from 'node:crypto';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
+import { logger } from '../../shared/runtime/structuredLogger';
 import { agyUiCssUri, agyUiThemeHtmlAttrs, onDidChangeAnyTheme, readAgyUiThemeConfig } from '../../shared/agyUiTheme';
-import { projectMemento } from '../../shared/projectState';
-import { currentRoot } from '../../shared/workspaceProjects';
+import { projectMemento } from '../../shared/workspace/activeProjectState';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
 import { DEBUG_TYPE } from './debugConstants';
 import {
 	buildIndexedTable,

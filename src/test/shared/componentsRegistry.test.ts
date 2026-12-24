@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { COMPONENTS, describeComponentState } from '../../shared/componentsRegistry';
+import { COMPONENTS, describeComponentState } from '../../shared/runtime/componentDownloader';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 

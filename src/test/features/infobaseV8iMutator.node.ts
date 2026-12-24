@@ -11,7 +11,7 @@ import {
 	parseV8iBuffer,
 	updateInfobaseEntry,
 } from '../../features/ibases/infobaseV8iMutator';
-import { parseInfobaseList, readPlatformText } from '../../shared/infobaseList';
+import { parseInfobaseList, readPlatformText } from '../../shared/runtime/platformLocator';
 
 function withTempDir(fn: (dir: string) => void): void {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), '1c-v8i-mutator-'));

@@ -4,7 +4,7 @@ import * as fs from 'node:fs';
 import {
 	extractExtendedContentFromMarkdown,
 	simpleMarkdownToHtml,
-} from '../../features/tools/getStartedView';
+} from '../../features/tools/getStartedStudioView';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 

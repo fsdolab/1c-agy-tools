@@ -3,13 +3,19 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter, TestFrameworkId } from '../../features/testing/frameworkAdapter';
-import { findProjectFiles } from '../../features/artifacts/projectScan';
-import { TestingController } from '../../features/testing/testController';
+import {
+	TestingController,
+	type AdapterRunPlan,
+	type FileTreeLocation,
+	type TestFrameworkAdapter,
+	type TestFrameworkId,
+} from '../../features/testing/vscodeTestController';
+import { findProjectFiles } from '../../features/artifacts/artifactsCore';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { testingRuntime } from '../fixtures/helpers/testingRuntime';
-import { buildProcessCommand } from '../../utils/commandUtils';
-import { currentRoot, sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
+import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspace/projectDiscovery';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
 
 /** Проект с подпроектом и зависимостями. */
 const PROJECT = path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/проект');

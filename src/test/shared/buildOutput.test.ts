@@ -4,7 +4,7 @@ import {
 	hasBuildOutput,
 	resolveBuildOutputs,
 	type BuildOutputTarget,
-} from '../../shared/buildOutput';
+} from '../../shared/runtime/executionContracts';
 
 const configuration: BuildOutputTarget = {
 	label: 'конфигурации',

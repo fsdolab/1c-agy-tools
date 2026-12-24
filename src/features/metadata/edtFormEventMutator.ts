@@ -5,7 +5,7 @@
  * @module edtFormEventMutator
  */
 
-import { declaresMethod } from '../../shared/bslDeclaration';
+import { declaresMethod } from '../../shared/runtime/conventions';
 import { EXT_INFO_XSI_BY_FIELD_TYPE } from './edtFormItemSpec';
 import {
 	buildEventHandlerStub,

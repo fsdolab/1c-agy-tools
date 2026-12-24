@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runCancellableCommand } from '../../shared/cancellableProcess';
+import { runCancellableCommand } from '../../shared/runtime/vscodeProcessRunner';
 
 /** Команда, которая живёт дольше теста: её завершает только отмена. */
 const SLEEP = 'node -e "setTimeout(() => {}, 20000)"';

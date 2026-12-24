@@ -7,8 +7,8 @@ import {
 	normalizePipelines,
 	startNodes,
 	stepsWord,
-} from '../../shared/pipelines/pipelineTypes';
-import { serializePipelines } from '../../shared/pipelines/pipelineFile';
+	serializePipelines,
+} from '../../shared/pipelines/pipelineEngine';
 
 suite('разбор файла пайплайнов', () => {
 	test('читает граф со всеми видами узлов', () => {

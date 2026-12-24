@@ -26,8 +26,8 @@ import {
 	sourceDirectory,
 	sourcePath,
 	typeDirectory,
-} from '../../shared/objectPaths';
-import type { SourceRoot } from '../../shared/projectLayout';
+} from '../../shared/workspace/metadataPaths';
+import type { SourceRoot } from '../../shared/workspace/layoutScanner';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout');
 

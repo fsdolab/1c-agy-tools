@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { openErCanvasPanel, type ErGraphLoader } from '../../features/metadata/er/erCanvasPanel';
-import type { ErGraph, ErScope } from '../../features/metadata/er/erTypes';
-import { sameProjectRoot } from '../../shared/workspaceProjects';
+import { openErCanvasPanel, type ErGraphLoader } from '../../features/metadata/erStudioPanel';
+import type { ErGraph, ErLayoutResult, ErScope } from '../../features/metadata/erModel';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
@@ -17,6 +17,7 @@ interface PostedMessage {
 	readonly payload?: {
 		readonly catalog?: readonly { readonly key: string }[];
 		readonly subgraph?: { readonly nodes: readonly { readonly key: string }[] };
+		readonly layout?: ErLayoutResult;
 		readonly scope?: { readonly seeds: readonly string[] };
 	};
 }
@@ -203,6 +204,7 @@ suite('ER-диаграмма: смена проекта', () => {
 			const ready = panel.posted.filter((message) => message.type === 'graphReady').at(-1);
 			assert.deepStrictEqual(ready?.payload?.scope?.seeds, [ANKETA_DOC]);
 			assert.deepStrictEqual(ready?.payload?.subgraph?.nodes.map((node) => node.key), [ANKETA_DOC]);
+			assert.ok(ready?.payload?.layout && ready.payload.layout.nodes.length === 1);
 		} finally {
 			if (openTextDocument) {
 				Object.defineProperty(vscode.workspace, 'openTextDocument', openTextDocument);
@@ -237,5 +239,11 @@ suite('ER-диаграмма: смена проекта', () => {
 		panel.send({ type: 'requestScope', payload: { scope: selection([ANKETA_DOC], 1) } });
 		await waitFor(() => subgraphs(panel).length === 1);
 		assert.deepStrictEqual(subgraphs(panel), [[ANKETA_DOC]]);
+
+		panel.send({ type: 'ready' });
+		await waitFor(() => panel.posted.some((m) => m.type === 'init'));
+		panel.send({ type: 'requestExport', payload: { format: 'svg' } });
+		const exportDir = path.join(second, 'docs', 'schemas');
+		await waitFor(() => fs.existsSync(exportDir) && fs.readdirSync(exportDir).some((f) => f.endsWith('.svg')));
 	});
 });

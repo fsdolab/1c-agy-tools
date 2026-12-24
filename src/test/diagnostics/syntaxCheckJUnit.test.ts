@@ -1,13 +1,16 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
+import type { CompactCatalogSnapshot } from '../../shared/metadataIndexContract';
 import {
+	buildMetadataTargetIndex,
 	locateSyntaxCheckFiles,
 	parseSyntaxCheckFindings,
+	resolveMetadataFromIndex,
 	toSyntaxCheckErrors,
 	type SyntaxCheckFinding,
-} from '../../features/diagnostics/syntaxCheckJUnit';
-import { resolveMetadataInRoots } from '../../features/tools/terminalLinks';
-import { invalidateProjectLayout, resolveProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
+} from '../../features/diagnostics/syntaxCheckEngine';
+import { resolveMetadataInRoots } from '../../features/tools/sourceTerminalLinkResolver';
+import { invalidateProjectLayout, resolveProjectLayout, setLayoutExclusions } from '../../shared/workspace/layoutScanner';
 
 /** Рабочая область с проектами EDT. */
 const EDT_WORKSPACE = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout/edt-workspace');
@@ -172,5 +175,93 @@ suite('toSyntaxCheckErrors', () => {
 
 		assert.strictEqual(findings.length, 1);
 		assert.strictEqual(findings[0].metadataPath, 'Не удалось открыть конфигурацию');
+	});
+});
+
+suite('buildMetadataTargetIndex / resolveMetadataFromIndex (O(1))', () => {
+	const snapshot: CompactCatalogSnapshot = {
+		version: 1,
+		projectRoot: EDT_WORKSPACE,
+		mainSchemaVersion: '8.3.24',
+		mainSchemaVersionFlag: 'Version8_3_24',
+		generatedAt: 1,
+		sources: [
+			{
+				kind: 'main',
+				id: 'main',
+				label: 'ssl31',
+				configurationXmlRelativePath: 'ssl31/src/Configuration/Configuration.mdo',
+				metadataRootRelativePath: 'ssl31/src',
+				itemsByType: {
+					CommonModule: [
+						{
+							objectType: 'CommonModule',
+							name: 'ОбщийТест',
+							relativePath: 'ssl31/src/CommonModules/ОбщийТест/ОбщийТест.mdo',
+							moduleRelPath: 'ssl31/src/CommonModules/ОбщийТест/Module.bsl',
+						},
+						{
+							objectType: 'CommonModule',
+							name: 'НетТакого',
+							relativePath: 'ssl31/src/CommonModules/НетТакого/НетТакого.mdo',
+							moduleRelPath: 'ssl31/src/CommonModules/НетТакого/Module.bsl',
+						},
+					],
+					Catalog: [
+						{
+							objectType: 'Catalog',
+							name: 'Валюты',
+							relativePath: 'ssl31/src/Catalogs/Валюты/Валюты.mdo',
+							moduleRelPath: 'ssl31/src/Catalogs/Валюты/ObjectModule.bsl',
+						},
+					],
+				},
+			},
+		],
+	};
+
+	test('разрешает общий модуль через moduleRelPath и подчинённую форму через sourceDirAbs за O(1)', async () => {
+		const index = buildMetadataTargetIndex(snapshot);
+
+		const commonMod = await resolveMetadataFromIndex('ОбщийМодуль.ОбщийТест.Модуль', index);
+		assert.strictEqual(
+			commonMod,
+			path.join(EDT_WORKSPACE, 'ssl31', 'src', 'CommonModules', 'ОбщийТест', 'Module.bsl')
+		);
+
+		const formMod = await resolveMetadataFromIndex(
+			'Справочник.Валюты.Форма.ФормаСписка.Форма',
+			index
+		);
+		assert.strictEqual(
+			formMod,
+			path.join(
+				EDT_WORKSPACE,
+				'ssl31',
+				'src',
+				'Catalogs',
+				'Валюты',
+				'Forms',
+				'ФормаСписка',
+				'Module.bsl'
+			)
+		);
+	});
+
+	test('возвращает undefined при отсутствии файла на диске, неизвестном объекте или не-BSL пути', async () => {
+		const index = buildMetadataTargetIndex(snapshot);
+
+		assert.strictEqual(
+			await resolveMetadataFromIndex('ОбщийМодуль.НетТакого.Модуль', index),
+			undefined
+		);
+		assert.strictEqual(
+			await resolveMetadataFromIndex('Справочник.Несуществующий.МодульОбъекта', index),
+			undefined
+		);
+		assert.strictEqual(
+			await resolveMetadataFromIndex('Справочник.Валюты.Справка', index),
+			undefined
+		);
 	});
 });

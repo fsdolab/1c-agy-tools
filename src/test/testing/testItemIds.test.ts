@@ -4,7 +4,7 @@ import {
 	frameworkRootId,
 	fileItemId,
 	caseItemId
-} from '../../features/testing/testItemIds';
+} from '../../features/testing/core/testPlanScheduler';
 
 suite('testItemIds', () => {
 	test('normalizeTestName схлопывает пробелы и триммирует', () => {

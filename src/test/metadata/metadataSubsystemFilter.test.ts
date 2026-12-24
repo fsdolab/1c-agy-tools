@@ -5,7 +5,7 @@ import {
 	parseContentRefsToObjectKeys,
 	parseContentRefsToObjectNames,
 	type SubsystemNode,
-} from '../../features/metadata/metadataSubsystemFilter';
+} from '../../features/metadata/edtSubsystemFilter';
 
 /** Дерево подсистем: Продажи → Заказы, плюс отдельные Закупки. */
 function roots(): SubsystemNode[] {

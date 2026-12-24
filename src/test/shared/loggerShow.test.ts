@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { revealOutputChannel } from '../../shared/logger';
+import { revealOutputChannel } from '../../shared/runtime/structuredLogger';
 
 const SHOW_CHANNEL = 'workbench.action.output.show.fsdolab.1c-agy-tools.';
 

@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { ensureBslModuleFile } from '../../features/metadata/bslModuleFile';
+import { ensureBslModuleFile } from '../../features/metadata/metadataTemplateGenerators';
 
 suite('файл модуля рядом с объектом', () => {
 	let dir: string;

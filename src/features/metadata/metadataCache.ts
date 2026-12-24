@@ -13,9 +13,9 @@ import type { Dirent } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
-import { directoryKey, externalDirectory, resolveProjectLayout } from '../../shared/projectLayout';
-import { sourceDirectory } from '../../shared/objectPaths';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { directoryKey, externalDirectory, resolveProjectLayout } from '../../shared/workspace/layoutScanner';
+import { sourceDirectory } from '../../shared/workspace/metadataPaths';
 
 const log = logger.scope('metadata');
 

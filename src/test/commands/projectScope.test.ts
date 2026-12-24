@@ -1,7 +1,12 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { inCurrentProject, inProjectOf, inProjectRoot, projectLabel, projectRelativePath } from '../../commands/projectScope';
-import { currentRoot, normalizeProjectRoot, outsideProject, runWithProject } from '../../shared/workspaceProjects';
+import { inCurrentProject, inProjectOf, inProjectRoot, projectLabel, projectRelativePath } from '../../commands/commandExecutor';
+import { normalizeProjectRoot } from '../../shared/workspace/projectDiscovery';
+import {
+	currentRoot,
+	outsideProject,
+	runWithProject,
+} from '../../shared/workspace/activeProjectState';
 
 const FIXTURES = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'workspaceProjects');
 const PROJECT = normalizeProjectRoot(path.join(FIXTURES, 'проект'));

@@ -2,17 +2,17 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { hasAgyProjectMarkersSync } from '../../shared/projectLayout';
+import { hasAgyProjectMarkersSync } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
-import { runWithProject } from '../../shared/workspaceProjects';
-import { initializeProjectCommand } from '../../features/projects/workspaceProjectCommands';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 import {
 	initializeChoices,
 	initializeProject,
+	initializeProjectCommand,
 	initializeProjectResult,
 	type InitializeChoice,
 	type InitializeProjectUi,
-} from '../../features/projects/projectInitialization';
+} from '../../features/projects/projectRegistryStore';
 import {
 	ACCOUNTING,
 	copyFixtures,
@@ -147,7 +147,7 @@ suite('проекты: инициализация', () => {
 	test('варианты: папки рабочей области, затем вторые конфигурации', async () => {
 		const fixture = await detectedProjects([TWO_CONFIGURATIONS]);
 		try {
-			const choices = initializeChoices(fixture.folders, await fixture.source.listCandidates());
+			const choices = await initializeChoices(fixture.folders, await fixture.source.listCandidates());
 
 			assert.deepStrictEqual(
 				choices.map((choice) => [choice.dir, choice.label, choice.description]),

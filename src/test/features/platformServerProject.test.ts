@@ -6,11 +6,12 @@ import {
 	PlatformServerManager,
 	serverProjectSwitchQuestion,
 	type PublicationSelection,
-} from '../../features/launch/platformServerManager';
-import { parseServerConfigParams } from '../../shared/ibsrvPublication';
+} from '../../features/launch/ibsrvEngine';
+import { parseServerConfigParams } from '../../features/launch/ibsrvCore';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { projectMemento, SERVER_PUBLICATION_STATE } from '../../shared/projectState';
-import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
+import { projectMemento, SERVER_PUBLICATION_STATE } from '../../shared/workspace/activeProjectState';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 const FIXTURES = path.resolve(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'workspaceProjects');

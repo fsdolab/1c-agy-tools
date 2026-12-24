@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
-import { gitHeadFile, readGitBranchDirName } from '../../shared/gitHead';
+import { gitHeadFile, readGitBranchDirName } from '../../shared/runtime/envConfigStore';
 
 const roots: string[] = [];
 

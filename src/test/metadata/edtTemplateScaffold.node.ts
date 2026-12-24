@@ -31,13 +31,13 @@ import {
 	childKindIsMutatable,
 	childKindOfSection,
 	childSupportElementKey,
-} from '../../features/metadata/metadataChildMutations';
+} from '../../features/metadata/edtChildMutationSpec';
 import { EDT_CHILD_DESCRIPTORS } from '../../features/metadata/edtObjectRegistry';
 import {
 	classifyTemplateContent,
 	findTemplateContent,
-	templateMenuToken,
-} from '../../features/spreadsheet/templateContent';
+	templateMenuTokenAsync,
+} from '../../features/spreadsheet/spreadsheetTemplateCatalog';
 import { parseMxlxDocument } from '../../features/spreadsheet/edtMxlxParser';
 
 function hasLeakKey(obj: Record<string, unknown> | undefined): string | undefined {
@@ -99,7 +99,7 @@ describe('edtTemplateScaffold & template lifecycle', () => {
 			fs.writeFileSync(path.join(objDir, 'Templates', 'LegacyDcat', 'Template.dcat'), '<AppearanceTemplate/>', 'utf8');
 			const dcatFound = await findTemplateContent(objMdo, 'LegacyDcat');
 			assert.ok(dcatFound?.endsWith('Template.dcat'));
-			assert.equal(templateMenuToken(objMdo, 'LegacyDcat'), 'mdDcsat');
+			assert.equal(await templateMenuTokenAsync(objMdo, 'LegacyDcat'), 'mdDcsat');
 
 			const legacyHtmlDir = path.join(objDir, 'Templates', 'LegacyHtml', 'Template');
 			fs.mkdirSync(legacyHtmlDir, { recursive: true });
@@ -112,7 +112,7 @@ describe('edtTemplateScaffold & template lifecycle', () => {
 			const htmlFound = await findTemplateContent(objMdo, 'LegacyHtml');
 			assert.equal(htmlFound, path.join(legacyHtmlDir, 'en.html'));
 			assert.equal(await classifyTemplateContent(htmlFound!), 'text');
-			assert.equal(templateMenuToken(objMdo, 'LegacyHtml'), 'mdHtml');
+			assert.equal(await templateMenuTokenAsync(objMdo, 'LegacyHtml'), 'mdHtml');
 		} finally {
 			fs.rmSync(tmpDir, { recursive: true, force: true });
 		}
@@ -275,7 +275,7 @@ describe('edtTemplateScaffold & template lifecycle', () => {
 		}
 	});
 
-	it('supports nested ExternalDataSource.{Table,Cube,DimensionTable} templates (including 0-template DimensionTable) and child mutations metadata', () => {
+	it('supports nested ExternalDataSource.{Table,Cube,DimensionTable} templates (including 0-template DimensionTable) and child mutations metadata', async () => {
 		assert.equal(childKindOfSection('templates'), 'template');
 		assert.equal(childKindIsMutatable('template'), true);
 		assert.equal(childSupportElementKey('template', 'Печать'), undefined);
@@ -313,14 +313,14 @@ describe('edtTemplateScaffold & template lifecycle', () => {
 			const initialStruct = readEdtObjectStructure(edsMdo);
 			assert.deepEqual(initialStruct.nestedTemplates?.['dimensionTable:Куб1::ПустоеИзм'], []);
 
-			// Binary .mxl templateMenuToken must return undefined
+			// Binary .mxl templateMenuTokenAsync must return undefined
 			const mxlOwnerDir = path.join(tmpDir, 'CatBin');
 			const mxlTplDir = path.join(mxlOwnerDir, 'Templates', 'ДвоичныйМакет');
 			fs.mkdirSync(mxlTplDir, { recursive: true });
 			const mxlOwnerMdo = path.join(mxlOwnerDir, 'CatBin.mdo');
 			fs.writeFileSync(mxlOwnerMdo, '<mdclass:Catalog><name>CatBin</name></mdclass:Catalog>', 'utf8');
 			fs.writeFileSync(path.join(mxlTplDir, 'Template.mxl'), 'MOXEL\x00\x01', 'utf8');
-			assert.equal(templateMenuToken(mxlOwnerMdo, 'ДвоичныйМакет'), undefined);
+			assert.equal(await templateMenuTokenAsync(mxlOwnerMdo, 'ДвоичныйМакет'), undefined);
 
 			addEdtObjectTemplate(edsMdo, 'МакетТаблицы', {
 				templateType: 'TextDocument',

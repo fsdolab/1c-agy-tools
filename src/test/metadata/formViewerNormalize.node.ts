@@ -7,7 +7,7 @@ import * as fs from 'node:fs';
 import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import { test } from 'node:test';
-import type { FormContentDto } from '../../features/metadata/formViewerPanel';
+import type { FormContentDto } from '../../features/metadata/formStudioPanel';
 
 const nodeRequire = createRequire(__filename);
 const NodeModule = nodeRequire('node:module') as {
@@ -45,8 +45,8 @@ NodeModule._load = function patchedLoad(request: string, parent: unknown, isMain
 	return originalLoad.call(this, request, parent, isMain);
 };
 
-const { normalizeFormContent, layoutDefaults, formItemProperties, buildOwnerAttributeTree, mainAttributeKind } = require('../../features/metadata/formViewerPanel') as typeof import('../../features/metadata/formViewerPanel');
-const { propertyLabel, propertyGroupName, enumValueLabel } = require('../../features/metadata/formItemPropertySpec') as typeof import('../../features/metadata/formItemPropertySpec');
+const { normalizeFormContent, layoutDefaults, formItemProperties, buildOwnerAttributeTree, mainAttributeKind } = require('../../features/metadata/formStudioPanel') as typeof import('../../features/metadata/formStudioPanel');
+const { propertyLabel, propertyGroupName, enumValueLabel } = require('../../features/metadata/edtFormPropertySpec') as typeof import('../../features/metadata/edtFormPropertySpec');
 const { updateEdtFormItemProperties, readEdtFormItemOwnProperties } = require('../../features/metadata/edtFormPropertyMutator') as typeof import('../../features/metadata/edtFormPropertyMutator');
 const { getEdtFormItemPropertyDict } = require('../../features/metadata/edtFormPropertyDict') as typeof import('../../features/metadata/edtFormPropertyDict');
 const { DATA_COMPOSITION_COMPARISON_TYPES } = require('../../features/metadata/edtConditionalAppearance') as typeof import('../../features/metadata/edtConditionalAppearance');
@@ -238,7 +238,7 @@ test('статические инварианты превью формы (HTML 
 	);
 });
 
-test('formItemPropertySpec: переводит свойства и значения ExtInfo из модели EDT', () => {
+test('edtFormPropertySpec: переводит свойства и значения ExtInfo из модели EDT', () => {
 	assert.equal(propertyLabel('ShowPercent'), 'Отображать проценты');
 	assert.equal(propertyGroupName('ShowPercent'), 'Оформление');
 	assert.equal(propertyLabel('TimeChoiceMode'), 'Режим выбора времени');
@@ -302,7 +302,7 @@ test('formItemProperties: блокирует имя заимствованног
 	assert.equal(edtMain?.rows.find((r) => r.key === 'id')?.readonly, true);
 });
 
-test('formItemPropertySpec & formItemProperties: переводит свойства поля ввода со Скрина 2 и показывает все события в showAllEvents', () => {
+test('edtFormPropertySpec & formItemProperties: переводит свойства поля ввода со Скрина 2 и показывает все события в showAllEvents', () => {
 	assert.equal(propertyLabel('MarkRequiredComplete'), 'Отметка обязательного заполнения');
 	assert.equal(propertyLabel('AutoWidthInTable'), 'Авто ширина в таблице');
 	assert.equal(propertyLabel('TypeDomainEnabled'), 'Разрешить составной тип');
@@ -367,7 +367,7 @@ test('buildOwnerAttributeTree: строит раскрываемое дерев�
 	assert.equal(buyerNode?.expandable, true);
 });
 
-test('formItemPropertySpec: локализует DynamicList и дополнительные свойства формы', () => {
+test('edtFormPropertySpec: локализует DynamicList и дополнительные свойства формы', () => {
 	assert.equal(propertyLabel('MainTable'), 'Основная таблица');
 	assert.equal(propertyLabel('CustomQuery'), 'Произвольный запрос');
 	assert.equal(propertyLabel('DynamicDataRead'), 'Динамическое считывание данных');

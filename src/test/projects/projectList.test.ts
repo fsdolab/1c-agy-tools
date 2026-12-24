@@ -3,9 +3,8 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { sameProjectRoot } from '../../shared/workspaceProjects';
-import { listProjectsResult, selectProjectByRoot } from '../../features/projects/projectList';
-import { rootArgument } from '../../features/projects/workspaceProjectCommands';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
+import { listProjectsResult, rootArgument, selectProjectByRoot } from '../../features/projects/projectRegistryStore';
 import {
 	copyFixtures,
 	createCandidateFolder,

@@ -393,19 +393,19 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 	);
 });
 
-test('buildNavigatorContextMenu stays aligned with package.json view/item/context commands', () => {
+test('buildNavigatorContextMenu stays aligned with package.json commands and removes legacy metadata-tree entries', () => {
 	const pkg = JSON.parse(fs.readFileSync(path.join(REPO_ROOT, 'package.json'), 'utf8')) as {
 		contributes: {
+			commands: Array<{ command: string; title: string }>;
 			menus: Record<string, Array<{ command?: string; when?: string; group?: string }>>;
 		};
 	};
-	const pkgCommands = new Set(
-		(pkg.contributes.menus['view/item/context'] ?? [])
-			.filter((m) => (m.when ?? '').includes('1c-agy-tools-metadata-tree') && m.group !== 'inline')
-			.map((m) => m.command)
-			.filter((c): c is string => typeof c === 'string')
+	const legacyTreeEntries = (pkg.contributes.menus['view/item/context'] ?? []).filter((m) =>
+		(m.when ?? '').includes('1c-agy-tools-metadata-tree')
 	);
+	assert.deepEqual(legacyTreeEntries, [], 'Legacy 1c-agy-tools-metadata-tree view/item/context entries must be removed');
 
+	const declaredCommands = new Map(pkg.contributes.commands.map((c) => [c.command, c.title]));
 	const syntheticAll = buildNavigatorContextMenu(
 		[
 			'metadataSourceConfigLike',
@@ -441,9 +441,9 @@ test('buildNavigatorContextMenu stays aligned with package.json view/item/contex
 		],
 		{ subsystemFilterActive: true }
 	);
-	const coreCommands = new Set(syntheticAll.map((i) => i.command));
-	for (const cmd of pkgCommands) {
-		assert.ok(coreCommands.has(cmd), `package.json command ${cmd} missing from buildNavigatorContextMenu`);
+	for (const item of syntheticAll) {
+		assert.ok(declaredCommands.has(item.command), `Command ${item.command} must be declared in package.json`);
+		assert.equal(item.label, declaredCommands.get(item.command), `Label mismatch for ${item.command}`);
 	}
 });
 
@@ -506,7 +506,7 @@ test('Studio navigator webview assets wire strict CSP, theme tokens, and all 23 
 	}
 });
 
-test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorContextMenu and package.json 100%', () => {
+test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorContextMenu and command manifest 100%', () => {
 	const jsPath = path.join(REPO_ROOT, 'resources', 'webview', 'metadata-navigator.js');
 	const jsSource = fs.readFileSync(jsPath, 'utf8');
 	const marker = 'vscode.postMessage({ type: \'ready\' });';
@@ -554,51 +554,11 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 		};
 	};
 	const commandTitles = new Map(pkg.contributes.commands.map((c) => [c.command, c.title]));
-	const pkgEntries = (pkg.contributes.menus['view/item/context'] ?? []).filter(
-		(entry) => (entry.when ?? '').includes('1c-agy-tools-metadata-tree') && entry.group !== 'inline'
+	assert.equal(
+		(pkg.contributes.menus['view/item/context'] ?? []).some((e) => (e.when ?? '').includes('1c-agy-tools-metadata-tree')),
+		false,
+		'package.json must have 0 1c-agy-tools-metadata-tree entries in view/item/context'
 	);
-
-	function evaluatePkgWhen(expression: string, viewItem: string, subsystemFilterActive: boolean): boolean {
-		const regexLiteral = String.raw`\/(?:[^/\\]|\\.)*\/[a-z]*`;
-		let code = expression;
-		code = code.replace(/1c-agy-tools\.metadata\.subsystemFilterActive/g, subsystemFilterActive ? 'true' : 'false');
-		code = code.replace(/1c-agy-tools\.[A-Za-z.]+/g, 'false');
-		code = code.replace(new RegExp(`(\\S+)\\s*=~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(${re}.test(${left}))`);
-		code = code.replace(new RegExp(`(\\S+)\\s*!~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(!${re}.test(${left}))`);
-		code = code.replace(/(==|!=)\s*'([^']*)'/g, (_, op, value) => `${op} ${JSON.stringify(value)}`);
-		code = code.replace(/(==|!=)\s*([A-Za-z0-9_.-]+)/g, (_, op, value) =>
-			value === 'true' || value === 'false' ? `${op} ${value}` : `${op} ${JSON.stringify(value)}`
-		);
-		code = code.replace(/\bview\b(?!Item)/g, JSON.stringify('1c-agy-tools-metadata-tree'));
-		code = code.replace(/\bviewItem\b/g, JSON.stringify(viewItem));
-		code = code.replace(/([^=!<>])==([^=])/g, '$1===$2');
-		code = code.replace(/([^!])!=([^=])/g, '$1!==$2');
-		return Boolean(vm.runInNewContext(`(${code})`));
-	}
-
-	function pkgMenuFor(viewItem: string, subsystemFilterActive: boolean) {
-		const seen = new Set<string>();
-		const matched = pkgEntries
-			.filter((entry) => typeof entry.command === 'string' && evaluatePkgWhen(entry.when ?? '', viewItem, subsystemFilterActive))
-			.filter((entry) => {
-				const cmd = entry.command as string;
-				if (seen.has(cmd)) {
-					return false;
-				}
-				seen.add(cmd);
-				return true;
-			})
-			.sort((a, b) => {
-				const ga = a.group ?? '';
-				const gb = b.group ?? '';
-				return ga < gb ? -1 : ga > gb ? 1 : 0;
-			});
-		return matched.map((entry) => ({
-			command: entry.command as string,
-			label: commandTitles.get(entry.command as string) ?? (entry.command as string),
-			group: entry.group ?? '',
-		}));
-	}
 
 	const tokenCases: readonly string[] = [
 		'metadataSourceConfigLike mdEdt',
@@ -647,18 +607,9 @@ test('webview metadata-navigator.js CONTEXT_MENU_RULES matches buildNavigatorCon
 				coreItems,
 				`Webview vs Core mismatch for "${viewItem}" (subsystemFilterActive=${String(subsystemFilterActive)})`
 			);
-
-			const expectedPkg = pkgMenuFor(viewItem, subsystemFilterActive);
-			assert.deepEqual(
-				coreItems.map(({ command, label, group }) => ({ command, label, group })),
-				expectedPkg,
-				`Core vs package.json mismatch for "${viewItem}" (subsystemFilterActive=${String(subsystemFilterActive)})`
-			);
-			assert.deepEqual(
-				webviewItems.map(({ command, label, group }) => ({ command, label, group })),
-				expectedPkg,
-				`Webview vs package.json mismatch for "${viewItem}" (subsystemFilterActive=${String(subsystemFilterActive)})`
-			);
+			for (const item of coreItems) {
+				assert.equal(item.label, commandTitles.get(item.command), `Title mismatch for ${item.command}`);
+			}
 		}
 	}
 });

@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
 
-import { TREE_GROUPS } from '../../features/tools/treeStructure';
+import { TREE_GROUPS } from '../../features/tools/toolsModel';
 import { REGISTERED_WITHOUT_DECLARATION } from './registeredWithoutDeclaration';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
@@ -49,7 +49,6 @@ function registeredCommands(): Set<string> {
 
 /** Команды контекстного меню узлов, которые и без узла делают полезное. */
 const NODE_COMMANDS_IN_PALETTE = new Map<string, string>([
-	['1c-agy-tools.metadata.validateDump', 'проверяет выгрузки текущего проекта'],
 	['1c-agy-tools.pipelines.run', 'открывает выбор пайплайна'],
 	['1c-agy-tools.pipelines.runWith', 'открывает выбор пайплайна'],
 ]);
@@ -93,7 +92,7 @@ suite('манифест команд', () => {
 	test('дерево инструментов вызывает существующие команды', () => {
 		const declared = declaredCommands();
 		const tree = fs.readFileSync(
-			path.join(EXTENSION_ROOT, 'src/features/tools/treeStructure.ts'),
+			path.join(EXTENSION_ROOT, 'src/features/tools/toolsModel.ts'),
 			'utf8'
 		);
 		const missing = [...tree.matchAll(/command:\s*'(1c-agy-tools\.[^']+)'/g)]

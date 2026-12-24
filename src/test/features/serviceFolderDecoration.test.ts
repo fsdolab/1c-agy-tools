@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { serviceFolderDecoration } from '../../features/serviceFiles/serviceFolderDecoration';
+import { serviceFolderDecoration } from '../../features/serviceFiles/serviceFilesTreeProvider';
 
 suite('метка каталога .agt', () => {
 	const root = path.join(path.sep, 'work', 'erp');

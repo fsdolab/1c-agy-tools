@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { EXTENSION_SELECTION_STATE, projectMemento, TEST_EXTENSION_SELECTION_STATE } from '../../shared/projectState';
+import { EXTENSION_SELECTION_STATE, projectMemento, TEST_EXTENSION_SELECTION_STATE } from '../../shared/workspace/activeProjectState';
 import {
 	cfeStem,
 	getStoredExtensionSelection,
@@ -13,7 +13,7 @@ import {
 	normalizeConfiguredExtensions,
 	selectionKey,
 	type ExtensionNames
-} from '../../features/extensions/extensionSelection';
+} from '../../features/extensions/cfeSelectionStore';
 
 /** Минимальная подмена vscode.Memento для тестов хранения. */
 class FakeMemento implements vscode.Memento {

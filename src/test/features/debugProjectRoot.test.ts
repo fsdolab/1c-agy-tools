@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import type * as vscode from 'vscode';
-import { debugProjectRoot, debugRootProjectDir, type DebugProjectLookup } from '../../features/debug/debugConfigurations';
+import { debugProjectRoot, debugRootProjectDir, type DebugProjectLookup } from '../../features/debug/native/core/debugLaunchConfig';
 
 const FOLDER = path.resolve('/w/папка');
 const PROJECT = path.join(FOLDER, 'проект');

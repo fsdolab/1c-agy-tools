@@ -1,1 +1,1 @@
-export { activate, deactivate } from './app/activate';
+export { activate, deactivate } from './app/extensionHost';

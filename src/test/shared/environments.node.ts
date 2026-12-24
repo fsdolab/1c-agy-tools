@@ -11,7 +11,7 @@ import {
 	isEnvironmentId,
 	newEnvironmentText,
 	parseEnvironmentFileName,
-} from '../../shared/environments';
+} from '../../shared/runtime/envConfigStore';
 
 describe('environments', () => {
 	test('.env.<id> и .env.<id>.local — окружение <id>; общие файлы и образцы — нет', () => {

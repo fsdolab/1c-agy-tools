@@ -56,23 +56,21 @@ test('agyUiThemeCore supports light, dark, highContrast, and highContrastLight c
 
 test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeChanged', () => {
 	const requiredHosts = [
-		'src/features/metadata/formViewerPanel.ts',
+		'src/features/metadata/formStudioPanel.ts',
 		'src/features/metadata/metadataNavigatorView.ts',
 		'src/features/metadata/queryBuilderHost.ts',
-		'src/features/metadata/metadataSearchView.ts',
-		'src/features/metadata/metadataFilterView.ts',
-		'src/features/metadata/er/erCanvasPanel.ts',
+		'src/features/metadata/erStudioPanel.ts',
 		'src/features/agy/agyControlCenterProvider.ts',
-		'src/features/pipelines/pipelineEditorProvider.ts',
-		'src/features/hooks/hooksEditorProvider.ts',
-		'src/features/profileEditor/profileEditorProvider.ts',
+		'src/features/pipelines/pipelineStudioProvider.ts',
+		'src/features/hooks/hooksStudioProvider.ts',
+		'src/features/profileEditor/profileStudioProvider.ts',
 		'src/features/compare/compareMergePanel.ts',
 		'src/features/debug/debugEvaluatePanel.ts',
-		'src/features/debug/measureResultsPanel.ts',
-		'src/features/spreadsheet/openSpreadsheetPanel.ts',
-		'src/features/spreadsheet/spreadsheetEditorProvider.ts',
-		'src/features/artifacts/artifactPreviewProvider.ts',
-		'src/features/tools/getStartedView.ts',
+		'src/features/debug/native/ui/measureStudioPanel.ts',
+		'src/features/spreadsheet/spreadsheetStudioPanel.ts',
+		'src/features/spreadsheet/spreadsheetStudioProvider.ts',
+		'src/features/artifacts/artifactStudioPreview.ts',
+		'src/features/tools/getStartedStudioView.ts',
 		'src/features/odata/odataStudioPanel.ts',
 		'src/features/projects/projectsStudioView.ts',
 	];
@@ -85,7 +83,7 @@ test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeCh
 
 	if (repoFileExists('src/features/metadata/studioObjectEditorPanel.ts')) {
 		const m2Hosts = [
-			'src/features/metadata/dcsEditorPanel.ts',
+			'src/features/metadata/dcsStudioPanel.ts',
 			'src/features/metadata/predefinedEditorPanel.ts',
 			'src/features/metadata/roleRightsPanel.ts',
 			'src/features/metadata/studioObjectEditorPanel.ts',
@@ -119,8 +117,8 @@ test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeCh
 });
 
 test('all themed Webview templates and CSS support Light, Dark, High-Contrast, agyThemeChanged, and strict CSP nonce', () => {
-	const chromeTs = readRepoFile('src/features/editors/webviewChrome.ts');
-	assert.ok(chromeTs.includes('export function chromeAssets'), 'webviewChrome.ts must export chromeAssets');
+	const chromeTs = readRepoFile('src/shared/studio/studioPanelRegistry.ts');
+	assert.ok(chromeTs.includes('export function chromeAssets'), 'studioPanelRegistry.ts must export chromeAssets');
 	const chromeCss = readRepoFile('resources/webview/editor-chrome.css');
 	const chromeJs = readRepoFile('resources/webview/editor-chrome.js');
 	assert.ok(chromeCss.includes('color-scheme: light'), 'editor-chrome.css must set color-scheme: light');
@@ -178,18 +176,8 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 			expectedBodyBg: 'editor',
 		},
 		{
-			name: 'metadata-search',
-			files: ['resources/webview/metadata-search.html'],
-			expectedBodyBg: 'sidebar',
-		},
-		{
-			name: 'metadata-filters',
-			files: ['resources/webview/metadata-filters.html'],
-			expectedBodyBg: 'sidebar',
-		},
-		{
-			name: 'er-canvas',
-			files: ['resources/webview/metadata-er-canvas.html', 'resources/webview/metadata-er-canvas.css', 'src/webviews/metadataErCanvas/themeDom.ts'],
+			name: 'er-studio',
+			files: ['resources/webview/er-studio.html', 'resources/webview/er-studio.css', 'resources/webview/er-studio.js'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -253,8 +241,13 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 			expectedBodyBg: 'editor',
 		},
 		{
-			name: 'measure-results',
-			files: ['resources/webview/measure-results.html'],
+			name: 'measure-studio',
+			files: [
+				'resources/webview/measure-studio.html',
+				'resources/webview/measure-studio.css',
+				'resources/webview/measure-studio.js',
+				'resources/webview/agy-studio-ui.css',
+			],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -272,7 +265,7 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 		},
 		{
 			name: 'get-started',
-			files: ['resources/webview/get-started.html'],
+			files: ['resources/webview/get-started.html', 'resources/webview/get-started.css', 'resources/webview/get-started.js'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -315,12 +308,12 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 		}
 	}
 
-	const spreadsheetProvider = readRepoFile('src/features/spreadsheet/spreadsheetEditorProvider.ts');
-	assert.ok(spreadsheetProvider.includes('agyUiCssUri'), 'spreadsheetEditorProvider.ts must wire agyUiCssUri');
-	assert.ok(spreadsheetProvider.includes('agyUiThemeHtmlAttrs'), 'spreadsheetEditorProvider.ts must set agyUiThemeHtmlAttrs');
-	assert.ok(spreadsheetProvider.includes('spreadsheet.css'), 'spreadsheetEditorProvider.ts must link spreadsheet.css');
-	assert.ok(spreadsheetProvider.includes('agy-page-body'), 'spreadsheetEditorProvider.ts messageHtml must use agy-page-body');
-	assert.equal(spreadsheetProvider.includes("'unsafe-inline'"), false, 'spreadsheetEditorProvider.ts must not use unsafe-inline');
+	const spreadsheetProvider = readRepoFile('src/features/spreadsheet/spreadsheetStudioProvider.ts');
+	assert.ok(spreadsheetProvider.includes('agyUiCssUri'), 'spreadsheetStudioProvider.ts must wire agyUiCssUri');
+	assert.ok(spreadsheetProvider.includes('agyUiThemeHtmlAttrs'), 'spreadsheetStudioProvider.ts must set agyUiThemeHtmlAttrs');
+	assert.ok(spreadsheetProvider.includes('spreadsheet.css'), 'spreadsheetStudioProvider.ts must link spreadsheet.css');
+	assert.ok(spreadsheetProvider.includes('agy-page-body'), 'spreadsheetStudioProvider.ts messageHtml must use agy-page-body');
+	assert.equal(spreadsheetProvider.includes("'unsafe-inline'"), false, 'spreadsheetStudioProvider.ts must not use unsafe-inline');
 });
 
 test('metadata-navigator inline SVG icons use theme CSS variables instead of hardcoded hex colors', () => {
@@ -362,9 +355,9 @@ test('form-viewer derives default preview theme from host body classes and has n
 });
 
 test('editorWebviews.test.ts invariants and non-webview light/dark SVG pairs remain intact', () => {
-	const chrome = readRepoFile('src/features/editors/webviewChrome.ts');
-	for (const fn of ['export function chromeStyles', 'export function chromeScript', 'export function saveBarHtml']) {
-		assert.ok(chrome.includes(fn), `webviewChrome.ts must export ${fn}`);
+	const chrome = readRepoFile('src/shared/studio/studioPanelRegistry.ts');
+	for (const fn of ['export function chromeAssets', 'export function saveBarHtml', 'export const CHROME_LABELS']) {
+		assert.ok(chrome.includes(fn), `studioPanelRegistry.ts must export ${fn}`);
 	}
 
 	const lightDir = path.join(REPO_ROOT, 'resources', 'metadata-tree-icons');
@@ -388,20 +381,20 @@ test('global Studio UI, strict CSP (zero unsafe-inline), and zero innerHTML gate
 	}
 
 	const hostFiles = [
-		'src/features/metadata/er/erCanvasPanel.ts',
-		'src/features/pipelines/pipelineEditorProvider.ts',
-		'src/features/hooks/hooksEditorProvider.ts',
-		'src/features/artifacts/artifactPreviewProvider.ts',
+		'src/features/metadata/erStudioPanel.ts',
+		'src/features/pipelines/pipelineStudioProvider.ts',
+		'src/features/hooks/hooksStudioProvider.ts',
+		'src/features/artifacts/artifactStudioPreview.ts',
 		'src/features/clusters/clusterStudioPanel.ts',
 		'src/features/clusters/clusterStudioSidebarView.ts',
 		'src/features/ibases/ibasesStudioView.ts',
-		'src/features/spreadsheet/spreadsheetHtml.ts',
-		'src/features/spreadsheet/spreadsheetEditorProvider.ts',
+		'src/features/spreadsheet/spreadsheetStudioHtml.ts',
+		'src/features/spreadsheet/spreadsheetStudioProvider.ts',
 		'src/features/debug/debugEvaluatePanel.ts',
-		'src/features/debug/measureResultsPanel.ts',
-		'src/features/tools/getStartedView.ts',
+		'src/features/debug/native/ui/measureStudioPanel.ts',
+		'src/features/tools/getStartedStudioView.ts',
 		'src/features/odata/odataStudioPanel.ts',
-		'src/features/profileEditor/profileEditorProvider.ts',
+		'src/features/profileEditor/profileStudioProvider.ts',
 		'src/features/projects/projectsStudioView.ts',
 	];
 	for (const relPath of hostFiles) {
@@ -415,7 +408,7 @@ test('global Studio UI, strict CSP (zero unsafe-inline), and zero innerHTML gate
 			`${relPath} must wire AGY_UI_ATTRS / agyUiThemeHtmlAttrs / chromeAssets`
 		);
 		assert.equal(src.includes("'unsafe-inline'"), false, `${relPath} must not contain 'unsafe-inline'`);
-		if (relPath !== 'src/features/spreadsheet/spreadsheetHtml.ts') {
+		if (relPath !== 'src/features/spreadsheet/spreadsheetStudioHtml.ts') {
 			assert.ok(src.includes('onDidChangeAnyTheme'), `${relPath} must wire onDidChangeAnyTheme`);
 			assert.ok(src.includes('agyThemeChanged'), `${relPath} must post agyThemeChanged`);
 		}

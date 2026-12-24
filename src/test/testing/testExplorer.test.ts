@@ -1,10 +1,14 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter } from '../../features/testing/frameworkAdapter';
-import { registerTestExplorer } from '../../features/testing/registerTestingFeature';
+import {
+	registerTestExplorer,
+	type AdapterRunPlan,
+	type FileTreeLocation,
+	type TestFrameworkAdapter,
+} from '../../features/testing/vscodeTestController';
 import { testingRuntime } from '../fixtures/helpers/testingRuntime';
-import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspaceProjects';
+import { sameProjectRoot, type ProjectScanRoot } from '../../shared/workspace/projectDiscovery';
 
 /** Проект с подпроектом и зависимостями. */
 const PROJECT = path.resolve(__dirname, '../../../src/test/fixtures/workspaceScan/проект');

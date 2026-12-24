@@ -18,7 +18,7 @@ import {
 	credentialOptions,
 	formatRacDate,
 	racAddress,
-} from '../../features/clusters/racArgs';
+} from '../../features/clusters/engine/racProtocol';
 
 const ADDRESS = 'srv-1c:1545';
 const CLUSTER = '0e588a25-8354-4d1d-9dd3-f2fa2a1c6b8b';

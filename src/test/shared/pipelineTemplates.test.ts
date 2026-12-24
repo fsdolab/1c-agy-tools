@@ -4,9 +4,9 @@ import {
 	mergePipelineTemplates,
 	mergeSummary,
 	readPipelineTemplates,
-} from '../../shared/pipelines/pipelineTemplates';
-import { commandTitle } from '../../shared/commandCatalog';
-import type { Pipeline } from '../../shared/pipelines/pipelineTypes';
+	type Pipeline,
+} from '../../shared/pipelines/pipelineEngine';
+import { commandTitle } from '../../shared/pipelineCommandCatalog';
 
 /** Корень расширения: тесты идут из out/test, шаблоны лежат в resources. */
 const extensionPath = path.resolve(__dirname, '..', '..', '..');

@@ -5,7 +5,7 @@ import {
 	isEmptyInfobaseChange,
 	toInfobaseForm,
 	validateInfobaseForm,
-} from '../../features/clusters/infobaseProperties';
+} from '../../features/clusters/engine/clusterSchemaRegistry';
 
 /** Ответ платформы на `infobase info` для незаблокированной базы. */
 const RECORD = {

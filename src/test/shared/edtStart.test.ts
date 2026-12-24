@@ -1,4 +1,6 @@
 import * as assert from 'node:assert';
+import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
 	edtStartArgs,
@@ -9,11 +11,12 @@ import {
 	javaExecutable,
 	jvmOfFeature,
 	launcherJava,
-	requiredJavaFeature,
-	vmFromIni,
 	launchEdtStart,
-} from '../../features/ibases/edtStart';
-import { edtComponentRoots, fileUrlToPath } from '../../shared/edtLocator';
+	requiredJavaFeature,
+	resetPlatformLauncherCache,
+	vmFromIni,
+} from '../../features/ibases/platformLauncher';
+import { edtComponentRoots, fileUrlToPath } from '../../shared/runtime/edtInstallLocator';
 
 const COMPONENTS = path.join(
 	__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'installations', 'windows', 'ProgramFiles'
@@ -91,12 +94,12 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		assert.deepStrictEqual(edtStartArgs(undefined, 'C:\\Java\\bin\\javaw.exe', 'win32'), ['-vm', '"C:\\Java\\bin\\javaw.exe"']);
 	});
 
-	test('запуск передаёт javaw версии из ini, а не старшую из настроек', () => {
+	test('запуск передаёт javaw версии из ini, а не старшую из настроек', async () => {
 		const spawned: { command: string; args: readonly string[] }[] = [];
 		const exe = 'C:\\1C\\1CE\\components\\1c-edt-start-0.8.0\\1cedtstart.exe';
-		const result = launchEdtStart(URL, {
+		const result = await launchEdtStart(URL, {
 			platform: 'win32',
-			registryQuery: () => `    (Default)    REG_SZ    "${exe}" "%1"`,
+			registryQuery: async () => `    (Default)    REG_SZ    "${exe}" "%1"`,
 			readFile: (file) => file.endsWith('1cedtstart.ini')
 				? '-Dosgi.requiredJavaVersion=17\n'
 				: JSON.stringify({
@@ -112,10 +115,10 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		assert.deepStrictEqual(spawned, [{ command: exe, args: ['-vm', '"C:\\Java\\17\\bin\\javaw.exe"', `"${URL}"`] }]);
 	});
 
-	test('каталог -vm из ini стартера передаётся как javaw.exe', () => {
+	test('каталог -vm из ini стартера передаётся как javaw.exe', async () => {
 		const spawned: { command: string; args: readonly string[] }[] = [];
 		const exe = 'C:\\1C\\1CE\\components\\1c-edt-start-0.8.0\\1cedtstart.exe';
-		const result = launchEdtStart(URL, {
+		const result = await launchEdtStart(URL, {
 			platform: 'win32',
 			registryQuery: () => `    (Default)    REG_SZ    "${exe}" "%1"`,
 			readFile: (file) => file.endsWith('1cedtstart.ini')
@@ -128,10 +131,10 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		assert.deepStrictEqual(spawned, [{ command: exe, args: ['-vm', '"C:\\Java\\17\\bin\\javaw.exe"', `"${URL}"`] }]);
 	});
 
-	test('без ссылки стартер открывает своё окно', () => {
+	test('без ссылки стартер открывает своё окно', async () => {
 		const spawned: { command: string; args: readonly string[] }[] = [];
 		const exe = 'C:\\1C\\1CE\\components\\1c-edt-start-0.8.0\\1cedtstart.exe';
-		const result = launchEdtStart(undefined, {
+		const result = await launchEdtStart(undefined, {
 			platform: 'win32',
 			registryQuery: () => `    (Default)    REG_SZ    "${exe}" "%1"`,
 			readFile: () => undefined,
@@ -142,19 +145,19 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		assert.deepStrictEqual(spawned, [{ command: exe, args: [] }]);
 	});
 
-	test('без обработчика схемы стартер находится в каталоге компонентов установщика', () => {
+	test('без обработчика схемы стартер находится в каталоге компонентов установщика', async () => {
 		const roots = edtComponentRoots('win32', { ProgramW6432: COMPONENTS, ProgramFiles: COMPONENTS });
 		assert.deepStrictEqual(roots, [path.join(COMPONENTS, '1C', '1CE', 'components')]);
 		assert.strictEqual(
-			findEdtStart({ platform: 'win32', registryQuery: () => '', componentRoots: roots }),
+			await findEdtStart({ platform: 'win32', registryQuery: () => '', componentRoots: roots }),
 			path.join(roots[0], '1c-edt-start-0.9.0+213-x86_64', '1cedtstart.exe')
 		);
 	});
 
-	test('на macOS стартер в каталоге компонентов не ищется', () => {
+	test('на macOS стартер в каталоге компонентов не ищется', async () => {
 		const roots = edtComponentRoots('win32', { ProgramW6432: COMPONENTS, ProgramFiles: COMPONENTS });
-		assert.strictEqual(findEdtStart({ platform: 'darwin', componentRoots: roots, exists: () => true }), undefined);
-		const result = launchEdtStart(URL, {
+		assert.strictEqual(await findEdtStart({ platform: 'darwin', componentRoots: roots, exists: () => true }), undefined);
+		const result = await launchEdtStart(URL, {
 			platform: 'darwin',
 			componentRoots: roots,
 			exists: () => true,
@@ -164,8 +167,8 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		assert.ok(result.message.includes('macOS'));
 	});
 
-	test('без стартера запуск отвечает сообщением, а не падает', () => {
-		const result = launchEdtStart(URL, {
+	test('без стартера запуск отвечает сообщением, а не падает', async () => {
+		const result = await launchEdtStart(URL, {
 			platform: 'win32',
 			registryQuery: () => '',
 			componentRoots: ['C:\\нет\\такого\\каталога'],
@@ -174,5 +177,61 @@ suite('Запуск 1cedtstart по ссылке базы', () => {
 		});
 		assert.ok(!result.ok);
 		assert.ok(result.message.includes('1cedtstart'));
+	});
+
+	test('кэш пути 1cedtstart сбрасывается resetPlatformLauncherCache и обходится при custom deps', async () => {
+		const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-edtstart-cache-'));
+		const prevW6432 = process.env.ProgramW6432;
+		const prevProgramFiles = process.env.ProgramFiles;
+		try {
+			const fakeDir = path.join(tmpRoot, '1C', '1CE', 'components', '1c-edt-start-9.9.9');
+			fs.mkdirSync(fakeDir, { recursive: true });
+			const fakeExe = path.join(fakeDir, process.platform === 'win32' ? '1cedtstart.exe' : '1cedtstart');
+			fs.writeFileSync(fakeExe, '');
+			process.env.ProgramW6432 = tmpRoot;
+			process.env.ProgramFiles = tmpRoot;
+
+			resetPlatformLauncherCache();
+			const first = await findEdtStart();
+			if (first === fakeExe) {
+				fs.rmSync(fakeExe, { force: true });
+				assert.strictEqual(await findEdtStart(), fakeExe, 'повторный вызов без deps берёт путь из кэша');
+				resetPlatformLauncherCache();
+				assert.strictEqual(await findEdtStart(), undefined, 'после сброса кэша удалённый файл не возвращается');
+			} else {
+				assert.strictEqual(await findEdtStart(), first);
+				resetPlatformLauncherCache();
+				assert.strictEqual(await findEdtStart(), first);
+			}
+
+			const overrideExe = 'C:\\Mock\\1cedtstart.exe';
+			assert.strictEqual(
+				await findEdtStart({
+					platform: 'win32',
+					registryQuery: async () => `    (Default)    REG_SZ    "${overrideExe}" "%1"`,
+					exists: (file) => file === overrideExe,
+				}),
+				overrideExe,
+				'override-зависимости должны обходить кэш'
+			);
+			assert.strictEqual(
+				await findEdtStart({ platform: 'darwin' }),
+				undefined,
+				'platform override должен обходить кэш'
+			);
+		} finally {
+			resetPlatformLauncherCache();
+			if (prevW6432 === undefined) {
+				delete process.env.ProgramW6432;
+			} else {
+				process.env.ProgramW6432 = prevW6432;
+			}
+			if (prevProgramFiles === undefined) {
+				delete process.env.ProgramFiles;
+			} else {
+				process.env.ProgramFiles = prevProgramFiles;
+			}
+			fs.rmSync(tmpRoot, { recursive: true, force: true });
+		}
 	});
 });

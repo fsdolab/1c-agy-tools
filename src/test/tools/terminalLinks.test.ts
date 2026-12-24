@@ -1,16 +1,17 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { rememberTaskProject } from '../../features/tasks/terminalProjects';
+import { rememberTaskProject } from '../../features/tasks/taskSignalManager';
 import { PLATFORM_TASK_SOURCE } from '../../features/tasks/platformTask';
 import {
 	SourceTerminalLinkProvider,
 	findTerminalLinkMatches,
 	resolveMetadataInRoots,
 	resolveTerminalLinkTarget,
-} from '../../features/tools/terminalLinks';
+} from '../../features/tools/sourceTerminalLinkResolver';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { runWithProject, sameProjectRoot } from '../../shared/workspaceProjects';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 suite('terminalLinks', () => {
 	test('замечание синтаксического контроля: путь по метаданным', () => {

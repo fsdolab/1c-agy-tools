@@ -972,3 +972,39 @@ export function maskDesignerArgsForLog(args: readonly string[], extraSecrets: re
 
 	return masked;
 }
+
+/** Значение настройки поведения после загрузки конфигурации. */
+export type UpdateDbAfterLoad = 'ask' | 'always' | 'never';
+
+/** Решение команды загрузки относительно `/UpdateDBCfg`. */
+export type UpdateDbDecision = 'update' | 'loadOnly' | 'ask';
+
+/** Ключ настройки VS Code для обновления БД после загрузки исходников. */
+export const UPDATE_DB_AFTER_LOAD_SETTING_KEY = 'cf.load.updateDb';
+
+/**
+ * Принимает решение о необходимости `/UpdateDBCfg` после загрузки без обращения к UI.
+ *
+ * Неинтерактивный вызов (агент, шаг цепочки, хук) вопроса не получает:
+ * значение `ask` для него означает только загрузку.
+ *
+ * @param setting - Значение настройки `1c-agy-tools.cf.load.updateDb`
+ * @param explicit - Явный флаг из опций вызова, если передан
+ * @param interactive - Признак интерактивного запуска из интерфейса
+ */
+export function resolveUpdateDb(
+	setting: UpdateDbAfterLoad,
+	explicit: boolean | undefined,
+	interactive: boolean
+): UpdateDbDecision {
+	if (explicit !== undefined) {
+		return explicit ? 'update' : 'loadOnly';
+	}
+	if (setting === 'always') {
+		return 'update';
+	}
+	if (setting === 'never') {
+		return 'loadOnly';
+	}
+	return interactive ? 'ask' : 'loadOnly';
+}

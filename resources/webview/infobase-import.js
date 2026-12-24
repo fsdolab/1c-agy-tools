@@ -174,7 +174,9 @@
 			const bp = (s.baseProjects || []).find((p) => p.id === s.selectedBaseProjectId);
 			if (bp) {
 				const verText = bp.runtimeVersion ? ` · Платформа: ${bp.runtimeVersion}` : '';
-				const layoutText = bp.hasCfeDir ? ' · Раскладка cfe/' : ' · Workspace EDT';
+				const isGrouped =
+					s.resolvedDeploymentLayout === 'grouped' || bp.deploymentLayout === 'grouped' || bp.hasCfeDir;
+				const layoutText = isGrouped ? ' · Схема Б (cfg/ + cfe/<slug>/)' : ' · Workspace EDT';
 				el.bannerSlot.textContent = `Базовый проект: ${bp.edtProjectName}${verText}${layoutText} · Каталог: ${s.resolvedExtensionsDir || bp.defaultExtensionsDir}`;
 				el.bannerSlot.classList.remove('hidden');
 				el.bannerSlot.classList.add('is-info');
@@ -250,7 +252,7 @@
 			});
 			tdProj.appendChild(projInput);
 
-			const showGroupedCols = s.mode === 'configuration' && s.deploymentLayout !== 'flat';
+			const showGroupedCols = (s.resolvedDeploymentLayout || s.deploymentLayout) === 'grouped';
 			const tdSlug = document.createElement('td');
 			tdSlug.className = showGroupedCols ? 'ibi-col-slug' : 'ibi-col-slug hidden';
 			const slugInput = document.createElement('input');
@@ -454,7 +456,7 @@
 		el.onlyNewBtn.classList.toggle('hidden', !isExt);
 		el.bindIbWrap.classList.toggle('hidden', isExt);
 		if (el.starterEnvWrap) el.starterEnvWrap.classList.toggle('hidden', isExt);
-		if (el.extSlugHeader) el.extSlugHeader.classList.toggle('hidden', isExt || s.deploymentLayout === 'flat');
+		if (el.extSlugHeader) el.extSlugHeader.classList.toggle('hidden', (s.resolvedDeploymentLayout || s.deploymentLayout) !== 'grouped');
 		if (el.extPrimaryHeader) el.extPrimaryHeader.classList.toggle('hidden', isExt);
 		el.postActionWrap.classList.toggle('hidden', isExt);
 		el.refreshMetaWrap.classList.toggle('hidden', !isExt);
@@ -526,7 +528,11 @@
 		} else {
 			if (s.resolvedExtensionsDir) {
 				const initText = s.showInitWsHint ? ' (будет инициализирована .metadata/)' : '';
-				el.extTargetHint.textContent = `Целевой каталог: ${s.resolvedExtensionsDir}${initText}`;
+				const prefixText =
+					s.resolvedDeploymentLayout === 'grouped'
+						? 'Целевой каталог (Схема Б, cfe/<slug>/): '
+						: 'Целевой каталог: ';
+				el.extTargetHint.textContent = `${prefixText}${s.resolvedExtensionsDir}${initText}`;
 			} else {
 				el.extTargetHint.textContent = 'Выберите базовый проект или укажите каталог для независимых расширений';
 			}

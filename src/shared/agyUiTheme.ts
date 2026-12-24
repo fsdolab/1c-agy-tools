@@ -10,7 +10,6 @@ import {
 	type AgyColorThemeKind,
 	type AgyUiThemeConfig,
 	type FormEditorLayoutPreset,
-	type MetadataNavigatorMode,
 } from './agyUiThemeCore';
 
 export * from './agyUiThemeCore';
@@ -37,7 +36,6 @@ export function readAgyUiThemeConfig(): AgyUiThemeConfig {
 		visualStyle: cfg.get<string>('ui.visualStyle'),
 		accentTheme: cfg.get<string>('ui.accentTheme'),
 		formLayoutPreset: cfg.get<string>('formEditor.layoutPreset'),
-		metadataNavigatorMode: cfg.get<string>('metadata.navigatorMode'),
 		...(colorThemeKind ? { colorThemeKind } : {}),
 	});
 }
@@ -47,18 +45,12 @@ export async function updateFormLayoutPreset(preset: FormEditorLayoutPreset): Pr
 	await cfg.update('formEditor.layoutPreset', preset, vscode.ConfigurationTarget.Global);
 }
 
-export async function updateMetadataNavigatorMode(mode: MetadataNavigatorMode): Promise<void> {
-	const cfg = vscode.workspace.getConfiguration('1c-agy-tools');
-	await cfg.update('metadata.navigatorMode', mode, vscode.ConfigurationTarget.Global);
-}
-
 export function onDidChangeAgyUiTheme(listener: (cfg: AgyUiThemeConfig) => void): vscode.Disposable {
 	return vscode.workspace.onDidChangeConfiguration((e) => {
 		if (
 			e.affectsConfiguration('1c-agy-tools.ui.visualStyle') ||
 			e.affectsConfiguration('1c-agy-tools.ui.accentTheme') ||
-			e.affectsConfiguration('1c-agy-tools.formEditor.layoutPreset') ||
-			e.affectsConfiguration('1c-agy-tools.metadata.navigatorMode')
+			e.affectsConfiguration('1c-agy-tools.formEditor.layoutPreset')
 		) {
 			listener(readAgyUiThemeConfig());
 		}

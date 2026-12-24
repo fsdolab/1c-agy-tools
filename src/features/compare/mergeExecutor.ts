@@ -11,7 +11,7 @@
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { invalidateProjectLayout, invalidateProjectLayoutsContaining } from '../../shared/projectLayout';
+import { invalidateProjectLayout, invalidateProjectLayoutsContaining } from '../../shared/workspace/layoutScanner';
 import { AGT_METADATA_INDEX_V1_REL_DIR, PROJECT_STATE_DIR } from '../../shared/projectStateDir';
 import { invalidateEdtSupportRulesCache } from '../metadata/edtSupportRules';
 import { expandNodeDeep } from './compareEngine';

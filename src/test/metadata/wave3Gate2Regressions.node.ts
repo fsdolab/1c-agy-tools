@@ -157,14 +157,14 @@ test('Regression 3B/UI-3: form-viewer.js должен читать userVisibleCo
 	);
 });
 
-test('Regression 3B/Panel-4: formViewerPanel.ts должен передавать type: { types } и main в parseCommandInterface', async () => {
-	const panelTs = readRepoFile('src/features/metadata/formViewerPanel.ts');
+test('Regression 3B/Panel-4: formStudioPanel.ts должен передавать type: { types } и main в parseCommandInterface', async () => {
+	const panelTs = readRepoFile('src/features/metadata/formStudioPanel.ts');
 	const callBlockMatch = /parseCommandInterface\(formXml,\s*\{[\s\S]*?\}\s*\)/.exec(panelTs);
-	assert.ok(callBlockMatch, 'Ожидался вызов parseCommandInterface в formViewerPanel.ts');
+	assert.ok(callBlockMatch, 'Ожидался вызов parseCommandInterface в formStudioPanel.ts');
 	assert.equal(
 		/\btypes:\s*a\.type\?\.types\b/.test(callBlockMatch[0]),
 		false,
-		'formViewerPanel.ts передаёт плоское поле types вместо type: { types } в ParseCommandInterfaceAttributeHint'
+		'formStudioPanel.ts передаёт плоское поле types вместо type: { types } в ParseCommandInterfaceAttributeHint'
 	);
 
 	// Проверяем, что при корректном формате hint'а recommendedParameter вычисляется

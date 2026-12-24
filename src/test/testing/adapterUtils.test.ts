@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { normalizeGlobBase, directorySegments } from '../../features/testing/adapters/adapterUtils';
+import { normalizeGlobBase, directorySegments } from '../../features/testing/vscodeTestController';
 
 const ROOT = path.join('C:', 'proj');
 

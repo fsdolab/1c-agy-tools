@@ -17,7 +17,7 @@ import {
 	PROCESS_HOST_SHELL,
 	quoteExecutable,
 	type ShellType,
-} from '../../utils/shellEscape';
+} from '../../shared/runtime/shellCommandBuilder';
 
 const execFileAsync = promisify(execFile);
 

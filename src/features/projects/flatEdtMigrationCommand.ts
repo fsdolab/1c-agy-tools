@@ -8,10 +8,10 @@
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { isPlainObject } from '../../shared/agentGate';
-import { logger } from '../../shared/logger';
-import { invalidateProjectLayout } from '../../shared/projectLayout';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { isPlainObject } from '../../shared/pipelineCommandCatalog';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { invalidateProjectLayout } from '../../shared/workspace/layoutScanner';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
 import {
 	EDT_PROJECT_MOVE_ENTRIES,
 	inspectFlatEdtProjectSync,

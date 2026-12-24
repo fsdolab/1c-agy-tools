@@ -5,7 +5,87 @@ import Module from 'node:module';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
-import { minimatch } from 'minimatch';
+
+function escapeRegexChar(ch: string): string {
+	return /[.*+?^${}()|[\]\\]/.test(ch) ? `\\${ch}` : ch;
+}
+
+function splitBraceAlternatives(inner: string): string[] {
+	const parts: string[] = [];
+	let depth = 0;
+	let start = 0;
+	for (let i = 0; i < inner.length; i++) {
+		const ch = inner[i];
+		if (ch === '{') {
+			depth += 1;
+		} else if (ch === '}') {
+			depth -= 1;
+		} else if (ch === ',' && depth === 0) {
+			parts.push(inner.slice(start, i));
+			start = i + 1;
+		}
+	}
+	parts.push(inner.slice(start));
+	return parts;
+}
+
+function globSegmentToRegexSource(pattern: string): string {
+	let out = '';
+	for (let i = 0; i < pattern.length; i++) {
+		const ch = pattern[i];
+		if (ch === '{') {
+			let depth = 1;
+			let j = i + 1;
+			while (j < pattern.length && depth > 0) {
+				if (pattern[j] === '{') {
+					depth += 1;
+				} else if (pattern[j] === '}') {
+					depth -= 1;
+				}
+				j += 1;
+			}
+			if (depth === 0) {
+				const inner = pattern.slice(i + 1, j - 1);
+				const alts = splitBraceAlternatives(inner).map((alt) => globSegmentToRegexSource(alt));
+				out += `(?:${alts.join('|')})`;
+				i = j - 1;
+				continue;
+			}
+		}
+		if (pattern.startsWith('**/', i)) {
+			out += '(?:.*/)?';
+			i += 2;
+			continue;
+		}
+		if (pattern.startsWith('/**', i)) {
+			out += '(?:/.*)?';
+			i += 2;
+			continue;
+		}
+		if (pattern.startsWith('**', i)) {
+			out += '.*';
+			i += 1;
+			continue;
+		}
+		if (ch === '*') {
+			out += '[^/]*';
+			continue;
+		}
+		if (ch === '?') {
+			out += '[^/]';
+			continue;
+		}
+		out += escapeRegexChar(ch);
+	}
+	return out;
+}
+
+function globMatches(relPath: string, pattern: string): boolean {
+	const normalizedPath = relPath.replace(/\\/g, '/').replace(/^\.\//, '');
+	const normalizedPattern = pattern.replace(/\\/g, '/').replace(/^\.\//, '');
+	const regex = new RegExp(`^${globSegmentToRegexSource(normalizedPattern)}$`);
+	return regex.test(normalizedPath);
+}
 
 const mockState = {
 	config: new Map<string, unknown>(),
@@ -95,7 +175,7 @@ const mockVscode = {
 			if (rel.startsWith('..') || path.isAbsolute(rel)) {
 				return 0;
 			}
-			return minimatch(rel, selector.pattern.pattern, { dot: true }) ? 1 : 0;
+			return globMatches(rel, selector.pattern.pattern) ? 1 : 0;
 		},
 	},
 	workspace: {
@@ -122,10 +202,10 @@ const mockVscode = {
 			const matched: Array<ReturnType<typeof makeUri>> = [];
 			for (const filePath of allFiles) {
 				const rel = path.relative(include.baseUri.fsPath, filePath).replace(/\\/g, '/');
-				if (!minimatch(rel, include.pattern, { dot: true })) {
+				if (!globMatches(rel, include.pattern)) {
 					continue;
 				}
-				if (exclude && minimatch(rel, exclude, { dot: true })) {
+				if (exclude && globMatches(rel, exclude)) {
 					continue;
 				}
 				matched.push(makeUri(filePath));
@@ -175,7 +255,7 @@ const {
 	scanProjectTodos,
 	scanWorkspaceForTodos,
 	TODO_READ_BATCH_SIZE,
-} = require('../../features/todo/todoScanner') as typeof import('../../features/todo/todoScanner');
+} = require('../../features/todo/todoEngine') as typeof import('../../features/todo/todoEngine');
 
 function writeProjectFile(root: string, relPath: string, content: string): string {
 	const full = path.join(root, relPath);

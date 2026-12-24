@@ -16,6 +16,7 @@ import {
 	buildIbcmdListExtensionsArgs,
 	classifyExtensionRows,
 	defaultExtensionProjectName,
+	detectBaseProjectDeploymentLayout,
 	extensionListCacheKey,
 	findDumpedExtensionDir,
 	formatDumpConfigFailure,
@@ -430,5 +431,120 @@ describe('infobaseExtensionsCore (pure Node)', () => {
 		assert.match(emptyLogMsg, /8\.3\.27\\bin\\1cv8\.exe/);
 		assert.match(emptyLogMsg, /\._agytmp_1\\c/);
 		assert.match(emptyLogMsg, /260 символов/);
+	});
+
+	test('Схема Б (grouped) без созданной cfe/: автоопределение по cfg/ и .env, путь cfe/<slug>/<Проект> и уникальность slug', () => {
+		const fsdRoot = path.resolve('/ws/FSD');
+		const cfgRoot = path.join(fsdRoot, 'cfg', 'FSD');
+
+		assert.equal(
+			detectBaseProjectDeploymentLayout({ solutionRoot: fsdRoot, configRoot: cfgRoot, hasCfeDir: false }),
+			'grouped'
+		);
+		assert.equal(
+			detectBaseProjectDeploymentLayout({
+				solutionRoot: fsdRoot,
+				configRoot: path.join(fsdRoot, 'FSD'),
+				hasCfeDir: false,
+				envProjectLayout: 'grouped',
+			}),
+			'grouped'
+		);
+		assert.equal(
+			detectBaseProjectDeploymentLayout({
+				solutionRoot: fsdRoot,
+				configRoot: path.join(fsdRoot, 'FSD'),
+				hasCfeDir: false,
+			}),
+			'flat'
+		);
+
+		const fsdBase = makeBaseProject({
+			id: 'bp-fsd',
+			name: 'FSD',
+			edtProjectName: 'FSD',
+			solutionRoot: fsdRoot,
+			configRoot: cfgRoot,
+			edtWorkspaceDir: fsdRoot,
+			defaultExtensionsDir: fsdRoot,
+			hasCfeDir: false,
+			deploymentLayout: 'grouped',
+			runtimeVersion: '8.3.27',
+			existingExtensionNames: [],
+			existingExtensionProjectNames: [],
+		});
+
+		const groupedLayout = resolveExtensionTargetLayout(fsdBase);
+		assert.equal(groupedLayout.targetExtensionsDir, path.join(fsdRoot, 'cfe'));
+		assert.equal(groupedLayout.deploymentLayout, 'grouped');
+
+		const customSubdir = path.join(fsdRoot, 'cfe', 'custom');
+		const customLayout = resolveExtensionTargetLayout(fsdBase, customSubdir);
+		assert.equal(customLayout.targetExtensionsDir, customSubdir);
+		assert.equal(customLayout.deploymentLayout, 'flat');
+
+		const groupedPlan = planEdtExtensionsImport({
+			baseProject: fsdBase,
+			selectedExtensions: [
+				{ extName: 'ФСД', projectName: 'FSD.ФСД' },
+				{ extName: 'fsd', projectName: 'FSD.fsd' },
+			],
+		});
+		assert.equal(groupedPlan.deploymentLayout, 'grouped');
+		assert.equal(groupedPlan.extensions[0].slug, 'fsd');
+		assert.equal(groupedPlan.extensions[0].projectDir, path.join(fsdRoot, 'cfe', 'fsd', 'FSD.ФСД'));
+		assert.equal(groupedPlan.extensions[1].slug, 'fsd-2');
+		assert.equal(groupedPlan.extensions[1].projectDir, path.join(fsdRoot, 'cfe', 'fsd-2', 'FSD.fsd'));
+
+		const expectedExtDir = path.join(fsdRoot, 'cfe', 'fsd', 'FSD.ФСД');
+		const rows = classifyExtensionRows({
+			ibExtensions: ['ФСД'],
+			mode: 'extensions',
+			basePrefix: 'FSD',
+			deploymentLayout: 'grouped',
+			targetExtensionsDir: path.join(fsdRoot, 'cfe'),
+			edtWorkspaceDir: fsdRoot,
+			dirExists: (d) => d === expectedExtDir,
+		});
+		assert.equal(rows[0].slug, 'fsd');
+		assert.equal(rows[0].status, 'conflict');
+		assert.equal(rows[0].existingPath, expectedExtDir);
+
+		const extConflictValidation = validateImportForm({
+			mode: 'extensions',
+			infobaseConnect: 'Srvr="127.0.0.1";Ref="FSD";',
+			baseProject: fsdBase,
+			extensions: [{ extName: 'ФСД', projectName: 'FSD.ФСД', checked: true, manualProjectName: false, status: 'new' }],
+			dirExists: (d) => d === expectedExtDir,
+		});
+		assert.equal(extConflictValidation.valid, false);
+		assert.deepEqual(extConflictValidation.conflicts, ['FSD.ФСД']);
+
+		const expectedCfgDir = path.join(fsdRoot, 'cfg', 'FSD');
+		const cfgGroupedValidation = validateImportForm({
+			mode: 'configuration',
+			infobaseConnect: 'Srvr="127.0.0.1";Ref="FSD";',
+			projectName: 'FSD',
+			workspaceMode: 'newWorkspace',
+			deploymentLayout: 'grouped',
+			baseDir: path.resolve('/ws'),
+			extensions: [{ extName: 'ФСД', projectName: 'FSD.ФСД', checked: true, manualProjectName: false, status: 'new' }],
+			dirExists: (d) => d === expectedCfgDir || d === expectedExtDir,
+		});
+		assert.equal(cfgGroupedValidation.valid, false);
+		assert.deepEqual(cfgGroupedValidation.conflicts, ['FSD', 'FSD.ФСД']);
+
+		// Конфликт только в .metadata/ (на диске папки нет) -> точное предупреждение
+		const metaOnlyValidation = validateImportForm({
+			mode: 'extensions',
+			infobaseConnect: 'Srvr="127.0.0.1";Ref="FSD";',
+			baseProject: fsdBase,
+			extensions: [{ extName: 'ФСД', projectName: 'FSD.ФСД', checked: true, manualProjectName: false, status: 'conflict' }],
+			dirExists: () => false,
+			isRegistered: (_ws, proj) => proj === 'FSD.ФСД',
+		});
+		assert.equal(metaOnlyValidation.valid, false);
+		assert.deepEqual(metaOnlyValidation.conflicts, ['FSD.ФСД']);
+		assert.ok(metaOnlyValidation.warnings.some((w) => w.includes('.metadata/') && w.includes('на диске отсутствуют')));
 	});
 });

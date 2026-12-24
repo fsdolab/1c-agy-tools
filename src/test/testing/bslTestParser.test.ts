@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseBslTestModule, isBslTestModule } from '../../features/testing/parsers/bslTestParser';
+import { parseBslTestModule, isBslTestModule } from '../../features/testing/core/bslTestScanner';
 
 /** Модули тестовых расширений YAxUnit для разбора. */
 const YAXUNIT_FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/yaxunit');

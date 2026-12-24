@@ -3,13 +3,14 @@
 	'use strict';
 
 	const vscode = acquireVsCodeApi();
-	const initData = window.__INITIAL_DATA__ || {};
 	const state = {
-		schema: normalizeSchema(initData.schema),
-		fsPath: initData.fsPath || '',
-		title: initData.title || '',
-		qbOpenMode: initData.qbOpenMode || 'modal',
-		qlFunctions: Array.isArray(initData.qlFunctions) ? initData.qlFunctions : [],
+		schema: normalizeSchema(null),
+		fsPath: '',
+		title: '',
+		qbOpenMode: 'modal',
+		qlFunctions: [],
+		uiTheme: {},
+		engineMeta: null,
 		activeTabId: 'dataSets',
 		selectedDataSetPath: null, // array of indices e.g. [0] or [1, 0]
 		dirty: false,
@@ -1436,7 +1437,7 @@
 	});
 
 	function applyAgyTheme(uiTheme) {
-		const t = uiTheme || initData.uiTheme || {};
+		const t = uiTheme || state.uiTheme || {};
 		document.body.dataset.agyStyle = t.visualStyle === 'classic' ? 'classic' : 'agy-studio';
 		document.body.dataset.agyAccent = t.accentTheme === 'amber-1c' ? 'amber-1c' : 'teal-indigo';
 		if (t.colorThemeKind) {
@@ -1447,7 +1448,7 @@
 	}
 
 	function renderEngineBadge() {
-		const meta = initData.engineMeta || { isNative: true, badgeText: '⚡ Native DCS · Без JRE', jreText: 'Не требуется', details: [] };
+		const meta = state.engineMeta || { isNative: true, badgeText: '⚡ Native DCS · Без JRE', jreText: 'Не требуется', details: [] };
 		const badgeBtn = document.getElementById('engineBadge');
 		const popover = document.getElementById('enginePopover');
 		if (badgeBtn) {
@@ -1492,8 +1493,6 @@
 			}
 		});
 	}
-	applyAgyTheme(initData.uiTheme);
-	renderEngineBadge();
 
 	window.addEventListener('message', function (event) {
 		const msg = event.data;
@@ -1501,10 +1500,18 @@
 			return;
 		}
 		if (msg.type === 'agyThemeChanged' && msg.uiTheme) {
+			state.uiTheme = msg.uiTheme;
 			applyAgyTheme(msg.uiTheme);
 			return;
 		}
 		if (msg.type === 'init') {
+			if (msg.uiTheme) {
+				state.uiTheme = msg.uiTheme;
+				applyAgyTheme(msg.uiTheme);
+			}
+			if (msg.engineMeta) {
+				state.engineMeta = msg.engineMeta;
+			}
 			if (msg.schema) {
 				const prevSel = getSelectedDataSet();
 				const prevSelName = prevSel ? prevSel.name : null;
@@ -1523,6 +1530,7 @@
 				state.qlFunctions = msg.qlFunctions;
 				qbController.setQlFunctions(msg.qlFunctions);
 			}
+			renderEngineBadge();
 			renderTabs();
 			renderContent();
 			return;
@@ -1678,7 +1686,5 @@
 		}
 	});
 
-	renderTabs();
-	renderContent();
 	vscode.postMessage({ type: 'ready' });
 })();

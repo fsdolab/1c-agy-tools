@@ -9,9 +9,10 @@ import {
 	projectStateKey,
 	readProjectLaunch,
 	windowMemento,
-} from '../../shared/projectState';
+} from '../../shared/workspace/activeProjectState';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { projectRootKey, runWithProject } from '../../shared/workspaceProjects';
+import { projectRootKey } from '../../shared/workspace/projectDiscovery';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 suite('состояние проекта', () => {
 	test('ключи разных проектов не пересекаются', async () => {

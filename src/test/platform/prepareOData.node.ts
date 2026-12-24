@@ -14,8 +14,8 @@
  */
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { processorSourceFiles, PROCESSOR_NAME } from '../../features/odata/odataComposition';
-import { buildServerConfigYaml } from '../../shared/ibsrvPublication';
+import { processorSourceFiles, PROCESSOR_NAME } from '../../features/odata/odataSchemaNavigator';
+import { buildServerConfigYaml } from '../../features/launch/ibsrvCore';
 
 const SERVER_DIRECTIVE = '&НаСервереБезКонтекста';
 

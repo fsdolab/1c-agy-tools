@@ -6,20 +6,24 @@ import * as vscode from 'vscode';
 import {
 	buildEdtArgs,
 	describeEdtFailure,
+	detachProjectReliable,
 	EDT_NOT_FOUND_MESSAGE,
+	EDT_WORKSPACE_BUSY_MESSAGE,
 	edtErrorLine,
 	edtFailureMessage,
 	edtRunResult,
 	edtStagingRoot,
 	edtWorkspaceDir,
 	explainEdtFailure,
+	isProjectRegistered,
 	outputTail,
 	runEdtCommand,
 	type EdtCommand,
 	type EdtSettings,
-} from '../../features/edt/edtRunner';
+} from '../../features/edt/edtCliEngine';
+import type { EdtInstallation } from '../../shared/runtime/edtInstallLocator';
 import { TaskOutputChain } from '../../features/tasks/platformTask';
-import { decodeProcessOutput } from '../../shared/processOutput';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;
 type ShowErrorMessage = typeof vscode.window.showErrorMessage;
@@ -397,5 +401,261 @@ suite('команда EDT, которую ждёт вызывающий', () => 
 		} finally {
 			listener.dispose();
 		}
+	});
+});
+
+suite('edtCliEngine: очередь, уникальный .ini, retry блокировки и detachProjectReliable', () => {
+	const workspace = vscode.workspace as unknown as { getConfiguration: GetConfiguration };
+	const originalConfiguration = workspace.getConfiguration;
+	let tempRoot: string;
+	let configOverrides: Record<string, unknown>;
+
+	function createFakeEdtCli(dir: string, scriptName: string, jsCode: string): EdtInstallation {
+		fs.mkdirSync(dir, { recursive: true });
+		const jsPath = path.join(dir, `${scriptName}.cjs`);
+		fs.writeFileSync(jsPath, jsCode, 'utf8');
+		if (process.platform === 'win32') {
+			const cmdPath = path.join(dir, '1cedtcli.cmd');
+			fs.writeFileSync(cmdPath, `@echo off\r\n"${process.execPath}" "${jsPath}" %*\r\n`, 'utf8');
+			return { version: '2026.2', directory: dir, cli: cmdPath };
+		}
+		const shPath = path.join(dir, '1cedtcli');
+		fs.writeFileSync(shPath, `#!/bin/sh\nexec "${process.execPath}" "${jsPath}" "$@"\n`, 'utf8');
+		fs.chmodSync(shPath, 0o755);
+		return { version: '2026.2', directory: dir, cli: shPath };
+	}
+
+	setup(() => {
+		tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'edt-engine-'));
+		configOverrides = { 'edt.path': tempRoot };
+		workspace.getConfiguration = ((section?: string, scope?: vscode.ConfigurationScope | null) => {
+			const config = originalConfiguration(section, scope);
+			if (section !== '1c-agy-tools') {
+				return config;
+			}
+			return {
+				get: (key: string, defaultValue?: unknown) => (key in configOverrides ? configOverrides[key] : config.get(key, defaultValue)),
+				has: (key: string) => config.has(key),
+				inspect: (key: string) => config.inspect(key),
+				update: config.update.bind(config),
+			} as vscode.WorkspaceConfiguration;
+		}) as GetConfiguration;
+	});
+
+	teardown(() => {
+		workspace.getConfiguration = originalConfiguration;
+		fs.rmSync(tempRoot, { recursive: true, force: true, maxRetries: 3 });
+	});
+
+	test('одна рабочая область сериализуется FIFO, разные рабочие области идут параллельно с разными -ini-file', async function () {
+		this.timeout(15_000);
+		const cliDir = path.join(tempRoot, 'cli');
+		const javaBinDir = path.join(tempRoot, 'java-bin');
+		fs.mkdirSync(javaBinDir, { recursive: true });
+		fs.writeFileSync(path.join(javaBinDir, process.platform === 'win32' ? 'java.exe' : 'java'), '', 'utf8');
+		configOverrides['edt.java'] = javaBinDir;
+
+		const logFile = path.join(tempRoot, 'events.jsonl');
+		const installation = createFakeEdtCli(
+			cliDir,
+			'cli',
+			`
+			const fs = require('node:fs');
+			const args = process.argv.slice(2);
+			const cmdIdx = args.indexOf('-command');
+			const label = cmdIdx >= 0 ? args[cmdIdx + 2] : 'unknown';
+			const iniIdx = args.indexOf('-ini-file');
+			const iniFile = iniIdx >= 0 ? args[iniIdx + 1] : '';
+			const iniExists = iniFile ? fs.existsSync(iniFile) : false;
+			fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ phase: 'start', label, iniFile, iniExists, t: Date.now() }) + '\\n');
+			setTimeout(() => {
+				fs.appendFileSync(${JSON.stringify(logFile)}, JSON.stringify({ phase: 'end', label, t: Date.now() }) + '\\n');
+				process.exit(0);
+			}, 350);
+			`
+		);
+		fs.writeFileSync(path.join(cliDir, '1cedt.ini'), '-vmargs\n-Xmx1g\n', 'utf8');
+
+		const wsA = path.join(tempRoot, 'ws-a');
+		const wsB = path.join(tempRoot, 'ws-b');
+		fs.mkdirSync(wsA, { recursive: true });
+		fs.mkdirSync(wsB, { recursive: true });
+
+		const [r1, r2, r3] = await Promise.all([
+			runEdtCommand({
+				command: 'project-info',
+				args: ['a1'],
+				title: 'A1',
+				workspaceDir: wsA,
+				cwd: tempRoot,
+				output: new TaskOutputChain(true),
+				installation,
+			}),
+			runEdtCommand({
+				command: 'project-info',
+				args: ['a2'],
+				title: 'A2',
+				workspaceDir: wsA,
+				cwd: tempRoot,
+				output: new TaskOutputChain(true),
+				installation,
+			}),
+			runEdtCommand({
+				command: 'project-info',
+				args: ['b1'],
+				title: 'B1',
+				workspaceDir: wsB,
+				cwd: tempRoot,
+				output: new TaskOutputChain(true),
+				installation,
+			}),
+		]);
+
+		assert.strictEqual(r1.exitCode, 0);
+		assert.strictEqual(r2.exitCode, 0);
+		assert.strictEqual(r3.exitCode, 0);
+
+		const events = fs
+			.readFileSync(logFile, 'utf8')
+			.trim()
+			.split(/\r?\n/)
+			.map((line) => JSON.parse(line) as { phase: string; label: string; iniFile?: string; iniExists?: boolean; t: number });
+
+		// На одной wsA команда a2 стартует строго после завершения a1
+		const a1End = events.findIndex((e) => e.phase === 'end' && e.label === 'a1');
+		const a2Start = events.findIndex((e) => e.phase === 'start' && e.label === 'a2');
+		assert.ok(a1End >= 0 && a2Start > a1End, 'a2 должна стартовать строго после завершения a1');
+
+		// На разных wsA и wsB команда b1 стартует до завершения a1 (параллельно)
+		const b1Start = events.findIndex((e) => e.phase === 'start' && e.label === 'b1');
+		assert.ok(b1Start >= 0 && b1Start < a1End, 'b1 на другой рабочей области должна идти параллельно с a1');
+
+		// У каждого запуска свой уникальный временный 1cedt.ini, и после завершения он удалён
+		const starts = events.filter((e) => e.phase === 'start');
+		const iniFiles = starts.map((s) => s.iniFile).filter((f): f is string => Boolean(f));
+		assert.strictEqual(iniFiles.length, 3);
+		assert.strictEqual(new Set(iniFiles).size, 3, 'каждый запуск должен получать уникальный -ini-file');
+		for (const s of starts) {
+			assert.strictEqual(s.iniExists, true, 'временный ini должен существовать во время выполнения');
+		}
+		for (const iniFile of iniFiles) {
+			assert.strictEqual(fs.existsSync(iniFile), false, 'временный ini должен удаляться в finally');
+			assert.strictEqual(fs.existsSync(path.dirname(iniFile)), false, 'временный каталог ini должен удаляться в finally');
+		}
+	});
+
+	test('переходная блокировка рабочей области после предыдущего CLI повторяется один раз после паузы', async function () {
+		this.timeout(15_000);
+		const cliDir = path.join(tempRoot, 'cli-retry');
+		const counterFile = path.join(tempRoot, 'calls.txt');
+		const installation = createFakeEdtCli(
+			cliDir,
+			'cli-retry',
+			`
+			const fs = require('node:fs');
+			const args = process.argv.slice(2);
+			const cmdIdx = args.indexOf('-command');
+			const label = cmdIdx >= 0 ? args[cmdIdx + 2] : '';
+			const count = fs.existsSync(${JSON.stringify(counterFile)})
+				? Number(fs.readFileSync(${JSON.stringify(counterFile)}, 'utf8')) + 1
+				: 1;
+			fs.writeFileSync(${JSON.stringify(counterFile)}, String(count), 'utf8');
+			if (label === 'second' && count === 2) {
+				console.error("Could not launch 1C:EDT CLI because the associated workspace 'ws' is currently in use by another application.");
+				process.exit(1);
+			}
+			process.exit(0);
+			`
+		);
+
+		const ws = path.join(tempRoot, 'ws-retry');
+		fs.mkdirSync(ws, { recursive: true });
+
+		const first = await runEdtCommand({
+			command: 'project-info',
+			args: ['first'],
+			title: 'First',
+			workspaceDir: ws,
+			cwd: tempRoot,
+			output: new TaskOutputChain(true),
+			installation,
+		});
+		assert.strictEqual(first.exitCode, 0);
+
+		const t0 = Date.now();
+		const second = await runEdtCommand({
+			command: 'project-info',
+			args: ['second'],
+			title: 'Second',
+			workspaceDir: ws,
+			cwd: tempRoot,
+			output: new TaskOutputChain(true),
+			installation,
+		});
+		const elapsed = Date.now() - t0;
+
+		assert.strictEqual(second.exitCode, 0);
+		assert.strictEqual(fs.readFileSync(counterFile, 'utf8'), '3');
+		assert.ok(elapsed >= 1200, `ожидалась пауза ~1.5с перед повтором, фактически ${elapsed} мс`);
+	});
+
+	test('повторная неудача блокировки после retry возвращает EDT_WORKSPACE_BUSY_MESSAGE', async function () {
+		this.timeout(15_000);
+		const cliDir = path.join(tempRoot, 'cli-busy');
+		const installation = createFakeEdtCli(
+			cliDir,
+			'cli-busy',
+			`
+			const args = process.argv.slice(2);
+			const cmdIdx = args.indexOf('-command');
+			const label = cmdIdx >= 0 ? args[cmdIdx + 2] : '';
+			if (label === 'busy') {
+				console.error("Не удалось запустить 1C:EDT CLI по причине того, что рабочая область 'ws' уже используется другим приложением.");
+				process.exit(2);
+			}
+			process.exit(0);
+			`
+		);
+
+		const ws = path.join(tempRoot, 'ws-busy');
+		fs.mkdirSync(ws, { recursive: true });
+
+		await runEdtCommand({
+			command: 'project-info',
+			args: ['warmup'],
+			title: 'Warmup',
+			workspaceDir: ws,
+			cwd: tempRoot,
+			output: new TaskOutputChain(true),
+			installation,
+		});
+
+		const res = await runEdtCommand({
+			command: 'project-info',
+			args: ['busy'],
+			title: 'Busy',
+			workspaceDir: ws,
+			cwd: tempRoot,
+			output: new TaskOutputChain(true),
+			installation,
+		});
+
+		assert.strictEqual(res.exitCode, 2);
+		assert.strictEqual(res.error, EDT_WORKSPACE_BUSY_MESSAGE);
+	});
+
+	test('detachProjectReliable восстанавливает и удаляет осиротевшую регистрацию без .project', async function () {
+		this.timeout(10_000);
+		const ws = path.join(tempRoot, 'ws-detach');
+		const projectDir = path.join(tempRoot, 'MissingProject');
+		const regDir = path.join(ws, '.metadata', '.plugins', 'org.eclipse.core.resources', '.projects', 'MissingProject');
+		fs.mkdirSync(regDir, { recursive: true });
+		fs.mkdirSync(projectDir, { recursive: true });
+
+		assert.strictEqual(await isProjectRegistered(ws, 'MissingProject'), true);
+		const res = await detachProjectReliable(projectDir, ws, tempRoot, new TaskOutputChain(true));
+
+		assert.strictEqual(res.detached, true);
+		assert.strictEqual(await isProjectRegistered(ws, 'MissingProject'), false);
 	});
 });

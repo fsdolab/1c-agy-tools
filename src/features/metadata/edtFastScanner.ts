@@ -33,7 +33,7 @@ import type {
 	ScheduledJobSummary,
 } from '../../shared/metadataIndexContract';
 import { METADATA_INDEX_FORMAT_VERSION } from '../../shared/metadataIndexContract';
-import { readEdtProjectMetadata } from '../../shared/projectLayout';
+import { readEdtProjectMetadata } from '../../shared/workspace/layoutScanner';
 import {
 	formatTypeSummary,
 	parseEdtTypeDescription,

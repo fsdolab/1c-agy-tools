@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { extractExpectedActual } from '../../features/testing/parsers/expectedActual';
+import { extractExpectedActual } from '../../features/testing/core/reportParsers';
 
 suite('extractExpectedActual', () => {
 	test('классический JUnit assertEquals: expected:<4> but was:<5>', () => {

@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { designerExtensionBase } from '../../features/edt/edtConvert';
+import { designerExtensionBase } from '../../features/edt/edtCliEngine';
 
 suite('конвертация расширения через 1С:EDT', () => {
 	const converted = path.join('C:', 'проект', 'build', 'out', 'cf-edt');

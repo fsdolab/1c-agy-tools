@@ -1,0 +1,245 @@
+/*
+ * 1C-AGY Studio UI: панель результатов замера производительности 1С.
+ * Поддержка Light / Dark / High Contrast / High Contrast Light поверх agy-studio-ui.css.
+ */
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	background-color: var(--vscode-editor-background);
+	color: var(--vscode-foreground);
+	font-family: var(--vscode-font-family);
+	font-size: var(--vscode-font-size, 13px);
+	margin: 0;
+	padding: 0;
+}
+
+body.vscode-light,
+body.vscode-high-contrast-light {
+	color-scheme: light;
+}
+
+body.vscode-dark,
+body.vscode-high-contrast:not(.vscode-high-contrast-light) {
+	color-scheme: dark;
+}
+
+.hidden {
+	display: none !important;
+}
+
+.measure-shell {
+	display: flex;
+	flex-direction: column;
+	gap: 10px;
+	height: 100vh;
+	padding: 10px 14px 14px;
+	min-height: 0;
+}
+
+.measure-header {
+	flex: 0 0 auto;
+}
+
+.measure-title-row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.measure-title {
+	margin: 0;
+	font-size: 15px;
+	font-weight: 700;
+	line-height: 1.25;
+}
+
+.measure-subtitle {
+	font-size: 11px;
+	color: var(--agy-muted);
+}
+
+.measure-controls {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.measure-tabs {
+	display: inline-flex;
+	gap: 3px;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-sm);
+	background: var(--agy-surface-2);
+	padding: 2px;
+}
+
+.tab-btn {
+	background: transparent;
+	color: var(--agy-text);
+	border: 1px solid transparent;
+	padding: 3px 10px;
+	cursor: pointer;
+	border-radius: var(--agy-radius-xs);
+	font-family: inherit;
+	font-size: inherit;
+	opacity: 0.8;
+}
+
+.tab-btn:hover {
+	background: var(--vscode-list-hoverBackground);
+	opacity: 1;
+}
+
+.tab-btn.active {
+	background: var(--agy-accent-soft);
+	border-color: var(--agy-accent-border);
+	color: var(--agy-accent);
+	font-weight: 600;
+	opacity: 1;
+}
+
+body[data-agy-style="classic"] .tab-btn.active {
+	background: var(--vscode-button-background);
+	border-color: transparent;
+	color: var(--vscode-button-foreground);
+}
+
+.measure-filter {
+	background: var(--vscode-input-background);
+	color: var(--vscode-input-foreground);
+	border: 1px solid var(--vscode-input-border, var(--agy-border));
+	border-radius: var(--agy-radius-sm);
+	padding: 4px 8px;
+	min-width: 240px;
+	font-family: inherit;
+	font-size: inherit;
+}
+
+.measure-filter:focus {
+	outline: 1px solid var(--agy-accent);
+	border-color: var(--agy-accent);
+}
+
+.measure-table-wrap {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow: auto;
+	border: 1px solid var(--agy-border);
+	border-radius: var(--agy-radius-md);
+	background: var(--vscode-editor-background);
+}
+
+.measure-table {
+	border-collapse: collapse;
+	width: 100%;
+}
+
+.measure-table th,
+.measure-table td {
+	text-align: left;
+	padding: 4px 8px;
+	border-bottom: 1px solid var(--vscode-editorGroup-border, var(--agy-border-subtle));
+}
+
+.measure-table th {
+	cursor: pointer;
+	user-select: none;
+	position: sticky;
+	top: 0;
+	z-index: 2;
+	background: var(--agy-surface-1);
+	white-space: nowrap;
+	font-weight: 600;
+}
+
+.measure-table th:hover {
+	background: var(--agy-surface-2);
+}
+
+.measure-table th .dir {
+	opacity: 0.75;
+	margin-left: 3px;
+}
+
+.measure-table td.num,
+.measure-table th.num {
+	text-align: right;
+	white-space: nowrap;
+	font-variant-numeric: tabular-nums;
+}
+
+/* Код и имя процедуры забирают остаток ширины и обрезаются, чтобы числа справа оставались в окне */
+.measure-table td.code {
+	font-family: var(--vscode-editor-font-family);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 0;
+	width: 45%;
+}
+
+.measure-table td.proc {
+	font-family: var(--vscode-editor-font-family);
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	max-width: 0;
+	width: 35%;
+}
+
+.measure-table tbody tr {
+	cursor: pointer;
+	user-select: none;
+}
+
+.measure-table tbody tr:hover {
+	background: var(--vscode-list-hoverBackground);
+}
+
+.measure-table tbody tr.selected {
+	background: var(--vscode-list-activeSelectionBackground);
+	color: var(--vscode-list-activeSelectionForeground);
+	outline: 1px dotted var(--vscode-contrastActiveBorder, transparent);
+	outline-offset: -1px;
+}
+
+.bar {
+	background: var(--agy-accent, var(--vscode-progressBar-background));
+	height: 3px;
+	border-radius: 999px;
+	margin-top: 2px;
+}
+
+.measure-table tbody tr.selected .bar {
+	background: currentColor;
+	opacity: 0.85;
+}
+
+.measure-empty {
+	padding: 24px 16px;
+	text-align: center;
+	color: var(--agy-muted);
+}
+
+body.vscode-high-contrast .measure-tabs,
+body.vscode-high-contrast .measure-filter,
+body.vscode-high-contrast .measure-table-wrap,
+body.vscode-high-contrast .tab-btn.active,
+body.vscode-high-contrast-light .measure-tabs,
+body.vscode-high-contrast-light .measure-filter,
+body.vscode-high-contrast-light .measure-table-wrap,
+body.vscode-high-contrast-light .tab-btn.active {
+	border-color: var(--vscode-contrastBorder, var(--vscode-panel-border));
+}
+
+body.vscode-high-contrast .measure-table th,
+body.vscode-high-contrast .measure-table td,
+body.vscode-high-contrast-light .measure-table th,
+body.vscode-high-contrast-light .measure-table td {
+	border-bottom-color: var(--vscode-contrastBorder, var(--vscode-editorGroup-border));
+}

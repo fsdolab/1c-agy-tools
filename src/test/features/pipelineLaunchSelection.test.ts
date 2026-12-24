@@ -2,11 +2,11 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { PipelineCommands } from '../../commands/pipelineCommands';
-import type { StructuredCommandResult } from '../../shared/commandExecutionTypes';
+import { runPipelineCommand } from '../../commands/pipelineHandlers';
+import type { StructuredCommandResult } from '../../shared/runtime/executionContracts';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { runWithProject } from '../../shared/workspaceProjects';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 
 /**
  * Пайплайн запускается здесь, а не командой: у расширения в хосте тестов свой
@@ -40,7 +40,7 @@ suite('пайплайн: окружение шагов', () => {
 	}
 
 	async function run(launch: { environment?: string } = {}): Promise<StructuredCommandResult | undefined> {
-		const result = await runWithProject(root, () => new PipelineCommands().run({ projectPath: root, pipeline: 'p', wait: true, ...launch }));
+		const result = await runWithProject(root, () => runPipelineCommand({ projectPath: root, pipeline: 'p', wait: true, ...launch }));
 		return result ?? undefined;
 	}
 

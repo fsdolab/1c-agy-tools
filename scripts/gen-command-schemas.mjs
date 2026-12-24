@@ -15,12 +15,12 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const PACKAGE = join(root, 'package.json');
-const POLICY = join(root, 'src', 'shared', 'mcpCommandPolicy.ts');
+const POLICY = join(root, 'src', 'shared', 'pipelineCommandCatalog.ts');
 const HOOKS_SCHEMA = join(root, 'resources', 'schemas', 'hooks.schema.json');
 const PIPELINES_SCHEMA = join(root, 'resources', 'schemas', 'pipelines.schema.json');
 const COMMAND_PREFIX = '1c-agy-tools.';
 
-/** Читает список идентификаторов из mcpCommandPolicy.ts */
+/** Читает список идентификаторов из pipelineCommandCatalog.ts */
 function readPolicyList(source, name) {
 	const block = new RegExp(name + ' = \\[(.*?)\\];', 's').exec(source);
 	if (!block) {

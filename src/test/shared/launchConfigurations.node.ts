@@ -4,7 +4,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mergeLaunchConfigurations, readLaunchConfigurations } from '../../shared/launchConfigurations';
+import { mergeLaunchConfigurations, readLaunchConfigurations } from '../../shared/runtime/envConfigStore';
 
 describe('mergeLaunchConfigurations', () => {
 	test('конфигурация папки перекрывает одноимённую из рабочей области', () => {

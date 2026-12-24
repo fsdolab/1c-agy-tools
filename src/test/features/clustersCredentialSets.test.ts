@@ -1,15 +1,15 @@
 import * as assert from 'node:assert';
-import { CREDENTIAL_SETS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/constants';
+import { CREDENTIAL_SETS_STATE_KEY, SYNCED_STATE_KEYS } from '../../features/clusters/engine/clusterDomainModel';
+import { ClusterCredentialStore } from '../../features/clusters/credentialStore';
 import {
-	ClusterCredentialStore,
+	missingCredentialsMessage,
 	normalizeStoredBinding,
 	normalizeStoredClusterBinding,
 	normalizeStoredConnectionBinding,
 	normalizeStoredSet,
 	validateCredentialSetInput,
 	type CredentialSet,
-} from '../../features/clusters/credentials';
-import { missingCredentialsMessage } from '../../features/clusters/credentialsNotify';
+} from '../../features/clusters/engine/clusterCredentialsCore';
 import { toCredentialSetDraft } from '../../features/clusters/engine/clusterValidationCore';
 
 /** Набор для проверок с заполненными полями. */
@@ -185,6 +185,22 @@ suite('наборы учётных данных: хранилище', () => {
 		assert.strictEqual(await restored.password(added.id), '123');
 		assert.strictEqual(restored.get(added.id)?.user, 'Тест');
 		assert.strictEqual(restored.get(added.id)?.kind, 'infobase');
+	});
+
+	test('обновление набора с пустым или undefined паролем сохраняет прежний пароль в SecretStorage', async () => {
+		const state = new FakeMemento();
+		const secrets = new FakeSecrets();
+		const store = storeOn(state, secrets);
+		const added = await store.add({ name: 'ИБ', user: 'admin', kind: 'infobase' }, 'secret-1');
+
+		await store.update(added.id, { name: 'ИБ 2', user: 'admin2', kind: 'infobase' }, '');
+		assert.strictEqual(await store.password(added.id), 'secret-1');
+
+		await store.update(added.id, { name: 'ИБ 3', user: 'admin2', kind: 'infobase' }, undefined);
+		assert.strictEqual(await store.password(added.id), 'secret-1');
+
+		await store.update(added.id, { name: 'ИБ 4', user: 'admin2', kind: 'infobase' }, 'secret-2');
+		assert.strictEqual(await store.password(added.id), 'secret-2');
 	});
 
 	test('база получает данные только по явной привязке', async () => {

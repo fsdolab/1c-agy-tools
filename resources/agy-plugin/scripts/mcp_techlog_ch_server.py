@@ -16,6 +16,7 @@ except ImportError:
     from mcp.server.fastmcp import FastMCP
 
 _LOADED_ENV_PATH: Path | None = None
+_DOTENV_INJECTED_VALUES: dict[str, str] = {}
 
 
 def _is_within(child: Path, parent: Path) -> bool:
@@ -160,10 +161,19 @@ def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]
                 merged[key] = val
 
     # Явные переменные окружения процесса имеют приоритет над файлами `.env`
+    # (ключи, подмешанные ранее через load_local_dotenv, не перетирают целевой `.env`).
     for key, val in os.environ.items():
+        if key in _DOTENV_INJECTED_VALUES and _DOTENV_INJECTED_VALUES[key] == val and key in merged:
+            continue
         merged[key] = val
 
     return merged, loaded_path
+
+
+def _set_dotenv_env(key: str, val: str) -> None:
+    if key not in os.environ or key in _DOTENV_INJECTED_VALUES:
+        _DOTENV_INJECTED_VALUES[key] = val
+    os.environ[key] = val
 
 
 def load_local_dotenv(override: bool = True) -> None:
@@ -187,14 +197,11 @@ def load_local_dotenv(override: bool = True) -> None:
             for key, val in entries:
                 primary_keys.add(key)
                 if override or key not in os.environ:
-                    os.environ[key] = val
+                    _set_dotenv_env(key, val)
         else:
             for key, val in entries:
                 if key not in primary_keys and key not in os.environ:
-                    os.environ[key] = val
-
-
-load_local_dotenv(override=False)
+                    _set_dotenv_env(key, val)
 
 mcp = FastMCP("1c-techlog-clickhouse")
 
@@ -908,12 +915,14 @@ def _resolve_report_dir(
 def techlog_get_scope_config(workspace_root: str = "") -> str:
     """
     Возвращает настройки области аудита из .env проекта:
-    доступность ClickHouse (enabled/configured), имя базы в ClickHouse (TECHLOG_CH_PROCESS_NAME),
+    доступность ClickHouse (enabled/configured), идентификатор кластера (TECHLOG_CH_CLUSTER_ID),
+    имя базы в ClickHouse (TECHLOG_CH_PROCESS_NAME),
     папку отчётов проекта (TECHLOG_REPORTS_DIR) и общую папку отчётов (TECHLOG_ALL_REPORTS_DIR).
     """
     env, env_path = _resolve_env(workspace_root)
     enabled = _is_techlog_enabled(env)
     configured = bool((env.get("TECHLOG_CH_URL") or "").strip())
+    cluster_id = (env.get("TECHLOG_CH_CLUSTER_ID") or "").strip()
     process_name = (env.get("TECHLOG_CH_PROCESS_NAME") or "").strip()
     proj_dir = _resolve_report_dir("TECHLOG_REPORTS_DIR", "./reports/techlog", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
     all_dir = _resolve_report_dir("TECHLOG_ALL_REPORTS_DIR", "", env=env, loaded_env_path=env_path, workspace_root=workspace_root)
@@ -925,6 +934,7 @@ def techlog_get_scope_config(workspace_root: str = "") -> str:
             "status": "disabled" if not enabled else ("active" if configured else "not_configured"),
             "project_root": str(_get_project_root(env_path, workspace_root)),
             "env_path": str(env_path) if env_path else "",
+            "cluster_id": cluster_id,
             "process_name": process_name,
             "reports_dir": str(proj_dir) if proj_dir else "",
             "all_reports_dir": str(all_dir) if all_dir else "",
@@ -968,7 +978,9 @@ def techlog_save_report(content: str, scope: str = "project", filename: str = ""
             safe_proc = re.sub(r"[^A-Za-zА-Яа-я0-9_.-]+", "_", proc) or "project"
             raw_name = f"audit_{safe_proc}_{today}.md"
         else:
-            raw_name = f"audit_all_{today}.md"
+            cluster_id = (env.get("TECHLOG_CH_CLUSTER_ID") or "").strip()
+            safe_cluster = re.sub(r"[^A-Za-zА-Яа-я0-9_.-]+", "_", cluster_id).strip("_.") if cluster_id else ""
+            raw_name = f"audit_all_{safe_cluster}_{today}.md" if safe_cluster else f"audit_all_{today}.md"
 
     if "/" in raw_name or "\\" in raw_name or ".." in raw_name:
         raise ValueError("Имя файла не должно содержать пути или '..'.")

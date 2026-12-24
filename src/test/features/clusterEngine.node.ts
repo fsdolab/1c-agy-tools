@@ -25,12 +25,25 @@ import {
 	type TransportRacResult,
 } from '../../features/clusters/engine/clusterTransport';
 import {
+	RacClient,
+	buildClusterListArgs,
+	parseRacRecords,
+} from '../../features/clusters/engine/racProtocol';
+import {
 	RacRuntimeCache,
 	selectFallbackRacVersions,
 } from '../../features/clusters/engine/racRuntimeCache';
-import type { ClusterConnection, ClusterInfo, InfobaseInfo } from '../../features/clusters/model';
-import type { ClusterBinding, CredentialSet, InfobaseBinding } from '../../features/clusters/credentials';
-import type { InfobaseEntry } from '../../shared/infobaseList';
+import type {
+	ClusterConnection,
+	ClusterInfo,
+	InfobaseInfo,
+} from '../../features/clusters/engine/clusterDomainModel';
+import type {
+	ClusterBinding,
+	CredentialSet,
+	InfobaseBinding,
+} from '../../features/clusters/engine/clusterCredentialsCore';
+import type { InfobaseEntry } from '../../shared/runtime/platformLocator';
 
 function makeRuntimeCache(versions: readonly string[]): RacRuntimeCache {
 	return new RacRuntimeCache({
@@ -340,5 +353,30 @@ test('extractEnvInfobaseCredentialCandidate: читает DEV_IB_* и строг
 		assert.equal(blocked, undefined);
 	} finally {
 		fs.rmSync(tmpDir, { recursive: true, force: true });
+	}
+});
+
+test('RacClient: работает в чистом Node с 0 аргументов и модули engine/ не имеют top-level vscode импортов', async () => {
+	const client = new RacClient({
+		probePort: async () => false,
+		runtimeCache: makeRuntimeCache(['8.5.1.1529']),
+	});
+	const res = await client.run(buildClusterListArgs({ address: '127.0.0.1:1545' }));
+	assert.equal(res.ok, false);
+	if (!res.ok) {
+		assert.equal(res.failure.kind, 'connection');
+	}
+	assert.deepEqual(parseRacRecords('cluster : c1\nname : Main\n'), [{ cluster: 'c1', name: 'Main' }]);
+
+	const engineDir = path.resolve(__dirname, '../../../src/features/clusters/engine');
+	const engineFiles = fs.readdirSync(engineDir).filter((name) => name.endsWith('.ts'));
+	assert.ok(engineFiles.length >= 9);
+	for (const file of engineFiles) {
+		const content = fs.readFileSync(path.join(engineDir, file), 'utf8');
+		assert.equal(
+			/^\s*import\s+[^;]*['"]vscode['"]/m.test(content),
+			false,
+			`engine/${file} не должен содержать top-level импорт vscode`
+		);
 	}
 });

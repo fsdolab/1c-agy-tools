@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import {
 	appendGitignoreRuleIfMissing,
 	EMPTY_INFOBASE_LINKS_SCAFFOLD,
@@ -461,7 +461,7 @@ test('profileEditor Webview enforces Studio UI, strict CSP, agyThemeChanged, and
 	const css = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'profile-editor.css'), 'utf8');
 	const js = fs.readFileSync(path.join(REPO_ROOT, 'resources', 'webview', 'profile-editor.js'), 'utf8');
 	const provider = fs.readFileSync(
-		path.join(REPO_ROOT, 'src', 'features', 'profileEditor', 'profileEditorProvider.ts'),
+		path.join(REPO_ROOT, 'src', 'features', 'profileEditor', 'profileStudioProvider.ts'),
 		'utf8'
 	);
 

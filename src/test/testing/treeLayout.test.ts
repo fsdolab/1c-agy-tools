@@ -7,7 +7,7 @@ import {
 	directorySortKey,
 	fileSortKey,
 	caseSortKey
-} from '../../features/testing/treeLayout';
+} from '../../features/testing/core/testPlanScheduler';
 
 suite('treeLayout', () => {
 	test('directoryNodeId стабилен и зависит от пути сегментов', () => {

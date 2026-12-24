@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { showsProjectStatus, showsServerStatus } from '../../features/launch/launchStatusScope';
+import { showsProjectStatus, showsServerStatus } from '../../features/launch/launchEnvironmentHost';
 
 const onec = { kind: 'designer' as const };
 const edt = { kind: 'edt' as const };

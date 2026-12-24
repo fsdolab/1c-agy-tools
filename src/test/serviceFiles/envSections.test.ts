@@ -4,11 +4,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { DEBUG_TYPE } from '../../features/debug/debugConstants';
 import {
+	buildInfobaseLinksJson,
+	buildVscodeLaunchJson,
+	INFOBASE_LINKS_DEFAULTS,
 	LAUNCH_OPTIONAL_CONFIGURATIONS,
 	mergeLaunchConfigurations,
-} from '../../features/serviceFiles/envSections';
-import { buildInfobaseLinksJson, buildVscodeLaunchJson } from '../../features/serviceFiles/envJsonBuilder';
-import { INFOBASE_LINKS_DEFAULTS, VSCODE_LAUNCH_DEFAULTS } from '../../features/serviceFiles/envDefaults';
+	VSCODE_LAUNCH_DEFAULTS,
+} from '../../features/serviceFiles/serviceFilesCatalog';
 
 suite('serviceFiles/envSections', () => {
 	test('без выбора — конфигурации пусты', () => {

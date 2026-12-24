@@ -11,26 +11,30 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { parseDotEnv } from '../../shared/dotEnv';
-import { resolveGitDirectory } from '../../shared/gitHead';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { platformBinaryFileName, resolvePlatformBinaryInRoots } from '../../shared/platformBinary';
-import { projectPlatformRoots } from '../../shared/platformSettings';
-import { decodeProcessOutput } from '../../shared/processOutput';
-import { resolveProjectLayout, type SourceRoot } from '../../shared/projectLayout';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
+import { resolveGitDirectory } from '../../shared/runtime/envConfigStore';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { platformBinaryFileName, resolvePlatformBinaryInRoots } from '../../shared/runtime/platformLocator';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
+import { resolveProjectLayout, type SourceRoot } from '../../shared/workspace/layoutScanner';
 import {
 	AGT_CHANGED_FILES_REL_PATH,
 	AGT_INCREMENTAL_XML_REL_DIR,
 	PROJECT_STATE_DIR,
 } from '../../shared/projectStateDir';
-import { runnerPath } from '../../shared/projectPaths';
-import { currentRoot, projectOf } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted, isWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { runEdtExports } from '../edt/edtBridgeRunner';
-import { edtProjectName, readEdtSettings, resolveEdt } from '../edt/edtRunner';
-import { edtBaseProjectOf } from '../edt/edtSourceBridge';
-import { findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/edtLocator';
+import { runnerPath } from '../../shared/workspace/layoutScanner';
+import { currentRoot, projectOf } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted, isWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
+import {
+	edtBaseProjectOfAsync,
+	edtProjectName,
+	readEdtSettings,
+	resolveEdt,
+	runEdtExports,
+} from '../edt/edtCliEngine';
+import { findEdtInstallations, pickEdtInstallation, type EdtInstallation } from '../../shared/runtime/edtInstallLocator';
 import { analyzeExclusiveLockFailure, maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
 import { TaskOutputChain } from '../tasks/platformTask';
 import {
@@ -43,6 +47,7 @@ import {
 	resolveIbLockPath,
 	writeIbGenerationState,
 } from './ibExecutionGuard';
+import type { CommandExecutionOptions } from '../../shared/runtime/executionContracts';
 import {
 	assertSafeDevIbConnection,
 	buildIncrementalLoadDesignerArgs,
@@ -59,13 +64,15 @@ import {
 	parseGitPorcelainStatus,
 	parseProtectedIbPatterns,
 	planXmlPartialLoad,
+	resolveUpdateDb,
+	UPDATE_DB_AFTER_LOAD_SETTING_KEY,
 	type GitChangedFileEntry,
 	type IncrementalFileGroup,
 	type IncrementalSourceRoot,
 	type IncrementalTargetKind,
 	type PartialLoadInputEntry,
+	type UpdateDbAfterLoad,
 } from './incrementalSyncCore';
-import { decideUpdateDb } from './updateDbDecision';
 
 export const CHANGED_FILES_REL_PATH = AGT_CHANGED_FILES_REL_PATH;
 
@@ -675,7 +682,7 @@ async function autoExportEdtGroupToStaging(
 		.map((sr) => sr.dir);
 	const baseProjectDirAbs =
 		group.targetKind === 'edt-cfe'
-			? edtBaseProjectOf(group.sourceRoot, {
+			? await edtBaseProjectOfAsync(group.sourceRoot, {
 					configurations,
 					projectName: edtProjectName,
 					active: layout.configuration?.format === 'edt' ? layout.configuration.dir : undefined,
@@ -1428,6 +1435,42 @@ async function loadChangedFilesCommand(): Promise<void> {
 	} else {
 		notifyQuiet(`Инкрементальная загрузка завершена (${results.length} групп)`);
 	}
+}
+
+/** Значение настройки `cf.load.updateDb`; неизвестное значение считается вопросом. */
+export function updateDbSetting(): UpdateDbAfterLoad {
+	const value = vscode.workspace
+		.getConfiguration('1c-agy-tools')
+		.get<string>(UPDATE_DB_AFTER_LOAD_SETTING_KEY, 'ask');
+	return value === 'always' || value === 'never' ? value : 'ask';
+}
+
+/**
+ * Обновлять ли конфигурацию БД тем же вызовом; `undefined` — пользователь отменил выбор.
+ *
+ * @param opts - Опции выполнения команды (их отсутствие означает интерактивный запуск)
+ */
+export async function decideUpdateDb(opts?: CommandExecutionOptions): Promise<boolean | undefined> {
+	const decision = resolveUpdateDb(updateDbSetting(), opts?.updateDb, opts === undefined);
+	if (decision !== 'ask') {
+		return decision === 'update';
+	}
+
+	const update = {
+		label: 'Загрузить и обновить конфигурацию БД',
+		detail: 'Изменения кода и структуры применяются к базе тем же запуском',
+		updateDb: true,
+	};
+	const loadOnly = {
+		label: 'Только загрузить',
+		detail: 'Конфигурация БД останется прежней до команды «Обновить конфигурацию в ИБ»',
+		updateDb: false,
+	};
+	const picked = await vscode.window.showQuickPick([update, loadOnly], {
+		title: 'Загрузка конфигурации',
+		placeHolder: `Постоянный выбор задаётся настройкой 1c-agy-tools.${UPDATE_DB_AFTER_LOAD_SETTING_KEY}`,
+	});
+	return picked?.updateDb;
 }
 
 /**

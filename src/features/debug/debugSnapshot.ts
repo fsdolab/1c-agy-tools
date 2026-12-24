@@ -11,10 +11,10 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { logger } from '../../shared/logger';
-import { currentRoot } from '../../shared/workspaceProjects';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
 import { projectStatePath } from '../../shared/projectStateDir';
-import { isWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { isWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
 import { DEBUG_TYPE } from './debugConstants';
 import {
 	DEFAULT_SNAPSHOT_VALUE_MAX_LEN,

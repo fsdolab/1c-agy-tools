@@ -46,6 +46,7 @@
 		showingLimitWarn: false,
 		pendingDeleteId: null,
 		pendingDeleteMoveToTrash: false,
+		pendingDeleteExtKey: null,
 	};
 
 	function pathKey(raw) {
@@ -457,6 +458,16 @@
 				run: () => {
 					vscode.postMessage({ type: 'revealInExplorer', targetRoot: ext.root });
 				},
+			},
+			{ separator: true },
+			{
+				label: '🗑 Удалить расширение…',
+				danger: true,
+				run: () => {
+					state.pendingDeleteId = null;
+					state.pendingDeleteExtKey = pathKey(ext.root);
+					renderSolutions();
+				},
 			}
 		);
 		return items;
@@ -521,6 +532,11 @@
 			}),
 			createActionButton('🔗', 'Привязать к ИБ', 'ps-act-hover', () => {
 				vscode.postMessage({ type: 'linkInfobase', targetRoot: ext.root });
+			}),
+			createActionButton('🗑', 'Удалить расширение', 'ps-act-hover', () => {
+				state.pendingDeleteId = null;
+				state.pendingDeleteExtKey = pathKey(ext.root);
+				renderSolutions();
 			}),
 			createActionButton('⋯', 'Действия', 'ps-act-hover', (ev) => {
 				openContextMenu(ev.clientX, ev.clientY, buildExtensionContextItems(sol, ext));
@@ -801,6 +817,9 @@
 			childrenBox.className = 'ps-children';
 			for (let i = 0; i < exts.length; i += 1) {
 				childrenBox.appendChild(renderExtensionRow(sol, exts[i]));
+				if (state.pendingDeleteExtKey === pathKey(exts[i].root)) {
+					childrenBox.appendChild(renderExtensionDeleteConfirmPanel(sol, exts[i]));
+				}
 			}
 			for (let i = 0; i < externals.length; i += 1) {
 				childrenBox.appendChild(renderExternalRow(externals[i]));
@@ -809,6 +828,65 @@
 		}
 
 		return wrap;
+	}
+
+	function renderExtensionDeleteConfirmPanel(sol, ext) {
+		const panel = document.createElement('div');
+		panel.className = 'ps-delete-confirm';
+		panel.setAttribute('role', 'region');
+		panel.setAttribute('aria-label', 'Подтверждение удаления расширения');
+		panel.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+		});
+
+		const title = document.createElement('div');
+		title.className = 'ps-delete-title';
+		title.textContent = `Удалить расширение «${ext.name}»`;
+		panel.appendChild(title);
+
+		const pathEl = document.createElement('div');
+		pathEl.className = 'ps-delete-path';
+		pathEl.textContent = ext.root;
+		panel.appendChild(pathEl);
+
+		const note = document.createElement('div');
+		note.className = 'ps-delete-note';
+		note.textContent = 'Расширение будет отвязано от 1C:EDT (.metadata/) и перемещено в корзину ОС.';
+		panel.appendChild(note);
+
+		const actionsRow = document.createElement('div');
+		actionsRow.className = 'ps-delete-actions';
+
+		const confirmBtn = document.createElement('button');
+		confirmBtn.type = 'button';
+		confirmBtn.className = 'ps-btn-danger';
+		confirmBtn.textContent = 'Удалить';
+		confirmBtn.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			state.pendingDeleteExtKey = null;
+			renderSolutions();
+			vscode.postMessage({
+				type: 'deleteExtension',
+				solutionRoot: sol.solutionRoot,
+				configRoot: sol.configRoot,
+				targetRoot: ext.root,
+				name: ext.name,
+			});
+		});
+
+		const cancelBtn = document.createElement('button');
+		cancelBtn.type = 'button';
+		cancelBtn.className = 'ps-tool-btn';
+		cancelBtn.textContent = 'Отмена';
+		cancelBtn.addEventListener('click', (ev) => {
+			ev.stopPropagation();
+			state.pendingDeleteExtKey = null;
+			renderSolutions();
+		});
+
+		actionsRow.append(confirmBtn, cancelBtn);
+		panel.appendChild(actionsRow);
+		return panel;
 	}
 
 	function renderDeleteConfirmPanel(sol, extCount) {

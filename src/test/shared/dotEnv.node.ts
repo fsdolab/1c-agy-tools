@@ -4,7 +4,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 
 const parse = (text: string, outside: Record<string, string> = {}) =>
 	Object.fromEntries(parseDotEnv(text, (name) => outside[name]));

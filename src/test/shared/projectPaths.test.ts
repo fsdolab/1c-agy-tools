@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
-import { projectPaths } from '../../shared/projectPaths';
+import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/workspace/layoutScanner';
+import { projectPaths } from '../../shared/workspace/layoutScanner';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout');

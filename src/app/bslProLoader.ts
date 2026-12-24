@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { WorkspaceMetadataIndexHost } from '../features/metadata/workspaceMetadataIndexHost';
-import { logger } from '../shared/logger';
+import { logger } from '../shared/runtime/structuredLogger';
 import type { CompactCatalogSnapshot, ObjectStructureSummary } from '../shared/metadataIndexContract';
 import {
 	BSL_PRO_MODULE_ID,
@@ -15,16 +15,16 @@ import {
 	resolveSharedProModuleDir,
 	verifyProPackDirectory,
 } from '../shared/proPackCore';
-import { resolveProjectLayout, type ProjectLayout } from '../shared/projectLayout';
-import { onDidChangeProjectLayout } from '../shared/projectLayoutWatch';
+import { resolveProjectLayout, type ProjectLayout } from '../shared/workspace/layoutScanner';
+import { onDidChangeProjectLayout } from '../shared/workspace/projectContextAdapter';
 import { resolveSharedStorageRoot } from '../shared/sharedStorageCore';
-import { extractZip } from '../shared/zipExtract';
+import { extractZip } from '../shared/runtime/componentDownloaderCore';
 import {
 	currentRoot,
 	onDidChangeCurrentProject,
 	onDidChangeProjects,
 	projectsSnapshot,
-} from '../shared/workspaceProjects';
+} from '../shared/workspace/activeProjectState';
 
 export interface BslProLogger {
 	info(msg: string): void;

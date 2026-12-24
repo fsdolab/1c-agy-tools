@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { SERVICE_FILES, serviceFileLabel } from '../../features/serviceFiles/registry';
+import { SERVICE_FILES, serviceFileLabel } from '../../features/serviceFiles/serviceFilesCatalog';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 suite('serviceFiles/registry', () => {

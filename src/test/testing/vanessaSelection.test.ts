@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { singlePathForSelection } from '../../features/testing/adapters/vanessaAdapter';
+import { singlePathForSelection } from '../../features/testing/vanessaNativeRunner';
 
 /** Фичи проекта: две в «Смоук», три в «Справочники» — как в ssl_3_1. */
 const root = path.join('C:', 'проект', 'features');

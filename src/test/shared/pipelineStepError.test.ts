@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { stepErrorLine } from '../../shared/pipelines/pipelineRunner';
+import { stepErrorLine } from '../../shared/pipelines/pipelineEngine';
 
 suite('pipelineRunner: строка ошибки шага', () => {
 	test('берётся строка с меткой ошибки, а не последняя строка вывода', () => {

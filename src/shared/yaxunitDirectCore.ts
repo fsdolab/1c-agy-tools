@@ -13,8 +13,8 @@ import {
 	assertSafeDevIbConnection,
 } from '../features/configuration/incrementalSyncCore';
 import { parseIbConnectionArgs } from '../features/repoSync/repoSyncCore';
-import type { ProgramCall } from './cancellableProcess';
-import { platformBinaryFileName, resolvePlatformBinaryInRoots, type PlatformTool } from './platformBinary';
+import type { ProgramCall } from './runtime/processExecutor';
+import { platformBinaryFileName, resolvePlatformBinaryInRoots, type PlatformTool } from './runtime/platformLocator';
 
 export interface YaxunitFilter {
 	extensions?: readonly string[];

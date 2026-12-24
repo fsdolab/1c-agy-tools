@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { parseEdtValidationReport } from '../../features/edt/edtValidateReport';
+import { parseEdtValidationReport } from '../../features/edt/edtValidationParser';
 
 /**
  * Строки взяты из отчёта 1С:EDT 2026.1 на демонстрационном расширении:

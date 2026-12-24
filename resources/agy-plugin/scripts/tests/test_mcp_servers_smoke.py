@@ -14,6 +14,7 @@ import sys
 import tempfile
 import types
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import patch
 
@@ -241,6 +242,188 @@ class TestMcpServersSmoke(unittest.TestCase):
                     self.assertEqual(self.rt_srv.resolve_project_root(str(proj_b)), proj_b.resolve())
             finally:
                 os.chdir(orig_cwd)
+
+    def test_workspace_root_isolated_after_load_local_dotenv_with_empty_values(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            proj_empty = tmp_path / "proj_empty"
+            proj_cluster = tmp_path / "proj_cluster"
+            all_reports_dir = tmp_path / "all_reports"
+            proj_empty.mkdir(parents=True, exist_ok=True)
+            proj_cluster.mkdir(parents=True, exist_ok=True)
+
+            env_empty = proj_empty / ".env"
+            env_cluster = proj_cluster / ".env"
+            env_empty.write_text(
+                "\n".join([
+                    "TECHLOG_CH_URL=",
+                    "TECHLOG_CH_PROCESS_NAME=",
+                    "TECHLOG_ALL_REPORTS_DIR=",
+                    "DATA_IB_URL=",
+                    "DATA_IB_ANONYMIZE=false",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            env_cluster.write_text(
+                "\n".join([
+                    "TECHLOG_CH_URL=http://ch-cluster:8123",
+                    "TECHLOG_CH_CLUSTER_ID=cluster_a",
+                    "TECHLOG_CH_PROCESS_NAME=prod_base_a",
+                    f"TECHLOG_ALL_REPORTS_DIR={all_reports_dir}",
+                    "DATA_IB_URL=http://1c-cluster/hs/agydata",
+                    "DATA_IB_ANONYMIZE=true",
+                ]) + "\n",
+                encoding="utf-8",
+            )
+            pointer = tmp_path / "active-project-env.json"
+            pointer.write_text(
+                json.dumps({"workspaceRoot": str(proj_empty), "envPath": str(env_empty)}),
+                encoding="utf-8",
+            )
+
+            plugin_root = SCRIPTS_DIR.parent
+            orig_cwd = Path.cwd()
+            orig_env = dict(os.environ)
+            orig_tl_injected = dict(self.tl_srv._DOTENV_INJECTED_VALUES)
+            orig_data_injected = dict(self.data_srv._DOTENV_INJECTED_VALUES)
+            target_keys = (
+                "AGY_PROJECT_ENV",
+                "ENV_FILE",
+                "ENV_PATH",
+                "TECHLOG_CH_URL",
+                "TECHLOG_CH_CLUSTER_ID",
+                "TECHLOG_CH_PROCESS_NAME",
+                "TECHLOG_ALL_REPORTS_DIR",
+                "DATA_IB_URL",
+                "DATA_IB_ANONYMIZE",
+            )
+            try:
+                os.chdir(plugin_root)
+                os.environ["AGY_ACTIVE_PROJECT_FILE"] = str(pointer)
+                for key in target_keys:
+                    os.environ.pop(key, None)
+                self.tl_srv._DOTENV_INJECTED_VALUES.clear()
+                self.data_srv._DOTENV_INJECTED_VALUES.clear()
+
+                # techlog_ch: эмулируем загрязнение os.environ пустыми значениями из активного проекта
+                self.tl_srv.load_local_dotenv(override=False)
+
+                # Без clear=True: proj_cluster должен получить свои значения, а не пустые из proj_empty
+                scope_cluster = json.loads(self.tl_srv.techlog_get_scope_config(workspace_root=str(proj_cluster)))
+                self.assertEqual(scope_cluster.get("status"), "active")
+                self.assertEqual(scope_cluster.get("cluster_id"), "cluster_a")
+                self.assertEqual(scope_cluster.get("process_name"), "prod_base_a")
+                self.assertEqual(scope_cluster.get("env_path"), str(env_cluster.resolve()))
+
+                saved = json.loads(
+                    self.tl_srv.techlog_save_report("# Test", scope="all", workspace_root=str(proj_cluster))
+                )
+                expected_file = all_reports_dir.resolve() / f"audit_all_cluster_a_{date.today().isoformat()}.md"
+                self.assertEqual(Path(saved["saved_path"]), expected_file)
+                self.assertTrue(expected_file.is_file())
+
+                # Обратная проверка: proj_empty остаётся not_configured без утечки из proj_cluster
+                scope_empty = json.loads(self.tl_srv.techlog_get_scope_config(workspace_root=str(proj_empty)))
+                self.assertEqual(scope_empty.get("status"), "not_configured")
+                self.assertEqual(scope_empty.get("cluster_id"), "")
+                self.assertEqual(scope_empty.get("env_path"), str(env_empty.resolve()))
+
+                # data_1c (отдельный процесс MCP): сброс os.environ и повторная проверка per-call DATA_IB_ANONYMIZE
+                for key in target_keys:
+                    os.environ.pop(key, None)
+                self.tl_srv._DOTENV_INJECTED_VALUES.clear()
+                self.data_srv._DOTENV_INJECTED_VALUES.clear()
+                self.data_srv.load_local_dotenv(override=False)
+
+                env_cluster_resolved, _ = self.data_srv._resolve_env(str(proj_cluster))
+                env_empty_resolved, _ = self.data_srv._resolve_env(str(proj_empty))
+                self.assertTrue(self.data_srv._is_anonymize_enabled(env_cluster_resolved))
+                self.assertFalse(self.data_srv._is_anonymize_enabled(env_empty_resolved))
+            finally:
+                os.chdir(orig_cwd)
+                os.environ.clear()
+                os.environ.update(orig_env)
+                self.tl_srv._DOTENV_INJECTED_VALUES.clear()
+                self.tl_srv._DOTENV_INJECTED_VALUES.update(orig_tl_injected)
+                self.data_srv._DOTENV_INJECTED_VALUES.clear()
+                self.data_srv._DOTENV_INJECTED_VALUES.update(orig_data_injected)
+
+    def test_embedding_model_prefers_local_files_only_with_online_fallback(self) -> None:
+        modules_to_test = [self.rag_srv]
+        fake_psycopg2 = types.ModuleType("psycopg2")
+        fake_st_mod = types.ModuleType("sentence_transformers")
+
+        extra_stubs: dict[str, types.ModuleType] = {}
+        if importlib.util.find_spec("psycopg2") is None:
+            extra_stubs["psycopg2"] = fake_psycopg2
+            extra_extras = types.ModuleType("psycopg2.extras")
+            extra_extras.Json = lambda x: x  # type: ignore[attr-defined]
+            extra_extras.execute_values = lambda *args, **kwargs: None  # type: ignore[attr-defined]
+            extra_stubs["psycopg2.extras"] = extra_extras
+
+        with patch.dict(sys.modules, extra_stubs, clear=False):
+            modules_to_test.append(importlib.import_module("query_rag"))
+            modules_to_test.append(importlib.import_module("load_knowledge_base_pgvector"))
+
+        for mod in modules_to_test:
+            # 1. Локальный кэш доступен -> 1 вызов с local_files_only=True, без сетевого fallback
+            calls: list[tuple[tuple[object, ...], dict[str, object]]] = []
+
+            def _local_ok(*args, **kwargs):
+                calls.append((args, kwargs))
+                return "LOCAL_MODEL"
+
+            fake_st_mod.SentenceTransformer = _local_ok  # type: ignore[attr-defined]
+            with patch.dict(sys.modules, {"sentence_transformers": fake_st_mod}, clear=False):
+                with patch.dict(os.environ, {"HF_HUB_OFFLINE": "", "RAG_EMBEDDING_MODEL": ""}, clear=False):
+                    model = mod._load_embedding_model()
+            self.assertEqual(model, "LOCAL_MODEL", mod.__name__)
+            self.assertEqual(
+                calls,
+                [(("intfloat/multilingual-e5-large",), {"local_files_only": True})],
+                mod.__name__,
+            )
+
+            # 2. Кэш отсутствует и HF_HUB_OFFLINE не задан -> fallback на онлайн-загрузку
+            calls.clear()
+
+            def _local_miss_then_online(*args, **kwargs):
+                calls.append((args, kwargs))
+                if kwargs.get("local_files_only"):
+                    raise OSError("not in local cache")
+                return "ONLINE_MODEL"
+
+            fake_st_mod.SentenceTransformer = _local_miss_then_online  # type: ignore[attr-defined]
+            with patch.dict(sys.modules, {"sentence_transformers": fake_st_mod}, clear=False):
+                with patch.dict(os.environ, {"HF_HUB_OFFLINE": "", "RAG_EMBEDDING_MODEL": ""}, clear=False):
+                    model = mod._load_embedding_model()
+            self.assertEqual(model, "ONLINE_MODEL", mod.__name__)
+            self.assertEqual(
+                calls,
+                [
+                    (("intfloat/multilingual-e5-large",), {"local_files_only": True}),
+                    (("intfloat/multilingual-e5-large",), {}),
+                ],
+                mod.__name__,
+            )
+
+            # 3. Кэш отсутствует и HF_HUB_OFFLINE=1 -> сетевой fallback запрещён
+            calls.clear()
+
+            def _offline_fail(*args, **kwargs):
+                calls.append((args, kwargs))
+                raise OSError("offline miss")
+
+            fake_st_mod.SentenceTransformer = _offline_fail  # type: ignore[attr-defined]
+            with patch.dict(sys.modules, {"sentence_transformers": fake_st_mod}, clear=False):
+                with patch.dict(os.environ, {"HF_HUB_OFFLINE": "1", "RAG_EMBEDDING_MODEL": ""}, clear=False):
+                    with self.assertRaises(OSError):
+                        mod._load_embedding_model()
+            self.assertEqual(
+                calls,
+                [(("intfloat/multilingual-e5-large",), {"local_files_only": True})],
+                mod.__name__,
+            )
 
 
 if __name__ == "__main__":

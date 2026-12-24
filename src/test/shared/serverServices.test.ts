@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import { extractPublishableServices, httpServiceRoot } from '../../features/launch/serverServices';
-import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
+import { extractPublishableServices, httpServiceRoot } from '../../features/launch/ibsrvEngine';
+import type { ProjectMetadataTreeDto } from '../../features/metadata/metadataCatalogTree';
 
 function tree(partial: Partial<ProjectMetadataTreeDto>): ProjectMetadataTreeDto {
 	return {

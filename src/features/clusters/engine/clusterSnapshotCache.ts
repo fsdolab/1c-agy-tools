@@ -5,7 +5,7 @@
  * Чистый Node-модуль без импорта `vscode`.
  */
 
-import type { ClusterInfo, InfobaseInfo } from '../model';
+import type { ClusterInfo, InfobaseInfo } from './clusterDomainModel';
 
 export const TOPOLOGY_CACHE_TTL_MS = 60_000;
 export const OPERATIONAL_CACHE_TTL_MS = 5_000;

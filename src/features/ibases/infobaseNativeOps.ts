@@ -21,24 +21,24 @@ import {
 	findEdtInstallations,
 	pickEdtInstallation,
 	type EdtInstallation,
-} from '../../shared/edtLocator';
-import { readInfobases, type InfobaseEntry } from '../../shared/infobaseList';
+} from '../../shared/runtime/edtInstallLocator';
+import { readInfobases, type InfobaseEntry } from '../../shared/runtime/platformLocator';
 import { readInfobaseLinksSync } from '../../shared/infobaseLinksContract';
-import { logger } from '../../shared/logger';
+import { logger } from '../../shared/runtime/structuredLogger';
 import {
 	parseServerVersionMismatch,
 	PLATFORM_PATH_SETTING_TITLE,
 	resolvePlatformBinaryInRoots,
 	resolvePlatformVersionInRoots,
 	type PlatformTool,
-} from '../../shared/platformBinary';
-import { projectPlatformRoots, projectPlatformVersion } from '../../shared/platformSettings';
-import { decodeProcessOutput } from '../../shared/processOutput';
-import { projectConfiguration } from '../../shared/projectConfiguration';
-import { isEdtProject, resolveProjectLayout } from '../../shared/projectLayout';
-import { currentRoot, listProjects } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { normalizeDebugConnectionString } from '../debug/debugConfigurations';
+} from '../../shared/runtime/platformLocator';
+import { projectPlatformRoots, projectPlatformVersion } from '../../shared/runtime/platformConfig';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
+import { projectConfiguration } from '../../shared/workspace/projectContextAdapter';
+import { isEdtProject, resolveProjectLayout } from '../../shared/workspace/layoutScanner';
+import { currentRoot, listProjects } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
+import { normalizeDebugConnectionString } from '../debug/native/core/debugLaunchConfig';
 import { DEBUG_TYPE } from '../debug/debugConstants';
 import {
 	analyzeExclusiveLockFailure,
@@ -47,7 +47,7 @@ import {
 	parseIbConnectionArgs,
 	readEdtProjectName,
 } from '../repoSync/repoSyncCore';
-import { iniSetVm, launcherJava } from './edtStart';
+import { iniSetVm, launcherJava } from './platformLauncher';
 import {
 	assertSafeInfobaseOperation,
 	detectDevInfobaseFromEnv,

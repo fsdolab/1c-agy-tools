@@ -12,11 +12,11 @@ import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import { bundledSbslScriptPath, resolveProjectElementExecutor, runElementScript } from '../../shared/elementScriptRunner';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { decodeProcessOutput } from '../../shared/processOutput';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { decodeProcessOutput } from '../../shared/runtime/processExecutor';
 import { parseAndMergeDotEnv } from '../agy/agyCore';
 import { inspectProjectStructure } from '../agy/projectExtensionsCore';
 import {

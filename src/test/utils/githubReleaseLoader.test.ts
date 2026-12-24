@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { isNewerTag, stampAssetMatchesSpec, updateCheckDue } from '../../shared/githubReleaseLoader';
+import { isNewerTag, stampAssetMatchesSpec, updateCheckDue } from '../../shared/runtime/componentDownloaderCore';
 
 function adapterAssetRegexes(rid: string | undefined): RegExp[] {
 	const portable = /^onec-debug-adapter-v\d[\w.+-]*\.zip$/i;

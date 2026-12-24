@@ -1,5 +1,5 @@
 /**
- * Webview-навигатор метаданных `1C-AGY Studio` поверх общего `MetadataTreeDataProvider`.
+ * Webview-навигатор метаданных `1C-AGY Studio` поверх {@link MetadataNavigatorController}.
  * Работает без дублирования XML/MDO-парсинга, с ленивой догрузкой состава объектов и
  * синхронной поддержкой поиска, категорий, фильтра подсистем и `revealItem`.
  * @module metadataNavigatorView
@@ -14,7 +14,7 @@ import {
 	readAgyUiThemeConfig,
 	type AgyEngineBadgeMeta,
 } from '../../shared/agyUiTheme';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
 import {
 	NAVIGATOR_CATEGORY_CHIPS,
 	NAVIGATOR_SEARCH_MAX_MATCHES,
@@ -31,7 +31,7 @@ import {
 	loadSubsystemTrees,
 	type SubsystemFilterOptions,
 	type SubsystemNode,
-} from './metadataSubsystemFilter';
+} from './edtSubsystemFilter';
 import {
 	MetadataErrorTreeItem,
 	MetadataLeafTreeItem,
@@ -44,10 +44,10 @@ import {
 	MetadataSourceTreeItem,
 	MetadataSubsystemChildTreeItem,
 	childNodeSupport,
-	type MetadataTreeDataProvider,
+	type MetadataNavigatorController,
 	type NavigatorSearchSourceMatch,
-} from './metadataTreeView';
-import { isAdopted } from './objectBelonging';
+} from './metadataNavigatorController';
+import { isAdopted } from './edtObjectBelonging';
 
 export const METADATA_NAVIGATOR_VIEW_ID = '1c-agy-tools-metadata-navigator';
 
@@ -179,7 +179,7 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 
 	constructor(
 		private readonly _context: vscode.ExtensionContext,
-		private readonly _treeProvider: MetadataTreeDataProvider
+		private readonly _treeProvider: MetadataNavigatorController
 	) {
 		this._disposables.push(
 			this._treeProvider.onDidChangeTreeData(() => {
@@ -1438,10 +1438,6 @@ export class MetadataNavigatorViewProvider implements vscode.WebviewViewProvider
 			case 'clearSubsystemFilter': {
 				this._subsystemCheckedPaths.clear();
 				this._treeProvider.clearSubsystemFilter();
-				return;
-			}
-			case 'toggleMode': {
-				await vscode.commands.executeCommand('1c-agy-tools.metadata.toggleNavigatorMode');
 				return;
 			}
 			case 'refresh': {

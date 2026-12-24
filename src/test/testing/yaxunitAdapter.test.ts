@@ -4,11 +4,11 @@ import * as path from 'node:path';
 import * as fs from 'node:fs/promises';
 import * as vscode from 'vscode';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { YaxunitAdapter, extractModuleName, procedureCase } from '../../features/testing/adapters/yaxunitAdapter';
-import { parseJUnitXml, type JUnitCase } from '../../features/testing/parsers/junitParser';
+import { YaxunitAdapter, extractModuleName, procedureCase } from '../../features/testing/yaxunitNativeRunner';
+import { parseJUnitXml, type JUnitCase } from '../../features/testing/core/reportParsers';
 import { fixturePath } from '../fixtures/helpers/fixturePath';
 
-import { invalidateProjectLayout } from '../../shared/projectLayout';
+import { invalidateProjectLayout } from '../../shared/workspace/layoutScanner';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout');

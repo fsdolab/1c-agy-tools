@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
-import { clickCommand, type ServiceSelection } from '../../features/serviceFiles/serviceFilesTree';
-import type { ServiceFileKind, ServiceFileRow } from '../../features/serviceFiles/catalog';
+import { clickCommand, type ServiceSelection } from '../../features/serviceFiles/serviceFilesTreeProvider';
+import type { ServiceFileKind, ServiceFileRow } from '../../features/serviceFiles/serviceFilesCatalog';
 
 const NOTHING_SELECTED: ServiceSelection = { environmentFile: '.env.ci' };
 

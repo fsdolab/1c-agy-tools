@@ -6,7 +6,7 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, it } from 'node:test';
 import { infobaseSecretKey } from '../../shared/infobaseLinksContract';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
-import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/pathDefaults';
+import { BUILD_SUBDIRS, DEFAULT_PATHS } from '../../shared/runtime/conventions';
 
 type ConfigStore = Map<string, unknown>;
 

@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { measureLabel } from '../../features/debug/measure';
+import { measureLabel } from '../../features/debug/native/ui/debugMeasureSession';
 
 suite('Замер производительности: подпись строки', () => {
 	test('подпись показывает выполнения, время и долю', () => {

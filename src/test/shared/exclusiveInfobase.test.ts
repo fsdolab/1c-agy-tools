@@ -5,7 +5,7 @@ import {
 	infobaseHolder,
 	registerInfobaseHolder,
 	type InfobaseHolder,
-} from '../../shared/exclusiveInfobase';
+} from '../../shared/runtime/executionContracts';
 
 /** Держатель, который занимает указанную базу. */
 function holderOf(label: string, infobase: string | undefined): InfobaseHolder {

@@ -14,7 +14,7 @@ import {
 	updateMxlxCell,
 	upsertMxlxNamedArea,
 } from '../../features/spreadsheet/edtMxlxParser';
-import { renderSpreadsheetHtml, spreadsheetWebviewDir } from '../../features/spreadsheet/spreadsheetHtml';
+import { renderSpreadsheetHtml, spreadsheetWebviewDir } from '../../features/spreadsheet/spreadsheetStudioHtml';
 
 describe('mxlxEditorMutator & Studio spreadsheet', () => {
 	it('generates 10x25 SpreadsheetDocument scaffold with valid namespaces and base font/format', () => {

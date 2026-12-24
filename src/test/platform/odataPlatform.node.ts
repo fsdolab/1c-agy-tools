@@ -11,15 +11,15 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { callOData, type ODataOutcome } from '../../features/odata/odataClient';
-import { serviceRootFromUrl, type ODataMethod, type ODataQueryOptions } from '../../features/odata/odataRequest';
+import { callOData, type ODataOutcome } from '../../features/odata/odataHttpEngine';
+import { serviceRootFromUrl, type ODataMethod, type ODataQueryOptions } from '../../features/odata/odataQueryBuilder';
 import {
 	buildCompositionRequest,
 	metadataComposition,
 	metadataEntitySets,
 	parseCompositionResponse,
 	type CompositionResponse,
-} from '../../features/odata/odataComposition';
+} from '../../features/odata/odataSchemaNavigator';
 
 const publication = process.env.ONEC_PUBLICATION_URL;
 const CATALOG = 'Catalog_Товары';
@@ -33,10 +33,13 @@ async function odata(
 	resource: string,
 	extra: { options?: ODataQueryOptions; body?: unknown } = {}
 ): Promise<ODataOutcome> {
-	const outcome = await callOData(
-		{ serviceRoot: serviceRootFromUrl(publication ?? ''), method, resource, ...extra, timeoutMs: 30_000 },
-		(url, init) => fetch(url, init)
-	);
+	const outcome = await callOData({
+		serviceRoot: serviceRootFromUrl(publication ?? ''),
+		method,
+		resource,
+		...extra,
+		timeoutMs: 30_000,
+	});
 	console.log(`${outcome.summary}${outcome.error ? `\n  ошибка: ${outcome.error}` : ''}`);
 	return outcome;
 }

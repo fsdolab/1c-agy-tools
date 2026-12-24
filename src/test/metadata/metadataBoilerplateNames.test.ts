@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { parseMdBoilerplateKindFromCommandArgs } from '../../features/metadata/metadataBoilerplateNames';
+import { parseMdBoilerplateKindFromCommandArgs } from '../../features/metadata/edtBoilerplateNames';
 
 suite('metadataBoilerplateNames', () => {
 	test('читает kind напрямую из аргументов', () => {

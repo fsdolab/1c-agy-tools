@@ -9,6 +9,13 @@ except ImportError:
 
 
 _LOADED_ENV_PATH: Path | None = None
+_DOTENV_INJECTED_VALUES: dict[str, str] = {}
+
+
+def _set_dotenv_env(key: str, val: str) -> None:
+    if key not in os.environ or key in _DOTENV_INJECTED_VALUES:
+        _DOTENV_INJECTED_VALUES[key] = val
+    os.environ[key] = val
 
 
 def _parse_dotenv_lines(path: Path) -> list[tuple[str, str]]:
@@ -36,13 +43,13 @@ def _sync_kb_root_alias(key: str, val: str, primary_keys: set[str], is_primary: 
     if key == "KB_1C_ROOT":
         if is_primary:
             if override or not os.environ.get("1C_KB_ROOT"):
-                os.environ["1C_KB_ROOT"] = val
+                _set_dotenv_env("1C_KB_ROOT", val)
             primary_keys.add("1C_KB_ROOT")
         elif "1C_KB_ROOT" not in primary_keys and not os.environ.get("1C_KB_ROOT"):
-            os.environ["1C_KB_ROOT"] = val
+            _set_dotenv_env("1C_KB_ROOT", val)
     elif key == "1C_KB_ROOT":
         if "KB_1C_ROOT" not in primary_keys and not os.environ.get("KB_1C_ROOT"):
-            os.environ["KB_1C_ROOT"] = val
+            _set_dotenv_env("KB_1C_ROOT", val)
 
 
 def _is_within(child: Path, parent: Path) -> bool:
@@ -177,6 +184,8 @@ def _resolve_env(workspace_root: str = "") -> tuple[dict[str, str], Path | None]
                 merged[key] = val
 
     for key, val in os.environ.items():
+        if key in _DOTENV_INJECTED_VALUES and _DOTENV_INJECTED_VALUES[key] == val and key in merged:
+            continue
         merged[key] = val
 
     return merged, loaded_path
@@ -203,16 +212,13 @@ def load_local_dotenv(override: bool = True) -> None:
             for key, val in entries:
                 primary_keys.add(key)
                 if override or key not in os.environ:
-                    os.environ[key] = val
+                    _set_dotenv_env(key, val)
                     _sync_kb_root_alias(key, val, primary_keys, is_primary=True, override=override)
         else:
             for key, val in entries:
                 if key not in primary_keys and key not in os.environ:
-                    os.environ[key] = val
+                    _set_dotenv_env(key, val)
                     _sync_kb_root_alias(key, val, primary_keys, is_primary=False, override=False)
-
-
-load_local_dotenv(override=False)
 
 mcp = FastMCP("1c-knowledge-rag")
 
@@ -316,12 +322,34 @@ def rag_1c_status(workspace_root: str = "") -> str:
         return _rag_fallback_response("unavailable", f"PostgreSQL pgvector недоступен: {exc}")
 
 
-def get_embedding(text: str) -> list[float]:
+def _load_embedding_model(env: dict[str, str] | None = None):
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
     try:
-        from sentence_transformers import SentenceTransformer
+        from transformers.utils import logging as hf_logging  # type: ignore
+        hf_logging.disable_progress_bar()
+    except Exception:
+        pass
+    from sentence_transformers import SentenceTransformer
+
+    src = env if env is not None else os.environ
+    model_name = (src.get("RAG_EMBEDDING_MODEL") or "intfloat/multilingual-e5-large").strip()
+    if not model_name:
+        model_name = "intfloat/multilingual-e5-large"
+    offline_only = (src.get("HF_HUB_OFFLINE") or "").strip().lower() in {"1", "true", "yes"}
+    try:
+        return SentenceTransformer(model_name, local_files_only=True)
+    except Exception:
+        if offline_only:
+            raise
+        return SentenceTransformer(model_name)
+
+
+def get_embedding(text: str, env: dict[str, str] | None = None) -> list[float]:
+    try:
         if not hasattr(get_embedding, "_model"):
-            get_embedding._model = SentenceTransformer("intfloat/multilingual-e5-large")
-        vec = get_embedding._model.encode(text, normalize_embeddings=True)
+            get_embedding._model = _load_embedding_model(env=env)
+        vec = get_embedding._model.encode(text, normalize_embeddings=True, show_progress_bar=False)
         return vec.tolist()
     except Exception:
         import hashlib, math
@@ -396,6 +424,7 @@ def search_1c_knowledge_base(
     - 'vanessa_automation': Документация Vanessa Automation 1.2.043.1 (BDD-тестирование 1С)
     """
     try:
+        env, _ = _resolve_env(workspace_root)
         cfg = get_db_config(workspace_root)
         psycopg2 = _import_psycopg2()
         conn = psycopg2.connect(**cfg, connect_timeout=5)
@@ -412,7 +441,7 @@ def search_1c_knowledge_base(
         if not target_domains:
             return f"Не найдено ни одного допустимого домена из {domains}. Доступные домены: {', '.join(available_domains)}."
 
-        emb = get_embedding(f"query: {query}")
+        emb = get_embedding(f"query: {query}", env=env)
         exact_terms = sorted(set(IDENTIFIER_RE.findall(query)))
 
         cur.execute("""

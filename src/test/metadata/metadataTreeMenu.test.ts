@@ -1,9 +1,9 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as fs from 'node:fs';
+import { buildNavigatorContextMenu } from '../../features/metadata/metadataNavigatorCore';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
-const VIEW = '1c-agy-tools-metadata-tree';
 
 interface MenuEntry {
 	command?: string;
@@ -13,44 +13,15 @@ interface MenuEntry {
 
 function contributes(): {
 	commands: Array<{ command: string; title: string }>;
+	views?: Record<string, Array<{ id: string }>>;
 	menus: Record<string, MenuEntry[]>;
 } {
 	return JSON.parse(fs.readFileSync(path.join(EXTENSION_ROOT, 'package.json'), 'utf8')).contributes;
 }
 
-/**
- * Разбирает when-условие меню так же, как VS Code: ==, !=, =~, !~, && и ||.
- *
- * Проверка нужна именно на строке contextValue: у узла она составная (вид узла
- * плюс токены возможностей), и сравнение `viewItem == вид` на такой строке молча
- * перестаёт срабатывать.
- */
-function evaluateWhen(expression: string, viewItem: string): boolean {
-	const regexLiteral = String.raw`\/(?:[^/\\]|\\.)*\/[a-z]*`;
-	let code = expression;
-	code = code.replace(/1c-agy-tools\.[A-Za-z.]+/g, 'false');
-	code = code.replace(new RegExp(`(\\S+)\\s*=~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(${re}.test(${left}))`);
-	code = code.replace(new RegExp(`(\\S+)\\s*!~\\s*(${regexLiteral})`, 'g'), (_, left, re) => `(!${re}.test(${left}))`);
-	code = code.replace(/(==|!=)\s*'([^']*)'/g, (_, op, value) => `${op} ${JSON.stringify(value)}`);
-	code = code.replace(/(==|!=)\s*([A-Za-z0-9_.-]+)/g, (_, op, value) =>
-		value === 'true' || value === 'false' ? `${op} ${value}` : `${op} ${JSON.stringify(value)}`
-	);
-	code = code.replace(/\bview\b(?!Item)/g, JSON.stringify(VIEW));
-	code = code.replace(/\bviewItem\b/g, JSON.stringify(viewItem));
-	code = code.replace(/([^=!<>])==([^=])/g, '$1===$2');
-	code = code.replace(/([^!])!=([^=])/g, '$1!==$2');
-	return Boolean(new Function(`"use strict";return (${code});`)());
-}
-
-/** Пункты контекстного меню узла, в порядке групп. */
+/** Пункты контекстного меню узла Studio-навигатора, в порядке групп. */
 function menuFor(viewItem: string): string[] {
-	const { commands, menus } = contributes();
-	const titles = new Map(commands.map((command) => [command.command, command.title]));
-	return (menus['view/item/context'] ?? [])
-		.filter((entry) => (entry.when ?? '').includes(VIEW) && entry.group !== 'inline')
-		.filter((entry) => evaluateWhen(entry.when as string, viewItem))
-		.sort((a, b) => (a.group ?? '').localeCompare(b.group ?? ''))
-		.map((entry) => titles.get(entry.command as string) ?? (entry.command as string));
+	return buildNavigatorContextMenu(viewItem).map((item) => item.label);
 }
 
 /** contextValue узлов дерева: собирается в metadataTreeView по виду объекта. */
@@ -327,5 +298,32 @@ suite('контекстное меню дерева метаданных', () =>
 		assert.deepStrictEqual(menuFor(NODES.groupWithoutCreate), []);
 		assert.deepStrictEqual(menuFor(NODES.leafNoFile), []);
 		assert.deepStrictEqual(menuFor(NODES.otherSection), []);
+	});
+
+	test('в package.json не осталось legacy записей 1c-agy-tools-metadata-{tree,search,filters}', () => {
+		const { views, menus } = contributes();
+		const metadataViews = views?.['1c-agy-tools-metadata'] ?? [];
+		for (const legacyId of [
+			'1c-agy-tools-metadata-tree',
+			'1c-agy-tools-metadata-search',
+			'1c-agy-tools-metadata-filters',
+		]) {
+			assert.strictEqual(metadataViews.some((v) => v.id === legacyId), false, `legacy view ${legacyId}`);
+		}
+		for (const [menuKey, entries] of Object.entries(menus)) {
+			for (const entry of entries) {
+				for (const legacyId of [
+					'1c-agy-tools-metadata-tree',
+					'1c-agy-tools-metadata-search',
+					'1c-agy-tools-metadata-filters',
+				]) {
+					assert.strictEqual(
+						(entry.when ?? '').includes(legacyId),
+						false,
+						`legacy view ${legacyId} in menus.${menuKey}`
+					);
+				}
+			}
+		}
 	});
 });

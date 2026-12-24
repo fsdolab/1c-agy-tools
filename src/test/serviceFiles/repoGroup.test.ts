@@ -3,12 +3,11 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { isPipelineTemplatesNode, ServiceFilesTreeProvider, type ServiceGroupId } from '../../features/serviceFiles/serviceFilesTree';
-import { writePipelines } from '../../shared/pipelines/pipelineFile';
-import { PIPELINE_TEMPLATE_ID_PREFIX } from '../../shared/pipelines/pipelineTemplates';
+import { isPipelineTemplatesNode, ServiceFilesTreeProvider, type ServiceGroupId } from '../../features/serviceFiles/serviceFilesTreeProvider';
+import { PIPELINE_TEMPLATE_ID_PREFIX, writePipelines } from '../../shared/pipelines/pipelineEngine';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { projectStructureDirectories } from '../../shared/projectStructure';
-import { runWithProject } from '../../shared/workspaceProjects';
+import { projectStructureDirectories } from '../../shared/workspace/layoutScanner';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
 
 function emptyRoot(name: string): string {
 	const root = path.join(os.tmpdir(), 'service-files-repo', name);

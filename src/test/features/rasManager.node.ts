@@ -19,7 +19,7 @@ import {
 	suggestRasPort,
 	type ManagedRasChild,
 } from '../../features/clusters/rasManager';
-import type { InfobaseEntry } from '../../shared/infobaseList';
+import type { InfobaseEntry } from '../../shared/runtime/platformLocator';
 
 class FakeRasChild extends EventEmitter implements ManagedRasChild {
 	exitCode: number | null = null;

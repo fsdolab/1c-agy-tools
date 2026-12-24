@@ -16,9 +16,9 @@ import {
 	installBaseDir,
 	resolveGithubToken,
 	type ReleaseComponentSpec,
-} from './githubReleaseLoader';
-import { projectConfiguration } from './projectConfiguration';
-import { currentRoot } from './workspaceProjects';
+} from './runtime/componentDownloader';
+import { projectConfiguration } from './workspace/projectContextAdapter';
+import { currentRoot } from './workspace/activeProjectState';
 import {
 	findVanessaEpf,
 	findVanessaExtBinary,

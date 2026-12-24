@@ -2,11 +2,12 @@ import * as assert from 'node:assert';
 import {
 	CLUSTER_SECTIONS,
 	buildClusterChange,
+	changedValues,
 	toClusterForm,
+	toPropertyValues,
+	unappliedFields,
 	validateClusterForm,
-} from '../../features/clusters/clusterProperties';
-import { changedValues, toPropertyValues } from '../../features/clusters/propertiesForm';
-import { unappliedFields } from '../../features/clusters/propertiesForm';
+} from '../../features/clusters/engine/clusterSchemaRegistry';
 
 /** Ответ платформы 8.5 на `cluster info`. */
 const RECORD = {

@@ -331,7 +331,7 @@ test('Zero-disk snapshot fast paths: loadEdtGlobalCommandsCatalog, parseCommandI
 });
 
 test('formViewerPanel.ts / form-viewer.js / metadataNavigatorView.ts / metadata-navigator.{js,css} uphold lazy protocol and virtual-scroll contracts', () => {
-	const panelTs = readRepoFile('src/features/metadata/formViewerPanel.ts');
+	const panelTs = readRepoFile('src/features/metadata/formStudioPanel.ts');
 	const formJs = readRepoFile('resources/webview/form-viewer.js');
 	const navViewTs = readRepoFile('src/features/metadata/metadataNavigatorView.ts');
 	const navJs = readRepoFile('resources/webview/metadata-navigator.js');

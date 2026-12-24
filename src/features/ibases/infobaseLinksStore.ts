@@ -12,7 +12,7 @@ import * as crypto from 'node:crypto';
 import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import {
 	infobaseSecretKey,
 	parseInfobaseLinksJson,

@@ -3,25 +3,30 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { runCancellableCommand } from '../../shared/cancellableProcess';
-import { runHookPhaseDry } from '../../shared/commandHooks';
-import { runCommandFromFile } from '../../shared/runCommandFromFileWatcher';
+import { runCancellableCommand } from '../../shared/runtime/vscodeProcessRunner';
+import { runHookPhaseDry } from '../../shared/hooks/hooksEngine';
+import { runCommandFromFile } from '../../shared/runtime/vscodeProcessRunner';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 import { testingRuntime } from '../fixtures/helpers/testingRuntime';
-import { setWorkspaceTrustProbe, withWorkspaceTrust, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspaceTrust';
-import { RacClient } from '../../features/clusters/racClient';
-import { launchInfobase, launchStartWindow } from '../../features/ibases/cestart';
-import { launchEdtStart } from '../../features/ibases/edtStart';
-import { runEdtCommand } from '../../features/edt/edtRunner';
-import { startServerDebug } from '../../features/launch/platformServerFeature';
-import { PlatformServerManager } from '../../features/launch/platformServerManager';
-import type { ServerDebugSessions } from '../../features/launch/serverDebugSessions';
-import { projectConfiguration } from '../../shared/projectConfiguration';
-import { runWithProject } from '../../shared/workspaceProjects';
-import { TestingController } from '../../features/testing/testController';
-import type { AdapterRunPlan, FileTreeLocation, TestFrameworkAdapter } from '../../features/testing/frameworkAdapter';
+import { setWorkspaceTrustProbe, withWorkspaceTrust, WORKSPACE_TRUST_REQUIRED } from '../../shared/workspace/projectContextAdapter';
+import { RacClient } from '../../features/clusters/engine/racProtocol';
+import { launchEdtStart, launchInfobase, launchStartWindow } from '../../features/ibases/platformLauncher';
+import { runEdtCommand } from '../../features/edt/edtCliEngine';
+import {
+	PlatformServerManager,
+	startServerDebug,
+	type ServerDebugSessions,
+} from '../../features/launch/ibsrvEngine';
+import { projectConfiguration } from '../../shared/workspace/projectContextAdapter';
+import { runWithProject } from '../../shared/workspace/activeProjectState';
+import {
+	TestingController,
+	type AdapterRunPlan,
+	type FileTreeLocation,
+	type TestFrameworkAdapter,
+} from '../../features/testing/vscodeTestController';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
-import type { ProjectScanRoot } from '../../shared/workspaceProjects';
+import type { ProjectScanRoot } from '../../shared/workspace/projectDiscovery';
 
 const EXTENSION_ROOT = path.resolve(__dirname, '../../..');
 const FIXTURES = path.join(EXTENSION_ROOT, 'src', 'test', 'fixtures');
@@ -217,11 +222,11 @@ suite('недоверенная папка: список информацион�
 		assert.strictEqual(spawned.length, 0, 'стартер не должен был запуститься');
 	});
 
-	test('окно 1C:EDT Start не открывается', () => {
+	test('окно 1C:EDT Start не открывается', async () => {
 		const exe = 'C:\\1C\\1CE\\components\\1c-edt-start-0.8.0\\1cedtstart.exe';
 		const spawned: string[] = [];
 		distrustWorkspace();
-		const result = launchEdtStart(undefined, {
+		const result = await launchEdtStart(undefined, {
 			platform: 'win32',
 			registryQuery: () => `    (Default)    REG_SZ    "${exe}" "%1"`,
 			readFile: () => undefined,
@@ -330,7 +335,7 @@ suite('недоверенная папка: команды с проверкой
 		'1c-agy-tools.pipelines.runWith',
 	];
 
-	const registrySource = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'commands', 'commandRegistry.ts'), 'utf8');
+	const registrySource = fs.readFileSync(path.join(EXTENSION_ROOT, 'src', 'commands', 'commandRegistryHost.ts'), 'utf8');
 
 	test('обёртка команды не пускает обработчик в недоверенной папке', () => {
 		let calls = 0;

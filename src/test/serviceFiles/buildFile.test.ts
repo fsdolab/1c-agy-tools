@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { writeBuildFile } from '../../features/serviceFiles/buildFile';
+import { writeBuildFile } from '../../features/serviceFiles/serviceFilesCatalog';
 import {
 	AGT_HOOKS_REL_PATH,
 	AGT_INFOBASE_LINKS_REL_PATH,

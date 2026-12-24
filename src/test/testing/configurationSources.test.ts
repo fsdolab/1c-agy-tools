@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { hasConfigurationSources } from '../../features/testing/adapters/adapterUtils';
-import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/projectLayout';
+import { hasConfigurationSources } from '../../features/testing/vscodeTestController';
+import { invalidateProjectLayout, setLayoutExclusions } from '../../shared/workspace/layoutScanner';
 import type { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
 
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures');

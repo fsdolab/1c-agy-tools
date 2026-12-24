@@ -16,7 +16,7 @@ import {
 	sanitizeODataHistoryEntry,
 	toWebviewCredentialsState,
 } from '../../features/odata/odataMetadataParser';
-import { isCommandExposedToMcp } from '../../shared/mcpCommandPolicy';
+import { isCommandExposedToPipeline } from '../../shared/pipelineCommandCatalog';
 
 const candidateRoot = path.resolve(__dirname, '../../..');
 const EXTENSION_ROOT = fs.existsSync(path.join(candidateRoot, 'package.json')) ? candidateRoot : process.cwd();
@@ -266,8 +266,25 @@ describe('OData Studio Console: Studio UI, CSP, zero innerHTML и MCP policy', (
 		assert.ok(host.includes('agyUiCssUri'));
 	});
 
-	test('1c-agy-tools.odata.openConsole скрыта из MCP, а 1c-agy-tools.odata.query открыта', () => {
-		assert.equal(isCommandExposedToMcp('1c-agy-tools.odata.openConsole'), false);
-		assert.equal(isCommandExposedToMcp('1c-agy-tools.odata.query'), true);
+	test('1c-agy-tools.odata.openConsole скрыта из каталога автоматизации, а 1c-agy-tools.odata.query открыта', () => {
+		assert.equal(isCommandExposedToPipeline('1c-agy-tools.odata.openConsole'), false);
+		assert.equal(isCommandExposedToPipeline('1c-agy-tools.odata.query'), true);
+	});
+
+	test('odataHttpEngine, odataQueryBuilder, odataSchemaNavigator и odataMetadataParser не зависят от vscode; odataStudioPanel без sync_fs', () => {
+		const pureNodeFiles = [
+			'src/features/odata/odataHttpEngine.ts',
+			'src/features/odata/odataQueryBuilder.ts',
+			'src/features/odata/odataSchemaNavigator.ts',
+			'src/features/odata/odataMetadataParser.ts',
+		];
+		for (const rel of pureNodeFiles) {
+			const code = fs.readFileSync(path.join(EXTENSION_ROOT, rel), 'utf8');
+			assert.equal(/(?:from\s+['"]vscode['"]|require\(\s*['"]vscode['"]\s*\))/.test(code), false, `${rel} must not import vscode`);
+		}
+
+		const panelSrc = fs.readFileSync(path.join(EXTENSION_ROOT, 'src/features/odata/odataStudioPanel.ts'), 'utf8');
+		assert.equal(/from\s+['"]node:fs['"]/.test(panelSrc), false, 'odataStudioPanel.ts must not import sync node:fs');
+		assert.equal(/\b(?:existsSync|readFileSync|writeFileSync|statSync|accessSync|readdirSync|mkdirSync|rmSync|cpSync)\b/.test(panelSrc), false, 'odataStudioPanel.ts must have 0 sync_fs calls');
 	});
 });

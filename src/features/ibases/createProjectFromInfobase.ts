@@ -20,21 +20,28 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { COMPARE_OPEN_COMMAND, type CompareOpenArgs } from '../../shared/compareCommandContract';
-import { readInfobases, type InfobaseEntry } from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { PLATFORM_PATH_SETTING_TITLE } from '../../shared/platformBinary';
-import { invalidateProjectLayoutsContaining } from '../../shared/projectLayout';
-import { currentRoot } from '../../shared/workspaceProjects';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
-import { buildProcessCommand } from '../../utils/commandUtils';
+import { readInfobases, type InfobaseEntry } from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { PLATFORM_PATH_SETTING_TITLE } from '../../shared/runtime/platformLocator';
+import { invalidateProjectLayoutsContaining } from '../../shared/workspace/layoutScanner';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
+import { buildProcessCommand } from '../../shared/runtime/shellCommandBuilder';
 import {
+	createEdtStagingDir,
 	edtEditorTaskDefinition,
 	isProjectRegistered,
 	readEdtSettings,
 	resolveEdt,
-} from '../edt/edtRunner';
-import { clearMetadataSolutionRootCache } from '../metadata/metadataTreeService';
+} from '../edt/edtCliEngine';
+import { clearMetadataSolutionRootCache } from '../metadata/metadataCatalogTree';
 import { getOrCreateWorkspaceMetadataIndex } from '../metadata/workspaceMetadataIndexHost';
+import {
+	isClosedEdtProjectDeleteError,
+	isEdtProjectMissingError,
+	materializeMinimalEdtProjectStub,
+	resolveRegisteredEdtProjectLocation,
+} from '../projects/projectRemovalCore';
 import { clearProjectSolutionsModelCache } from '../projects/projectSolutionsModel';
 import { buildEdtImportArgs, parseIbConnectionArgs, readEdtProjectName } from '../repoSync/repoSyncCore';
 import { createPlatformTask } from '../tasks/platformTask';
@@ -58,7 +65,6 @@ import {
 	formatDumpConfigFailure,
 	formatElapsedDuration,
 	parseInfobaseExtensionsOutput,
-	resolveStagingBaseDir,
 	toEdtShortRuntimeVersion,
 	type EdtExtensionsImportPlan,
 	type ExtensionImportSpec,
@@ -576,16 +582,7 @@ async function pickWorkspaceModeAndDirs(
  * (тот же диск и меньше глубина пути против Windows MAX_PATH 260), с fallback на `os.tmpdir()`.
  */
 async function createShortStagingRoot(workspaceDir: string, fallbackPrefix: string): Promise<string> {
-	const preferredBase = resolveStagingBaseDir(workspaceDir, os.tmpdir());
-	try {
-		await fs.mkdir(preferredBase, { recursive: true });
-		return await fs.mkdtemp(path.join(preferredBase, '._agytmp_'));
-	} catch (err) {
-		log.warn(
-			`не удалось создать временный каталог в «${preferredBase}», использую системный temp: ${err instanceof Error ? err.message : String(err)}`
-		);
-		return await fs.mkdtemp(path.join(os.tmpdir(), fallbackPrefix));
-	}
+	return createEdtStagingDir(workspaceDir, fallbackPrefix);
 }
 
 /**
@@ -816,10 +813,11 @@ async function detachRegisteredProjectIfNeeded(options: {
 	readonly workspaceDir: string;
 	readonly projectName: string;
 	readonly projectDir: string;
+	readonly runtimeVersion?: string;
 	readonly token?: vscode.CancellationToken;
 }): Promise<{ ok: boolean; error?: string }> {
-	if (isProjectRegistered(options.workspaceDir, options.projectName)) {
-		const res = await runNativeProcess({
+	const runEdtDelete = () =>
+		runNativeProcess({
 			binary: options.cli,
 			args: [
 				...options.prefixArgs,
@@ -835,17 +833,71 @@ async function detachRegisteredProjectIfNeeded(options: {
 			timeoutMs: options.timeoutMs,
 			token: options.token,
 		});
-		const lower = res.output.toLowerCase();
-		if (
-			!res.ok &&
-			!lower.includes('does not exist') &&
-			!lower.includes('not found') &&
-			!lower.includes('не найдено проекта')
-		) {
-			return {
-				ok: false,
-				error: res.output || `Не удалось отвязать проект «${options.projectName}» (код ${res.exitCode}).`,
-			};
+
+	if (await isProjectRegistered(options.workspaceDir, options.projectName)) {
+		const res = await runEdtDelete();
+		if (!res.ok && !isEdtProjectMissingError(res.output)) {
+			if (isClosedEdtProjectDeleteError(res.output)) {
+				log.info(
+					`проект «${options.projectName}» помечен в .metadata/ как закрытый; пробую штатное восстановление и отвязку.`
+				);
+				const registeredLocation = resolveRegisteredEdtProjectLocation(
+					options.workspaceDir,
+					options.projectName
+				);
+				const stub = await materializeMinimalEdtProjectStub({
+					targetDir: registeredLocation,
+					workspaceDir: options.workspaceDir,
+					projectName: options.projectName,
+					runtimeVersion: options.runtimeVersion,
+				});
+				try {
+					// Case A: в .root/*.tree ещё M_OPEN=true — достаточно заглушки на старом пути и повторного delete
+					let finalDel = await runEdtDelete();
+					// Case B: M_OPEN=false уже сохранён в .root/*.tree — сначала открываем проект через clean-up-source
+					if (
+						!finalDel.ok &&
+						!isEdtProjectMissingError(finalDel.output) &&
+						isClosedEdtProjectDeleteError(finalDel.output)
+					) {
+						await runNativeProcess({
+							binary: options.cli,
+							args: [
+								...options.prefixArgs,
+								'-data',
+								options.workspaceDir,
+								'-command',
+								'clean-up-source',
+								'--project-name',
+								options.projectName,
+							],
+							cwd: options.workspaceDir,
+							timeoutMs: options.timeoutMs,
+							token: options.token,
+						});
+						finalDel = await runEdtDelete();
+					}
+					if (
+						!finalDel.ok &&
+						!isEdtProjectMissingError(finalDel.output) &&
+						(await isProjectRegistered(options.workspaceDir, options.projectName))
+					) {
+						return {
+							ok: false,
+							error:
+								finalDel.output ||
+								`Не удалось отвязать закрытый проект «${options.projectName}» (код ${finalDel.exitCode}).`,
+						};
+					}
+				} finally {
+					await stub.cleanup();
+				}
+			} else {
+				return {
+					ok: false,
+					error: res.output || `Не удалось отвязать проект «${options.projectName}» (код ${res.exitCode}).`,
+				};
+			}
 		}
 	}
 	if (fssync.existsSync(options.projectDir)) {
@@ -1070,7 +1122,7 @@ export async function executeCreateProjectFromInfobase(
 			}
 			if (
 				request.allowOverwrite !== false &&
-				(isProjectRegistered(plan.workspaceDir, target.projectName) || fssync.existsSync(target.projectDir))
+				((await isProjectRegistered(plan.workspaceDir, target.projectName)) || fssync.existsSync(target.projectDir))
 			) {
 				report('prepare', `Подготовка «${target.projectName}»…`, 8);
 				const detached = await detachRegisteredProjectIfNeeded({
@@ -1080,6 +1132,7 @@ export async function executeCreateProjectFromInfobase(
 					workspaceDir: plan.workspaceDir,
 					projectName: target.projectName,
 					projectDir: target.projectDir,
+					runtimeVersion: edtRuntimeVersion,
 					token: request.token,
 				});
 				if (!detached.ok) {
@@ -1378,7 +1431,7 @@ export async function executeImportExtensionsFromInfobase(
 				if (request.token?.isCancellationRequested) {
 					return { ok: false, cancelled: true, importedExtensions, failedExtensions };
 				}
-				if (isProjectRegistered(plan.edtWorkspaceDir, ext.projectName) || fssync.existsSync(ext.projectDir)) {
+				if ((await isProjectRegistered(plan.edtWorkspaceDir, ext.projectName)) || fssync.existsSync(ext.projectDir)) {
 					report('prepare', `Подготовка «${ext.projectName}»…`, 10);
 					const detached = await detachRegisteredProjectIfNeeded({
 						cli: edt.installation.cli,
@@ -1387,6 +1440,7 @@ export async function executeImportExtensionsFromInfobase(
 						workspaceDir: plan.edtWorkspaceDir,
 						projectName: ext.projectName,
 						projectDir: ext.projectDir,
+						runtimeVersion: edtRuntimeVersion,
 						token: request.token,
 					});
 					if (!detached.ok) {
@@ -1508,6 +1562,35 @@ export async function executeImportExtensionsFromInfobase(
 
 		if (request.context?.secrets && request.creds.password && request.savePassword !== false) {
 			await storeInfobasePassword(request.context.secrets, request.entry.connect, request.creds.password);
+		}
+
+		if (importedExtensions.length > 0 && plan.baseSolutionRoot) {
+			const envPath = path.join(plan.baseSolutionRoot, '.env');
+			if (fssync.existsSync(envPath)) {
+				try {
+					const existingEnv = await fs.readFile(envPath, 'utf8');
+					if (!/^\s*EDT_EXT_SRC\s*=\s*\S/m.test(existingEnv)) {
+						const firstImported = importedExtensions[0];
+						const firstPlan = plan.extensions.find(
+							(e) => e.extName.toLowerCase() === firstImported.extName.toLowerCase()
+						);
+						const rel = path.relative(plan.baseSolutionRoot, firstImported.projectDir).replace(/\\/g, '/');
+						const extDirRel = !rel || rel === '.' ? '.' : `./${rel}`;
+						const envUpdates: Record<string, string> = {
+							EDT_EXT_SRC: `${extDirRel}/src`,
+							SYNC_EXT_EDT_DIR: extDirRel,
+							SYNC_EXT_GIT_DIR:
+								plan.deploymentLayout === 'grouped' && firstPlan?.slug
+									? `./cfe/${firstPlan.slug}`
+									: '.',
+							SYNC_REPO_EXT_NAME: firstImported.extName,
+						};
+						await fs.writeFile(envPath, parseAndMergeDotEnv(existingEnv, envUpdates), 'utf8');
+					}
+				} catch (err) {
+					log.warn(`не удалось обновить .env первым расширением: ${err instanceof Error ? err.message : String(err)}`);
+				}
+			}
 		}
 
 		const ok = importedExtensions.length > 0 || failedExtensions.length === 0;

@@ -12,10 +12,10 @@ import {
 	type ElementScriptOptions,
 	type ElementScriptResult,
 } from './elementScriptCore';
-import { parseDotEnv } from './dotEnv';
-import { logger } from './logger';
-import { projectConfiguration } from './projectConfiguration';
-import { currentRoot } from './workspaceProjects';
+import { parseDotEnv } from './runtime/envConfigStore';
+import { logger } from './runtime/structuredLogger';
+import { projectConfiguration } from './workspace/projectContextAdapter';
+import { currentRoot } from './workspace/activeProjectState';
 
 const log = logger.scope('element');
 

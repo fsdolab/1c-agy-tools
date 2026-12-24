@@ -17,16 +17,16 @@ import {
 	onDidChangeAnyTheme,
 	readAgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
-import { readInfobases } from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { projectPlatformRoots, projectPlatformVersion } from '../../shared/platformSettings';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import type { ClusterService } from './clusterService';
+import { readInfobases } from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { projectPlatformRoots, projectPlatformVersion } from '../../shared/runtime/platformConfig';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
 import type { ClusterStudioOpenOptions, ClusterStudioPanel } from './clusterStudioPanel';
-import type { ConnectionStore } from './connectionStore';
-import type { ClusterCredentialStore } from './credentials';
-import type { ClusterInfo, InfobaseInfo } from './model';
+import type { ConnectionStore } from './engine/clusterConnectionStore';
+import type { ClusterCredentialStore } from './credentialStore';
+import type { ClusterInfo, InfobaseInfo } from './engine/clusterDomainModel';
+import type { ClusterService } from './engine/clusterService';
 import {
 	DEFAULT_RAGENT_PORT,
 	DEFAULT_RAS_PORT,

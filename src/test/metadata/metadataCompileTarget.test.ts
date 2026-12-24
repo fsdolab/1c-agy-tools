@@ -4,8 +4,8 @@ import * as vscode from 'vscode';
 import {
 	metadataCompileTarget,
 	type MetadataCompileKind,
-} from '../../features/metadata/metadataCompileTarget';
-import { MetadataLeafTreeItem, MetadataSourceTreeItem } from '../../features/metadata/metadataTreeView';
+} from '../../features/metadata/metadataObjectCommands';
+import { MetadataLeafTreeItem, MetadataSourceTreeItem } from '../../features/metadata/metadataNodeModels';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
 
 suite('цель сборки из узла метаданных', () => {

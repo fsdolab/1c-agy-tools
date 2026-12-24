@@ -4,7 +4,7 @@ import {
 	resolveConfigPath,
 	vanessaReportTarget,
 	vanessaResultDirs,
-} from '../../features/testing/projectTestConfig';
+} from '../../features/testing/core/testPlanScheduler';
 
 const ROOT = path.resolve(path.sep, 'proj');
 

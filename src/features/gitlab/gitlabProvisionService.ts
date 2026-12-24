@@ -15,7 +15,7 @@ import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import { generateIgnoreFileContent, parseAndMergeDotEnv } from '../agy/agyCore';
 import { inspectProjectStructure, type ProjectDeploymentLayout } from '../agy/projectExtensionsCore';
 import { projectSecretKey } from '../repoSync/repoSyncCore';

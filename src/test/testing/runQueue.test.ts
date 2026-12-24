@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { RunQueue } from '../../features/testing/runQueue';
+import { RunQueue } from '../../features/testing/core/testPlanScheduler';
 
 const tick = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 

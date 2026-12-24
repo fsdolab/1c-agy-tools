@@ -5,6 +5,63 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.112] - 2026-12-24
+
+### Исправлено и улучшено (`PUBLIC_MIT`)
+- **Строгая изоляция `.env` между проектами в Python MCP-серверах (`mcp_techlog_ch_server.py`, `mcp_1c_data_server.py`, `mcp_pgvector_server.py`):**
+  - Убран стартовый вызов `load_local_dotenv(override=False)` при импорте модуля, который ранее записывал ключи (включая пустые) из `.env` первого активного проекта в глобальный `os.environ` и перетирал настройки других проектов при вызове с параметром `workspace_root`.
+  - Добавлено отслеживание `_DOTENV_INJECTED_VALUES` и хелпер `_set_dotenv_env()` для обратной совместимости при явном вызове `load_local_dotenv()`.
+  - Настройки `DATA_IB_ANONYMIZE`, `DATA_IB_ANONYMIZE_NER`, `DATA_1C_ENABLED`, `RAG_EMBEDDING_MODEL` и `HF_HUB_OFFLINE` переведены на чтение из per-call словаря `env` вместо глобального `os.environ`.
+- **Мультикластерное разделение общих отчётов ТЖ (`mcp_techlog_ch_server.py`):**
+  - Добавлена поддержка опциональной переменной `TECHLOG_CH_CLUSTER_ID`: возвращается как поле `cluster_id` в `techlog_get_scope_config()`, а в `techlog_save_report(scope="all")` при пустом `filename` формирует имя `audit_all_<cluster_id>_YYYY-MM-DD.md` (при отсутствии переменной сохраняется прежнее `audit_all_YYYY-MM-DD.md`).
+- **Регрессионные тесты (`test_mcp_servers_smoke.py`):**
+  - Добавлен тест `test_workspace_root_isolated_after_load_local_dotenv_with_empty_values` без `clear=True`, подтверждающий отсутствие перетекания пустых и заполненных переменных между проектами и генерацию имени отчёта с `cluster_id`.
+
+## [0.9.111] - 2026-12-24
+
+### Изменено и удалено (`PUBLIC_MIT`) — Волны 5–12: полный отказ от донорского кода (`0.0%` остатка, `ADR-034`–`ADR-041`)
+- **0.0% остатка донорского кода `1592c38f` в публичном `src/`:** устранены все `56 456` LOC остатков (`294` общих файла) — все `277` публичных производственных файлов (`183 718` LOC) переведены на собственный код AGY (`100.0%`).
+- **Сборка и зависимости (`esbuild.config.mjs`, `package.json`, `ADR-034`):** включена минификация prod-сборки (`minify: isProd`, `keepNames: true`); удалены 5 внешних npm-зависимостей (`cytoscape`, `cytoscape-elk`, `elkjs`, `jsonc-parser`, `minimatch`), остатки Cursor MCP (`pipelineCommandCatalog.ts`) и обёртки `uiOnlyHandler`.
+- **Нативный ER-движок (`ADR-035`):** удалён старый бандл `out/webviews/metadataErCanvas/index.js` (`−4.53 МБ` JS); реализованы чистый Node ER-движок (`erModel.ts`, `erGraphBuilder.ts`, `erSugiyamaLayout.ts`, `erExporters.ts` для Mermaid / Draw.io / SVG) и лёгкий `<canvas>` Studio Webview `er-studio.{html,css,js}`.
+- **Асинхронный фундамент (`ADR-036`):** переписаны `src/shared/workspace/` (`layoutScanner.ts` с `mtimeMs`-кэшем и Схемой Б, `workspaceProjectRegistry.ts`), `src/shared/runtime/` (`processExecutor.ts`, `platformLocator.ts`, `edtInstallLocator.ts`, `componentDownloader.ts`, `envConfigStore.ts`, `gitRefWatcher.ts`, `structuredLogger.ts`), асинхронный запуск `src/app/` (`< 50 мс` критическая фаза + отложенный прогрев) и `platformLauncher.ts` (`0` вызовов `execFileSync`/`execSync`/`spawnSync` в прод-коде `src/`).
+- **Метаданные, формы и макеты (`ADR-037`):** удалён legacy-режим `navigatorMode: "native"` (`metadataFilterView`, `metadataSearchView`, `registerMetadataView`); `metadataTreeView.ts` и `registerMetadataFeature.ts` заменены на `metadataNavigatorController.ts` + 5 async-модулей команд, `edtFormPropertySpec.ts` (Clean-Room EDT), CSP-чистые `form-viewer` / `dcs-editor` и async `spreadsheet/` поверх `edtMxlxParser.ts`.
+- **Кластеры и OData (`ADR-038`):** `clusters/` переведён на `clusters/engine/` (`racProtocol`, `clusterSchemaRegistry`, `FastRacTransport`, `ClusterSnapshotCache`), разорван импорт `artifacts -> clusters`; `odata/` переведён на Keep-Alive `odataHttpEngine.ts` (потоковый лимит байт, встроенный барьер `DEMOAI27-STR`) и `odataSchemaNavigator.ts` (`fast-xml-parser`).
+- **Тестирование и диагностики (`ADR-039`):** `testing/` декомпозирован на `core/` (`bslTestScanner`, `gherkinScanner`, `reportParsers`, `testPlanScheduler`, `testResultCorrelator`), `yaxunitNativeRunner`, `vanessaNativeRunner` и `vscodeTestController`; `diagnostics/` переведён на `syntaxCheckEngine.ts` + `syntaxDiagnosticHost.ts`.
+- **EDT CLI и автономный сервер `ibsrv` (`ADR-040`):** `edt/` переписан на `edtCliEngine.ts` + `edtValidationParser.ts` + `edtFeatureCommands.ts` (удалён `edtSourceBridge.ts`); полный функционал `ibsrv` сохранён в конечном автомате `launch/ibsrvCore.ts` + `ibsrvEngine.ts` + `launchEnvironmentHost.ts`.
+- **Проекты, команды, пайплайны, хуки и панели (`ADR-041`):** удалены legacy-пикеры `projects/` и 5 дублирующих свёрнутых секций «Помощь и поддержка» (справка оставлена в «AGY Фабрика & Настройка»); переписаны `projectRegistryStore.ts`, `commandExecutor.ts`, `pipelineEngine.ts`, `hooksEngine.ts`, `taskSignalManager.ts`; `measure-studio` и `get-started` переведены на строгий CSP Studio UI (`0` inline `<script>`/`<style>`, `0` `innerHTML`); 4 вспомогательные панели (`Инструменты`, `Служебные файлы`, `Артефакты`, `Список дел / TODO`) оставлены быстрыми нативными `TreeDataProvider` с `AbortController` и `WorkspaceMetadataIndex`.
+
+## [0.9.110] - 2026-12-23
+
+### Исправлено (`PUBLIC_MIT`)
+- **Штатное восстановление и отвязка закрытых/осиротевших проектов в `.metadata/` (`ResourceException: Проект "..." не открыт.`) (`projectRemovalCore.ts`, `createProjectFromInfobase.ts`, `edtRunner.ts`, `projectsStudioView.ts`):**
+  - В `projectRemovalCore.ts` добавлены чистые хелперы `parseEclipseDotLocation` (чтение `SafeChunkyInputStream` + `DataInputStream.readUTF()` из Eclipse `.location` / `.location.bak`, включая `URI//file:/...` и кириллицу), `resolveRegisteredEdtProjectLocation`, `isClosedEdtProjectDeleteError`, `isEdtProjectMissingError` и `materializeMinimalEdtProjectStub` (автономная минимальная заглушка без `Base-Project`, не перезаписывающая существующие файлы и удаляющая только созданные собой ресурсы).
+  - В `detachRegisteredProjectIfNeeded` (`createProjectFromInfobase.ts`) и `detachProjectReliable` (`edtRunner.ts`) добавлено автоматическое восстановление при ошибке `Проект "..." не открыт.`: создаётся временная заглушка по зарегистрированному пути, повторяется `1cedtcli -command delete`, а если проект уже сохранён как закрытый (`M_OPEN=false` в `.root/*.tree`), вызывается `1cedtcli -command clean-up-source --project-name <name>` (открывающий проект и сохраняющий состояние рабочей области), затем повторный `delete` и гарантированная очистка заглушки в `finally`.
+  - В `projectsStudioView.ts` (`handleDeleteExtension`) передан `new TaskOutputChain(true)` для тихой отвязки без лишнего шума в терминале.
+  - Покрыто unit-тестами в `projectRemovalCore.node.ts` (`15/15 PASS`) и живым воспроизведением на одноразовой временной рабочей области через `1cedtcli.exe` (`delete` → `204 не открыт` → `clean-up-source` `0` → `delete` `0` → повторный `import` по Схеме Б `cfe/fsd/...` `0`).
+
+## [0.9.109] - 2026-12-23
+
+### Добавлено и исправлено (`PUBLIC_MIT`)
+- **Удаление расширений CFE из панели «1С: Проекты» и надёжная отвязка от `.metadata/` (`projectRemovalCore.ts`, `edtRunner.ts`, `registerMetadataFeature.ts`, `projectsStudioView.ts`, `projects-studio.js`):**
+  - В `projectRemovalCore.ts` добавлены чистые хелперы `findEdtWorkspaceRootForProject`, `resolveEdtExtensionMetadataRegistrationDir`, `resolveEmptySchemeBSlugParent` и `validateExtensionRemovalTarget`.
+  - В `edtRunner.ts` добавлена `detachProjectReliable`: штатный `1cedtcli -command delete` с безопасным fallback-очищением каталога регистрации `.metadata/.plugins/org.eclipse.core.resources/.projects/<Проект>`, если запись осталась.
+  - Исправлена команда `1c-agy-tools.metadata.deleteExtension`: находит корень решения с `.metadata/` (включая Схему Б `cfg/` + `cfe/<slug>/`), освобождает вотчеры индекса, надёжно отвязывает проект от `.metadata/`, подчищает пустую папку `<slug>` и обновляет панель «1С: Проекты».
+  - В Studio-панель «1С: Проекты» (`projectsStudioView.ts`, `projects-studio.js`) добавлены hover-кнопка и пункт контекстного меню **`🗑 Удалить расширение…`** с inline-подтверждением, отвязкой от `.metadata/`, перемещением в корзину ОС (и фоллбеком удаления без корзины), очисткой пустого `<slug>` и обновлением дерева метаданных.
+- **Точное предупреждение о конфликте только в `.metadata/` (`infobaseExtensionsCore.ts`):**
+  - В `validateImportForm` разделены конфликты на диске и «осиротевшие» регистрации в `.metadata/`: когда папки на диске уже нет, мастер прямо сообщает, что проект зарегистрирован в `.metadata/` (и отвяжется автоматически при включённой перезаписи).
+
+## [0.9.108] - 2026-12-23
+
+### Исправлено и улучшено (`PUBLIC_MIT`)
+- **Отдельный импорт расширений в проект Схемы Б (`cfg/` + `cfe/<slug>/`) (`infobaseExtensionsCore.ts`, `infobaseImportPanel.ts`, `createProjectFromInfobase.ts`, `infobase-import.js`):**
+  - Добавлены `readProjectLayoutFromEnvFile` и `detectBaseProjectDeploymentLayout`: Схема Б теперь определяется не только по наличию папки `cfe/`, но и по `PROJECT_LAYOUT=grouped` в `.env` и по расположению конфигурации в `cfg/<Проект>`.
+  - `resolveExtensionTargetLayout`, `planEdtExtensionsImport`, `classifyExtensionRows`, `reclassifyExtensionRows` и `validateImportForm` учитывают `deploymentLayout: 'grouped'` и размещают/проверяют расширения по пути `cfe/<slug>/<Проект>` (с защитой от двойного `<slug>` при явном выборе вложенного каталога и дедупликацией одинаковых slug).
+  - В мастере «Импорт расширений в проект» колонка `Папка (cfe/<slug>)` и подсказки Схемы Б теперь отображаются и в режиме `extensions`.
+  - `executeImportExtensionsFromInfobase` автоматически дописывает `EDT_EXT_SRC`, `SYNC_EXT_EDT_DIR`, `SYNC_EXT_GIT_DIR` и `SYNC_REPO_EXT_NAME` в существующий `.env`, если `EDT_EXT_SRC` ещё не задан.
+  - В `infobaseExtensionsCore.node.ts` добавлены unit-тесты для Схемы Б без созданной папки `cfe/`.
+- **Локальная загрузка модели эмбеддингов RAG без запросов к Hugging Face Hub (`query_rag.py`, `mcp_pgvector_server.py`, `load_knowledge_base_pgvector.py`):**
+  - Добавлен общий хелпер `_load_embedding_model()`: приоритетная загрузка `SentenceTransformer(..., local_files_only=True)` с online fallback (если не задан `HF_HUB_OFFLINE=1`), поддержка `RAG_EMBEDDING_MODEL`, отключение прогресс-баров (`HF_HUB_DISABLE_PROGRESS_BARS=1`, `show_progress_bar=False`) и unit-тест в `test_mcp_servers_smoke.py`.
+
 ## [0.9.107] - 2026-12-23
 
 ### Исправлено и улучшено (`PUBLIC_MIT`)

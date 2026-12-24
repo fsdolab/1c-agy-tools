@@ -5,7 +5,7 @@ import {
 	scanEdtProjectCompactAsync,
 } from './edtFastScanner';
 import { compactCatalogToProjectTree } from './localShardedIndexStore';
-import { readEdtProjectMetadataSync } from '../../shared/projectLayout';
+import { readEdtProjectMetadataSync } from '../../shared/workspace/layoutScanner';
 import {
 	pickLocalizedText,
 	parseMdoXml,

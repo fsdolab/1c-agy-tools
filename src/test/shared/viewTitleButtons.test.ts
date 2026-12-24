@@ -98,7 +98,7 @@ suite('кнопки в заголовках панелей', () => {
 		const orderOf = (group: string | undefined) => Number(/^navigation@(\d+)$/.exec(group ?? '')?.[1] ?? NaN);
 		const viewOf = (when: string | undefined) => /view == ([\w.-]+)/.exec(when ?? '')?.[1];
 		const views = entries.filter((entry) => entry.command === '1c-agy-tools.project.select').map((entry) => viewOf(entry.when));
-		assert.deepStrictEqual(views, ['1c-agy-tools-tools-commands', '1c-agy-tools-metadata-tree']);
+		assert.deepStrictEqual(views, ['1c-agy-tools-tools-commands', '1c-agy-tools-metadata-navigator']);
 
 		for (const view of views) {
 			const buttons = entries

@@ -9,21 +9,182 @@
  * - безопасный импорт dev-учётки из `.env` (с блокировкой `DEMOAI27-STR` / `SYNC_IB_CONNECTION`).
  */
 
-import { parseServerConnectAddress, type InfobaseEntry } from '../../../shared/infobaseList';
+import { parseServerConnectAddress, type InfobaseEntry } from '../../../shared/runtime/platformLocator';
 import {
 	assertSafeInfobaseOperation,
 	readProjectDotEnvSync,
 } from '../../ibases/infobaseLinksStore';
-import type { ClusterService } from '../clusterService';
-import type {
-	ClusterBinding,
-	ClusterCredentialStore,
-	CredentialSet,
-	InfobaseBinding,
-} from '../credentials';
-import type { ClusterConnection, ClusterInfo, InfobaseInfo } from '../model';
-import type { RacCredentials } from '../racArgs';
-import type { RacFailure } from '../racOutput';
+import type { ClusterService } from './clusterService';
+import type { ClusterCredentialStore } from '../credentialStore';
+import type { ClusterConnection, ClusterInfo, InfobaseInfo } from './clusterDomainModel';
+import type { RacCredentials, RacFailure } from './racProtocol';
+
+/** Роль набора: она же его вид. */
+export type CredentialRole = 'cluster' | 'agent' | 'infobase';
+
+/** Цвет точки набора в списках: роли различимы издалека. */
+export const CREDENTIAL_ROLE_COLORS: Record<CredentialRole, string> = {
+	cluster: 'var(--vscode-charts-orange, #d18616)',
+	agent: 'var(--vscode-charts-purple, #b180d7)',
+	infobase: 'var(--vscode-charts-blue, #3794ff)',
+};
+
+/** Набор учётных данных: без пароля. */
+export interface CredentialSet {
+	id: string;
+	name: string;
+	user: string;
+	kind: CredentialRole;
+}
+
+/** Данные набора, которые вводит пользователь. */
+export interface CredentialSetInput {
+	name: string;
+	user: string;
+	kind: CredentialRole;
+}
+
+/** Явная привязка набора к информационной базе. */
+export interface InfobaseBinding {
+	connectionId: string;
+	clusterId: string;
+	infobaseId: string;
+	setId: string;
+	connectionName: string;
+	infobaseName: string;
+}
+
+/** Роль набора на уровне подключения: администратор кластера или агента. */
+export type ConnectionRole = Exclude<CredentialRole, 'infobase'>;
+
+/** Привязка набора к подключению: выбор в карточке подключения. */
+export interface ConnectionBinding {
+	connectionId: string;
+	role: ConnectionRole;
+	setId: string;
+}
+
+/** Привязка набора к кластеру. */
+export interface ClusterBinding {
+	connectionId: string;
+	clusterId: string;
+	setId: string;
+	connectionName: string;
+	clusterName: string;
+}
+
+/** Почему набор не подошёл. */
+export type MissingCredentialsKind =
+	| 'clusterMissing'
+	| 'clusterRejected'
+	| 'agentMissing'
+	| 'agentRejected'
+	| 'infobaseMissing'
+	| 'infobaseRejected';
+
+/** Событие отсутствующих или отклонённых учётных данных. */
+export interface MissingCredentialsEvent {
+	kind: MissingCredentialsKind;
+	infobaseName?: string;
+}
+
+/** Собирает короткий текст уведомления об отсутствии или отклонении учётных данных. */
+export function missingCredentialsMessage(event: MissingCredentialsEvent): string {
+	switch (event.kind) {
+		case 'clusterMissing':
+			return 'Нет учётных данных администратора кластера';
+		case 'clusterRejected':
+			return 'Набор администратора кластера не принят';
+		case 'agentMissing':
+			return 'Нет учётных данных администратора центрального сервера';
+		case 'agentRejected':
+			return 'Набор администратора центрального сервера не принят';
+		case 'infobaseMissing':
+			return event.infobaseName
+				? `Нет учётных данных для базы «${event.infobaseName}»`
+				: 'Нет учётных данных информационной базы';
+		case 'infobaseRejected':
+			return event.infobaseName
+				? `Набор не принят для базы «${event.infobaseName}»`
+				: 'Набор информационной базы не принят';
+		default: {
+			const exhaustive: never = event.kind;
+			return exhaustive;
+		}
+	}
+}
+
+function isCredentialRole(value: unknown): value is CredentialRole {
+	return value === 'cluster' || value === 'agent' || value === 'infobase';
+}
+
+/** Проверяет заполненность набора перед записью. */
+export function validateCredentialSetInput(input: Pick<CredentialSetInput, 'name' | 'user'>): string[] {
+	const problems: string[] = [];
+	if (input.name.trim() === '') {
+		problems.push('не задано название');
+	}
+	if (input.user.trim() === '') {
+		problems.push('не задано имя пользователя');
+	}
+	return problems;
+}
+
+/** Приводит сохранённую запись к набору учётных данных. */
+export function normalizeStoredSet(raw: Partial<CredentialSet>, index: number): CredentialSet | undefined {
+	const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+	const user = typeof raw.user === 'string' ? raw.user.trim() : '';
+	if (name === '' || user === '' || !isCredentialRole(raw.kind)) {
+		return undefined;
+	}
+	const id = typeof raw.id === 'string' && raw.id.trim() !== '' ? raw.id : `set-${index + 1}`;
+	return { id, name, user, kind: raw.kind };
+}
+
+/** Приводит сохранённую привязку к кластеру. */
+export function normalizeStoredClusterBinding(raw: Partial<ClusterBinding>): ClusterBinding | undefined {
+	const connectionId = typeof raw.connectionId === 'string' ? raw.connectionId.trim() : '';
+	const clusterId = typeof raw.clusterId === 'string' ? raw.clusterId.trim() : '';
+	const setId = typeof raw.setId === 'string' ? raw.setId.trim() : '';
+	if (connectionId === '' || clusterId === '' || setId === '') {
+		return undefined;
+	}
+	return {
+		connectionId,
+		clusterId,
+		setId,
+		connectionName: typeof raw.connectionName === 'string' ? raw.connectionName : '',
+		clusterName: typeof raw.clusterName === 'string' ? raw.clusterName : '',
+	};
+}
+
+/** Приводит сохранённую привязку к подключению. */
+export function normalizeStoredConnectionBinding(raw: Partial<ConnectionBinding>): ConnectionBinding | undefined {
+	const connectionId = typeof raw.connectionId === 'string' ? raw.connectionId.trim() : '';
+	const setId = typeof raw.setId === 'string' ? raw.setId.trim() : '';
+	if (connectionId === '' || setId === '' || (raw.role !== 'cluster' && raw.role !== 'agent')) {
+		return undefined;
+	}
+	return { connectionId, role: raw.role, setId };
+}
+
+/** Приводит сохранённую привязку к информационной базе. */
+export function normalizeStoredBinding(raw: Partial<InfobaseBinding>): InfobaseBinding | undefined {
+	const connectionId = typeof raw.connectionId === 'string' ? raw.connectionId.trim() : '';
+	const infobaseId = typeof raw.infobaseId === 'string' ? raw.infobaseId.trim() : '';
+	const setId = typeof raw.setId === 'string' ? raw.setId.trim() : '';
+	if (connectionId === '' || infobaseId === '' || setId === '') {
+		return undefined;
+	}
+	return {
+		connectionId,
+		clusterId: typeof raw.clusterId === 'string' ? raw.clusterId : '',
+		infobaseId,
+		setId,
+		connectionName: typeof raw.connectionName === 'string' ? raw.connectionName : '',
+		infobaseName: typeof raw.infobaseName === 'string' ? raw.infobaseName : '',
+	};
+}
 
 /** Набор ИБ по умолчанию: для кластера (`clusterId` задан) или для всего подключения (`clusterId` пуст). */
 export interface DefaultInfobaseBinding {

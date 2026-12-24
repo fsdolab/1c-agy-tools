@@ -9,7 +9,7 @@ import {
 	parseRacRecord,
 	parseRacRecords,
 	unquoteRacValue,
-} from '../../features/clusters/racOutput';
+} from '../../features/clusters/engine/racProtocol';
 
 suite('вывод rac: разбор', () => {
 	test('блоки, разделённые пустой строкой, дают отдельные объекты', () => {

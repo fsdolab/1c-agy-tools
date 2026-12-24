@@ -1,7 +1,6 @@
 import * as assert from 'node:assert';
-import { buildCaseDescriptors } from '../../features/testing/caseResolver';
-import { caseItemId } from '../../features/testing/testItemIds';
-import { DiscoveredCase } from '../../features/testing/parsers/parserTypes';
+import { buildCaseDescriptors, caseItemId } from '../../features/testing/core/testPlanScheduler';
+import { DiscoveredCase } from '../../features/testing/core/bslTestScanner';
 
 const URI = 'file:///c%3A/project/features/test.feature';
 

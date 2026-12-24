@@ -1,11 +1,16 @@
 import * as assert from 'node:assert';
-import { ClusterService } from '../../features/clusters/clusterService';
-import { ClusterCredentialStore } from '../../features/clusters/credentials';
-import type { MissingCredentialsEvent } from '../../features/clusters/credentialsNotify';
-import type { ClusterConnection } from '../../features/clusters/model';
-import type { RacClient, RacResult } from '../../features/clusters/racClient';
-import { describeRacFailure } from '../../features/clusters/racOutput';
-import { grantInfobaseCredentials } from '../../features/clusters/engine/clusterCredentialsCore';
+import { ClusterService } from '../../features/clusters/engine/clusterService';
+import { ClusterCredentialStore } from '../../features/clusters/credentialStore';
+import {
+	grantInfobaseCredentials,
+	type MissingCredentialsEvent,
+} from '../../features/clusters/engine/clusterCredentialsCore';
+import type { ClusterConnection } from '../../features/clusters/engine/clusterDomainModel';
+import {
+	describeRacFailure,
+	type RacClient,
+	type RacResult,
+} from '../../features/clusters/engine/racProtocol';
 
 /** Память вместо глобального состояния VS Code. */
 class FakeMemento {

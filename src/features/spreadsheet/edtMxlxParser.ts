@@ -1,6 +1,6 @@
 import * as path from 'node:path';
 import { XMLParser, XMLValidator } from 'fast-xml-parser';
-import type { SpreadsheetDto } from './spreadsheetHtml';
+import type { SpreadsheetDto } from './spreadsheetStudioHtml';
 
 type SpreadsheetRow = NonNullable<SpreadsheetDto['rows']>[number];
 type SpreadsheetCell = NonNullable<SpreadsheetRow['cells']>[number];

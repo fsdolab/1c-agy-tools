@@ -10,7 +10,7 @@ import {
 	missingFileInfobase,
 	shouldPassIbName,
 	windowsStartInvocation,
-} from '../../features/ibases/cestart';
+} from '../../features/ibases/platformLauncher';
 
 suite('1cestart', () => {
 	test('окно запуска платформы открывается стартером без параметров', () => {

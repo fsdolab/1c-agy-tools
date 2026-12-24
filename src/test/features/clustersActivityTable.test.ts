@@ -13,7 +13,7 @@ import {
 	formatMillis,
 	sortActivityRows,
 	type ActivityColumn,
-} from '../../features/clusters/activityTable';
+} from '../../features/clusters/engine/clusterDomainModel';
 
 /** Сеанс в том виде, в каком его отдаёт платформа. */
 const SESSION = {

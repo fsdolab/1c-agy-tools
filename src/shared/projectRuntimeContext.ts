@@ -13,28 +13,28 @@ import {
 	resolveInfobasePassword,
 	type SecretStorageLike,
 } from '../features/ibases/infobaseLinksStore';
-import { parseDotEnv } from './dotEnv';
+import { parseDotEnv } from './runtime/envConfigStore';
 import {
 	buildEnvironments,
 	environmentFiles,
 	ownEnvironmentFiles,
 	type Environment,
-} from './environments';
-import { readGitBranchDirName } from './gitHead';
+} from './runtime/envConfigStore';
+import { readGitBranchDirName } from './runtime/envConfigStore';
 import {
 	readInfobaseLinksSync,
 	type InfobaseLinkEntry,
 	type InfobaseLinksFile,
 } from './infobaseLinksContract';
-import { launchSelectionOverride, outsideLaunchSelection } from './launchSelection';
-import { containsGitBranchVariable, substituteGitBranch } from './launchVariables';
-import { logger } from './logger';
-import { BUILD_SUBDIRS, DEFAULT_PATHS } from './pathDefaults';
-import { projectPlatformVersion } from './platformSettings';
-import { projectConfiguration } from './projectConfiguration';
-import { ACTIVE_ENVIRONMENT_STATE, projectMemento } from './projectState';
+import { launchSelectionOverride, outsideLaunchSelection } from './runtime/executionContracts';
+import { containsGitBranchVariable, substituteGitBranch } from './runtime/envConfigStore';
+import { logger } from './runtime/structuredLogger';
+import { BUILD_SUBDIRS, DEFAULT_PATHS } from './runtime/conventions';
+import { projectPlatformVersion } from './runtime/platformConfig';
+import { projectConfiguration } from './workspace/projectContextAdapter';
+import { ACTIVE_ENVIRONMENT_STATE, projectMemento } from './workspace/activeProjectState';
 import { infobaseLinksFilePath } from './projectStateDir';
-import { currentRoot, runWithProject } from './workspaceProjects';
+import { currentRoot, runWithProject } from './workspace/activeProjectState';
 import { parseInfobaseLinksJson } from './infobaseLinksContract';
 import * as fs from 'node:fs/promises';
 

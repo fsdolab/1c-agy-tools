@@ -4,9 +4,12 @@ import {
 	formatRunSummary,
 	stepOutputTail,
 	validatePipeline,
-	NodeExecutionResult,
-} from '../../shared/pipelines/pipelineRunner';
-import { nodeLabel, Pipeline, PipelineEdge, PipelineNode } from '../../shared/pipelines/pipelineTypes';
+	type NodeExecutionResult,
+	nodeLabel,
+	type Pipeline,
+	type PipelineEdge,
+	type PipelineNode,
+} from '../../shared/pipelines/pipelineEngine';
 
 /** Узел-команда с идентификатором вместо подписи. */
 function node(id: string, extra: Partial<PipelineNode> = {}): PipelineNode {

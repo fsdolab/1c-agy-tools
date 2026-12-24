@@ -9,13 +9,12 @@
  * - Загрузка `$metadata` с `AbortController` («Отмена»), кэшем по `serviceRoot` и кнопкой «Обновить $metadata»;
  * - Конструктор запросов (`GET`/`POST`/`PUT`/`PATCH`/`DELETE`, `$select`, `$filter`, `$orderby`, `$top`, `$skip`, `$expand`, `$inlinecount`),
  *   история последних 25 запросов в `workspaceState` без учётных данных, просмотр Таблица/JSON, копирование JSON/CSV, экспорт в файл;
- * - Вкладка управления составом `standard.odata` (`odataComposition.ts`).
+ * - Вкладка управления составом `standard.odata` (`odataSchemaNavigator.ts`).
  *
  * @module odataStudioPanel
  */
 
 import { randomBytes } from 'node:crypto';
-import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -26,15 +25,15 @@ import {
 	readAgyUiThemeConfig,
 	type AgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
-import { logger } from '../../shared/logger';
-import { resolveODataEndpoint } from '../../shared/odataEndpoint';
-import { resolvePlatformBinaryInRoots } from '../../shared/platformBinary';
-import { projectPlatformRoots } from '../../shared/platformSettings';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { resolveODataEndpoint } from '../../shared/runtime/conventions';
+import { resolvePlatformBinaryInRoots } from '../../shared/runtime/platformLocator';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot } from '../../shared/workspaceProjects';
-import { projectMemento } from '../../shared/projectState';
-import { ensureWorkspaceTrusted } from '../../shared/workspaceTrust';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
+import { projectMemento } from '../../shared/workspace/activeProjectState';
+import { ensureWorkspaceTrusted } from '../../shared/workspace/projectContextAdapter';
 import { resolveDirectPlatformBinary } from '../../shared/yaxunitDirectCore';
 import {
 	deleteInfobasePassword,
@@ -45,9 +44,9 @@ import {
 	storeInfobasePassword,
 } from '../ibases/infobaseLinksStore';
 import { runNativeProcess } from '../ibases/infobaseNativeOps';
-import { loadProjectMetadataTree } from '../metadata/metadataTreeService';
+import { loadProjectMetadataTree } from '../metadata/metadataCatalogTree';
 import { maskSecrets, parseIbConnectionArgs } from '../repoSync/repoSyncCore';
-import { callOData, type FetchLike, type ODataCredentials } from './odataClient';
+import { callOData, type ODataCredentials } from './odataHttpEngine';
 import {
 	buildCompositionRequest,
 	compositionObjects,
@@ -57,7 +56,7 @@ import {
 	processorSourceHash,
 	REQUEST_FILE,
 	RESPONSE_FILE,
-} from './odataComposition';
+} from './odataSchemaNavigator';
 import {
 	assertSafeODataTarget,
 	formatODataRowsAsCsv,
@@ -74,7 +73,7 @@ import {
 	parseODataMethod,
 	serviceRootFromUrl,
 	type ODataQueryOptions,
-} from './odataRequest';
+} from './odataQueryBuilder';
 
 const log = logger.scope('odata-studio');
 
@@ -125,22 +124,13 @@ interface WebviewIncomingMessage {
 	readonly exclude?: string[];
 }
 
-function combineAbortSignals(a: AbortSignal | undefined, b: AbortSignal): AbortSignal {
-	if (!a) {
-		return b;
+async function pathExists(filePath: string): Promise<boolean> {
+	try {
+		await fs.access(filePath);
+		return true;
+	} catch {
+		return false;
 	}
-	if (typeof AbortSignal.any === 'function') {
-		return AbortSignal.any([a, b]);
-	}
-	const combined = new AbortController();
-	const onAbort = (): void => combined.abort();
-	if (a.aborted || b.aborted) {
-		combined.abort();
-	} else {
-		a.addEventListener('abort', onAbort, { once: true });
-		b.addEventListener('abort', onAbort, { once: true });
-	}
-	return combined.signal;
 }
 
 function deriveODataUrlFromConnect(connect: string): string {
@@ -730,20 +720,15 @@ class ODataStudioPanelController {
 
 			log.info(maskSecrets(`GET ${serviceRoot}$metadata (refresh=${Boolean(msg.refresh)})`, [credentials.password]));
 
-			const fetchWithAbort: FetchLike = (url, init) =>
-				fetch(url, { ...init, signal: combineAbortSignals(init.signal, abort.signal) });
-
-			const outcome = await callOData(
-				{
-					serviceRoot,
-					method: 'GET',
-					resource: '$metadata',
-					credentials,
-					fullBody: true,
-					timeoutMs: METADATA_TIMEOUT_MS,
-				},
-				fetchWithAbort
-			);
+			const outcome = await callOData({
+				serviceRoot,
+				method: 'GET',
+				resource: '$metadata',
+				credentials,
+				fullBody: true,
+				timeoutMs: METADATA_TIMEOUT_MS,
+				signal: abort.signal,
+			});
 
 			if (abort.signal.aborted) {
 				this.postMessage({
@@ -857,23 +842,18 @@ class ODataStudioPanelController {
 
 			log.info(maskSecrets(`${method} ${serviceRoot}${resource}`, [credentials.password]));
 
-			const fetchWithAbort: FetchLike = (url, init) =>
-				fetch(url, { ...init, signal: combineAbortSignals(init.signal, abort.signal) });
-
 			const explicitTop = options.top !== undefined || /(?:\?|&)\$top=/.test(resource);
-			const outcome = await callOData(
-				{
-					serviceRoot,
-					method,
-					resource,
-					options,
-					body: msg.body?.trim() ? msg.body : undefined,
-					credentials,
-					fullBody: method !== 'GET' || explicitTop || resource === '$metadata',
-					timeoutMs: METADATA_TIMEOUT_MS,
-				},
-				fetchWithAbort
-			);
+			const outcome = await callOData({
+				serviceRoot,
+				method,
+				resource,
+				options,
+				body: msg.body?.trim() ? msg.body : undefined,
+				credentials,
+				fullBody: method !== 'GET' || explicitTop || resource === '$metadata',
+				timeoutMs: METADATA_TIMEOUT_MS,
+				signal: abort.signal,
+			});
 
 			if (abort.signal.aborted) {
 				this.postMessage({
@@ -1095,7 +1075,7 @@ class ODataStudioPanelController {
 			await fs.mkdir(epfCacheDir, { recursive: true });
 			const epfPath = path.join(epfCacheDir, `${PROCESSOR_NAME}-${processorSourceHash().slice(0, 12)}.epf`);
 
-			if (!fssync.existsSync(epfPath)) {
+			if (!(await pathExists(epfPath))) {
 				for (const [rel, content] of Object.entries(processorSourceFiles())) {
 					const fullPath = path.join(srcDir, rel);
 					await fs.mkdir(path.dirname(fullPath), { recursive: true });
@@ -1122,7 +1102,7 @@ class ODataStudioPanelController {
 					outLogPath: compileLog,
 					secretsToMask: [credentials.password],
 				});
-				if (!compileRes.ok || !fssync.existsSync(epfPath)) {
+				if (!compileRes.ok || !(await pathExists(epfPath))) {
 					this.postMessage({
 						type: 'compositionError',
 						error: `Не удалось собрать служебную обработку ${PROCESSOR_NAME}: ${maskSecrets(compileRes.output, [credentials.password])}`,
@@ -1158,7 +1138,7 @@ class ODataStudioPanelController {
 			});
 
 			const responsePath = path.join(runDir, RESPONSE_FILE);
-			if (!fssync.existsSync(responsePath)) {
+			if (!(await pathExists(responsePath))) {
 				this.postMessage({
 					type: 'compositionError',
 					error: `Обработка не вернула ${RESPONSE_FILE}: ${maskSecrets(runRes.output, [credentials.password])}`,

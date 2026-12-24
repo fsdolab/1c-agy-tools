@@ -2,7 +2,7 @@ import * as crypto from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 
-import type { MdBoilerplateCliKind } from './metadataBoilerplateNames';
+import type { MdBoilerplateCliKind } from './edtBoilerplateNames';
 import { normalizeTemplateTypeToXml, writeEdtTemplatePayload } from './edtTemplateScaffold';
 
 export type EdtRegisterKind =

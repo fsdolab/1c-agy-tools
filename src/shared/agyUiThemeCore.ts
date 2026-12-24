@@ -6,14 +6,12 @@
 export type AgyVisualStyle = 'agy-studio' | 'classic';
 export type AgyAccentTheme = 'teal-indigo' | 'amber-1c';
 export type FormEditorLayoutPreset = 'studio' | 'edt-classic';
-export type MetadataNavigatorMode = 'studio' | 'native';
 export type AgyColorThemeKind = 'light' | 'dark' | 'highContrast' | 'highContrastLight';
 
 export interface AgyUiThemeConfig {
 	readonly visualStyle: AgyVisualStyle;
 	readonly accentTheme: AgyAccentTheme;
 	readonly formLayoutPreset: FormEditorLayoutPreset;
-	readonly metadataNavigatorMode: MetadataNavigatorMode;
 	readonly colorThemeKind?: AgyColorThemeKind;
 }
 
@@ -39,7 +37,6 @@ export const DEFAULT_AGY_UI_THEME: AgyUiThemeConfig = {
 	visualStyle: 'agy-studio',
 	accentTheme: 'teal-indigo',
 	formLayoutPreset: 'studio',
-	metadataNavigatorMode: 'studio',
 };
 
 export function normalizeAgyVisualStyle(raw: unknown): AgyVisualStyle {
@@ -54,10 +51,6 @@ export function normalizeFormLayoutPreset(raw: unknown): FormEditorLayoutPreset 
 	return raw === 'edt-classic' ? 'edt-classic' : 'studio';
 }
 
-export function normalizeMetadataNavigatorMode(raw: unknown): MetadataNavigatorMode {
-	return raw === 'native' ? 'native' : 'studio';
-}
-
 export function normalizeAgyColorThemeKind(raw: unknown): AgyColorThemeKind | undefined {
 	if (raw === 'light' || raw === 'dark' || raw === 'highContrast' || raw === 'highContrastLight') {
 		return raw;
@@ -69,7 +62,6 @@ export function normalizeAgyUiTheme(raw?: {
 	visualStyle?: unknown;
 	accentTheme?: unknown;
 	formLayoutPreset?: unknown;
-	metadataNavigatorMode?: unknown;
 	colorThemeKind?: unknown;
 }): AgyUiThemeConfig {
 	const colorThemeKind = normalizeAgyColorThemeKind(raw?.colorThemeKind);
@@ -77,7 +69,6 @@ export function normalizeAgyUiTheme(raw?: {
 		visualStyle: normalizeAgyVisualStyle(raw?.visualStyle),
 		accentTheme: normalizeAgyAccentTheme(raw?.accentTheme),
 		formLayoutPreset: normalizeFormLayoutPreset(raw?.formLayoutPreset),
-		metadataNavigatorMode: normalizeMetadataNavigatorMode(raw?.metadataNavigatorMode),
 	};
 	return colorThemeKind ? { ...base, colorThemeKind } : base;
 }

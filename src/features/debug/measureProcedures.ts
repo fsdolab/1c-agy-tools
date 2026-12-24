@@ -5,7 +5,7 @@
  * @module measureProcedures
  */
 
-import { declaredMethodName } from '../../shared/bslDeclaration';
+import { declaredMethodName } from '../../shared/runtime/conventions';
 
 /** Имя псевдо-группы для строк замера, находящихся вне процедур и функций (тело модуля). */
 export const MODULE_BODY_PROCEDURE_NAME = '<Тело модуля>';
@@ -46,7 +46,7 @@ const END_METHOD_RE = /^\s*(?:КонецПроцедуры|КонецФункц�
 /**
  * Находит границы всех процедур и функций в исходном тексте BSL-модуля.
  *
- * Использует {@link declaredMethodName} из `bslDeclaration.ts` (поддерживаются
+ * Использует {@link declaredMethodName} из `runtime/conventions.ts` (поддерживаются
  * `Процедура`/`Функция`/`Procedure`/`Function`, в том числе `Асинх`/`Async`).
  * Номера строк `startLine` и `endLine` — 1-based и включительные.
  */

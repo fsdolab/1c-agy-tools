@@ -73,12 +73,33 @@ def get_db_config() -> dict:
     }
 
 
+def _load_embedding_model():
+    os.environ.setdefault("HF_HUB_DISABLE_PROGRESS_BARS", "1")
+    os.environ.setdefault("TOKENIZERS_PARALLELISM", "false")
+    try:
+        from transformers.utils import logging as hf_logging  # type: ignore
+        hf_logging.disable_progress_bar()
+    except Exception:
+        pass
+    from sentence_transformers import SentenceTransformer
+
+    model_name = (os.getenv("RAG_EMBEDDING_MODEL") or "intfloat/multilingual-e5-large").strip()
+    if not model_name:
+        model_name = "intfloat/multilingual-e5-large"
+    offline_only = (os.getenv("HF_HUB_OFFLINE") or "").strip().lower() in {"1", "true", "yes"}
+    try:
+        return SentenceTransformer(model_name, local_files_only=True)
+    except Exception:
+        if offline_only:
+            raise
+        return SentenceTransformer(model_name)
+
+
 def get_embedding(text: str) -> list[float]:
     try:
-        from sentence_transformers import SentenceTransformer
         if not hasattr(get_embedding, "_model"):
-            get_embedding._model = SentenceTransformer("intfloat/multilingual-e5-large")
-        vec = get_embedding._model.encode(text, normalize_embeddings=True)
+            get_embedding._model = _load_embedding_model()
+        vec = get_embedding._model.encode(text, normalize_embeddings=True, show_progress_bar=False)
         return vec.tolist()
     except Exception:
         import hashlib, math

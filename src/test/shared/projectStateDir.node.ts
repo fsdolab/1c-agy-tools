@@ -1,4 +1,5 @@
 import * as assert from 'node:assert/strict';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { test } from 'node:test';
 import {
@@ -7,6 +8,8 @@ import {
 	AGT_HOOKS_REL_PATH,
 	AGT_INCREMENTAL_XML_REL_DIR,
 	AGT_PIPELINES_REL_PATH,
+	HOOKS_SCHEMA,
+	PIPELINES_SCHEMA,
 	PROJECT_STATE_DIR,
 	projectStatePath,
 } from '../../shared/projectStateDir';
@@ -33,4 +36,29 @@ test('projectStatePath собирает путь внутри <projectRoot>/.agt
 		projectStatePath(String.raw`C:\proj`, 'ib-state', 'abcd.json'),
 		path.join(String.raw`C:\proj`, '.agt', 'ib-state', 'abcd.json')
 	);
+});
+
+test('HOOKS_SCHEMA и PIPELINES_SCHEMA экспортируются из pure-Node projectStateDir, а pipelineEngine/hooksEngine не тянут vscode', () => {
+	assert.match(HOOKS_SCHEMA, /\/resources\/schemas\/hooks\.schema\.json$/);
+	assert.match(PIPELINES_SCHEMA, /\/resources\/schemas\/pipelines\.schema\.json$/);
+
+	const repoRoot = path.resolve(__dirname, '..', '..', '..');
+	const pureNodeFiles = [
+		'src/shared/projectStateDir.ts',
+		'src/shared/pipelines/pipelineEngine.ts',
+		'src/shared/hooks/hooksEngine.ts',
+	];
+	for (const rel of pureNodeFiles) {
+		const content = fs.readFileSync(path.join(repoRoot, rel), 'utf8');
+		assert.equal(
+			/(?:from\s+['"]vscode['"]|require\(['"]vscode['"]\))/.test(content),
+			false,
+			`${rel} must not import or require vscode`
+		);
+		assert.equal(
+			content.includes('serviceFilesCatalog'),
+			false,
+			`${rel} must not import vscode-dependent serviceFilesCatalog`
+		);
+	}
 });

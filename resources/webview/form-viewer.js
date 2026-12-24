@@ -1,30 +1,35 @@
 // Просмотр управляемой формы: дерево элементов, схематичное превью, данные формы и свойства.
-// Модель приходит из нативного парсера EDT через window.__FORM_DATA__.
+// Модель приходит из нативного парсера EDT через сообщение `init`.
 
 (function () {
 	'use strict';
 
 	const vscode = acquireVsCodeApi();
-	const data = window.__FORM_DATA__ || {};
+	let data = {};
 
-	// Форма объекта поставщика без изменения: правка запрещена, показываем причину
-	(function showReadonlyNotice() {
+	function syncReadonlyNotice(reason) {
 		const notice = document.getElementById('readonlyNotice');
-		if (notice && data.readonlyReason) {
-			notice.textContent = data.readonlyReason;
-			notice.classList.remove('hidden');
+		if (!notice) {
+			return;
 		}
-	})();
-	let content = data.content || {};
+		if (reason) {
+			notice.textContent = reason;
+			notice.classList.remove('hidden');
+		} else {
+			notice.textContent = '';
+			notice.classList.add('hidden');
+		}
+	}
+	let content = {};
 	// Умолчания раскладки: в файле лежит только изменённое, поэтому пустое свойство берём отсюда.
-	const layoutDefaults = data.layoutDefaults || {};
+	let layoutDefaults = {};
 	// Без заголовка платформа подписывает поле синонимом реквизита, а не именем элемента.
-	let dataPathTitles = data.dataPathTitles || {};
+	let dataPathTitles = {};
 	// Типы реквизитов объекта: в модели формы их нет, они приходят из структуры объекта-владельца.
-	let dataPathTypes = data.dataPathTypes || {};
+	let dataPathTypes = {};
 	// Дерево полей основного реквизита и ссылочных реквизитов формы.
-	let ownerAttributeTree = data.ownerAttributeTree || {};
-	const canEditAttributes = Boolean(data.canEditAttributes);
+	let ownerAttributeTree = {};
+	let canEditAttributes = false;
 	const normalizeTypeCatalog = (raw) => ({
 		primitives: Array.isArray(raw && raw.primitives) ? raw.primitives : [],
 		categories: Array.isArray(raw && raw.categories) ? raw.categories : [],
@@ -34,37 +39,32 @@
 		parameterizedObject: Array.isArray(raw && raw.parameterizedObject) ? raw.parameterizedObject : [],
 		parameterizedItems: Array.isArray(raw && raw.parameterizedItems) ? raw.parameterizedItems : [],
 	});
-	let typeCatalog = normalizeTypeCatalog(data.typeCatalog);
-	let globalCommands = normalizeGlobalCommands(data.globalCommands);
-	let globalCommandsLoaded = Boolean(data.globalCommands);
+	let typeCatalog = normalizeTypeCatalog(undefined);
+	let globalCommands = normalizeGlobalCommands(undefined);
+	let globalCommandsLoaded = false;
 	let typeCatalogRequested = false;
 	let globalCommandsRequested = false;
 	let commandInterfaceAvailableRequested = false;
-	let commandInterfaceAvailableLoaded = Boolean(
-		data.content &&
-		data.content.commandInterface &&
-		Array.isArray(data.content.commandInterface.availableCommands) &&
-		data.content.commandInterface.availableCommands.length > 0
-	);
+	let commandInterfaceAvailableLoaded = false;
 	let refreshOpenTypeEditorModal = null;
-	const formEventsSpec = data.formEventsSpec || [];
+	let formEventsSpec = [];
 	// Кнопку без заголовка платформа подписывает синонимом команды, на которую та ссылается.
-	let commandTitles = data.commandTitles || {};
+	let commandTitles = {};
 	// Кнопки этих команд платформа держит у правого края панели: своего выравнивания у них нет.
-	const commandsAtRight = new Set(data.commandsAtRight || []);
+	let commandsAtRight = new Set();
 	// Чем платформа наполнит командную панель самой формы: в файле формы этого набора нет.
-	let autoCommandBar = data.autoCommandBar || [];
+	let autoCommandBar = [];
 	// Полный список стандартных команд (с признаком onForm) для подвкладки «Стандартные команды».
-	let allStandardCommands = Array.isArray(data.allStandardCommands) ? data.allStandardCommands : [];
+	let allStandardCommands = [];
 	// То же для панели таблицы: набор идёт по виду её данных, а не по главному реквизиту формы.
-	const tableCommandBar = data.tableCommandBar || {};
-	let tableKinds = data.tableKinds || {};
-	let canUndo = Boolean(data.canUndo);
-	let canRedo = Boolean(data.canRedo);
+	let tableCommandBar = {};
+	let tableKinds = {};
+	let canUndo = false;
+	let canRedo = false;
 	let lastSelectionScope = 'items';
 	let formSearchQuery = '';
 	// Набор бывает пустым и у снятого вида: пометку ставим только там, где он не снят вовсе.
-	const autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
+	let autoCommandBarKnown = false;
 	// Панели самой формы: набор платформы достаётся им, а не панелям таблиц внутри формы.
 	const formOwnBars = new Set();
 	// Панели и группы кнопок, которым тот же набор достаётся записанным источником команд.
@@ -228,11 +228,6 @@
 	};
 
 	const initialCollapsedAttrs = new Set();
-	for (const attr of content.attributes || []) {
-		if (attr.name && !attr.main && ownerAttributeTree[attr.name] && !(attr.columns && attr.columns.length > 0)) {
-			initialCollapsedAttrs.add('attr.' + attr.name);
-		}
-	}
 
 	const state = {
 		selected: null,
@@ -303,9 +298,7 @@
 		Like: 'Подобно',
 		NotLike: 'Не подобно',
 	};
-	const CA_COMPARISON_OPTIONS = Array.isArray(data.caComparisonTypes) && data.caComparisonTypes.length > 0
-		? data.caComparisonTypes
-		: DEFAULT_CA_COMPARISON_TYPES;
+	let CA_COMPARISON_OPTIONS = DEFAULT_CA_COMPARISON_TYPES;
 	const CA_APPEARANCE_PARAMS = [
 		{ key: 'ЦветФона', enKey: 'BackColor', label: 'Цвет фона', type: 'color' },
 		{ key: 'ЦветТекста', enKey: 'TextColor', label: 'Цвет текста', type: 'color' },
@@ -421,9 +414,7 @@
 		{ kind: 'PictureDecoration', label: 'Декорация - Картинка' },
 		{ kind: 'Addition', label: 'Дополнение элемента формы' },
 	];
-	let formItemTypeCatalog = Array.isArray(data.itemTypeCatalog) && data.itemTypeCatalog.length > 0
-		? data.itemTypeCatalog
-		: DEFAULT_FORM_ITEM_TYPE_CATALOG;
+	let formItemTypeCatalog = DEFAULT_FORM_ITEM_TYPE_CATALOG;
 
 	const CHILD_KIND_ALIASES = {
 		Button: 'Button',
@@ -516,7 +507,7 @@
 		});
 	}
 
-	let tree = withKeys(content.items, '');
+	let tree = [];
 
 	/**
 	 * Типы реквизитов по пути к данным.
@@ -543,7 +534,7 @@
 		return out;
 	}
 
-	let dataTypes = attributeTypes();
+	let dataTypes = new Map();
 
 	function typeLabel(type) {
 		return TYPE_LABELS[type] || type || 'Элемент';
@@ -4102,11 +4093,6 @@
 		});
 	}
 
-	applyAgyUiTheme(data.uiTheme);
-	renderEngineBadgeAndCounts();
-	renderBreadcrumbs();
-	syncStudioDock(state.leftTab === 'cmdInterface' ? 'cmdInterface' : 'elements');
-
 	const caOpenBtn = document.getElementById('conditionalAppearanceBtn');
 	if (caOpenBtn) {
 		caOpenBtn.addEventListener('click', () => {
@@ -4741,7 +4727,12 @@
 			return;
 		}
 		if (event.data.type === 'agyThemeChanged' && event.data.uiTheme) {
+			data = Object.assign({}, data, { uiTheme: event.data.uiTheme });
 			applyAgyUiTheme(event.data.uiTheme);
+			return;
+		}
+		if (event.data.type === 'init') {
+			hydrateFormViewer(event.data.payload || event.data);
 			return;
 		}
 		if (event.data.type === 'commandPickerData') {
@@ -5007,11 +4998,74 @@
 		}
 	});
 
-	syncCfeBanner();
-	renderTree();
-	renderPreview();
-	renderData();
-	renderCommandInterface();
+	let hydratedOnce = false;
+	function hydrateFormViewer(payload) {
+		data = payload || {};
+		syncReadonlyNotice(data.readonlyReason);
+		content = data.content || {};
+		layoutDefaults = data.layoutDefaults || {};
+		dataPathTitles = data.dataPathTitles || {};
+		dataPathTypes = data.dataPathTypes || {};
+		ownerAttributeTree = data.ownerAttributeTree || {};
+		canEditAttributes = Boolean(data.canEditAttributes);
+		typeCatalog = normalizeTypeCatalog(data.typeCatalog);
+		globalCommands = normalizeGlobalCommands(data.globalCommands);
+		globalCommandsLoaded = Boolean(data.globalCommands);
+		typeCatalogRequested = false;
+		globalCommandsRequested = false;
+		commandInterfaceAvailableRequested = false;
+		commandInterfaceAvailableLoaded = Boolean(
+			data.content &&
+			data.content.commandInterface &&
+			Array.isArray(data.content.commandInterface.availableCommands) &&
+			data.content.commandInterface.availableCommands.length > 0
+		);
+		formEventsSpec = data.formEventsSpec || [];
+		commandTitles = data.commandTitles || {};
+		commandsAtRight = new Set(data.commandsAtRight || []);
+		autoCommandBar = data.autoCommandBar || [];
+		allStandardCommands = Array.isArray(data.allStandardCommands) ? data.allStandardCommands : [];
+		tableCommandBar = data.tableCommandBar || {};
+		tableKinds = data.tableKinds || {};
+		canUndo = Boolean(data.canUndo);
+		canRedo = Boolean(data.canRedo);
+		autoCommandBarKnown = Boolean(data.autoCommandBarKnown);
+		CA_COMPARISON_OPTIONS = Array.isArray(data.caComparisonTypes) && data.caComparisonTypes.length > 0
+			? data.caComparisonTypes
+			: DEFAULT_CA_COMPARISON_TYPES;
+		formItemTypeCatalog = Array.isArray(data.itemTypeCatalog) && data.itemTypeCatalog.length > 0
+			? data.itemTypeCatalog
+			: DEFAULT_FORM_ITEM_TYPE_CATALOG;
+		if (queryBuilderModal && typeof queryBuilderModal.setQlFunctions === 'function' && Array.isArray(data.qlFunctions)) {
+			queryBuilderModal.setQlFunctions(data.qlFunctions);
+		}
+		const formTitleEl = document.querySelector('.form-title');
+		if (formTitleEl && (data.formTitle || data.title)) {
+			formTitleEl.textContent = data.formTitle || data.title;
+		}
+		if (!hydratedOnce) {
+			state.collapsedAttrs.clear();
+			for (const attr of content.attributes || []) {
+				if (attr.name && !attr.main && ownerAttributeTree[attr.name] && !(attr.columns && attr.columns.length > 0)) {
+					state.collapsedAttrs.add('attr.' + attr.name);
+				}
+			}
+			hydratedOnce = true;
+		}
+		tree = withKeys(content.items, '');
+		dataTypes = attributeTypes();
+		syncUndoRedoButtons();
+		applyAgyUiTheme(data.uiTheme);
+		syncCfeBanner();
+		renderTree();
+		renderPreview();
+		renderData();
+		renderCommandInterface();
+		renderFormSearchResults();
+		renderEngineBadgeAndCounts();
+		renderBreadcrumbs();
+		syncStudioDock(state.leftTab === 'cmdInterface' ? 'cmdInterface' : 'elements');
+	}
 
 	function setUpAutoHostTheme() {
 		const previewPane = document.querySelector('.pane-preview');
@@ -9509,4 +9563,6 @@
 			},
 		};
 	}
+
+	vscode.postMessage({ type: 'ready' });
 })();

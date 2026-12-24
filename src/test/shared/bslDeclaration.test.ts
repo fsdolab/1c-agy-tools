@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
-import { declaredMethodName, declaresMethod, isMethodDeclaration } from '../../shared/bslDeclaration';
-import { findHandlerLine } from '../../features/metadata/formViewerPanel';
-import { adjustBreakpointLine } from '../../features/debug/bslBreakpoints';
+import { declaredMethodName, declaresMethod, isMethodDeclaration } from '../../shared/runtime/conventions';
+import { findHandlerLine } from '../../features/metadata/formStudioPanel';
+import { adjustExecutableLine } from '../../features/debug/native/metadata/bslLineAnalyzer';
 
 suite('объявление процедуры и функции', () => {
 	test('асинхронное объявление распознаётся на обоих языках', () => {
@@ -41,6 +41,6 @@ suite('объявление процедуры и функции', () => {
 			'	Ждать Подключение();',
 		];
 
-		assert.strictEqual(adjustBreakpointLine(lines, 2), 3);
+		assert.strictEqual(adjustExecutableLine(lines, 2), 3);
 	});
 });

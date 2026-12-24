@@ -7,7 +7,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { MetadataLeafTreeItem } from '../metadata/metadataTreeView';
+import { MetadataLeafTreeItem } from '../metadata/metadataNodeModels';
 import {
 	adoptObjectToEdtExtension,
 	allowedInterceptKindsForMethod,

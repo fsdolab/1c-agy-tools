@@ -3,9 +3,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { TodoPanelTreeDataProvider } from '../features/todo/todoPanelView';
-import { clearTodoCache, scanWorkspaceForTodos, type TodoEntry, type TodoScanResult } from '../features/todo/todoScanner';
-import type { ProjectScanRoot } from '../shared/workspaceProjects';
+import { TodoPanelTreeDataProvider } from '../features/todo/todoTreeProvider';
+import { clearTodoCache, scanWorkspaceForTodos, type TodoEntry, type TodoScanResult } from '../features/todo/todoEngine';
+import type { ProjectScanRoot } from '../shared/workspace/projectDiscovery';
 import { createMockExtensionContext } from './fixtures/mocks/vscodeMocks';
 
 function createTodoPanelFixtureWorkspace(): {

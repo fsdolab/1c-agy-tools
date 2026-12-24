@@ -9,14 +9,14 @@ const WEBVIEW = path.join('resources', 'webview');
 const FILE_EDITORS = [
 	{
 		name: 'пайплайны',
-		file: path.join('src', 'features', 'pipelines', 'pipelineEditorProvider.ts'),
+		file: path.join('src', 'features', 'pipelines', 'pipelineStudioProvider.ts'),
 		page: path.join(WEBVIEW, 'pipeline-editor.html'),
 		script: path.join(WEBVIEW, 'pipeline-editor.js'),
 		css: path.join(WEBVIEW, 'pipeline-editor.css'),
 	},
 	{
 		name: 'хуки',
-		file: path.join('src', 'features', 'hooks', 'hooksEditorProvider.ts'),
+		file: path.join('src', 'features', 'hooks', 'hooksStudioProvider.ts'),
 		page: path.join(WEBVIEW, 'hooks-editor.html'),
 		script: path.join(WEBVIEW, 'hooks-editor.js'),
 		css: path.join(WEBVIEW, 'hooks-editor.css'),
@@ -28,10 +28,10 @@ const FILE_EDITORS = [
  */
 const EDITORS = [...FILE_EDITORS];
 
-const PROFILE_EDITOR = path.join('src', 'features', 'profileEditor', 'profileEditorProvider.ts');
+const PROFILE_EDITOR = path.join('src', 'features', 'profileEditor', 'profileStudioProvider.ts');
 const PROFILE_PAGE = path.join(WEBVIEW, 'profile-editor.html');
 
-const CHROME = path.join('src', 'features', 'editors', 'webviewChrome.ts');
+const CHROME = path.join('src', 'shared', 'studio', 'studioPanelRegistry.ts');
 const CHROME_JS = path.join(WEBVIEW, 'editor-chrome.js');
 const CHROME_CSS = path.join(WEBVIEW, 'editor-chrome.css');
 

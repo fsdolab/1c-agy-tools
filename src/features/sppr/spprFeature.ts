@@ -6,12 +6,12 @@
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import { bundledSbslScriptPath, runElementScript } from '../../shared/elementScriptRunner';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { projectConfiguration } from '../../shared/projectConfiguration';
-import { currentRoot } from '../../shared/workspaceProjects';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { projectConfiguration } from '../../shared/workspace/projectContextAdapter';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
 import {
 	collectSpprTestReportStatus,
 	exportVanessaStepsForSppr,

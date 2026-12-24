@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
 import { existsSync, readFileSync } from 'node:fs';
-import { SETTING_DEFAULTS, TESTS_SUBDIRS, testsSubPath } from '../../shared/pathDefaults';
+import { SETTING_DEFAULTS, TESTS_SUBDIRS, testsSubPath } from '../../shared/runtime/conventions';
 
 /**
  * Находит package.json расширения, поднимаясь от каталога теста вверх.

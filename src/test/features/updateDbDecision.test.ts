@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { resolveUpdateDb } from '../../features/configuration/updateDbDecision';
+import { resolveUpdateDb } from '../../features/configuration/incrementalSyncCore';
 
 suite('обновление конфигурации БД после загрузки', () => {
 	test('явное значение из опций сильнее настройки', () => {

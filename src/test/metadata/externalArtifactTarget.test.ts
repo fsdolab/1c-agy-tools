@@ -1,7 +1,7 @@
 import * as assert from 'node:assert';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { externalArtifactTarget } from '../../features/metadata/externalArtifactTarget';
+import { externalArtifactTarget } from '../../features/metadata/metadataExternalCommands';
 
 const REPO = path.join(os.tmpdir(), 'repo-external');
 

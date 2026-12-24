@@ -21,7 +21,7 @@ import {
 	suggestExtensionSlug,
 	type FlatMigrationFsOps,
 } from '../../features/ibases/edtWorkspaceLayout';
-import { invalidateProjectLayout, resolveProjectLayout } from '../../shared/projectLayout';
+import { invalidateProjectLayout, resolveProjectLayout } from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 async function withTempDir(fn: (dir: string) => Promise<void> | void): Promise<void> {

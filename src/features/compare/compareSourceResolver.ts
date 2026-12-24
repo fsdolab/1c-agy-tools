@@ -16,17 +16,17 @@ import * as fssync from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { parseDotEnv } from '../../shared/dotEnv';
-import { findEdtInstallations, pickEdtInstallation } from '../../shared/edtLocator';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
+import { findEdtInstallations, pickEdtInstallation } from '../../shared/runtime/edtInstallLocator';
 import {
 	parseServerVersionMismatch,
 	platformInstallRoots,
 	readCestartDefaultVersion,
 	resolveEffectivePlatformVersion,
 	resolvePlatformBinaryInRoots,
-} from '../../shared/platformBinary';
-import { decodeProcessOutput, ProcessOutputDecoder } from '../../shared/processOutput';
-import { describeMarker, directoryKey, parseDotProjectXml, parseProjectPmf } from '../../shared/projectLayout';
+} from '../../shared/runtime/platformLocator';
+import { decodeProcessOutput, ProcessOutputDecoder } from '../../shared/runtime/processExecutor';
+import { describeMarker, directoryKey, parseDotProjectXml, parseProjectPmf } from '../../shared/workspace/layoutScanner';
 import {
 	assertSafeDevIbConnection,
 	parseAllowedDbs,

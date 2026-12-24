@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import * as path from 'node:path';
-import { ProcessOutputDecoder, decodeProcessOutput, looksUtf16le, pickFallbackEncoding, scanUtf8 } from '../../shared/processOutput';
+import { ProcessOutputDecoder, decodeProcessOutput, looksUtf16le, pickFallbackEncoding, scanUtf8 } from '../../shared/runtime/processExecutor';
 
 const PHRASE = 'Требуемая версия OneScript: 2.0.0';
 const MIXED = 'compile - Сборка cf-файла из исходников.';

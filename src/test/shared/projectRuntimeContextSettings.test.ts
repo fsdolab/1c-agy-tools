@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as path from 'node:path';
 import * as vscode from 'vscode';
 import { ProjectRuntimeContext } from '../../shared/projectRuntimeContext';
-import { DEFAULT_PATHS } from '../../shared/pathDefaults';
-import { sameProjectRoot } from '../../shared/workspaceProjects';
+import { DEFAULT_PATHS } from '../../shared/runtime/conventions';
+import { sameProjectRoot } from '../../shared/workspace/projectDiscovery';
 
 type GetConfiguration = typeof vscode.workspace.getConfiguration;
 

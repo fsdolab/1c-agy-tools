@@ -8,8 +8,8 @@ import {
 	ensureReleaseComponent,
 	installReleaseAsset,
 	type ReleaseComponentSpec,
-} from '../../shared/githubReleaseLoader';
-import { ComponentBusyError } from '../../shared/cacheDir';
+} from '../../shared/runtime/componentDownloader';
+import { ComponentBusyError } from '../../shared/runtime/componentDownloaderCore';
 
 async function waitFor(condition: () => boolean, limitMs = 5000): Promise<void> {
 	const deadline = Date.now() + limitMs;

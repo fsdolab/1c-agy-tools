@@ -19,10 +19,9 @@ import {
 	listRelationKinds,
 	neighboursOf,
 	nodesInSubsystem,
-} from '../../features/metadata/er/erFilters';
-import { exportDrawio } from '../../features/metadata/er/erExporters/drawioExporter';
-import { exportMermaid } from '../../features/metadata/er/erExporters/mermaidExporter';
-import type { ErExportRequest, ErGraph, ErScope } from '../../features/metadata/er/erTypes';
+} from '../../features/metadata/erModel';
+import { exportDrawio, exportMermaid } from '../../features/metadata/erExporters';
+import type { ErExportRequest, ErGraph, ErScope } from '../../features/metadata/erModel';
 
 const FIXTURE_PATH = resolveFixturePath('er/ssl31-anketirovanie.json');
 
@@ -69,7 +68,7 @@ function makeScope(partial: Partial<ErScope> & Pick<ErScope, 'kind'>): ErScope {
 	};
 }
 
-suite('er/erFilters (фикстура SSL3.1: _ДемоАнкетирование)', () => {
+suite('erModel фильтрация (фикстура SSL3.1: _ДемоАнкетирование)', () => {
 	test('фикстура содержит ожидаемые опорные узлы и связи', () => {
 		const keys = new Set(graph.nodes.map((n) => n.key));
 		for (const expected of [

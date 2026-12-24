@@ -19,7 +19,7 @@ import {
 	readAgyUiThemeConfig,
 	type AgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
-import { logger } from '../../shared/logger';
+import { logger } from '../../shared/runtime/structuredLogger';
 import {
 	commandModuleFileOf,
 	configurationModuleFile,
@@ -28,14 +28,20 @@ import {
 	moduleFileOf,
 	templateContentFileOf,
 	type ModuleKind,
-} from '../../shared/objectPaths';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { registerFormPanel } from '../editors/formPanels';
-import { beginOpenPanel, endOpenPanel, revealOpenPanel, trackOpenPanel, type OpenPanelKind } from '../editors/openPanels';
-import { openSpreadsheetPanel } from '../spreadsheet/openSpreadsheetPanel';
-import { classifyTemplateContent, findTemplateContent } from '../spreadsheet/templateContent';
-import { ensureBslModuleFile } from './bslModuleFile';
-import { openDcsEditorPanel } from './dcsEditorPanel';
+} from '../../shared/workspace/metadataPaths';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import {
+	beginOpenPanel,
+	endOpenPanel,
+	registerFormPanel,
+	revealOpenPanel,
+	trackOpenPanel,
+	type OpenPanelKind,
+} from '../../shared/studio/studioPanelRegistry';
+import { openSpreadsheetPanel } from '../spreadsheet/spreadsheetStudioPanel';
+import { classifyTemplateContent, findTemplateContent } from '../spreadsheet/spreadsheetTemplateCatalog';
+import { ensureBslModuleFile } from './metadataTemplateGenerators';
+import { openDcsEditorPanel } from './dcsStudioPanel';
 import { resolveDcsTemplatePath } from './edtDcsModel';
 import { getEdtEnumLabels } from './edtEnumCatalog';
 import {
@@ -93,13 +99,13 @@ import {
 	type EdtSchemaContext,
 } from './edtObjectSchema';
 import { findEdtSourceRoot, readEdtSupportRules, type EdtObjectSupportInfo } from './edtSupportRules';
-import { openFormViewer } from './formViewerPanel';
+import { openFormViewer } from './formStudioPanel';
 import {
 	metadataFileVersion,
 	notifyMetadataFilesChanged,
 	watchMetadataFile,
 	type MetadataFileWatch,
-} from './metadataFileChanges';
+} from './metadataFileSync';
 import { openPredefinedEditorPanel } from './predefinedEditorPanel';
 import { isPredefinedSupportedKind } from './predefinedSpec';
 import { openRoleRightsPanel } from './roleRightsPanel';

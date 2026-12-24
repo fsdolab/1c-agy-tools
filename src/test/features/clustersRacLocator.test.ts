@@ -2,8 +2,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { describeRacNotFound, findRac } from '../../features/clusters/racLocator';
-import { platformBinaryFileName } from '../../shared/platformBinary';
+import { describeRacNotFound, findRac } from '../../features/clusters/engine/racBinaryLocator';
+import { platformBinaryFileName } from '../../shared/runtime/platformLocator';
 
 /** Имя файла утилиты для текущей ОС: на Windows это rac.exe. */
 const RAC_FILE = platformBinaryFileName('rac', process.platform);

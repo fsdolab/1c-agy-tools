@@ -21,7 +21,7 @@ import {
 	isEdtProject,
 	enclosingEdtProject,
 	sourceEntry,
-} from '../../shared/projectLayout';
+} from '../../shared/workspace/layoutScanner';
 
 /** Рабочие области с исходным кодом в форматах EDT и конфигуратора. */
 const FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/projectLayout');

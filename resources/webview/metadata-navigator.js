@@ -1,5 +1,5 @@
 // 1C-AGY Studio — Webview-навигатор метаданных.
-// Работает поверх MetadataTreeDataProvider через postMessage без дублирования парсинга.
+// Работает поверх MetadataNavigatorController через postMessage без дублирования парсинга.
 
 (function () {
 	'use strict';
@@ -154,7 +154,6 @@
 	const subsystemsBtn = document.getElementById('subsystemsBtn');
 	const subsystemsCountBadge = document.getElementById('subsystemsCountBadge');
 	const collapseAllBtn = document.getElementById('collapseAllBtn');
-	const toggleModeBtn = document.getElementById('toggleModeBtn');
 	const searchInput = document.getElementById('searchInput');
 	const searchClearBtn = document.getElementById('searchClearBtn');
 	const categoryChipsBar = document.getElementById('categoryChipsBar');
@@ -1152,12 +1151,6 @@
 			}
 			renderTree();
 			vscode.postMessage({ type: 'collapseAll' });
-		});
-	}
-
-	if (toggleModeBtn) {
-		toggleModeBtn.addEventListener('click', function () {
-			vscode.postMessage({ type: 'toggleMode' });
 		});
 	}
 

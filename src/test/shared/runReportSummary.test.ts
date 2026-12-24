@@ -2,7 +2,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { readRunSummary, formatRunSummary } from '../../features/testing/runReportSummary';
+import { readRunSummary, formatRunSummary } from '../../features/testing/core/reportParsers';
 
 const JUNIT_MIXED = `<?xml version="1.0" encoding="UTF-8"?>
 <testsuites>

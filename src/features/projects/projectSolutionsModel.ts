@@ -16,14 +16,14 @@
 import * as fs from 'node:fs/promises';
 import type { Dirent } from 'node:fs';
 import * as path from 'node:path';
-import { parseDotEnv } from '../../shared/dotEnv';
+import { parseDotEnv } from '../../shared/runtime/envConfigStore';
 import { parseInfobaseLinksJson, type InfobaseLinkEntry, type InfobaseLinksFile } from '../../shared/infobaseLinksContract';
 import {
 	describeMarker,
 	parseDotProjectXml,
 	parseProjectPmf,
 	type EdtProjectNature,
-} from '../../shared/projectLayout';
+} from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 import { isHiddenRoot, normalizeHiddenRoots } from './projectRemovalCore';
 
@@ -252,6 +252,8 @@ const markerHeadCache = new Map<string, CachedEntry<MarkerHeadParsed | undefined
 const dirScanCache = new Map<string, CachedDirScan>();
 const externalCache = new Map<string, CachedEntry<ExternalInspectResult>>();
 
+type StatMemo = Map<string, Promise<number | undefined>>;
+
 /** Сбрасывает внутренний mtimeMs-кэш модели решений (для тестов). */
 export function clearProjectSolutionsModelCache(): void {
 	dotProjectCache.clear();
@@ -263,13 +265,24 @@ export function clearProjectSolutionsModelCache(): void {
 	externalCache.clear();
 }
 
-async function statMtimeMs(filePath: string): Promise<number | undefined> {
-	try {
-		const st = await fs.stat(filePath);
-		return st.mtimeMs;
-	} catch {
-		return undefined;
+function statMtimeMs(filePath: string, statMemo?: StatMemo): Promise<number | undefined> {
+	if (!statMemo) {
+		return fs.stat(filePath).then(
+			(st) => st.mtimeMs,
+			() => undefined
+		);
 	}
+	const key = solutionPathKey(filePath);
+	const cached = statMemo.get(key);
+	if (cached) {
+		return cached;
+	}
+	const pending = fs.stat(filePath).then(
+		(st) => st.mtimeMs,
+		() => undefined
+	);
+	statMemo.set(key, pending);
+	return pending;
 }
 
 async function readHeadAsync(filePath: string): Promise<string | undefined> {
@@ -287,10 +300,10 @@ async function readHeadAsync(filePath: string): Promise<string | undefined> {
 	}
 }
 
-async function readDotProjectCached(dir: string): Promise<DotProjectParsed | undefined> {
+async function readDotProjectCached(dir: string, statMemo?: StatMemo): Promise<DotProjectParsed | undefined> {
 	const file = path.join(dir, '.project');
 	const key = solutionPathKey(file);
-	const mtimeMs = await statMtimeMs(file);
+	const mtimeMs = await statMtimeMs(file, statMemo);
 	if (mtimeMs === undefined) {
 		dotProjectCache.delete(key);
 		return undefined;
@@ -305,10 +318,10 @@ async function readDotProjectCached(dir: string): Promise<DotProjectParsed | und
 	return value;
 }
 
-async function readPmfCached(dir: string): Promise<PmfParsed | undefined> {
+async function readPmfCached(dir: string, statMemo?: StatMemo): Promise<PmfParsed | undefined> {
 	const file = path.join(dir, PMF_REL_PATH);
 	const key = solutionPathKey(file);
-	const mtimeMs = await statMtimeMs(file);
+	const mtimeMs = await statMtimeMs(file, statMemo);
 	if (mtimeMs === undefined) {
 		pmfCache.delete(key);
 		return undefined;
@@ -339,10 +352,10 @@ function pickDefaultLink(linksFile: InfobaseLinksFile): LinkedInfobaseSummary | 
 	return { name: chosen.name, connect: chosen.connect };
 }
 
-async function readInfobaseLinkCached(dir: string): Promise<LinkedInfobaseSummary | undefined> {
+async function readInfobaseLinkCached(dir: string, statMemo?: StatMemo): Promise<LinkedInfobaseSummary | undefined> {
 	const file = path.join(dir, AGT_INFOBASE_LINKS_REL_PATH);
 	const key = solutionPathKey(file);
-	const mtimeMs = await statMtimeMs(file);
+	const mtimeMs = await statMtimeMs(file, statMemo);
 	if (mtimeMs === undefined) {
 		infobaseLinksCache.delete(key);
 		return undefined;
@@ -357,10 +370,10 @@ async function readInfobaseLinkCached(dir: string): Promise<LinkedInfobaseSummar
 	return value;
 }
 
-async function readDotEnvCached(dir: string): Promise<Map<string, string> | undefined> {
+async function readDotEnvCached(dir: string, statMemo?: StatMemo): Promise<Map<string, string> | undefined> {
 	const file = path.join(dir, '.env');
 	const key = solutionPathKey(file);
-	const mtimeMs = await statMtimeMs(file);
+	const mtimeMs = await statMtimeMs(file, statMemo);
 	if (mtimeMs === undefined) {
 		dotEnvCache.delete(key);
 		return undefined;
@@ -379,9 +392,13 @@ async function readDotEnvCached(dir: string): Promise<Map<string, string> | unde
 	return value;
 }
 
-async function readMarkerHeadCached(file: string, format: 'edt' | 'designer'): Promise<MarkerHeadParsed | undefined> {
+async function readMarkerHeadCached(
+	file: string,
+	format: 'edt' | 'designer',
+	statMemo?: StatMemo
+): Promise<MarkerHeadParsed | undefined> {
 	const key = solutionPathKey(file);
-	const mtimeMs = await statMtimeMs(file);
+	const mtimeMs = await statMtimeMs(file, statMemo);
 	if (mtimeMs === undefined) {
 		markerHeadCache.delete(key);
 		return undefined;
@@ -396,9 +413,9 @@ async function readMarkerHeadCached(file: string, format: 'edt' | 'designer'): P
 	return value;
 }
 
-async function inspectDirCached(dir: string): Promise<CachedDirScan | undefined> {
+async function inspectDirCached(dir: string, statMemo?: StatMemo): Promise<CachedDirScan | undefined> {
 	const key = solutionPathKey(dir);
-	const mtimeMs = await statMtimeMs(dir);
+	const mtimeMs = await statMtimeMs(dir, statMemo);
 	if (mtimeMs === undefined) {
 		dirScanCache.delete(key);
 		return undefined;
@@ -465,7 +482,11 @@ async function inspectDirCached(dir: string): Promise<CachedDirScan | undefined>
 	return result;
 }
 
-async function inspectExternalObjectsCached(dir: string, dirScan: CachedDirScan): Promise<ExternalInspectResult> {
+async function inspectExternalObjectsCached(
+	dir: string,
+	dirScan: CachedDirScan,
+	statMemo?: StatMemo
+): Promise<ExternalInspectResult> {
 	const key = solutionPathKey(dir);
 	const hit = externalCache.get(key);
 	if (hit && hit.mtimeMs === dirScan.mtimeMs) {
@@ -484,7 +505,7 @@ async function inspectExternalObjectsCached(dir: string, dirScan: CachedDirScan)
 		const epNames: string[] = [];
 		for (const e of epEntries) {
 			if (e.isDirectory()) {
-				const mtime = await statMtimeMs(path.join(epDir, e.name, `${e.name}.mdo`));
+				const mtime = await statMtimeMs(path.join(epDir, e.name, `${e.name}.mdo`), statMemo);
 				if (mtime !== undefined) {
 					epNames.push(e.name);
 				}
@@ -493,7 +514,7 @@ async function inspectExternalObjectsCached(dir: string, dirScan: CachedDirScan)
 		const erNames: string[] = [];
 		for (const e of erEntries) {
 			if (e.isDirectory()) {
-				const mtime = await statMtimeMs(path.join(erDir, e.name, `${e.name}.mdo`));
+				const mtime = await statMtimeMs(path.join(erDir, e.name, `${e.name}.mdo`), statMemo);
 				if (mtime !== undefined) {
 					erNames.push(e.name);
 				}
@@ -516,7 +537,7 @@ async function inspectExternalObjectsCached(dir: string, dirScan: CachedDirScan)
 	// Проверка внешнего объекта Конфигуратора (<Name>.xml)
 	const baseName = path.basename(dir);
 	const candidateXml = path.join(dir, `${baseName}.xml`);
-	const xmlMtime = await statMtimeMs(candidateXml);
+	const xmlMtime = await statMtimeMs(candidateXml, statMemo);
 	if (xmlMtime !== undefined) {
 		const head = await readHeadAsync(candidateXml);
 		if (head) {
@@ -562,19 +583,23 @@ interface RawProjectRecord {
 	readonly workspaceFolderRoot?: string;
 }
 
-async function resolveEnvProjectRoot(dir: string, envMap: Map<string, string>): Promise<string | undefined> {
+async function resolveEnvProjectRoot(
+	dir: string,
+	envMap: Map<string, string>,
+	statMemo?: StatMemo
+): Promise<string | undefined> {
 	const raw = envMap.get('EDT_PROJECT_SRC')?.trim() || envMap.get('SYNC_CFG_EDT_DIR')?.trim();
 	if (!raw) {
 		return undefined;
 	}
 	const resolved = normalizeSolutionPath(path.isAbsolute(raw) ? raw : path.resolve(dir, raw));
-	if ((await statMtimeMs(path.join(resolved, DIRECT_EDT_CFG_MARKER))) !== undefined) {
+	if ((await statMtimeMs(path.join(resolved, DIRECT_EDT_CFG_MARKER), statMemo)) !== undefined) {
 		return path.basename(resolved).toLowerCase() === 'src' ? normalizeSolutionPath(path.dirname(resolved)) : resolved;
 	}
-	if ((await statMtimeMs(path.join(resolved, EDT_CFG_MARKER))) !== undefined) {
+	if ((await statMtimeMs(path.join(resolved, EDT_CFG_MARKER), statMemo)) !== undefined) {
 		return resolved;
 	}
-	if ((await statMtimeMs(path.join(resolved, DESIGNER_CFG_MARKER))) !== undefined) {
+	if ((await statMtimeMs(path.join(resolved, DESIGNER_CFG_MARKER), statMemo)) !== undefined) {
 		const parent = path.dirname(resolved);
 		if (path.basename(resolved) === 'cf' && path.basename(parent) === 'src') {
 			return normalizeSolutionPath(path.dirname(parent));
@@ -591,34 +616,35 @@ async function inspectProjectRoot(
 		readonly favoriteKeys: ReadonlySet<string>;
 		readonly currentKey: string | undefined;
 		readonly workspaceFolders: readonly string[];
-	}
+	},
+	statMemo?: StatMemo
 ): Promise<RawProjectRecord | undefined> {
 	const root = normalizeSolutionPath(rawRoot);
 	const key = solutionPathKey(root);
-	const dirScan = await inspectDirCached(root);
+	const dirScan = await inspectDirCached(root, statMemo);
 	if (!dirScan) {
 		return undefined;
 	}
 
 	const [dotProject, pmf, linkedInfobase, envMap, edtCfgHead, designerHead, designerSrcCfHead] = await Promise.all([
-		dirScan.hasDotProject ? readDotProjectCached(root) : Promise.resolve(undefined),
-		dirScan.hasDtInf ? readPmfCached(root) : Promise.resolve(undefined),
-		dirScan.hasAgt ? readInfobaseLinkCached(root) : Promise.resolve(undefined),
-		dirScan.hasDotEnv ? readDotEnvCached(root) : Promise.resolve(undefined),
-		dirScan.hasSrc ? readMarkerHeadCached(path.join(root, EDT_CFG_MARKER), 'edt') : Promise.resolve(undefined),
-		dirScan.hasDesignerXml ? readMarkerHeadCached(path.join(root, DESIGNER_CFG_MARKER), 'designer') : Promise.resolve(undefined),
-		dirScan.hasSrc ? readMarkerHeadCached(path.join(root, DESIGNER_SRC_CF_MARKER), 'designer') : Promise.resolve(undefined),
+		dirScan.hasDotProject ? readDotProjectCached(root, statMemo) : Promise.resolve(undefined),
+		dirScan.hasDtInf ? readPmfCached(root, statMemo) : Promise.resolve(undefined),
+		dirScan.hasAgt ? readInfobaseLinkCached(root, statMemo) : Promise.resolve(undefined),
+		dirScan.hasDotEnv ? readDotEnvCached(root, statMemo) : Promise.resolve(undefined),
+		dirScan.hasSrc ? readMarkerHeadCached(path.join(root, EDT_CFG_MARKER), 'edt', statMemo) : Promise.resolve(undefined),
+		dirScan.hasDesignerXml ? readMarkerHeadCached(path.join(root, DESIGNER_CFG_MARKER), 'designer', statMemo) : Promise.resolve(undefined),
+		dirScan.hasSrc ? readMarkerHeadCached(path.join(root, DESIGNER_SRC_CF_MARKER), 'designer', statMemo) : Promise.resolve(undefined),
 	]);
 
-	const envProjectRoot = envMap ? await resolveEnvProjectRoot(root, envMap) : undefined;
+	const envProjectRoot = envMap ? await resolveEnvProjectRoot(root, envMap, statMemo) : undefined;
 	const winProj = context.windowByKey.get(key);
 	const hasDirectEdtMarker = Boolean(edtCfgHead || dotProject?.hasEdtNature || pmf !== undefined);
 	const hasDirectDesignerMarker = Boolean(designerHead || designerSrcCfHead);
 
 	const extInspect = !hasDirectEdtMarker && !hasDirectDesignerMarker
-		? await inspectExternalObjectsCached(root, dirScan)
+		? await inspectExternalObjectsCached(root, dirScan, statMemo)
 		: dotProject?.natures.includes('externalObjects')
-			? await inspectExternalObjectsCached(root, dirScan)
+			? await inspectExternalObjectsCached(root, dirScan, statMemo)
 			: { hasExternal: false };
 
 	const isExternal =
@@ -719,7 +745,7 @@ async function inspectProjectRoot(
  * Быстро проверяет наличие вложенных проектов внутри каталога `root` на глубине `1..3`
  * (и `src/cfe/*` у корневого проекта), не заходя внутрь `src/`, `.git`, `.metadata`, `node_modules` и т.д.
  */
-async function discoverNestedRoots(root: string): Promise<string[]> {
+async function discoverNestedRoots(root: string, statMemo?: StatMemo): Promise<string[]> {
 	const discovered: string[] = [];
 	const seen = new Set<string>();
 
@@ -736,33 +762,33 @@ async function discoverNestedRoots(root: string): Promise<string[]> {
 		if (scan.hasDesignerXml) {
 			return true;
 		}
-		if (scan.hasDtInf && (await statMtimeMs(path.join(dir, PMF_REL_PATH))) !== undefined) {
+		if (scan.hasDtInf && (await statMtimeMs(path.join(dir, PMF_REL_PATH), statMemo)) !== undefined) {
 			return true;
 		}
 		if (scan.hasDotProject) {
-			const dot = await readDotProjectCached(dir);
+			const dot = await readDotProjectCached(dir, statMemo);
 			if (dot?.hasEdtNature) {
 				return true;
 			}
 		}
 		if (scan.hasSrc) {
-			if ((await statMtimeMs(path.join(dir, EDT_CFG_MARKER))) !== undefined) {
+			if ((await statMtimeMs(path.join(dir, EDT_CFG_MARKER), statMemo)) !== undefined) {
 				return true;
 			}
-			if ((await statMtimeMs(path.join(dir, DESIGNER_SRC_CF_MARKER))) !== undefined) {
+			if ((await statMtimeMs(path.join(dir, DESIGNER_SRC_CF_MARKER), statMemo)) !== undefined) {
 				return true;
 			}
-			const ext = await inspectExternalObjectsCached(dir, scan);
+			const ext = await inspectExternalObjectsCached(dir, scan, statMemo);
 			if (ext.hasExternal) {
 				return true;
 			}
 		}
-		const extRoot = await inspectExternalObjectsCached(dir, scan);
+		const extRoot = await inspectExternalObjectsCached(dir, scan, statMemo);
 		return extRoot.hasExternal;
 	};
 
 	const walk = async (dir: string, depth: number): Promise<void> => {
-		const scan = await inspectDirCached(dir);
+		const scan = await inspectDirCached(dir, statMemo);
 		if (!scan) {
 			return;
 		}
@@ -773,7 +799,7 @@ async function discoverNestedRoots(root: string): Promise<string[]> {
 				// Если проект сам содержит `src/cfe`, подхватить вложенные CFE (на глубине +2)
 				if (scan.hasSrc && depth + 2 <= MAX_SCAN_DEPTH) {
 					const cfeDir = path.join(dir, 'src', 'cfe');
-					const cfeScan = await inspectDirCached(cfeDir);
+					const cfeScan = await inspectDirCached(cfeDir, statMemo);
 					if (cfeScan) {
 						for (const cfeChild of cfeScan.children) {
 							addRoot(cfeChild);
@@ -785,7 +811,7 @@ async function discoverNestedRoots(root: string): Promise<string[]> {
 		} else if (scan.hasSrc) {
 			// Для корня самого решения тоже проверяем `src/cfe`
 			const cfeDir = path.join(dir, 'src', 'cfe');
-			const cfeScan = await inspectDirCached(cfeDir);
+			const cfeScan = await inspectDirCached(cfeDir, statMemo);
 			if (cfeScan) {
 				for (const cfeChild of cfeScan.children) {
 					addRoot(cfeChild);
@@ -886,13 +912,14 @@ async function computeIsFlatEdtProject(
 	hasDotProject: boolean,
 	hasPmf: boolean,
 	hasMetadataDir: boolean,
-	hasNestedSubProjects: boolean
+	hasNestedSubProjects: boolean,
+	statMemo?: StatMemo
 ): Promise<boolean> {
 	if (!hasDotProject) {
 		return false;
 	}
 	const hasDirectMarker =
-		hasPmf || (await statMtimeMs(path.join(solutionRoot, EDT_CFG_MARKER))) !== undefined;
+		hasPmf || (await statMtimeMs(path.join(solutionRoot, EDT_CFG_MARKER), statMemo)) !== undefined;
 	if (!hasDirectMarker) {
 		return false;
 	}
@@ -903,7 +930,7 @@ async function computeIsFlatEdtProject(
 		const parentDir = path.dirname(path.resolve(solutionRoot));
 		const parentHasMetadata =
 			parentDir !== path.resolve(solutionRoot) &&
-			(await statMtimeMs(path.join(parentDir, '.metadata'))) !== undefined;
+			(await statMtimeMs(path.join(parentDir, '.metadata'), statMemo)) !== undefined;
 		return !parentHasMetadata;
 	}
 	return false;
@@ -965,12 +992,17 @@ export async function buildProjectSolutionsModel(
 		seedRoots.set(solutionPathKey(norm), norm);
 	}
 
+	const statMemo: StatMemo = new Map();
 	const allCandidateRoots = new Map<string, string>(seedRoots);
 	const nestedBatches = await Promise.all(
 		[...seedRoots.values()].map(async (root) => {
-			const nested = await discoverNestedRoots(root);
-			const envMap = await readDotEnvCached(root);
-			const envTarget = envMap ? await resolveEnvProjectRoot(root, envMap) : undefined;
+			const nested = await discoverNestedRoots(root, statMemo);
+			const rootScan = await inspectDirCached(root, statMemo);
+			if (!rootScan?.hasDotEnv) {
+				return nested;
+			}
+			const envMap = await readDotEnvCached(root, statMemo);
+			const envTarget = envMap ? await resolveEnvProjectRoot(root, envMap, statMemo) : undefined;
 			return envTarget ? [...nested, envTarget] : nested;
 		})
 	);
@@ -986,12 +1018,16 @@ export async function buildProjectSolutionsModel(
 	// 2. Асинхронная инспекция всех кандидатов
 	const inspected = await Promise.all(
 		[...allCandidateRoots.values()].map((root) =>
-			inspectProjectRoot(root, {
-				windowByKey,
-				favoriteKeys,
-				currentKey,
-				workspaceFolders,
-			})
+			inspectProjectRoot(
+				root,
+				{
+					windowByKey,
+					favoriteKeys,
+					currentKey,
+					workspaceFolders,
+				},
+				statMemo
+			)
 		)
 	);
 	const records = inspected.filter((item): item is RawProjectRecord => item !== undefined);
@@ -1005,12 +1041,16 @@ export async function buildProjectSolutionsModel(
 	if (extraEnvRoots.length > 0) {
 		const extraInspected = await Promise.all(
 			extraEnvRoots.map((root) =>
-				inspectProjectRoot(root, {
-					windowByKey,
-					favoriteKeys,
-					currentKey,
-					workspaceFolders,
-				})
+				inspectProjectRoot(
+					root,
+					{
+						windowByKey,
+						favoriteKeys,
+						currentKey,
+						workspaceFolders,
+					},
+					statMemo
+				)
 			)
 		);
 		for (const r of extraInspected) {
@@ -1270,7 +1310,8 @@ export async function buildProjectSolutionsModel(
 				s.hasDotProject,
 				s.hasPmf,
 				s.hasMetadataDir,
-				hasNestedSubProjects
+				hasNestedSubProjects,
+				statMemo
 			);
 			return {
 				id: solutionPathKey(s.configRoot),

@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { binaryArtifactKind } from '../../features/artifacts/artifactKinds';
+import { binaryArtifactKind } from '../../features/artifacts/artifactsCore';
 
 suite('artifactKinds: вид бинарного файла 1С', () => {
 	test('вид определяется по расширению без учёта регистра', () => {

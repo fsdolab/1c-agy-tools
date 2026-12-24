@@ -11,11 +11,137 @@
 import type { InfobaseLinkEntry } from '../../shared/infobaseLinksContract';
 import {
 	infobaseConnectionString,
+	normalizeFolder,
 	parseServerConnectAddress,
 	type InfobaseEntry,
 	type InfobaseEntryWithOrigin,
-} from '../../shared/infobaseList';
-import { childrenOf } from './ibaseTree';
+} from '../../shared/runtime/platformLocator';
+
+/** Папка списка информационных баз. */
+export interface IbaseFolderNode {
+	readonly kind: 'folder';
+	readonly name: string;
+	readonly path: string;
+	readonly orderInTree: number;
+}
+
+/** База списка информационных баз. */
+export interface IbaseBaseNode {
+	readonly kind: 'base';
+	readonly entry: InfobaseEntry;
+}
+
+/** Узел дерева списка информационных баз. */
+export type IbaseTreeNode = IbaseFolderNode | IbaseBaseNode;
+
+/** Сериализуемый DTO-узел информационной базы для команд панели ИБ. */
+export interface InfobaseCommandNode {
+	readonly entry: InfobaseEntry | InfobaseEntryWithOrigin;
+	readonly link?: InfobaseLinkEntry;
+	readonly readOnly?: boolean;
+	readonly section?: 'pinned' | 'all';
+}
+
+/** Сериализуемый DTO-узел папки списка информационных баз. */
+export interface InfobaseFolderCommandNode {
+	readonly folderPath: string;
+}
+
+/**
+ * Проверяет, является ли аргумент команды DTO-узлом информационной базы.
+ * Отклоняет опции команд проектов/импорта (`projectRoot`, `baseProjectSolutionRoot`, `linkedInfobase`).
+ */
+export function isInfobaseCommandNode(value: unknown): value is InfobaseCommandNode {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		return false;
+	}
+	const record = value as Record<string, unknown>;
+	if (
+		'projectRoot' in record ||
+		'baseProjectSolutionRoot' in record ||
+		'linkedInfobase' in record
+	) {
+		return false;
+	}
+	const entry = record.entry;
+	if (typeof entry !== 'object' || entry === null) {
+		return false;
+	}
+	const entryRecord = entry as Record<string, unknown>;
+	return typeof entryRecord.name === 'string' && typeof entryRecord.connect === 'string';
+}
+
+/**
+ * Проверяет, является ли аргумент команды DTO-узлом папки списка ИБ.
+ */
+export function isInfobaseFolderCommandNode(value: unknown): value is InfobaseFolderCommandNode {
+	if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+		return false;
+	}
+	const folderPath = (value as Record<string, unknown>).folderPath;
+	return typeof folderPath === 'string' && folderPath.length > 0;
+}
+
+function nextFolderSegment(parent: string, folder: string): string | undefined {
+	const prefix = parent === '/' ? '/' : `${parent}/`;
+	if (parent !== '/' && !folder.startsWith(prefix)) {
+		return undefined;
+	}
+	const rest = parent === '/' ? folder.slice(1) : folder.slice(prefix.length);
+	return rest.split('/').find((part) => part.length > 0);
+}
+
+function rememberTreeFolder(
+	folders: Map<string, IbaseFolderNode>,
+	parent: string,
+	name: string,
+	orderInTree: number
+): void {
+	const childPath = parent === '/' ? `/${name}` : `${parent}/${name}`;
+	const existing = folders.get(childPath);
+	if (!existing || orderInTree < existing.orderInTree) {
+		folders.set(childPath, { kind: 'folder', name, path: childPath, orderInTree });
+	}
+}
+
+function compareIbaseTreeNodes(left: IbaseTreeNode, right: IbaseTreeNode): number {
+	const orderLeft = left.kind === 'folder' ? left.orderInTree : left.entry.orderInTree;
+	const orderRight = right.kind === 'folder' ? right.orderInTree : right.entry.orderInTree;
+	if (orderLeft !== orderRight) {
+		return orderLeft - orderRight;
+	}
+	const listLeft = left.kind === 'base' ? left.entry.orderInList : 0;
+	const listRight = right.kind === 'base' ? right.entry.orderInList : 0;
+	if (listLeft !== listRight) {
+		return listLeft - listRight;
+	}
+	const nameLeft = left.kind === 'folder' ? left.name : left.entry.name;
+	const nameRight = right.kind === 'folder' ? right.name : right.entry.name;
+	return nameLeft.localeCompare(nameRight, 'ru');
+}
+
+/**
+ * Возвращает дочерние папки следующего уровня и базы указанной папки списка ИБ.
+ */
+export function childrenOf(parentPath: string, entries: readonly InfobaseEntry[]): IbaseTreeNode[] {
+	const parent = normalizeFolder(parentPath);
+	const folders = new Map<string, IbaseFolderNode>();
+	const bases: IbaseBaseNode[] = [];
+
+	for (const entry of entries) {
+		const folder = normalizeFolder(entry.folder);
+		if (folder === parent) {
+			bases.push({ kind: 'base', entry });
+			continue;
+		}
+		const next = nextFolderSegment(parent, folder);
+		if (next) {
+			rememberTreeFolder(folders, parent, next, entry.orderInTree);
+		}
+	}
+
+	return [...folders.values(), ...bases].sort(compareIbaseTreeNodes);
+}
 
 export type IbaseStudioKind = 'server' | 'file' | 'web';
 export type IbaseStudioFilter = 'all' | 'pinned' | 'server' | 'file';

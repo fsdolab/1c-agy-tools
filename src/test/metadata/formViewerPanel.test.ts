@@ -13,9 +13,9 @@ import {
 	knowsAutoCommandBar,
 	tableDataKinds,
 	layoutDefaults,
-} from '../../features/metadata/formViewerPanel';
-import type { FormItemDto } from '../../features/metadata/formViewerPanel';
-import { enumValueLabel, propertyLabel } from '../../features/metadata/formItemPropertySpec';
+} from '../../features/metadata/formStudioPanel';
+import type { FormItemDto } from '../../features/metadata/formStudioPanel';
+import { enumValueLabel, propertyLabel } from '../../features/metadata/edtFormPropertySpec';
 
 suite('Просмотр формы: переход к обработчику', () => {
 	test('обработчик находится по объявлению процедуры', () => {
@@ -57,11 +57,17 @@ suite('Просмотр формы: разметка и скрипт', () => {
 		assert.deepStrictEqual(missing, [], `нет в разметке: ${missing.join(', ')}`);
 	});
 
-	test('шаблон подставляет данные и скрипт', () => {
+	test('шаблон подставляет ресурсы и не содержит inline-скриптов', () => {
 		const html = read('form-viewer.html');
-		for (const placeholder of ['{{CSP_SOURCE}}', '{{NONCE}}', '{{CSS_URI}}', '{{JS_URI}}', '{{INITIAL_JSON}}']) {
+		for (const placeholder of ['{{CSP_SOURCE}}', '{{NONCE}}', '{{AGY_UI_CSS_URI}}', '{{CSS_URI}}', '{{JS_URI}}']) {
 			assert.ok(html.includes(placeholder), `в шаблоне нет ${placeholder}`);
 		}
+		assert.strictEqual(html.includes('{{INITIAL_JSON}}'), false, 'в шаблоне не должно быть {{INITIAL_JSON}}');
+		const nonEmptyScripts = [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script>/gi)].filter(
+			(m) => m[1].trim().length > 0
+		);
+		assert.deepStrictEqual(nonEmptyScripts, [], 'в шаблоне не должно быть inline <script>');
+		assert.strictEqual(/<style\b/i.test(html), false, 'в шаблоне не должно быть inline <style>');
 	});
 
 	test('данные подставляются в шаблоны функцией, а не строкой замены', () => {
@@ -907,7 +913,7 @@ suite('Вид данных таблицы', () => {
 	});
 
 	test('редактор формы использует встроенный инспектор (formInspectorTypes) без внешней палитры', () => {
-		const panelPath = path.resolve(__dirname, '../../../src/features/metadata/formViewerPanel.ts');
+		const panelPath = path.resolve(__dirname, '../../../src/features/metadata/formStudioPanel.ts');
 		const src = fs.readFileSync(panelPath, 'utf8');
 		assert.ok(src.includes("from './formInspectorTypes'"));
 		assert.strictEqual(src.includes('fromExternalPalette'), false);

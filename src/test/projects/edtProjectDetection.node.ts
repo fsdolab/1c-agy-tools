@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { readInfobaseLinksSync } from '../../shared/infobaseLinksContract';
-import { detectProjectKind } from '../../shared/projectKind';
+import { detectProjectKind } from '../../shared/workspace/layoutScanner';
 import {
 	isEdtProject,
 	parseDotProjectXml,
@@ -17,7 +17,7 @@ import {
 	readEdtProjectMetadata,
 	resolveProjectLayout,
 	scanOneCProjectsAsync,
-} from '../../shared/projectLayout';
+} from '../../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../../shared/projectStateDir';
 
 const WORKSPACE_FIXTURES = path.resolve(__dirname, '../../../src/test/fixtures/workspaceProjects');

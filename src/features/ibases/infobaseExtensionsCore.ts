@@ -9,7 +9,7 @@
 import * as fssync from 'node:fs';
 import * as path from 'node:path';
 import { parseIbConnectionArgs } from '../repoSync/repoSyncCore';
-import { sanitizeEdtProjectName } from './edtWorkspaceLayout';
+import { sanitizeEdtProjectName, suggestExtensionSlug, type ProjectDeploymentLayout } from './edtWorkspaceLayout';
 
 export interface DirectoryProbeOps {
 	existsSync(targetPath: string): boolean;
@@ -68,6 +68,7 @@ export interface BaseProjectOption {
 	readonly edtWorkspaceDir: string;
 	readonly defaultExtensionsDir: string;
 	readonly hasCfeDir: boolean;
+	readonly deploymentLayout?: ProjectDeploymentLayout;
 	readonly runtimeVersion?: string;
 	readonly linkedInfobaseName?: string;
 	readonly linkedInfobaseConnect?: string;
@@ -87,11 +88,13 @@ export interface ExtensionImportPlanItem {
 	readonly projectName: string;
 	readonly projectDir: string;
 	readonly baseProjectName?: string;
+	readonly slug?: string;
 }
 
 export interface EdtExtensionsImportPlan {
 	readonly edtWorkspaceDir: string;
 	readonly targetExtensionsDir: string;
+	readonly deploymentLayout?: ProjectDeploymentLayout;
 	readonly baseProjectName?: string;
 	readonly baseSolutionRoot?: string;
 	readonly runtimeVersion?: string;
@@ -278,8 +281,83 @@ export function recomputeExtensionProjectNames(
 }
 
 /**
- * Определяет рабочую область 1C:EDT, целевой каталог для проектов расширений
- * и имя базового проекта (`Base-Project`).
+ * Читает `PROJECT_LAYOUT` (`grouped` / `flat`) из `<solutionRoot>/.env`, если файл существует.
+ */
+export function readProjectLayoutFromEnvFile(solutionRoot: string): ProjectDeploymentLayout | undefined {
+	if (!solutionRoot?.trim()) {
+		return undefined;
+	}
+	const envPath = path.join(path.resolve(solutionRoot), '.env');
+	try {
+		if (!fssync.existsSync(envPath)) {
+			return undefined;
+		}
+		const content = fssync.readFileSync(envPath, 'utf8').replace(/^\uFEFF/, '');
+		for (const rawLine of content.split(/\r?\n/)) {
+			const line = rawLine.trim();
+			if (!line || line.startsWith('#') || !line.includes('=')) {
+				continue;
+			}
+			const eqIdx = line.indexOf('=');
+			const key = line.slice(0, eqIdx).trim();
+			if (key !== 'PROJECT_LAYOUT') {
+				continue;
+			}
+			let val = line.slice(eqIdx + 1).trim();
+			if ((val.startsWith('"') && val.endsWith('"')) || (val.startsWith("'") && val.endsWith("'"))) {
+				val = val.slice(1, -1).trim();
+			} else if (val.includes('#')) {
+				val = val.slice(0, val.indexOf('#')).trim();
+			}
+			const norm = val.toLowerCase();
+			if (norm === 'grouped' || norm === 'flat') {
+				return norm;
+			}
+		}
+	} catch {
+		return undefined;
+	}
+	return undefined;
+}
+
+/**
+ * Определяет раскладку базового проекта: Схема Б (`grouped`: `cfg/` + `cfe/<slug>/`)
+ * или Схема А (`flat`: проекты прямо в корне Workspace EDT).
+ */
+export function detectBaseProjectDeploymentLayout(input: {
+	readonly solutionRoot: string;
+	readonly configRoot: string;
+	readonly hasCfeDir?: boolean;
+	readonly envProjectLayout?: string;
+}): ProjectDeploymentLayout {
+	const envNorm = input.envProjectLayout?.trim().toLowerCase();
+	if (envNorm === 'grouped') {
+		return 'grouped';
+	}
+	const solAbs = path.resolve(input.solutionRoot);
+	const cfgAbs = path.resolve(input.configRoot);
+	const rel = path.relative(solAbs, cfgAbs);
+	if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) {
+		const seg0 = rel.split(/[\\/]/)[0]?.toLowerCase();
+		if (seg0 === 'cfg') {
+			return 'grouped';
+		}
+	}
+	if (input.hasCfeDir) {
+		return 'grouped';
+	}
+	return 'flat';
+}
+
+function sameNormalizedDirPath(a: string, b: string): boolean {
+	const na = path.resolve(a).replace(/[\\/]+$/, '');
+	const nb = path.resolve(b).replace(/[\\/]+$/, '');
+	return process.platform === 'win32' ? na.toLowerCase() === nb.toLowerCase() : na === nb;
+}
+
+/**
+ * Определяет рабочую область 1C:EDT, целевой каталог для проектов расширений,
+ * итоговую раскладку (`grouped` / `flat`) и имя базового проекта (`Base-Project`).
  */
 export function resolveExtensionTargetLayout(
 	baseProject: BaseProjectOption | undefined,
@@ -287,18 +365,36 @@ export function resolveExtensionTargetLayout(
 ): {
 	readonly edtWorkspaceDir: string;
 	readonly targetExtensionsDir: string;
+	readonly deploymentLayout: ProjectDeploymentLayout;
 	readonly baseProjectName?: string;
 } {
 	const trimmedCustom = customTargetDir?.trim();
 	if (baseProject) {
 		const baseProjectName = (baseProject.edtProjectName || baseProject.name).trim() || undefined;
 		const edtWorkspaceDir = path.resolve(baseProject.edtWorkspaceDir);
-		const targetExtensionsDir = trimmedCustom
-			? path.resolve(trimmedCustom)
-			: path.resolve(baseProject.defaultExtensionsDir);
+		const baseLayout =
+			baseProject.deploymentLayout ??
+			detectBaseProjectDeploymentLayout({
+				solutionRoot: baseProject.solutionRoot,
+				configRoot: baseProject.configRoot,
+				hasCfeDir: baseProject.hasCfeDir,
+			});
+		const defaultDir =
+			baseLayout === 'grouped'
+				? path.join(path.resolve(baseProject.solutionRoot), 'cfe')
+				: path.resolve(baseProject.defaultExtensionsDir);
+		const targetExtensionsDir = trimmedCustom ? path.resolve(trimmedCustom) : defaultDir;
+		const deploymentLayout: ProjectDeploymentLayout =
+			baseLayout === 'grouped' &&
+			(!trimmedCustom ||
+				sameNormalizedDirPath(targetExtensionsDir, defaultDir) ||
+				path.basename(targetExtensionsDir).toLowerCase() === 'cfe')
+				? 'grouped'
+				: 'flat';
 		return {
 			edtWorkspaceDir,
 			targetExtensionsDir,
+			deploymentLayout,
 			baseProjectName,
 		};
 	}
@@ -307,6 +403,7 @@ export function resolveExtensionTargetLayout(
 	return {
 		edtWorkspaceDir: independentDir,
 		targetExtensionsDir: independentDir,
+		deploymentLayout: 'flat',
 		baseProjectName: undefined,
 	};
 }
@@ -320,6 +417,7 @@ export function classifyExtensionRows(input: {
 	readonly ibExtensions: readonly string[];
 	readonly mode: InfobaseImportMode;
 	readonly basePrefix?: string;
+	readonly deploymentLayout?: ProjectDeploymentLayout;
 	readonly existingExtensionNames?: readonly string[];
 	readonly existingExtensionProjectNames?: readonly string[];
 	readonly targetExtensionsDir?: string;
@@ -363,6 +461,8 @@ export function classifyExtensionRows(input: {
 
 	const targetDir = input.targetExtensionsDir?.trim() ? path.resolve(input.targetExtensionsDir.trim()) : '';
 	const wsDir = input.edtWorkspaceDir?.trim() ? path.resolve(input.edtWorkspaceDir.trim()) : '';
+	const isGrouped = input.deploymentLayout === 'grouped';
+	const usedSlugs = new Set<string>();
 
 	const rows: InfobaseExtensionRow[] = [];
 	for (const item of combinedNames) {
@@ -374,9 +474,17 @@ export function classifyExtensionRows(input: {
 				? prev.projectName.trim()
 				: defaultExtensionProjectName(item.extName, input.basePrefix);
 		const projKey = foldKey(projectName);
+		const safeProjName = sanitizeEdtProjectName(projectName, 'Extension');
+		const slug = isGrouped
+			? suggestExtensionSlug(prev?.slug?.trim() || item.extName, usedSlugs)
+			: prev?.slug;
 
 		const isExistingInProject = existingExtKeys.has(key) || existingProjKeys.has(projKey);
-		const targetPath = targetDir ? path.join(targetDir, sanitizeEdtProjectName(projectName, 'Extension')) : undefined;
+		const targetPath = targetDir
+			? isGrouped && slug
+				? path.join(targetDir, slug, safeProjName)
+				: path.join(targetDir, safeProjName)
+			: undefined;
 		const existsOnDisk = Boolean(targetPath && input.dirExists?.(targetPath));
 		const registeredInEdt = Boolean(wsDir && input.isRegistered?.(wsDir, projectName));
 
@@ -412,6 +520,7 @@ export function classifyExtensionRows(input: {
 			projectName,
 			checked,
 			manualProjectName,
+			...(slug ? { slug } : {}),
 			status,
 			...(existingPath ? { existingPath } : {}),
 			...(conflictReason ? { conflictReason } : {}),
@@ -429,6 +538,7 @@ export function classifyExtensionRows(input: {
 export function reclassifyExtensionRows(input: {
 	readonly rows: readonly InfobaseExtensionRow[];
 	readonly basePrefix?: string;
+	readonly deploymentLayout?: ProjectDeploymentLayout;
 	readonly existingExtensionNames?: readonly string[];
 	readonly existingExtensionProjectNames?: readonly string[];
 	readonly targetExtensionsDir?: string;
@@ -441,6 +551,8 @@ export function reclassifyExtensionRows(input: {
 	const existingProjKeys = new Set((input.existingExtensionProjectNames ?? []).map((n) => foldKey(n.trim())));
 	const targetDir = input.targetExtensionsDir?.trim() ? path.resolve(input.targetExtensionsDir.trim()) : '';
 	const wsDir = input.edtWorkspaceDir?.trim() ? path.resolve(input.edtWorkspaceDir.trim()) : '';
+	const isGrouped = input.deploymentLayout === 'grouped';
+	const usedSlugs = new Set<string>();
 
 	return input.rows.map((row) => {
 		const projectName = row.manualProjectName
@@ -448,8 +560,16 @@ export function reclassifyExtensionRows(input: {
 			: defaultExtensionProjectName(row.extName, input.basePrefix);
 		const key = foldKey(row.extName.trim());
 		const projKey = foldKey(projectName.trim());
+		const safeProjName = sanitizeEdtProjectName(projectName, 'Extension');
+		const slug = isGrouped
+			? suggestExtensionSlug(row.slug?.trim() || row.extName, usedSlugs)
+			: row.slug;
 		const isExistingInProject = existingExtKeys.has(key) || existingProjKeys.has(projKey);
-		const targetPath = targetDir ? path.join(targetDir, sanitizeEdtProjectName(projectName, 'Extension')) : undefined;
+		const targetPath = targetDir
+			? isGrouped && slug
+				? path.join(targetDir, slug, safeProjName)
+				: path.join(targetDir, safeProjName)
+			: undefined;
 		const existsOnDisk = Boolean(targetPath && input.dirExists?.(targetPath));
 		const registeredInEdt = Boolean(wsDir && input.isRegistered?.(wsDir, projectName));
 
@@ -476,6 +596,7 @@ export function reclassifyExtensionRows(input: {
 			...row,
 			projectName,
 			checked,
+			...(slug ? { slug } : {}),
 			status,
 			existingPath,
 			conflictReason,
@@ -495,6 +616,7 @@ export function planEdtExtensionsImport(input: {
 	const layout = resolveExtensionTargetLayout(input.baseProject, input.customTargetDir);
 	const extensions: ExtensionImportPlanItem[] = [];
 	const seen = new Set<string>();
+	const usedSlugs = new Set<string>();
 
 	for (const spec of input.selectedExtensions) {
 		const extName = spec.extName.trim();
@@ -510,14 +632,24 @@ export function planEdtExtensionsImport(input: {
 			continue;
 		}
 		seen.add(dedupKey);
-		const projectDir = layout.targetExtensionsDir
-			? path.join(layout.targetExtensionsDir, projectName)
-			: projectName;
+		const slug =
+			layout.deploymentLayout === 'grouped'
+				? suggestExtensionSlug(spec.slug?.trim() || extName, usedSlugs)
+				: undefined;
+		const projectDir =
+			layout.deploymentLayout === 'grouped' && slug
+				? layout.targetExtensionsDir
+					? path.join(layout.targetExtensionsDir, slug, projectName)
+					: path.join(slug, projectName)
+				: layout.targetExtensionsDir
+					? path.join(layout.targetExtensionsDir, projectName)
+					: projectName;
 		extensions.push({
 			extName,
 			projectName,
 			projectDir,
 			...(layout.baseProjectName ? { baseProjectName: layout.baseProjectName } : {}),
+			...(slug ? { slug } : {}),
 		});
 	}
 
@@ -525,6 +657,7 @@ export function planEdtExtensionsImport(input: {
 	return {
 		edtWorkspaceDir: layout.edtWorkspaceDir,
 		targetExtensionsDir: layout.targetExtensionsDir,
+		deploymentLayout: layout.deploymentLayout,
 		...(layout.baseProjectName ? { baseProjectName: layout.baseProjectName } : {}),
 		...(input.baseProject ? { baseSolutionRoot: path.resolve(input.baseProject.solutionRoot) } : {}),
 		...(shortVer ? { runtimeVersion: shortVer } : {}),
@@ -552,6 +685,7 @@ export interface ValidateImportFormInput {
 	readonly checkInfobaseSafety?: (connect: string) => string | undefined;
 	readonly projectName?: string;
 	readonly workspaceMode?: 'newWorkspace' | 'existingWorkspace';
+	readonly deploymentLayout?: ProjectDeploymentLayout;
 	readonly baseDir?: string;
 	readonly isFlatWorkspaceRoot?: boolean;
 	readonly baseProject?: BaseProjectOption;
@@ -593,6 +727,7 @@ export function validateImportForm(input: ValidateImportFormInput): ValidateImpo
 	const checked = input.extensions.filter((row) => row.checked);
 	const seenProjectNames = new Map<string, string>();
 
+	const cfgLayout: ProjectDeploymentLayout = input.deploymentLayout ?? 'flat';
 	if (input.mode === 'configuration') {
 		const projName = input.projectName?.trim() ?? '';
 		const nameErr = validateEdtProjectNameString(projName);
@@ -616,11 +751,13 @@ export function validateImportForm(input: ValidateImportFormInput): ValidateImpo
 		}
 
 		if (baseDir && !nameErr) {
+			const safeProj = sanitizeEdtProjectName(projName);
 			const wsDir =
 				input.workspaceMode === 'existingWorkspace'
 					? path.resolve(baseDir)
-					: path.resolve(baseDir, sanitizeEdtProjectName(projName));
-			const mainDir = path.join(wsDir, sanitizeEdtProjectName(projName));
+					: path.resolve(baseDir, safeProj);
+			const mainDir =
+				cfgLayout === 'grouped' ? path.join(wsDir, 'cfg', safeProj) : path.join(wsDir, safeProj);
 			if (input.dirExists?.(mainDir) || input.isRegistered?.(wsDir, projName)) {
 				conflicts.push(projName);
 			}
@@ -645,21 +782,23 @@ export function validateImportForm(input: ValidateImportFormInput): ValidateImpo
 	const layout =
 		input.mode === 'extensions'
 			? resolveExtensionTargetLayout(input.baseProject, input.customTargetDir)
-			: {
-					edtWorkspaceDir:
+			: (() => {
+					const wsDir =
 						input.baseDir?.trim() && input.projectName?.trim()
 							? input.workspaceMode === 'existingWorkspace'
 								? path.resolve(input.baseDir.trim())
 								: path.resolve(input.baseDir.trim(), sanitizeEdtProjectName(input.projectName.trim()))
-							: '',
-					targetExtensionsDir:
-						input.baseDir?.trim() && input.projectName?.trim()
-							? input.workspaceMode === 'existingWorkspace'
-								? path.resolve(input.baseDir.trim())
-								: path.resolve(input.baseDir.trim(), sanitizeEdtProjectName(input.projectName.trim()))
-							: '',
-				};
+							: '';
+					return {
+						edtWorkspaceDir: wsDir,
+						targetExtensionsDir: wsDir && cfgLayout === 'grouped' ? path.join(wsDir, 'cfe') : wsDir,
+						deploymentLayout: cfgLayout,
+					};
+				})();
 
+	const diskConflicts: string[] = [];
+	const metadataOnlyConflicts: string[] = [];
+	const usedSlugs = new Set<string>();
 	for (const row of checked) {
 		const extProjName = row.projectName.trim();
 		const err = validateEdtProjectNameString(extProjName);
@@ -675,24 +814,58 @@ export function validateImportForm(input: ValidateImportFormInput): ValidateImpo
 		seenProjectNames.set(key, extProjName);
 
 		if (layout.targetExtensionsDir) {
-			const extDir = path.join(layout.targetExtensionsDir, sanitizeEdtProjectName(extProjName, 'Extension'));
-			const isConflict =
-				row.status === 'conflict' ||
+			const safeExtProjName = sanitizeEdtProjectName(extProjName, 'Extension');
+			const slug =
+				layout.deploymentLayout === 'grouped'
+					? suggestExtensionSlug(row.slug?.trim() || row.extName, usedSlugs)
+					: undefined;
+			const extDir =
+				layout.deploymentLayout === 'grouped' && slug
+					? path.join(layout.targetExtensionsDir, slug, safeExtProjName)
+					: path.join(layout.targetExtensionsDir, safeExtProjName);
+			const existsOnDisk = Boolean(input.dirExists?.(extDir));
+			const registeredInEdt = Boolean(
+				layout.edtWorkspaceDir && input.isRegistered?.(layout.edtWorkspaceDir, extProjName)
+			);
+			const isDiskConflict =
+				existsOnDisk ||
 				row.status === 'existing' ||
-				Boolean(input.dirExists?.(extDir)) ||
-				Boolean(layout.edtWorkspaceDir && input.isRegistered?.(layout.edtWorkspaceDir, extProjName));
-			if (isConflict) {
-				conflicts.push(extProjName);
+				(row.status === 'conflict' && !registeredInEdt);
+			if (isDiskConflict) {
+				diskConflicts.push(extProjName);
+			} else if (registeredInEdt) {
+				metadataOnlyConflicts.push(extProjName);
 			}
 		}
 	}
 
-	if (conflicts.length > 0 && !input.allowOverwrite) {
-		const conflictDir = layout.targetExtensionsDir || layout.edtWorkspaceDir;
-		const locationSuffix = conflictDir ? ` в «${conflictDir}»` : '';
-		warnings.push(
-			`Обнаружены существующие проекты${locationSuffix}: ${conflicts.map((c) => `«${c}»`).join(', ')}. Отметьте перезапись или переименуйте.`
-		);
+	if (diskConflicts.length > 0 || metadataOnlyConflicts.length > 0) {
+		for (const item of [...diskConflicts, ...metadataOnlyConflicts]) {
+			if (!conflicts.includes(item)) {
+				conflicts.push(item);
+			}
+		}
+	}
+
+	if (!input.allowOverwrite) {
+		if (diskConflicts.length > 0) {
+			const conflictDir = layout.targetExtensionsDir || layout.edtWorkspaceDir;
+			const locationSuffix = conflictDir ? ` в «${conflictDir}»` : '';
+			warnings.push(
+				`Обнаружены существующие проекты${locationSuffix}: ${diskConflicts.map((c) => `«${c}»`).join(', ')}. Отметьте перезапись или переименуйте.`
+			);
+		} else if (conflicts.length > 0 && metadataOnlyConflicts.length === 0) {
+			const conflictDir = layout.targetExtensionsDir || layout.edtWorkspaceDir;
+			const locationSuffix = conflictDir ? ` в «${conflictDir}»` : '';
+			warnings.push(
+				`Обнаружены существующие проекты${locationSuffix}: ${conflicts.map((c) => `«${c}»`).join(', ')}. Отметьте перезапись или переименуйте.`
+			);
+		}
+		if (metadataOnlyConflicts.length > 0) {
+			warnings.push(
+				`Проекты уже зарегистрированы в .metadata/ рабочей области «${layout.edtWorkspaceDir}» (на диске отсутствуют): ${metadataOnlyConflicts.map((c) => `«${c}»`).join(', ')}. Отметьте перезапись (автоматически отвяжет запись) или переименуйте.`
+			);
+		}
 	}
 
 	const blockedByConflict = conflicts.length > 0 && !input.allowOverwrite;

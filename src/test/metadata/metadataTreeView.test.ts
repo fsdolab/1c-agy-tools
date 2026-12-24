@@ -23,12 +23,12 @@ import {
 	metadataObjectOwnsFile,
 	objectChildFromFilePath,
 	metadataCommandConfiguration,
-} from '../../features/metadata/metadataTreeView';
-import { resolveMetadataOpen, type ProjectMetadataTreeDto } from '../../features/metadata/metadataTreeService';
+} from '../../features/metadata/metadataNavigatorController';
+import { resolveMetadataOpen, type ProjectMetadataTreeDto } from '../../features/metadata/metadataCatalogTree';
 import { createMockExtensionContext } from '../fixtures/mocks/vscodeMocks';
-import { configurationScope } from '../../shared/activeConfiguration';
-import { resolveProjectLayout } from '../../shared/projectLayout';
-import { invalidateProjectLayout } from '../../shared/projectLayout';
+import { configurationScope } from '../../shared/workspace/layoutScanner';
+import { resolveProjectLayout } from '../../shared/workspace/layoutScanner';
+import { invalidateProjectLayout } from '../../shared/workspace/layoutScanner';
 
 suite('metadataTreeView subsystem filter', () => {
 	function createProviderWithTree(): {

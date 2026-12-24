@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { uniqueResultDirs } from '../../utils/allureResults';
+import { uniqueResultDirs } from '../../shared/runtime/shellCommandBuilder';
 
 suite('allureResults', () => {
 	test('jUnit-отчёт прогона с результатами Allure в отчёт не идёт', () => {

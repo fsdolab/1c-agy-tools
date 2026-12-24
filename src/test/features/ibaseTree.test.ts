@@ -1,11 +1,15 @@
 import * as assert from 'node:assert';
 import * as path from 'node:path';
-import { childrenOf } from '../../features/ibases/ibaseTree';
+import {
+	childrenOf,
+	isInfobaseCommandNode,
+	isInfobaseFolderCommandNode,
+} from '../../features/ibases/ibasesStudioModel';
 import {
 	parseInfobaseList,
 	readPlatformText,
 	type InfobaseEntry,
-} from '../../shared/infobaseList';
+} from '../../shared/runtime/platformLocator';
 
 const FIXTURES = path.join(__dirname, '..', '..', '..', 'src', 'test', 'fixtures', 'infobases');
 
@@ -57,5 +61,32 @@ suite('дерево списка информационных баз', () => {
 			childrenOf('/А/Б', entries).map((node) => node.kind === 'base' && node.entry.name),
 			['Глубокая']
 		);
+	});
+
+	test('type guard InfobaseCommandNode принимает только валидный DTO и отклоняет опции проектов', () => {
+		assert.strictEqual(
+			isInfobaseCommandNode({ entry: { name: 'Демо', connect: 'File="C:\\demo";' }, section: 'all' }),
+			true
+		);
+		assert.strictEqual(
+			isInfobaseCommandNode({
+				projectRoot: 'C:\\proj',
+				link: { name: 'Демо', connect: 'File="C:\\demo";' },
+				entry: { name: 'Демо', connect: 'File="C:\\demo";' },
+			}),
+			false
+		);
+		assert.strictEqual(
+			isInfobaseCommandNode({
+				baseProjectSolutionRoot: 'C:\\proj',
+				linkedInfobase: { name: 'Демо', connect: 'File="C:\\demo";' },
+				entry: { name: 'Демо', connect: 'File="C:\\demo";' },
+			}),
+			false
+		);
+		assert.strictEqual(isInfobaseCommandNode({ entry: { name: 'Демо' } }), false);
+		assert.strictEqual(isInfobaseCommandNode(null), false);
+		assert.strictEqual(isInfobaseFolderCommandNode({ folderPath: '/Демо' }), true);
+		assert.strictEqual(isInfobaseFolderCommandNode({ folderPath: '' }), false);
 	});
 });

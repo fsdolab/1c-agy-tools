@@ -2,11 +2,10 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { scanArtifacts, type Artifact } from '../features/artifacts/artifactsScanner';
-import { isOutsideScanRoot, projectRelativePath } from '../features/artifacts/projectScan';
-import { invalidateProjectLayout, setLayoutExclusions } from '../shared/projectLayout';
+import { isOutsideScanRoot, projectRelativePath, scanArtifacts, type Artifact } from '../features/artifacts/artifactsCore';
+import { invalidateProjectLayout, setLayoutExclusions } from '../shared/workspace/layoutScanner';
 import { AGT_INFOBASE_LINKS_REL_PATH } from '../shared/projectStateDir';
-import { detectWorkspaceProjects, scanRootsOf } from '../shared/workspaceProjects';
+import { detectWorkspaceProjects, scanRootsOf } from '../shared/workspace/projectDiscovery';
 
 /** Рабочие области с исходным кодом в обоих форматах. */
 const FIXTURES = path.resolve(__dirname, '../../src/test/fixtures/projectLayout');

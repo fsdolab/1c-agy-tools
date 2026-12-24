@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { resolveBslPathFromMetadata } from '../../features/diagnostics/metadataPathResolver';
+import { resolveBslPathFromMetadata } from '../../features/diagnostics/syntaxCheckEngine';
 
 suite('metadataPathResolver', () => {
 	test('общий модуль → CommonModules/.../Ext/Module.bsl', () => {

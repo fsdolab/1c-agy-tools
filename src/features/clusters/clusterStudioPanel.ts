@@ -18,48 +18,76 @@ import {
 	onDidChangeAnyTheme,
 	readAgyUiThemeConfig,
 } from '../../shared/agyUiTheme';
-import { readInfobases } from '../../shared/infobaseList';
-import { logger } from '../../shared/logger';
-import { notifyQuiet } from '../../shared/notify';
-import { projectPlatformRoots } from '../../shared/platformSettings';
-import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/webviewTemplate';
-import { currentRoot } from '../../shared/workspaceProjects';
-import { registerFormPanel } from '../editors/formPanels';
+import { readInfobases } from '../../shared/runtime/platformLocator';
+import { logger } from '../../shared/runtime/structuredLogger';
+import { notifyQuiet } from '../../shared/runtime/structuredLogger';
+import { projectPlatformRoots } from '../../shared/runtime/platformConfig';
+import { fillWebviewTemplate, loadWebviewTemplate } from '../../shared/studio/webviewTemplate';
+import { currentRoot } from '../../shared/workspace/activeProjectState';
+import { registerFormPanel } from '../../shared/studio/studioPanelRegistry';
+import {
+	confirmAction,
+	confirmSessionAction,
+	promptInfobaseDropMode,
+	promptSessionLock,
+	readClustersSettings,
+} from './clustersHostHelpers';
+import type { ConnectionStore } from './engine/clusterConnectionStore';
+import type { ClusterCredentialStore } from './credentialStore';
+import {
+	buildBindingCandidates,
+	CREDENTIAL_ROLE_COLORS,
+	extractEnvInfobaseCredentialCandidate,
+	isInfobaseRejection,
+	resolveDraftCredentialPassword,
+	validateCredentialSetInput,
+	type BatchClusterTarget,
+	type BatchInfobaseTarget,
+	type CredentialRole,
+} from './engine/clusterCredentialsCore';
 import {
 	activityColumns,
 	activityCsv,
 	buildActivityRows,
+	toInfobaseState,
 	type ActivityKind,
 	type ActivityRow,
-} from './activityTable';
+	type AdminInfo,
+	type ClusterConnection,
+	type ClusterInfo,
+	type InfobaseInfo,
+	type InfobaseState,
+	type ManagerInfo,
+	type ProcessInfo,
+	type RasConnectionMode,
+	type ServerInfo,
+} from './engine/clusterDomainModel';
 import {
 	adminSections,
+	buildClusterChange,
+	buildInfobaseChange,
+	buildServerChange,
+	CLUSTER_SECTIONS,
+	INFOBASE_SECTIONS,
+	isEmptyInfobaseChange,
+	readonlySections,
+	SERVER_SECTIONS,
 	toAdminForm,
 	toAdminRegistration,
-	validateAdminForm,
-} from './adminProperties';
-import {
-	buildClusterChange,
-	CLUSTER_SECTIONS,
 	toClusterForm,
+	toInfobaseForm,
+	toReadonlyValues,
+	toServerForm,
+	unappliedFields,
+	validateAdminForm,
 	validateClusterForm,
-} from './clusterProperties';
-import type { ClusterService } from './clusterService';
-import type { ConnectionStore } from './connectionStore';
-import {
-	CREDENTIAL_ROLE_COLORS,
-	validateCredentialSetInput,
-	type ClusterCredentialStore,
-	type CredentialRole,
-} from './credentials';
-import {
-	buildBindingCandidates,
-	extractEnvInfobaseCredentialCandidate,
-	isInfobaseRejection,
-	resolveDraftCredentialPassword,
-	type BatchClusterTarget,
-	type BatchInfobaseTarget,
-} from './engine/clusterCredentialsCore';
+	validateInfobaseForm,
+	validateServerForm,
+	type PropertySection,
+	type PropertyValues,
+	type ReadonlyCardKind,
+} from './engine/clusterSchemaRegistry';
+import type { ClusterService } from './engine/clusterService';
 import { mapParallel } from './engine/clusterTransport';
 import {
 	isBlankConnectionDraft,
@@ -71,38 +99,8 @@ import {
 	type CredentialSetDraft,
 	type EditorTarget,
 } from './engine/clusterValidationCore';
-import {
-	buildInfobaseChange,
-	INFOBASE_SECTIONS,
-	isEmptyInfobaseChange,
-	toInfobaseForm,
-	validateInfobaseForm,
-} from './infobaseProperties';
-import {
-	toInfobaseState,
-	type AdminInfo,
-	type ClusterConnection,
-	type ClusterInfo,
-	type InfobaseInfo,
-	type InfobaseState,
-	type ManagerInfo,
-	type ProcessInfo,
-	type RasConnectionMode,
-	type ServerInfo,
-} from './model';
-import {
-	readonlySections,
-	toReadonlyValues,
-	type ReadonlyCardKind,
-} from './objectCards';
-import { confirmAction, confirmSessionAction, promptInfobaseDropMode, promptSessionLock } from './prompts';
-import {
-	unappliedFields,
-	type PropertySection,
-	type PropertyValues,
-} from './propertiesForm';
-import { formatRacDate, type InfobaseDropMode } from './racArgs';
-import { describeRacNotFound, findRac, findRas, listRacVersions } from './racLocator';
+import { formatRacDate, type InfobaseDropMode } from './engine/racProtocol';
+import { describeRacNotFound, findRac, findRas, listRacVersions } from './engine/racBinaryLocator';
 import {
 	DEFAULT_RAGENT_PORT,
 	DEFAULT_RAS_PORT,
@@ -118,13 +116,6 @@ import {
 	type RasManager,
 	type RasOwnershipStatus,
 } from './rasManager';
-import {
-	buildServerChange,
-	SERVER_SECTIONS,
-	toServerForm,
-	validateServerForm,
-} from './serverProperties';
-import { readClustersSettings } from './settings';
 
 const log = logger.scope('clusters');
 

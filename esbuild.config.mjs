@@ -1,6 +1,5 @@
 /**
- * Сборка расширения через esbuild: один бандл с встроенными зависимостями (minimatch, glob)
- * + browser bundle для webview-canvas (Cytoscape + ELK).
+ * Сборка расширения через esbuild: один бандл с встроенными зависимостями.
  * node_modules не нужен в VSIX.
  */
 import * as esbuild from 'esbuild';
@@ -46,6 +45,10 @@ function cleanPrivateBuild() {
 	fs.rmSync(path.join(__dirname, 'out', 'private'), { recursive: true, force: true });
 }
 
+function cleanWebviewsBuild() {
+	fs.rmSync(path.join(__dirname, 'out', 'webviews'), { recursive: true, force: true });
+}
+
 function cleanSourceMaps(dir) {
 	if (!fs.existsSync(dir)) {
 		return;
@@ -69,11 +72,10 @@ const extensionOptions = {
 	target: 'node20',
 	external: ['vscode'],
 	sourcemap,
+	minify: isProd,
+	keepNames: true,
 	// Предпочтение CJS-сборок зависимостей для корректного бандлинга в format: 'cjs'
 	mainFields: ['main', 'module'],
-	// UMD-сборка jsonc-parser использует динамические require('./impl/…'),
-	// которые esbuild не разворачивает — бандлим её ESM-вариант
-	alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 };
 
 const testOptions = {
@@ -86,8 +88,8 @@ const testOptions = {
 	target: 'node20',
 	external: ['vscode'],
 	sourcemap,
+	minify: false,
 	mainFields: ['main', 'module'],
-	alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 };
 
 const edtScannerWorkerOptions = {
@@ -98,6 +100,8 @@ const edtScannerWorkerOptions = {
 	format: 'cjs',
 	target: 'node20',
 	sourcemap,
+	minify: isProd,
+	keepNames: true,
 	mainFields: ['main', 'module'],
 };
 
@@ -109,20 +113,9 @@ const compareScanWorkerOptions = {
 	format: 'cjs',
 	target: 'node20',
 	sourcemap,
+	minify: isProd,
+	keepNames: true,
 	mainFields: ['main', 'module'],
-};
-
-const erCanvasOptions = {
-	entryPoints: [path.join(__dirname, 'src', 'webviews', 'metadataErCanvas', 'index.ts')],
-	bundle: true,
-	outfile: path.join(__dirname, 'out', 'webviews', 'metadataErCanvas', 'index.js'),
-	platform: 'browser',
-	format: 'iife',
-	target: ['es2022', 'chrome120'],
-	sourcemap,
-	logLevel: 'info',
-	define: { 'process.env.NODE_ENV': '"production"' },
-	loader: { '.js': 'js' },
 };
 
 const privateIndexOptions = hasPrivateBsl && fs.existsSync(privateBslIndex)
@@ -135,8 +128,9 @@ const privateIndexOptions = hasPrivateBsl && fs.existsSync(privateBslIndex)
 		target: 'node20',
 		external: ['vscode'],
 		sourcemap,
+		minify: isProd,
+		keepNames: true,
 		mainFields: ['main', 'module'],
-		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 	}
 	: undefined;
 
@@ -149,6 +143,8 @@ const privateWorkerOptions = hasPrivateBsl && fs.existsSync(privateBslWorker)
 		format: 'cjs',
 		target: 'node20',
 		sourcemap,
+		minify: isProd,
+		keepNames: true,
 		mainFields: ['main', 'module'],
 	}
 	: undefined;
@@ -164,12 +160,13 @@ const privateTestsOptions = privateTestEntryPoints.length > 0
 		target: 'node20',
 		external: ['vscode'],
 		sourcemap,
+		minify: false,
 		mainFields: ['main', 'module'],
-		alias: { 'jsonc-parser': 'jsonc-parser/lib/esm/main.js' },
 	}
 	: undefined;
 
 cleanPrivateBuild();
+cleanWebviewsBuild();
 if (isProd) {
 	cleanSourceMaps(path.join(__dirname, 'out'));
 }
@@ -181,8 +178,6 @@ if (watch) {
 	await scannerWorkerCtx.watch();
 	const compareWorkerCtx = await esbuild.context(compareScanWorkerOptions);
 	await compareWorkerCtx.watch();
-	const erCtx = await esbuild.context(erCanvasOptions);
-	await erCtx.watch();
 	if (testEntryPoints.length > 0) {
 		cleanTestBuild();
 		const testCtx = await esbuild.context(testOptions);
@@ -199,7 +194,6 @@ if (watch) {
 	await esbuild.build(extensionOptions);
 	await esbuild.build(edtScannerWorkerOptions);
 	await esbuild.build(compareScanWorkerOptions);
-	await esbuild.build(erCanvasOptions);
 	if (testEntryPoints.length > 0) {
 		cleanTestBuild();
 		await esbuild.build(testOptions);

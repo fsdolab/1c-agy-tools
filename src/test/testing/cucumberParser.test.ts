@@ -1,5 +1,5 @@
 import * as assert from 'node:assert';
-import { parseCucumberJson } from '../../features/testing/parsers/cucumberParser';
+import { parseCucumberJson } from '../../features/testing/core/reportParsers';
 
 suite('cucumberParser', () => {
 	test('разбирает отчёт VA: passed и failed сценарии', () => {

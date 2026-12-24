@@ -4,9 +4,15 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildCytoscapeStyle } from '../../webviews/metadataErCanvas/style';
-import { contrast, nodeColors, parseColor, themeKind } from '../../webviews/metadataErCanvas/theme';
-import type { ErTheme, Rgb, ThemeKind } from '../../webviews/metadataErCanvas/theme';
+import {
+	buildErThemePalette,
+	contrast,
+	nodeColors,
+	parseColor,
+	themeKind,
+	TYPE_ACCENTS,
+} from '../../features/metadata/erModel';
+import type { ErTheme, Rgb, ThemeKind } from '../../features/metadata/erModel';
 
 function color(value: string): Rgb {
 	const parsed = parseColor(value);
@@ -55,11 +61,6 @@ const NEIGHBOURS: readonly (readonly [string, string])[] = [
 	['accountingregister', 'chartofaccounts'],
 ];
 
-interface StyleEntry {
-	readonly selector: string;
-	readonly style: Record<string, unknown>;
-}
-
 describe('цвета ER-диаграммы', () => {
 	test('разбирает записи цвета, которые отдаёт VS Code и браузер', () => {
 		assert.deepEqual(parseColor('#abc'), { r: 170, g: 187, b: 204, a: 1 });
@@ -81,41 +82,49 @@ describe('цвета ER-диаграммы', () => {
 
 	for (const [name, current] of Object.entries(THEMES)) {
 		test(`${name}: подпись каждого вида объектов читается на своей заливке`, () => {
-			const entries = buildCytoscapeStyle(current) as unknown as StyleEntry[];
-			const nodes = entries.filter((entry) => entry.selector.startsWith('node.md') && entry.style['color'] !== undefined);
-			assert.ok(nodes.length > 20, 'виды объектов в стиле');
-			for (const entry of nodes) {
-				const fill = color(String(entry.style['background-color']));
-				const text = color(String(entry.style['color']));
-				assert.ok(contrast(text, fill) >= 4.5, `${entry.selector}: контраст ${contrast(text, fill).toFixed(2)}`);
+			const palette = buildErThemePalette(current);
+			const nodes = Object.entries(palette.nodeByType);
+			assert.ok(nodes.length >= Object.keys(TYPE_ACCENTS).length && nodes.length > 20, 'виды объектов в палитре');
+			for (const [typeKey, colors] of nodes) {
+				const fill = color(colors.fill);
+				const text = color(colors.text);
+				assert.ok(contrast(text, fill) >= 4.5, `${typeKey}: контраст ${contrast(text, fill).toFixed(2)}`);
 			}
 		});
 
-		test(`${name}: в стиле нет CSS-переменных, которых не понимает canvas`, () => {
-			assert.doesNotMatch(JSON.stringify(buildCytoscapeStyle(current)), /var\(/);
+		test(`${name}: в палитре нет CSS-переменных, которых не понимает canvas`, () => {
+			assert.doesNotMatch(JSON.stringify(buildErThemePalette(current)), /var\(/);
 		});
 	}
 
 	for (const [name, current] of Object.entries(THEMES)) {
 		test(`${name}: рамки и линии связей заметны на фоне схемы`, () => {
-			const entries = buildCytoscapeStyle(current) as unknown as StyleEntry[];
-			for (const entry of entries) {
-				for (const property of ['border-color', 'line-color']) {
-					const value = entry.style[property];
-					if (value !== undefined) {
-						const line = color(String(value));
-						assert.ok(contrast(line, current.background) >= 3, `${entry.selector} ${property}: ${contrast(line, current.background).toFixed(2)}`);
-					}
-				}
+			const palette = buildErThemePalette(current);
+			for (const [typeKey, colors] of Object.entries(palette.nodeByType)) {
+				const border = color(colors.border);
+				assert.ok(contrast(border, current.background) >= 3, `${typeKey} border: ${contrast(border, current.background).toFixed(2)}`);
+			}
+			for (const [kindKey, edgeColors] of Object.entries(palette.edgeByKind)) {
+				const line = color(edgeColors.line);
+				assert.ok(contrast(line, current.background) >= 3, `${kindKey} line: ${contrast(line, current.background).toFixed(2)}`);
+			}
+			for (const [label, css] of [
+				['defaultNode.border', palette.defaultNode.border],
+				['neutralLine', palette.neutralLine],
+				['seedBorder', palette.seedBorder],
+				['selectedBorder', palette.selectedBorder],
+			] as const) {
+				const line = color(css);
+				assert.ok(contrast(line, current.background) >= 3, `${label}: ${contrast(line, current.background).toFixed(2)}`);
 			}
 		});
 
 		test(`${name}: виды, которые встречаются на одной схеме, различаются цветом`, () => {
-			const entries = buildCytoscapeStyle(current) as unknown as StyleEntry[];
+			const palette = buildErThemePalette(current);
 			const node = (type: string): Rgb[] => {
-				const entry = entries.find((item) => item.selector === `node.md.type-${type}`);
+				const entry = palette.nodeByType[type];
 				assert.ok(entry, type);
-				return [color(String(entry.style['background-color'])), color(String(entry.style['border-color']))];
+				return [color(entry.fill), color(entry.border)];
 			};
 			const distance = (a: Rgb, b: Rgb): number => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 			for (const [first, second] of NEIGHBOURS) {

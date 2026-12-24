@@ -1,14 +1,29 @@
 import { describe, it } from 'node:test';
 import * as assert from 'node:assert/strict';
+import * as crypto from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
 import {
+	computeFileSha256,
+	stripCrossOriginAuthHeaders,
+} from '../../shared/runtime/componentDownloaderCore';
+import {
+	findEdtInstallations,
+	findEdtInstallationsAsync,
+	resetEdtLocatorCache,
+} from '../../shared/runtime/edtInstallLocator';
+import {
+	listPlatformVersionsAsync,
 	parseServerVersionMismatch,
+	platformInstallRoots,
 	readCestartDefaultVersion,
+	readProjectPmfPlatformVersionInDir,
+	readProjectPmfPlatformVersionInDirAsync,
+	resetPlatformLocatorCache,
 	resolveEffectivePlatformVersion,
-} from '../../shared/platformBinary';
+} from '../../shared/runtime/platformLocator';
 import { normalizeLinkEntry } from '../../shared/infobaseLinksContract';
 
 describe('platformVersionResolution', () => {
@@ -114,5 +129,114 @@ describe('platformVersionResolution', () => {
 		});
 		assert.ok(fallback);
 		assert.equal(fallback?.clientKind, undefined);
+	});
+
+	it('scans Scheme B cfg/* DT-INF/PROJECT.PMF both sync and async', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-scheme-b-pmf-'));
+		try {
+			const pmfDir = path.join(tmp, 'cfg', 'Конфигурация', 'DT-INF');
+			fs.mkdirSync(pmfDir, { recursive: true });
+			fs.writeFileSync(path.join(pmfDir, 'PROJECT.PMF'), 'Manifest-Version: 1.0\nRuntime-Version: 8.3.27.1936\n', 'utf8');
+
+			assert.equal(readProjectPmfPlatformVersionInDir(tmp), '8.3.27.1936');
+			assert.equal(await readProjectPmfPlatformVersionInDirAsync(tmp), '8.3.27.1936');
+			assert.equal(await readProjectPmfPlatformVersionInDirAsync(undefined), undefined);
+		} finally {
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('caches platformInstallRoots and listPlatformVersions with resetPlatformLocatorCache and override bypass', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-platform-cache-'));
+		try {
+			resetPlatformLocatorCache();
+			const baseDefault = platformInstallRoots();
+			assert.ok(baseDefault.length > 0);
+			assert.deepEqual(platformInstallRoots({ configured: tmp }), [tmp]);
+
+			const binName = process.platform === 'win32' ? 'ibsrv.exe' : 'ibsrv';
+			const v1 = path.join(tmp, '8.3.27.1936', 'bin', binName);
+			fs.mkdirSync(path.dirname(v1), { recursive: true });
+			fs.writeFileSync(v1, '', 'utf8');
+
+			assert.deepEqual(await listPlatformVersionsAsync(tmp, 'ibsrv'), ['8.3.27.1936']);
+			const v2 = path.join(tmp, '8.5.1.1150', 'bin', binName);
+			fs.mkdirSync(path.dirname(v2), { recursive: true });
+			fs.writeFileSync(v2, '', 'utf8');
+			// Within 30s TTL cache returns cached list until resetPlatformLocatorCache()
+			assert.deepEqual(await listPlatformVersionsAsync(tmp, 'ibsrv'), ['8.3.27.1936']);
+			resetPlatformLocatorCache();
+			assert.deepEqual(await listPlatformVersionsAsync(tmp, 'ibsrv'), ['8.5.1.1150', '8.3.27.1936']);
+		} finally {
+			resetPlatformLocatorCache();
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('finds EDT installations asynchronously and respects 30s TTL cache and override bypass', async () => {
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-edt-cache-'));
+		try {
+			resetEdtLocatorCache();
+			const cliName = process.platform === 'win32' ? '1cedtcli.exe' : '1cedtcli';
+			const edtDir1 = path.join(tmp, '1C_EDT 2025.2', '1cedt');
+			fs.mkdirSync(edtDir1, { recursive: true });
+			fs.writeFileSync(path.join(edtDir1, cliName), '', 'utf8');
+
+			const first = await findEdtInstallationsAsync(tmp);
+			assert.deepEqual(first.installations.map((i) => i.version), ['2025.2']);
+
+			const edtDir2 = path.join(tmp, '1C_EDT 2026.2', '1cedt');
+			fs.mkdirSync(edtDir2, { recursive: true });
+			fs.writeFileSync(path.join(edtDir2, cliName), '', 'utf8');
+
+			// Cached without override
+			assert.deepEqual(findEdtInstallations(tmp).installations.map((i) => i.version), ['2025.2']);
+			// Override bypasses cache
+			assert.deepEqual(
+				(await findEdtInstallationsAsync(tmp, { platform: process.platform })).installations.map((i) => i.version),
+				['2026.2', '2025.2']
+			);
+			// Reset clears cache
+			resetEdtLocatorCache();
+			assert.deepEqual((await findEdtInstallationsAsync(tmp)).installations.map((i) => i.version), ['2026.2', '2025.2']);
+		} finally {
+			resetEdtLocatorCache();
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
+	});
+
+	it('strips Authorization and PRIVATE-TOKEN on cross-origin redirects and computes SHA-256', async () => {
+		const headers = {
+			Authorization: 'Bearer secret-token',
+			'PRIVATE-TOKEN': 'glpat-secret',
+			Accept: 'application/octet-stream',
+		};
+		const sameOrigin = stripCrossOriginAuthHeaders(
+			headers,
+			'https://api.github.com/repos/a/b/releases/assets/1',
+			'https://api.github.com/repos/a/b/releases/assets/2'
+		);
+		assert.equal(sameOrigin.Authorization, 'Bearer secret-token');
+		assert.equal(sameOrigin['PRIVATE-TOKEN'], 'glpat-secret');
+
+		const crossOrigin = stripCrossOriginAuthHeaders(
+			headers,
+			'https://api.github.com/repos/a/b/releases/assets/1',
+			'https://objects.githubusercontent.com/github-production-release-asset/123'
+		);
+		assert.equal(crossOrigin.Authorization, undefined);
+		assert.equal(crossOrigin['PRIVATE-TOKEN'], undefined);
+		assert.equal(crossOrigin.Accept, 'application/octet-stream');
+
+		const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'agy-sha-'));
+		try {
+			const file = path.join(tmp, 'sample.bin');
+			const payload = Buffer.from('1c-agy-tools-sha256-payload');
+			fs.writeFileSync(file, payload);
+			const expected = crypto.createHash('sha256').update(payload).digest('hex');
+			assert.equal(await computeFileSha256(file), expected);
+		} finally {
+			fs.rmSync(tmp, { recursive: true, force: true });
+		}
 	});
 });

@@ -3,8 +3,8 @@ import * as vscode from 'vscode';
 import {
 	buildPipelineFavoriteItems,
 	pipelineRunArguments,
-} from '../../features/tools/registerMainTreeCommands';
-import type { Pipeline } from '../../shared/pipelines/pipelineTypes';
+} from '../../features/tools/toolsFeatureHost';
+import type { Pipeline } from '../../shared/pipelines/pipelineEngine';
 
 const PIPELINES = [
 	{ id: 'p-build', name: 'Сборка', nodes: [] },

@@ -4,7 +4,7 @@
  */
 import { describe, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { writesToWorkspaceFolder } from '../../shared/workspaceScope';
+import { writesToWorkspaceFolder } from '../../shared/workspace/layoutScanner';
 
 describe('workspaceScope', () => {
 	test('в окне из нескольких папок настройка пишется в папку проекта', () => {

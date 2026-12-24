@@ -6,8 +6,10 @@ import {
 	infobasePresentation,
 	processPresentation,
 	sessionPresentation,
-} from '../../features/clusters/presentation';
-import type { InfobaseInfo, ProcessInfo, SessionInfo } from '../../features/clusters/model';
+	type InfobaseInfo,
+	type ProcessInfo,
+	type SessionInfo,
+} from '../../features/clusters/engine/clusterDomainModel';
 
 /** Сеанс с заполненными полями, от которого отталкиваются проверки подписи. */
 function session(overrides: Partial<SessionInfo> = {}): SessionInfo {

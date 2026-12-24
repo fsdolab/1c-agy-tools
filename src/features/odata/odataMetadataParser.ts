@@ -22,7 +22,7 @@ import {
 	serviceRootFromUrl,
 	type ODataMethod,
 	type ODataQueryOptions,
-} from './odataRequest';
+} from './odataQueryBuilder';
 
 /** Категория набора сущностей OData 1С. */
 export type ODataEntityCategory =

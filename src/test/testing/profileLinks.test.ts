@@ -2,12 +2,12 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { formatLaunchPreface } from '../../features/testing/launchPreface';
 import {
+	formatLaunchPreface,
 	formatProfileLinks,
 	profileLinks,
 	serviceFileClauses,
-} from '../../features/testing/profileLinks';
+} from '../../features/testing/core/testPlanScheduler';
 
 suite('проверка связей конфигурации и тестов', () => {
 	test('пустой проект показывает отсутствие привязок ИБ и прямые запуски тестов', async () => {

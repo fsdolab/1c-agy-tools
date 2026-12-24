@@ -1,6 +1,6 @@
 import * as assert from 'node:assert';
 import * as vscode from 'vscode';
-import { isVerboseLevel } from '../../shared/logger';
+import { isVerboseLevel } from '../../shared/runtime/structuredLogger';
 
 suite('logger.isVerboseLevel', () => {
 	test('Off — логирование выключено, не verbose', () => {

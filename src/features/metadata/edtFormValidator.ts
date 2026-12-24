@@ -6,7 +6,7 @@
  * @module edtFormValidator
  */
 
-import { declaresMethod } from '../../shared/bslDeclaration';
+import { declaresMethod } from '../../shared/runtime/conventions';
 import {
 	parseDynamicListExtInfo,
 	parseValueTypeXml,
