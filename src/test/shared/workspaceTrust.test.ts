@@ -399,8 +399,6 @@ suite('настройки, которые задают программу или
 		'projects.path.baseFolders': 'каталоги поиска проектов',
 		'projects.path.storage': 'файл списка проектов',
 		'projects.filterOnFullPath': 'поиск по списку проектов',
-		'metadata.er.path.export': 'каталог выгрузки диаграммы',
-		'metadata.er.defaultExportFormat': 'формат выгрузки диаграммы',
 		'metadata.supportEnabled': 'показ замка поддержки в дереве',
 		'components.autoload.allure': 'загрузка компонента, а не его путь',
 		'components.autoload.vanessaAutomation': 'загрузка компонента, а не его путь',

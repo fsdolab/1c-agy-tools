@@ -290,7 +290,6 @@
 			test: (t) => t.has('metadataSourceConfigLike') || t.has('metadataSourceUnsupported') || hasAnyObjectLike(t) || t.has('metadataObjectForm'),
 		},
 		{ command: '1c-agy-tools.metadata.openFormContentXml', label: 'Открыть XML содержимого', group: '2_reveal@2', test: (t) => t.has('metadataObjectForm') || t.has('mdFormModule') },
-		{ command: '1c-agy-tools.metadata.er.openForObject', label: 'Открыть ER-диаграмму объекта', group: '2_reveal@3', test: (t) => hasAnyObjectLike(t) },
 		{
 			command: '1c-agy-tools.metadata.addObject',
 			label: 'Добавить объект',

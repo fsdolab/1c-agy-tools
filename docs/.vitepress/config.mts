@@ -56,7 +56,6 @@ const guides = [
 	{ text: '1С: Метаданные, расширения и СКД', link: '/metadata' },
 	{ text: 'Редактор форм и Палитра свойств', link: '/form-editor' },
 	{ text: 'Конструктор запросов 1С', link: '/query-builder' },
-	{ text: 'ER-диаграммы', link: '/er-diagrams' },
 	{ text: '1С: Отладка (встроенный RDBG)', link: '/debug' },
 	{ text: 'Тестирование и 1С:СППР', link: '/testing' },
 	{ text: 'AI-фабрика AGY и MCP', link: '/ai-mcp' },

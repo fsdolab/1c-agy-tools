@@ -11,7 +11,6 @@ import * as vscode from 'vscode';
 import { logger } from '../../shared/runtime/structuredLogger';
 import { notifyQuiet } from '../../shared/runtime/structuredLogger';
 import {
-	currentRoot,
 	projectByRoot,
 	projectDisplayName,
 	projectOf,
@@ -35,8 +34,6 @@ import { resolveEdtTemplateDir } from './edtMdoMutator';
 import { readEdtObjectStructure } from './edtMdoParser';
 import { mdObjectKindLabel } from './edtObjectRegistry';
 import { computeSubsystemFilter, findSubsystemByName, loadSubsystemTrees } from './edtSubsystemFilter';
-import type { ErScope } from './erModel';
-import { openErCanvasPanel } from './erStudioPanel';
 import { openFormViewer } from './formStudioPanel';
 import {
 	MetadataErrorTreeItem,
@@ -261,23 +258,7 @@ async function detectEdtSrcAsync(rootAbs: string | undefined): Promise<string | 
 	return undefined;
 }
 
-function buildErScope(params: {
-	kind: ErScope['kind'];
-	label: string;
-	seeds: readonly string[];
-	hops?: number;
-}): ErScope {
-	return {
-		kind: params.kind,
-		label: params.label,
-		seeds: params.seeds,
-		hops: params.hops ?? (params.kind === 'selection' ? 0 : 1),
-		objectTypes: [],
-		relationKinds: null,
-	};
-}
-
-/** Регистрирует все команды навигации, открытия форм/модулей/свойств/СКД/ER и BSL-провайдеры. */
+/** Регистрирует все команды навигации, открытия форм/модулей/свойств/СКД и BSL-провайдеры. */
 export function registerMetadataNavigationCommands(deps: MetadataCommandDeps): vscode.Disposable[] {
 	const {
 		context,
@@ -416,58 +397,6 @@ export function registerMetadataNavigationCommands(deps: MetadataCommandDeps): v
 	}
 
 	return [
-		registerMetadataCommand(
-			'1c-agy-tools.metadata.er.openForObject',
-			async (item?: MetadataLeafTreeItem) => {
-				const node = resolveSelectedMetadataLeaf(deps, item);
-				if (!(node instanceof MetadataLeafTreeItem)) {
-					void vscode.window.showInformationMessage('Выберите объект метаданных.');
-					return;
-				}
-				const workspaceRoot = currentRoot();
-				if (!workspaceRoot) {
-					void vscode.window.showInformationMessage('Откройте папку проекта.');
-					return;
-				}
-				try {
-					await openErCanvasPanel({
-						context,
-						workspaceRoot,
-						initialScope: buildErScope({
-							kind: 'selection',
-							label: `${node.objectType}.${node.name}`,
-							seeds: [`${node.objectType}.${node.name}`],
-							hops: 1,
-						}),
-					});
-				} catch (error) {
-					const message = error instanceof Error ? error.message : String(error);
-					void vscode.window.showErrorMessage(message.slice(0, CLI_ERR_PREVIEW));
-				}
-			}
-		),
-		registerMetadataCommand('1c-agy-tools.metadata.er.openCanvas', async () => {
-			const workspaceRoot = currentRoot();
-			if (!workspaceRoot) {
-				void vscode.window.showInformationMessage('Откройте папку проекта.');
-				return;
-			}
-			try {
-				await openErCanvasPanel({
-					context,
-					workspaceRoot,
-					initialScope: buildErScope({
-						kind: 'selection',
-						label: '',
-						seeds: [],
-						hops: 0,
-					}),
-				});
-			} catch (error) {
-				const message = error instanceof Error ? error.message : String(error);
-				void vscode.window.showErrorMessage(message.slice(0, CLI_ERR_PREVIEW));
-			}
-		}),
 		registerMetadataCommand('1c-agy-tools.metadata.refresh', () => {
 			void metadataTreeProvider.refresh({ forceRevalidate: true });
 		}),

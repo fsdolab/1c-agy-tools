@@ -5,6 +5,15 @@
 Формат основан на [Keep a Changelog](https://keepachangelog.com/ru/1.0.0/),
 и проект придерживается [Semantic Versioning](https://semver.org/lang/ru/).
 
+## [0.9.113] - 2026-12-24
+
+### Удалено (`PUBLIC_MIT`)
+- **Полное удаление подсистемы ER-диаграмм (`ADR-042`):**
+  - Подсистема признана непрактичной на конфигурациях масштаба ERP (тяжёлое чтение всех `.mdo`/`Rights.rights` при холодном старте и мгновенное переполнение лимита узлов на ключевых объектах).
+  - Удалены 6 TypeScript-модулей (`src/features/metadata/{edtErGraph,erExporters,erGraphBuilder,erModel,erStudioPanel,erSugiyamaLayout}.ts`), webview-ассеты (`resources/webview/er-studio.{html,css,js}`), 6 тестовых файлов (`src/test/metadata/er*.ts`), фикстура `src/test/fixtures/er/`, документация `docs/er-diagrams.md`, `docs/images/er-diagram.png`, шаг `walkthrough/step9-er.md` и скриншот `walkthrough/images/step9.png`.
+  - Убраны команды `1c-agy-tools.metadata.er.openCanvas` и `1c-agy-tools.metadata.er.openForObject`, настройки `1c-agy-tools.metadata.er.path.export` и `1c-agy-tools.metadata.er.defaultExportFormat`, кнопка в заголовке Навигатора, пункт контекстного меню объекта и ссылки в `README.md` / `docs/*` / `scripts/publish-github-release.mjs`.
+  - Общий `metadataCache.ts` сохранён без изменений (используется в `metadataCatalogTree.ts`).
+
 ## [0.9.112] - 2026-12-24
 
 ### Исправлено и улучшено (`PUBLIC_MIT`)

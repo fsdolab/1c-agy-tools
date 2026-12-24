@@ -256,7 +256,6 @@ test('buildNavigatorContextMenu covers all metadata-tree context menu token fami
 	assert.ok(mainCmds.includes('1c-agy-tools.metadata.openPredefined'));
 	assert.ok(mainCmds.includes('1c-agy-tools.cfe.borrowObject'));
 	assert.ok(mainCmds.includes('1c-agy-tools.cfe.adoptObjectWithModules'));
-	assert.ok(mainCmds.includes('1c-agy-tools.metadata.er.openForObject'));
 	assert.ok(mainCmds.includes('1c-agy-tools.metadata.copyObjectName'));
 	assert.ok(mainCmds.includes('1c-agy-tools.metadata.copyObjectPath'));
 	assert.equal(mainCatalog.find((i) => i.command === '1c-agy-tools.metadata.deleteObject')?.danger, true);

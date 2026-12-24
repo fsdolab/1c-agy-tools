@@ -59,7 +59,6 @@ test('all M3a and M3b Webview hosts wire onDidChangeAnyTheme and post agyThemeCh
 		'src/features/metadata/formStudioPanel.ts',
 		'src/features/metadata/metadataNavigatorView.ts',
 		'src/features/metadata/queryBuilderHost.ts',
-		'src/features/metadata/erStudioPanel.ts',
 		'src/features/agy/agyControlCenterProvider.ts',
 		'src/features/pipelines/pipelineStudioProvider.ts',
 		'src/features/hooks/hooksStudioProvider.ts',
@@ -172,12 +171,6 @@ test('all themed Webview templates and CSS support Light, Dark, High-Contrast, a
 		{
 			name: 'query-builder',
 			files: ['resources/webview/query-builder.html', 'resources/webview/query-builder.css'],
-			requireNonceCsp: true,
-			expectedBodyBg: 'editor',
-		},
-		{
-			name: 'er-studio',
-			files: ['resources/webview/er-studio.html', 'resources/webview/er-studio.css', 'resources/webview/er-studio.js'],
 			requireNonceCsp: true,
 			expectedBodyBg: 'editor',
 		},
@@ -372,7 +365,7 @@ test('editorWebviews.test.ts invariants and non-webview light/dark SVG pairs rem
 test('global Studio UI, strict CSP (zero unsafe-inline), and zero innerHTML gate across all webviews and non-test src', () => {
 	const webviewDir = path.join(REPO_ROOT, 'resources', 'webview');
 	const htmlFiles = fs.readdirSync(webviewDir).filter((f) => f.endsWith('.html'));
-	assert.ok(htmlFiles.length >= 24, `Expected >=24 webview HTML files, found ${htmlFiles.length}`);
+	assert.ok(htmlFiles.length >= 23, `Expected >=23 webview HTML files, found ${htmlFiles.length}`);
 
 	for (const file of htmlFiles) {
 		const content = fs.readFileSync(path.join(webviewDir, file), 'utf8');
@@ -381,7 +374,6 @@ test('global Studio UI, strict CSP (zero unsafe-inline), and zero innerHTML gate
 	}
 
 	const hostFiles = [
-		'src/features/metadata/erStudioPanel.ts',
 		'src/features/pipelines/pipelineStudioProvider.ts',
 		'src/features/hooks/hooksStudioProvider.ts',
 		'src/features/artifacts/artifactStudioPreview.ts',

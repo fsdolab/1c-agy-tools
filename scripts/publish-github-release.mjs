@@ -136,7 +136,7 @@ function buildReleaseBody(version, assetName, sha256, changelogSection) {
 		'2. В **VS Code** или **Antigravity IDE** откройте расширения (`Ctrl+Shift+X`) → меню **`...`** → **Install from VSIX…**.',
 		'3. Откройте папку вашего проекта **1C:EDT** и нажмите иконку **1C-AGY Tools** на левой панели.',
 		'',
-		'> **100% `1C:EDT-first`, Zero-Java (`0% md-sparrow / JRE`) и Zero-OneScript (`0% vrunner`):** `1C-AGY Studio UI` со сквозной поддержкой светлой, тёмной и High Contrast тем VS Code, Studio-навигатор метаданных с цветными SVG-иконками, единый Studio-редактор свойств объектов и конфигурации, редактор форм `Form.form` (Условное оформление, Командный интерфейс, CFE `AdoptedFormEditorPage`), нативный редактор СКД + `QlDcs`, 10-вкладочный Конструктор запросов, нативный `Template.mxlx`, права ролей + RLS, предопределённые, ER-диаграммы, отладка RDBG, инкрементальная загрузка, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
+		'> **100% `1C:EDT-first`, Zero-Java (`0% md-sparrow / JRE`) и Zero-OneScript (`0% vrunner`):** `1C-AGY Studio UI` со сквозной поддержкой светлой, тёмной и High Contrast тем VS Code, Studio-навигатор метаданных с цветными SVG-иконками, единый Studio-редактор свойств объектов и конфигурации, редактор форм `Form.form` (Условное оформление, Командный интерфейс, CFE `AdoptedFormEditorPage`), нативный редактор СКД + `QlDcs`, 10-вкладочный Конструктор запросов, нативный `Template.mxlx`, права ролей + RLS, предопределённые, отладка RDBG, инкрементальная загрузка, Vanessa Automation (`direct`) и AI-фабрика работают нативно из коробки.',
 		'',
 		`SHA-256 (\`${assetName}\`): \`${sha256}\``,
 	);

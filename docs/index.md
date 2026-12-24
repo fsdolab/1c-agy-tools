@@ -34,8 +34,8 @@ features:
   - title: Конструктор запросов, СКД и MXLX
     details: 10-вкладочный Конструктор запросов в BSL (Ctrl+Alt+Q, CodeAction/CodeLens) и ДС, нативный редактор СКД + QlDcs, Studio-редактор табличных документов Template.mxlx и вложенная SDBL-подсветка.
     link: /query-builder
-  - title: Метаданные 1C:EDT, права, CFE и ER
-    details: Studio-навигатор с 3-уровневым индексом, единый редактор 50 видов МД, создание EPF/ERF из дерева, редакторы прав ролей (Rights.rights + RLS) и предопределённых, перехваты BSL, закладки и ER-диаграммы.
+  - title: Метаданные 1C:EDT, права и CFE
+    details: Studio-навигатор с 3-уровневым индексом, единый редактор 50 видов МД, создание EPF/ERF из дерева, редакторы прав ролей (Rights.rights + RLS) и предопределённых, перехваты BSL и закладки.
     link: /metadata
   - title: Тестирование, Хранилище 1С и AI-фабрика AGY
     details: Нативные Vanessa Automation (direct/element), YAxUnit direct и 1С:СППР, 7-вкладочный центр управления (мульти-CFE 1C-REP, GitLab и Windows Runner) и опциональные MCP-серверы (rag_1c, data_1c, techlog_ch, runtime_1c).

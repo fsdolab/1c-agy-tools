@@ -2,7 +2,7 @@
 
 **1C-AGY Tools** (`fsdolab.1c-agy-tools`) — open-source расширение для **Visual Studio Code** и **Antigravity IDE** для полноценной разработки на **1С:Предприятии 8** (формат **1C:EDT**) под **Windows 11** и **Ubuntu 24.04+**.
 
-> **100% `1C:EDT-first`, Zero-Java (`0% md-sparrow / JRE`), Zero-OneScript (`0% vrunner`) и Zero-.NET (`0% onec-debug-adapter`):** в версии **`v0.9.104`** интерфейс **`1C-AGY Studio UI`** (Проекты, Администрирование и Кластеры, Сравнение/объединение 2-way/3-way, Навигатор и Редактор объектов метаданных, Редактор управляемых форм `Form.form`, СКД, Конструктор запросов `QlDcs`, табличные документы `Template.mxlx`, права ролей + RLS, предопределённые, ER-диаграммы), **встроенный нативный TypeScript RDBG-отладчик**, инкрементальная загрузка в ИБ, тестирование Vanessa Automation (`direct`/`element`), синхронизация Хранилища 1С (`1C-REP`) / GitLab CI и AI-фабрика AGY работают **полностью нативно из коробки**.
+> **100% `1C:EDT-first`, Zero-Java (`0% md-sparrow / JRE`), Zero-OneScript (`0% vrunner`) и Zero-.NET (`0% onec-debug-adapter`):** в версии **`v0.9.104`** интерфейс **`1C-AGY Studio UI`** (Проекты, Администрирование и Кластеры, Сравнение/объединение 2-way/3-way, Навигатор и Редактор объектов метаданных, Редактор управляемых форм `Form.form`, СКД, Конструктор запросов `QlDcs`, табличные документы `Template.mxlx`, права ролей + RLS, предопределённые), **встроенный нативный TypeScript RDBG-отладчик**, инкрементальная загрузка в ИБ, тестирование Vanessa Automation (`direct`/`element`), синхронизация Хранилища 1С (`1C-REP`) / GitLab CI и AI-фабрика AGY работают **полностью нативно из коробки**.
 
 [![Скачать .vsix](https://img.shields.io/badge/Download-.vsix%20(GitHub%20Releases)-2ea44f?style=for-the-badge)](https://github.com/fsdolab/1c-agy-tools/releases/latest)
 [![Документация](https://img.shields.io/badge/Docs-1C--AGY%20Tools-0969da?style=for-the-badge)](docs/README.md)
@@ -103,7 +103,7 @@
 ```mermaid
 flowchart TB
     subgraph CORE["Open-Source ядро (1C-AGY Tools · 100% EDT-first · Zero-Java · Zero-.NET)"]
-        EDT["Нативный TS-движок 1C:EDT: Studio Навигатор/Редактор объектов, Проекты/Сравнение 2-3 way, Кластеры FastRac, Form.form, СКД + QlDcs, Запросы, MXLX, ER"]
+        EDT["Нативный TS-движок 1C:EDT: Studio Навигатор/Редактор объектов, Проекты/Сравнение 2-3 way, Кластеры FastRac, Form.form, СКД + QlDcs, Запросы, MXLX"]
         DBG["Встроенный нативный TypeScript RDBG-отладчик и Тестирование (Vanessa direct/element, direct YAxUnit, СППР) без OneScript и .NET"]
         HUB["7-вкладочный Центр управления AGY и менеджер модулей (1c-agy-tools.modules.*)"]
         PLG["Плагин 1c-agy-plugin: агенты, скиллы v8std, парсер EDT, MCP-коннекторы"]
@@ -139,7 +139,7 @@ flowchart TB
 - **`92.1%` кода AGY** в ресурсах `resources/` (`64,442` из `69,965` LOC);
 - в ключевых подсистемах доля собственного кода составляет **100%** (`compare/`, `gitlab/`, `repoSync/`, `agy/`, `sppr/`), **97.1%** (`configuration/`), **96.0%** (`extensions/`), **91.5%** (`debug/`), **88.2%** (`ibases/`) и **87.3%** (`metadata/`).
 
-Автоматизированное тестирование опирается на открытые проекты **[Vanessa Automation](https://github.com/Pr-Mex/vanessa-automation)** (`1.2.043.1`), **VanessaExt**, **[YAxUnit](https://github.com/bia-technologies/yaxunit)** и **Allure**, а ER-диаграммы используют **Cytoscape.js / ELK**.
+Автоматизированное тестирование опирается на открытые проекты **[Vanessa Automation](https://github.com/Pr-Mex/vanessa-automation)** (`1.2.043.1`), **VanessaExt**, **[YAxUnit](https://github.com/bia-technologies/yaxunit)** и **Allure**.
 
 ---
 

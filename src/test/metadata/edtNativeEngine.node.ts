@@ -80,7 +80,6 @@ import {
 	addEdtExternalArtifact,
 } from '../../features/metadata/edtMdoMutator';
 import { buildEdtProjectMetadataTree } from '../../features/metadata/edtMetadataTree';
-import { buildEdtErGraph } from '../../features/metadata/edtErGraph';
 
 const DEMO_ROOT = path.resolve(process.env.DEMOAI27_ROOT?.trim() || 'd:/DEV/EDT/DEMOAI27');
 const DEMO_CFG_SRC = fs.existsSync(path.join(DEMO_ROOT, 'DEMOAI27', 'src'))
@@ -545,7 +544,7 @@ test('edtSubsystemCmi reads and mutates CommandInterface.cmi', async () => {
 	}
 });
 
-test('edtMdoParser, edtMdoMutator, edtMetadataTree, and edtErGraph handle full lifecycle in temp dir', () => {
+test('edtMdoParser, edtMdoMutator, and edtMetadataTree handle full lifecycle in temp dir', () => {
 	const tmp = makeTempDir('edt-lifecycle-');
 	try {
 		const { srcDir, configMdoPath } = createSampleEdtProject(tmp);
@@ -668,19 +667,12 @@ test('edtMdoParser, edtMdoMutator, edtMetadataTree, and edtErGraph handle full l
 		assert.equal(noSynItem?.synonym, undefined);
 		const entItem = catGroup?.items.find((i) => i.name === 'Сущности');
 		assert.equal(entItem?.synonym, 'A & B "Test"');
-
-		const er = buildEdtErGraph(tmp, { tree });
-		assert.ok(er.nodeCount >= 4);
-		assert.ok(er.edges.some((e) => e.sourceKey === 'Document.Заказ' && e.targetKey === 'Catalog.Товары' && e.kind === 'typeComposite'));
-		assert.ok(er.edges.some((e) => e.sourceKey === 'Subsystem.Торговля' && e.targetKey === 'Document.Заказ' && e.kind === 'subsystemMembership'));
-		const docNode = er.nodes.find((n) => n.key === 'Document.Заказ');
-		assert.deepEqual(docNode?.subsystemKeys, ['Subsystem.Торговля']);
 	} finally {
 		fs.rmSync(tmp, { recursive: true, force: true });
 	}
 });
 
-test('DEMOAI27 real corpus benchmark: 74 Form.form files, metadata tree, ER graph, zero spawns', { skip: !HAS_DEMO }, async () => {
+test('DEMOAI27 real corpus benchmark: 74 Form.form files, metadata tree, zero spawns', { skip: !HAS_DEMO }, async () => {
 	const formFiles = collectFilesNamed(DEMO_CFG_SRC, 'Form.form');
 	assert.ok(formFiles.length >= 70, `Expected >= 70 Form.form files, got ${formFiles.length}`);
 
@@ -715,12 +707,6 @@ test('DEMOAI27 real corpus benchmark: 74 Form.form files, metadata tree, ER grap
 	assert.ok(tree.sources.some((s) => s.kind === 'main'));
 	assert.ok(tree.sources.some((s) => s.kind === 'extension'));
 
-	const erStart = performance.now();
-	const er = buildEdtErGraph(DEMO_ROOT, { tree });
-	const erMs = performance.now() - erStart;
-	assert.ok(er.nodeCount > 20, `Expected > 20 ER nodes, got ${er.nodeCount}`);
-	assert.ok(er.edgeCount > 20, `Expected > 20 ER edges, got ${er.edgeCount}`);
-
 	const catStruct = readEdtObjectStructure(path.join(DEMO_CFG_SRC, 'Catalogs', 'Товары', 'Товары.mdo'));
 	assert.equal(catStruct.internalName, 'Товары');
 	const docProps = readEdtObjectProperties(path.join(DEMO_CFG_SRC, 'Documents', 'Заказ', 'Заказ.mdo'));
@@ -730,7 +716,7 @@ test('DEMOAI27 real corpus benchmark: 74 Form.form files, metadata tree, ER grap
 	assert.ok(httpRoot.length > 0);
 
 	console.log(
-		`[M1 DEMOAI27 Benchmark] forms=${formFiles.length}, median=${medianMs.toFixed(2)}ms, total=${totalMs.toFixed(2)}ms, tree=${treeMs.toFixed(2)}ms, er=${erMs.toFixed(2)}ms (nodes=${er.nodeCount}, edges=${er.edgeCount})`,
+		`[M1 DEMOAI27 Benchmark] forms=${formFiles.length}, median=${medianMs.toFixed(2)}ms, total=${totalMs.toFixed(2)}ms, tree=${treeMs.toFixed(2)}ms`,
 	);
 });
 

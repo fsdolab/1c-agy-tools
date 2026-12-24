@@ -16,7 +16,7 @@
     "sppr",
     "element"
   ],
-  "version": "0.9.112",
+  "version": "0.9.113",
   "publisher": "fsdolab",
   "extensionKind": [
     "workspace"
@@ -1426,18 +1426,6 @@
         "category": "1С: Отладка"
       },
       {
-        "command": "1c-agy-tools.metadata.er.openCanvas",
-        "title": "Открыть ER-диаграмму",
-        "icon": "$(type-hierarchy)",
-        "category": "1С: Метаданные"
-      },
-      {
-        "command": "1c-agy-tools.metadata.er.openForObject",
-        "title": "Открыть ER-диаграмму объекта",
-        "shortTitle": "ER-диаграмма объекта",
-        "category": "1С: Метаданные"
-      },
-      {
         "command": "1c-agy-tools.metadata.openSettings",
         "title": "Настройки",
         "icon": "$(gear)",
@@ -2746,14 +2734,6 @@
           "when": "false"
         },
         {
-          "command": "1c-agy-tools.metadata.er.openCanvas",
-          "when": "false"
-        },
-        {
-          "command": "1c-agy-tools.metadata.er.openForObject",
-          "when": "false"
-        },
-        {
           "command": "1c-agy-tools.artifacts.refresh",
           "when": "false"
         },
@@ -3279,11 +3259,6 @@
           "group": "navigation@1"
         },
         {
-          "command": "1c-agy-tools.metadata.er.openCanvas",
-          "when": "view == 1c-agy-tools-metadata-navigator",
-          "group": "navigation@4"
-        },
-        {
           "command": "1c-agy-tools.metadata.clearSubsystemFilter",
           "when": "view == 1c-agy-tools-metadata-navigator && 1c-agy-tools.metadata.subsystemFilterActive",
           "group": "navigation@5"
@@ -3803,14 +3778,6 @@
             }
           },
           {
-            "id": "step9-er",
-            "title": "ER-диаграммы",
-            "description": "Интерактивная схема связей объектов конфигурации. Откройте из панели метаданных или через контекстное меню объекта.\n\n[Открыть ER-диаграмму](command:1c-agy-tools.metadata.er.openCanvas)",
-            "media": {
-              "markdown": "walkthrough/step9-er.md"
-            }
-          },
-          {
             "id": "step10-artifacts",
             "title": "1С: Артефакты",
             "description": "Конфигурации, расширения, обработки и отчёты. Из дерева их открывают, собирают и разбирают.\n\n[Открыть панель «1С: Артефакты»](command:1c-agy-tools-artifacts.focus)",
@@ -4131,22 +4098,6 @@
         "id": "1c-agy-tools.metadata",
         "order": 4,
         "properties": {
-          "1c-agy-tools.metadata.er.path.export": {
-            "type": "string",
-            "default": "docs/schemas",
-            "description": "Каталог проекта для сохранения экспорта ER-диаграмм (mermaid/svg/png)."
-          },
-          "1c-agy-tools.metadata.er.defaultExportFormat": {
-            "type": "string",
-            "enum": [
-              "mermaid",
-              "svg",
-              "png",
-              "drawio"
-            ],
-            "default": "mermaid",
-            "description": "Формат экспорта ER-диаграммы по умолчанию в canvas."
-          },
           "1c-agy-tools.metadata.supportEnabled": {
             "type": "boolean",
             "default": true,
@@ -4864,7 +4815,7 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint src --max-warnings 0",
     "test": "vscode-test && npm run test:node",
-    "test:node": "node --test out/test/shared/projectStateDir.node.js out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/projectRuntimeContext.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/spreadsheet/edtMxlxParser.node.js out/test/features/odata.node.js out/test/features/odataStudio.node.js out/test/features/todoScanner.node.js out/test/profileEditor/profileEditorCore.node.js out/test/metadata/erTheme.node.js out/test/metadata/metadataCache.node.js out/test/metadata/metadataSolutionRoot.node.js out/test/metadata/erExport.node.js out/test/metadata/erSugiyamaLayout.node.js out/test/metadata/erGraphBuilder.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/debug/rdbgXmlCodec.node.js out/test/debug/lazyModuleResolver.node.js out/test/debug/bslLineAnalyzer.node.js out/test/debug/nativeDebugSession.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js out/test/shared/manifestCompat.node.js out/test/shared/sharedStorageCore.node.js out/test/metadata/edtDcsModel.node.js out/test/metadata/edtQueryBuilderDcs.node.js out/test/metadata/edtFormCommandAndButtons.node.js out/test/metadata/bslRegionInserter.node.js out/test/metadata/edtFormValidator.node.js out/test/metadata/edtNativeEngine.node.js out/test/metadata/edtConditionalAppearanceAndList.node.js out/test/metadata/edtCommandInterface.node.js out/test/metadata/edtCfeFormEngine.node.js out/test/metadata/wave3Gate2Regressions.node.js out/test/metadata/metadataNavigatorCore.node.js out/test/shared/agyUiTheme.node.js out/test/metadata/edtObjectSchema.node.js out/test/metadata/edtObjectRules.node.js out/test/metadata/edtObjectAdapter.node.js out/test/shared/themeCoverage.node.js out/test/shared/proPackCore.node.js out/test/metadata/edtFastScanner.node.js out/test/metadata/workspaceMetadataIndex.node.js out/test/metadata/formOpenPerf.node.js out/test/metadata/sdblHighlight.node.js out/test/commands/nativeRunCommands.node.js out/test/metadata/edtTemplateScaffold.node.js out/test/projects/edtProjectDetection.node.js out/test/features/infobaseV8iMutator.node.js out/test/features/infobaseLinksStore.node.js out/test/features/rasManager.node.js out/test/features/clusterEngine.node.js out/test/features/clusterStudioContracts.node.js out/test/features/ibasesStudioModel.node.js out/test/compare/bslStructuralCompare.node.js out/test/compare/compareEngine.node.js out/test/compare/mergeSettingsSerializer.node.js out/test/compare/mergeExecutor.node.js out/test/compare/compareUiContracts.node.js out/test/compare/compareSourceLayout.node.js out/test/ibases/createProjectFromInfobaseLayout.node.js out/test/ibases/infobaseExtensionsCore.node.js out/test/projects/projectSolutionsModel.node.js out/test/projects/projectRemovalCore.node.js out/test/shared/platformVersionResolution.node.js out/test/spreadsheet/mxlxEditorMutator.node.js out/test/agy/projectExtensionsCore.node.js out/test/gitlab/gitlabApiCore.node.js out/test/gitlab/gitlabProjectCore.node.js out/test/testing/testingCore.node.js",
+    "test:node": "node --test out/test/shared/projectStateDir.node.js out/test/shared/gitHead.node.js out/test/shared/launchConfigurations.node.js out/test/shared/workspaceScope.node.js out/test/shared/dotEnv.node.js out/test/shared/environments.node.js out/test/shared/projectRuntimeContext.node.js out/test/shared/processOutput.node.js out/test/shared/processTermination.node.js out/test/shared/ibsrvDataLock.node.js out/test/utils/shellArgvRoundtrip.node.js out/test/shared/executableLookup.node.js out/test/spreadsheet/spreadsheetHtml.node.js out/test/spreadsheet/edtMxlxParser.node.js out/test/features/odata.node.js out/test/features/odataStudio.node.js out/test/features/todoScanner.node.js out/test/profileEditor/profileEditorCore.node.js out/test/metadata/metadataCache.node.js out/test/metadata/metadataSolutionRoot.node.js out/test/shared/elementScriptRunner.node.js out/test/shared/vanessaComponent.node.js out/test/features/spprFeature.node.js out/test/features/agyCore.node.js out/test/features/moduleAvailability.node.js out/test/features/repoSyncCore.node.js out/test/metadata/formViewerNormalize.node.js out/test/metadata/edtFormAttributeSpec.node.js out/test/metadata/edtFormAttributeMutator.node.js out/test/metadata/edtFormItemMutator.node.js out/test/metadata/edtFormPropertyMutator.node.js out/test/shared/componentSource.node.js out/test/metadata/roleRightsXml.node.js out/test/metadata/predefinedSpec.node.js out/test/extensions/cfeAdoptCore.node.js out/test/debug/debugEnhancements.node.js out/test/debug/rdbgXmlCodec.node.js out/test/debug/lazyModuleResolver.node.js out/test/debug/bslLineAnalyzer.node.js out/test/debug/nativeDebugSession.node.js out/test/metadata/edtQueryBuilder.node.js out/test/metadata/bslQueryWizard.node.js out/test/metadata/edtQueryBuilderBatch.node.js out/test/editors/bslBookmarksCore.node.js out/test/configuration/incrementalSyncCore.node.js out/test/configuration/ibExecutionGuard.node.js out/test/shared/yaxunitDirectCore.node.js out/test/shared/manifestCompat.node.js out/test/shared/sharedStorageCore.node.js out/test/metadata/edtDcsModel.node.js out/test/metadata/edtQueryBuilderDcs.node.js out/test/metadata/edtFormCommandAndButtons.node.js out/test/metadata/bslRegionInserter.node.js out/test/metadata/edtFormValidator.node.js out/test/metadata/edtNativeEngine.node.js out/test/metadata/edtConditionalAppearanceAndList.node.js out/test/metadata/edtCommandInterface.node.js out/test/metadata/edtCfeFormEngine.node.js out/test/metadata/wave3Gate2Regressions.node.js out/test/metadata/metadataNavigatorCore.node.js out/test/shared/agyUiTheme.node.js out/test/metadata/edtObjectSchema.node.js out/test/metadata/edtObjectRules.node.js out/test/metadata/edtObjectAdapter.node.js out/test/shared/themeCoverage.node.js out/test/shared/proPackCore.node.js out/test/metadata/edtFastScanner.node.js out/test/metadata/workspaceMetadataIndex.node.js out/test/metadata/formOpenPerf.node.js out/test/metadata/sdblHighlight.node.js out/test/commands/nativeRunCommands.node.js out/test/metadata/edtTemplateScaffold.node.js out/test/projects/edtProjectDetection.node.js out/test/features/infobaseV8iMutator.node.js out/test/features/infobaseLinksStore.node.js out/test/features/rasManager.node.js out/test/features/clusterEngine.node.js out/test/features/clusterStudioContracts.node.js out/test/features/ibasesStudioModel.node.js out/test/compare/bslStructuralCompare.node.js out/test/compare/compareEngine.node.js out/test/compare/mergeSettingsSerializer.node.js out/test/compare/mergeExecutor.node.js out/test/compare/compareUiContracts.node.js out/test/compare/compareSourceLayout.node.js out/test/ibases/createProjectFromInfobaseLayout.node.js out/test/ibases/infobaseExtensionsCore.node.js out/test/projects/projectSolutionsModel.node.js out/test/projects/projectRemovalCore.node.js out/test/shared/platformVersionResolution.node.js out/test/spreadsheet/mxlxEditorMutator.node.js out/test/agy/projectExtensionsCore.node.js out/test/gitlab/gitlabApiCore.node.js out/test/gitlab/gitlabProjectCore.node.js out/test/testing/testingCore.node.js",
     "test:pro": "node scripts/run-pro-tests.mjs",
     "check:hygiene": "node scripts/check-public-hygiene.mjs",
     "publish:github": "node scripts/publish-github.mjs",

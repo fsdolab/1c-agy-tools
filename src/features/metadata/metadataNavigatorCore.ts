@@ -816,12 +816,6 @@ const CONTEXT_MENU_RULES: readonly ContextMenuRule[] = [
 		group: '2_reveal@2',
 		matches: (tokens) => tokens.has('metadataObjectForm') || tokens.has('mdFormModule'),
 	},
-	{
-		command: '1c-agy-tools.metadata.er.openForObject',
-		label: 'Открыть ER-диаграмму объекта',
-		group: '2_reveal@3',
-		matches: (tokens) => hasAnyObjectLike(tokens),
-	},
 	// 3_create@*
 	{
 		command: '1c-agy-tools.metadata.addObject',
